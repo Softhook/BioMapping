@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Onset-detection algorithm check: does our Full-Scan onset walk
-# (_findOnsetIndex, minDip=0) agree with NeuroKit2's own onset logic
+# (PeakShape.findOnsetIndex, minDip=0) agree with NeuroKit2's own onset logic
 # (signal_findpeaks -> nearest strictly-smaller-index trough)? Both run on
 # the exact same phasic curve - see check_onset_agreement.js for rationale.
 #

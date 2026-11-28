@@ -50,9 +50,6 @@ export const ModalsUI = {
       : 'Street-Level View';
     coordsEl.textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
 
-    // Set Mapillary embed URL
-    mapillaryIframe.src = `https://www.mapillary.com/embed?lat=${lat}&lng=${lon}&z=18`;
-
     // Set Google Maps external link (fallback) using viewpoint API to support heading orientation
     googleLink.href =
       'https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=' +

@@ -154,3 +154,54 @@ test('getContourLines: larger grid with a Gaussian-like bump produces a closed-i
     'a bump crossing the isolevel should yield multiple boundary segments',
   );
 });
+
+test('getContourLines and getContourLinesMulti give identical segments on random grids with saddles, nulls and NaN', () => {
+  // The two are separate loops (the single-level one is kept apart for
+  // speed), so this pins them together: same segments, same order, same
+  // direction, for every level — including saddle cells (5/10), masked
+  // corners, and levels that sit exactly on grid values.
+  let seed = 11;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  let saddles = 0;
+  for (let trial = 0; trial < 300; trial++) {
+    const rows = 2 + Math.floor(rnd() * 9);
+    const cols = 2 + Math.floor(rnd() * 9);
+    const grid = Array.from({ length: rows }, () =>
+      Array.from({ length: cols }, () => {
+        const x = rnd();
+        if (x < 0.08) return null;
+        if (x < 0.12) return NaN;
+        return Math.round(rnd() * 8) / 2; // 0–4 in halves: many exact ties
+      }),
+    );
+    for (let r = 0; r < rows - 1; r++) {
+      for (let c = 0; c < cols - 1; c++) {
+        const a = grid[r][c];
+        const b = grid[r][c + 1];
+        const d = grid[r + 1][c];
+        const e = grid[r + 1][c + 1];
+        if ([a, b, d, e].every(Number.isFinite) && a > b && e > d && a > d)
+          saddles++;
+      }
+    }
+    const levels = [0.5, 1, 1.75, 2.5, 3];
+    const multi = MarchingSquares.getContourLinesMulti(
+      grid,
+      rows,
+      cols,
+      BOUNDS_UNIT,
+      levels,
+    );
+    for (const lv of levels) {
+      assert.deepStrictEqual(
+        MarchingSquares.getContourLines(grid, rows, cols, BOUNDS_UNIT, lv),
+        multi.get(lv),
+        `trial ${trial}, level ${lv}`,
+      );
+    }
+  }
+  assert.ok(saddles > 50, 'the random grids include plenty of saddle cells');
+});

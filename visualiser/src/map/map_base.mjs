@@ -48,7 +48,7 @@ export class GSRMapBase {
     this._legendUniqueVals = null;
 
     // ── Render caches ──────────────────────────────────────────────────
-    // GPS filter cache: trackId -> { paramsHash, snapFingerprint, gpsPoints, drawPoints }
+    // GPS filter cache: trackId -> { paramsHash, pathKey, gpsPoints, drawPoints }
     this._gpsCache = new Map();
 
     // Arousal Places cache: { fp, places, blobRings, refAmplitude } — lets a
@@ -92,7 +92,7 @@ export class GSRMapBase {
   }
 
   /**
-   * Initialize Leaflet map with CartoDB Dark Matter tile layer
+   * Initialize Leaflet map with CartoDB Positron tile layer
    */
   initMap() {
     // Default view zoomed out
@@ -106,10 +106,6 @@ export class GSRMapBase {
       maxZoom: 22,
     }).setView([0, 0], 2);
     enableSmoothWheelZoom(this.map);
-
-    if (this.map.attributionControl) {
-      this.map.attributionControl.setPrefix(false);
-    }
 
     // Light Map Style (OpenStreetMap base, CartoDB Positron)
     // Kept as this.baseTileLayer (not just addTo(this.map) and discarded) so

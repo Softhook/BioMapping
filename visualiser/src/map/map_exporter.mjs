@@ -487,9 +487,7 @@ export const GSRMapExporter = {
         : '') +
       `</g>`;
 
-    const surfObj = Array.isArray(L.surface)
-      ? { mesh: [], isobands: [] }
-      : L.surface || { mesh: [], isobands: [] };
+    const surfObj = L.surface || { mesh: [], isobands: [] };
 
     const rfObj = L.rfFluid || { defs: [], layers: {}, polygons: [] };
     const hasMask = rfObj.defs?.some((d) => d.includes('id="rfBuildingMask"'));
@@ -498,45 +496,17 @@ export const GSRMapExporter = {
     // Build separated frequency sub-layers for Illustrator
     const rfSubLayers = [];
     if (rfObj.layers) {
-      if (rfObj.layers['815']?.length) {
-        rfSubLayers.push(
-          g(
-            'RF_815MHz_LTE',
-            'RF 815 MHz (LTE Edge)',
-            rfObj.layers['815'],
-            'style="mix-blend-mode: screen;"',
-          ),
-        );
-      }
-      if (rfObj.layers['868']?.length) {
-        rfSubLayers.push(
-          g(
-            'RF_868MHz_Grid',
-            'RF 868 MHz (Grid Smart)',
-            rfObj.layers['868'],
-            'style="mix-blend-mode: screen;"',
-          ),
-        );
-      }
-      if (rfObj.layers['915']?.length) {
-        rfSubLayers.push(
-          g(
-            'RF_915MHz_SubGHz',
-            'RF 915 MHz (ISM SubGHz)',
-            rfObj.layers['915'],
-            'style="mix-blend-mode: screen;"',
-          ),
-        );
-      }
-      if (rfObj.layers.fog?.length) {
-        rfSubLayers.push(
-          g(
-            'RF_EM_Fog',
-            'RF Electromagnetic Fog',
-            rfObj.layers.fog,
-            'style="mix-blend-mode: screen;"',
-          ),
-        );
+      for (const [key, id, label] of [
+        ['815', 'RF_815MHz_LTE', 'RF 815 MHz (LTE Edge)'],
+        ['868', 'RF_868MHz_Grid', 'RF 868 MHz (Grid Smart)'],
+        ['915', 'RF_915MHz_SubGHz', 'RF 915 MHz (ISM SubGHz)'],
+        ['fog', 'RF_EM_Fog', 'RF Electromagnetic Fog'],
+      ]) {
+        if (rfObj.layers[key]?.length) {
+          rfSubLayers.push(
+            g(id, label, rfObj.layers[key], 'style="mix-blend-mode: screen;"'),
+          );
+        }
       }
     }
 
@@ -1172,8 +1142,7 @@ export const GSRMapExporter = {
       );
     }
 
-    const dot =
-      el.querySelector('.peak-dot') || el.querySelector('.hotspot-dot');
+    const dot = el.querySelector('.peak-dot');
     if (!dot || window.getComputedStyle(dot).display === 'none') return null;
     const s = window.getComputedStyle(dot);
     const strokeWidth = (parseFloat(s.borderWidth) || 1.5) * 0.5;
@@ -1327,22 +1296,24 @@ export const GSRMapExporter = {
     return GSRNotices.escapeHtml(v);
   },
 
-  async _download(svg, mode) {
+  async _saveExport(data, mode, ext) {
     const baseName =
       typeof Controllers.ui?._exportFilenameBase === 'function'
         ? Controllers.ui._exportFilenameBase()
         : 'biomapping';
-    const suggestedName = `${baseName}_map_${mode}_export.svg`;
-    const blob = new Blob([svg], { type: 'image/svg+xml' });
-    await GSRFileSaver.saveFile(blob, suggestedName);
+    await GSRFileSaver.saveFile(data, `${baseName}_map_${mode}_export.${ext}`);
+  },
+
+  async _download(svg, mode) {
+    await GSRMapExporter._saveExport(
+      new Blob([svg], { type: 'image/svg+xml' }),
+      mode,
+      'svg',
+    );
   },
 
   async _downloadPng(pngData, mode) {
-    const baseName =
-      typeof Controllers.ui?._exportFilenameBase === 'function'
-        ? Controllers.ui._exportFilenameBase()
-        : 'biomapping';
-    await GSRFileSaver.saveFile(pngData, `${baseName}_map_${mode}_export.png`);
+    await GSRMapExporter._saveExport(pngData, mode, 'png');
   },
 
   /** Draw the SVG onto a canvas; resolves to a PNG Blob (or data URL), or null. @private */

@@ -6,14 +6,14 @@
  * lit status differs between the way they arrive on and the way they leave on).
  *
  * Overpass geometry carries no node ids, so nodes are identified by
- * coordinate (OSM stores 7 dp, so a 6 dp key is an exact match with slack).
- * Unlike the map matcher's endpoint-proximity proxy, this sees mid-way
- * T-junctions: the joining way's end coincides with a vertex of the through way.
+ * coordinate (OSM stores 7 dp, so a 6 dp key is an exact match with slack),
+ * seeing mid-way T-junctions where a joining way's end coincides with a vertex
+ * of the through way.
  *
- * Shared by the map matcher (is a side-road run a real turn or a glitch?) and
- * the junction-response analysis (did they turn or carry on, and what did GSR
- * do either side?).
+ * Powers the junction-response analysis (did they turn or carry on, and what
+ * did GSR do either side?) and supplies `nodeKey` to the map matcher.
  */
+import { SpatialGrid } from '../spatial/spatial_grid.mjs';
 import { GeoUtils } from './geo_utils.mjs';
 
 /**
@@ -69,6 +69,9 @@ export const Junctions = {
     'proposed',
     'construction',
     'planned',
+    'razed',
+    'dismantled',
+    'abandoned',
   ]),
   /** footway=* values that are the pavement/crossing furniture of a road, not
    *  routes in their own right.  Mapped as separate ways, they add degree-3
@@ -155,27 +158,12 @@ export const Junctions = {
    * @returns {{near: (lat: number, lon: number) => Array<*>}}
    */
   _nodeGrid(nodes) {
-    const CELL = 0.001;
-    const cells = new Map();
-    const cx = (v) => Math.floor(v / CELL);
+    const grid = new SpatialGrid(0.001);
     for (const n of nodes.values()) {
-      const k = `${cx(n.lat)},${cx(n.lon)}`;
-      if (!cells.has(k)) cells.set(k, []);
-      cells.get(k).push(n);
+      grid.insertPoint(n.lat, n.lon, n);
     }
     return {
-      near(lat, lon) {
-        const out = [];
-        const a = cx(lat);
-        const b = cx(lon);
-        for (let da = -1; da <= 1; da++) {
-          for (let db = -1; db <= 1; db++) {
-            const c = cells.get(`${a + da},${b + db}`);
-            if (c) out.push(...c);
-          }
-        }
-        return out;
-      },
+      near: (lat, lon) => grid.getNearby(lat, lon),
     };
   },
 
@@ -320,7 +308,6 @@ export const Junctions = {
         const nd = nodes.get(k);
         if (nd) {
           nd.clusterKey = canonical;
-          nd.clusterSize = comp.length;
           nd.clusterWays = clusterWays;
           nd.clusterDegree = maxDegree;
         }
@@ -440,6 +427,8 @@ export const Junctions = {
       const controls = this.findControlPassages(pts, ways, juncs, cum, {
         nodes,
         wayNodes,
+        grid,
+        wayMap,
       });
       return [...juncs, ...controls].sort((a, b) => a.i - b.i);
     }
@@ -447,21 +436,33 @@ export const Junctions = {
   },
 
   /**
+   * Walk along `pts` from `i` in direction `dir` (-1 or +1) up to `ARM_M`
+   * (optionally stopping if `wayId` changes), returning the arm endpoint index
+   * if it reaches at least `MIN_ARM_M`, else -1.
+   * @private
+   */
+  _arm(pts, cum, i, dir, sameWay = false) {
+    let j = i;
+    const targetWay = pts[i].wayId;
+    while (
+      j + dir >= 0 &&
+      j + dir < pts.length &&
+      Math.abs(cum[j + dir] - cum[i]) < this.ARM_M
+    ) {
+      if (sameWay && pts[j + dir].wayId !== targetWay) break;
+      j += dir;
+    }
+    return Math.abs(cum[j] - cum[i]) >= this.MIN_ARM_M ? j : -1;
+  },
+
+  /**
    * Identify mid-block control passages along straight road segments away from any junction.
-   *
-   * Every eligible fix is a candidate, and candidates are accepted in order of
-   * distance from the nearest junction (farthest first, subject to
-   * CONTROL_SPACING_M).  Taking the first eligible fix instead puts every
-   * control right at the edge of the exclusion zone — in the wake of the
-   * junction just passed, whose lingering response would then be mistaken for
-   * an open-road effect.  Farthest-first puts controls in the middle of the
-   * stretch, where the walker has had the longest to settle.
    *
    * @param {Array} pts matched fixes in time order
    * @param {Array} ways Overpass ways covering the track
    * @param {Array} juncPassages already classified junction passages
    * @param {number[]} [cum] cumulative track distance array (optional, computed if missing)
-   * @param {JunctionIndex|null} [cache] pre-built { nodes, wayNodes } index
+   * @param {{nodes: Map<*, *>, wayNodes?: *, grid?: *, wayMap?: Map<*, *>}|null} [cache] pre-built index
    * @returns {Array<object>} control passages
    */
   findControlPassages(pts, ways, juncPassages = [], cum = null, cache = null) {
@@ -469,27 +470,16 @@ export const Junctions = {
     cum ??= this._cumulative(pts);
 
     const { nodes } = cache || this.buildIndex(ways);
-    const grid = this._nodeGrid(nodes);
-    const wayMap = new Map();
-    for (const w of ways) {
-      if (w?.id != null) wayMap.set(w.id, w);
+    const grid = cache?.grid || this._nodeGrid(nodes);
+    let wayMap = cache?.wayMap;
+    if (!wayMap) {
+      wayMap = new Map();
+      for (const w of ways) {
+        if (w?.id != null) wayMap.set(w.id, w);
+      }
     }
 
     const candidates = [];
-
-    const arm = (i, dir) => {
-      let j = i;
-      const targetWay = pts[i].wayId;
-      while (
-        j + dir >= 0 &&
-        j + dir < pts.length &&
-        Math.abs(cum[j + dir] - cum[i]) < this.ARM_M
-      ) {
-        if (pts[j + dir].wayId !== targetWay) break;
-        j += dir;
-      }
-      return Math.abs(cum[j] - cum[i]) >= this.MIN_ARM_M ? j : -1;
-    };
 
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
@@ -521,8 +511,8 @@ export const Junctions = {
       if (tooCloseToNode) continue;
 
       // 3. Arms before and after must stay on this way and be straight
-      const iBefore = arm(i, -1);
-      const iAfter = arm(i, 1);
+      const iBefore = this._arm(pts, cum, i, -1, true);
+      const iAfter = this._arm(pts, cum, i, 1, true);
       if (iBefore < 0 || iAfter < 0) continue;
 
       const { turn, raw: rawTurn } = this._deflection(
@@ -741,19 +731,8 @@ export const Junctions = {
 
   /** Build one passage at fix index i of node n, or null if not a real one. */
   _passage(pts, n, i, cum, wayMap = null) {
-    const arm = (dir) => {
-      let j = i;
-      while (
-        j + dir >= 0 &&
-        j + dir < pts.length &&
-        Math.abs(cum[j + dir] - cum[i]) < this.ARM_M
-      ) {
-        j += dir;
-      }
-      return Math.abs(cum[j] - cum[i]) >= this.MIN_ARM_M ? j : -1;
-    };
-    const iBefore = arm(-1);
-    const iAfter = arm(1);
+    const iBefore = this._arm(pts, cum, i, -1, false);
+    const iAfter = this._arm(pts, cum, i, 1, false);
     if (iBefore < 0 || iAfter < 0) return null;
 
     // The walker's dominant way over an arm: preferably one meeting at this

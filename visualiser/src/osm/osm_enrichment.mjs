@@ -15,7 +15,6 @@ import { OverpassClient } from './overpass_client.mjs';
 /** @import { GSRAnalyzer } from '../signal/analyzer.mjs' */
 
 // -- Numerical constants ---------------------------------------------------
-const METERS_PER_DEG_LAT = GeoUtils.METERS_PER_DEG_LAT; // m per degree of latitude
 const CELL_SIZE_DEG = 0.001; // spatial-hash cell (~111 m of latitude)
 const SENTINEL_DIST = 999; // sentinel for "no feature nearby"
 // "Distance to…" metrics (major road, water, green) are measured out to this
@@ -80,37 +79,6 @@ const VEHICULAR_ROAD_CLASSES = new Set([
   'primary_link',
   'secondary_link',
   'tertiary_link',
-]);
-// `highway=*` values that aren't a road or path a walker travels *along*:
-// point features (stops, signals, street furniture, junction markers) and
-// not-currently-a-way lifecycle tags. The unfiltered `way["highway"]` query
-// pulls these in, and without this guard they can win the `osm_road_class`
-// label and seed junk rows in the Roads Profile.
-const NON_ROAD_HIGHWAY = new Set([
-  'bus_stop',
-  'platform',
-  'street_lamp',
-  'traffic_signals',
-  'crossing',
-  'stop',
-  'give_way',
-  'milestone',
-  'speed_camera',
-  'passing_place',
-  'turning_circle',
-  'turning_loop',
-  'mini_roundabout',
-  'motorway_junction',
-  'elevator',
-  'emergency_bay',
-  'rest_area',
-  'services',
-  'proposed',
-  'construction',
-  'planned',
-  'razed',
-  'dismantled',
-  'abandoned',
 ]);
 const AMENITY_TYPES = new Set([
   'cafe',
@@ -246,11 +214,11 @@ function _centroidOf(coords) {
 }
 
 /** Shortest distance (m) from a point to any segment of a way. */
-function _minDistanceToWay(lat, lon, way, distFn) {
+function _minDistanceToWay(lat, lon, way) {
   const coords = way.coordinates;
   let best = Infinity;
   for (let i = 0; i < coords.length - 1; i++) {
-    const d = distFn(
+    const d = GeoUtils.distanceToSegmentMeters(
       lat,
       lon,
       coords[i].lat,
@@ -261,6 +229,30 @@ function _minDistanceToWay(lat, lon, way, distFn) {
     if (d < best) best = d;
   }
   return best;
+}
+
+/** Shortest distance (m) from `(lat, lon)` to a way or multipolygon relation. */
+function _minDistanceToGeom(lat, lon, geom, includeInner = false) {
+  if (geom.type === 'way') {
+    return geom.coordinates?.length > 1
+      ? _minDistanceToWay(lat, lon, geom)
+      : Infinity;
+  }
+  if (geom.type === 'relation') {
+    let best = Infinity;
+    for (const way of geom.outerWays || []) {
+      if (way.coordinates?.length > 1)
+        best = Math.min(best, _minDistanceToWay(lat, lon, way));
+    }
+    if (includeInner) {
+      for (const way of geom.innerWays || []) {
+        if (way.coordinates?.length > 1)
+          best = Math.min(best, _minDistanceToWay(lat, lon, way));
+      }
+    }
+    return best;
+  }
+  return Infinity;
 }
 
 /**
@@ -275,23 +267,23 @@ function _isOpenWay(way) {
 
 /**
  * Point-in-polygon test that handles both way and relation (multipolygon)
- * geometries.  Returns true if the point lies inside the green space.
+ * geometries. Returns true if the point lies inside the green space.
  */
-function _isPointInGreenSpace(geom, lat, lon, pipFn) {
+function _isPointInGreenSpace(geom, lat, lon) {
   if (geom.type === 'way' && geom.coordinates && geom.coordinates.length > 2) {
     if (_isOpenWay(geom)) return false;
-    return pipFn(lat, lon, geom.coordinates);
+    return GeoUtils.pointInPolygon(lat, lon, geom.coordinates);
   }
   if (geom.type === 'relation' && geom.outerWays) {
     for (const way of geom.outerWays) {
       if (_isOpenWay(way)) continue;
-      if (pipFn(lat, lon, way.coordinates)) {
+      if (GeoUtils.pointInPolygon(lat, lon, way.coordinates)) {
         // verify not inside an inner island ring
         if (geom.innerWays) {
           let inIsland = false;
           for (const iway of geom.innerWays) {
             if (_isOpenWay(iway)) continue;
-            if (pipFn(lat, lon, iway.coordinates)) {
+            if (GeoUtils.pointInPolygon(lat, lon, iway.coordinates)) {
               inIsland = true;
               break;
             }
@@ -307,12 +299,12 @@ function _isPointInGreenSpace(geom, lat, lon, pipFn) {
 
 /**
  * Build concentric-ring sampling points around (lat, lon).
- * Returns an array of {lat, lon} (no .contained property).
+ * Returns an array of {lat, lon, w} with area weights summing to 1.
  */
 function _buildSamplingGrid(lat, lon, radiusMeters) {
-  const radLat = radiusMeters / METERS_PER_DEG_LAT;
-  const radLon =
-    radiusMeters / (METERS_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180));
+  const { degToMeterLat, degToMeterLon } = GeoUtils.getGeodesicScale(lat);
+  const radLat = radiusMeters / degToMeterLat;
+  const radLon = radiusMeters / degToMeterLon;
   // Each point carries the share of the buffer's AREA it stands for: ring k
   // (radius k/K) covers the annulus between the midpoints to its neighbours
   // (the outermost ring stops at the buffer edge), the centre the disc inside
@@ -415,25 +407,6 @@ function _assembleRings(ways) {
 // -- Main OSMEnricher namespace ---------------------------------------------
 
 export const OSMEnricher = {
-  // Configurable settings
-  overpassEndpoint: 'https://overpass-api.de/api/interpreter',
-
-  /* ======================================================================
-     Math utilities
-     ====================================================================== */
-
-  haversine(lat1, lon1, lat2, lon2) {
-    return GeoUtils.haversineMeters(lat1, lon1, lat2, lon2);
-  },
-
-  distanceToSegment(lat, lon, lat1, lon1, lat2, lon2) {
-    return GeoUtils.distanceToSegmentMeters(lat, lon, lat1, lon1, lat2, lon2);
-  },
-
-  pointInPolygon(lat, lon, poly) {
-    return GeoUtils.pointInPolygon(lat, lon, poly);
-  },
-
   /* ======================================================================
      Feature classification — the single source of truth for "what counts as
      green / water", shared with manager/osm.mjs's OSM-layer overlay so the
@@ -704,7 +677,7 @@ export const OSMEnricher = {
     const kept = [points[0]];
     for (let i = 1; i < points.length - 1; i++) {
       const prev = kept[kept.length - 1];
-      const d = this.haversine(
+      const d = GeoUtils.haversineMeters(
         prev.lat,
         prev.lon,
         points[i].lat,
@@ -727,10 +700,6 @@ export const OSMEnricher = {
    * Returns a metrics object.
    */
   _evaluatePosition(lat, lon, nearby, radiusMeters) {
-    const distFn = this.distanceToSegment.bind(this);
-    const havFn = this.haversine.bind(this);
-    const pipFn = this.pointInPolygon.bind(this);
-
     let minRoadDist = Infinity,
       nearestRoadClass = 'none',
       minMajorRoadDist = Infinity;
@@ -751,9 +720,9 @@ export const OSMEnricher = {
     // Nothing here looks further than DIST_CAP_M (or the search radius), so
     // a candidate whose bounding box is further off than that is skipped.
     const reachM = Math.max(DIST_CAP_M, radiusMeters);
-    const reachLat = reachM / METERS_PER_DEG_LAT;
-    const reachLon =
-      reachM / (METERS_PER_DEG_LAT * Math.cos((lat * Math.PI) / 180));
+    const { degToMeterLat, degToMeterLon } = GeoUtils.getGeodesicScale(lat);
+    const reachLat = reachM / degToMeterLat;
+    const reachLon = reachM / degToMeterLon;
 
     for (const geom of nearby) {
       const tags = geom.tags;
@@ -774,9 +743,9 @@ export const OSMEnricher = {
       if (
         geom.type === 'way' &&
         tags.highway &&
-        !NON_ROAD_HIGHWAY.has(tags.highway)
+        !Junctions.NON_ROAD_HIGHWAY.has(tags.highway)
       ) {
-        const d = _minDistanceToWay(lat, lon, geom, distFn);
+        const d = _minDistanceToWay(lat, lon, geom);
         if (d < minRoadDist) {
           minRoadDist = d;
           nearestRoadClass = _classifyRoad(geom);
@@ -795,45 +764,26 @@ export const OSMEnricher = {
       }
 
       // -- Buildings (nearest footprint edge, ways + multipolygon relations) --
-      // Centroid distance under-counts a large footprint whose wall is metres
-      // away but whose centre is far — exactly the buildings that create the
-      // "enclosure" this metric is meant to capture — and `relation["building"]`
-      // multipolygons (fetched by the query, reconstructed into outerWays) were
-      // not counted at all.
+      // Distance to the footprint's edge, not its centroid: a large building
+      // whose wall is metres away but whose centre is far is exactly the
+      // "enclosure" this metric is meant to capture. `relation["building"]`
+      // multipolygons (reconstructed into outerWays) count too.
       if (tags.building) {
-        let d = Infinity;
-        if (
-          geom.type === 'way' &&
-          geom.coordinates &&
-          geom.coordinates.length > 1
-        ) {
-          d = _minDistanceToWay(lat, lon, geom, distFn);
-        } else if (geom.type === 'relation' && geom.outerWays) {
-          for (const way of geom.outerWays) {
-            if (way.coordinates && way.coordinates.length > 1) {
-              d = Math.min(d, _minDistanceToWay(lat, lon, way, distFn));
-            }
-          }
-        }
-        if (d <= radiusMeters) buildingCount++;
+        if (_minDistanceToGeom(lat, lon, geom) <= radiusMeters) buildingCount++;
       }
 
       // -- Water --
       if (_isWaterSpace(geom)) {
-        let d = Infinity;
-        if (geom.type === 'way') {
-          d = _minDistanceToWay(lat, lon, geom, distFn);
-        } else if (geom.type === 'relation' && geom.outerWays) {
-          for (const way of geom.outerWays) {
-            d = Math.min(d, _minDistanceToWay(lat, lon, way, distFn));
-          }
-        }
+        const d = _minDistanceToGeom(lat, lon, geom);
         if (d < minWaterDist) minWaterDist = d;
       }
 
       // -- Trees --
       if (geom.type === 'node' && tags.natural === 'tree') {
-        if (havFn(lat, lon, geom.lat, geom.lon) <= radiusMeters) treeCount++;
+        if (
+          GeoUtils.haversineMeters(lat, lon, geom.lat, geom.lon) <= radiusMeters
+        )
+          treeCount++;
       }
 
       // -- Amenities / shops / bus stops --
@@ -844,55 +794,24 @@ export const OSMEnricher = {
       ) {
         let d = Infinity;
         if (geom.type === 'node') {
-          d = havFn(lat, lon, geom.lat, geom.lon);
+          d = GeoUtils.haversineMeters(lat, lon, geom.lat, geom.lon);
         } else if (geom.coordinates && geom.coordinates.length > 0) {
           const c = _centroidOf(geom.coordinates);
-          d = havFn(lat, lon, c.lat, c.lon);
+          d = GeoUtils.haversineMeters(lat, lon, c.lat, c.lon);
         }
         if (d <= radiusMeters) amenityCount++;
       }
 
       // -- Green space --
       if (_isGreenSpace(geom)) {
-        const insideThis = _isPointInGreenSpace(geom, lat, lon, pipFn);
+        const insideThis = _isPointInGreenSpace(geom, lat, lon);
         if (insideThis) inPark = 1;
 
-        // Distance to this green space — 0 when standing in it, otherwise the
-        // distance to its nearest boundary (outer ring, or an inner-ring
-        // "hole" edge — the edge of a clearing/pond inside a wood is still a
-        // green boundary). This is the *visual-perception* channel: a park
-        // across the street is part of the view even though the GPS point is
-        // not inside its polygon. `in_park` is the 0/1 special case of this.
-        let gd;
-        if (insideThis) {
-          gd = 0;
-        } else {
-          gd = Infinity;
-          if (
-            geom.type === 'way' &&
-            geom.coordinates &&
-            geom.coordinates.length > 1
-          ) {
-            gd = _minDistanceToWay(lat, lon, geom, distFn);
-          } else if (geom.type === 'relation') {
-            for (const w of geom.outerWays || []) {
-              if (w.coordinates && w.coordinates.length > 1)
-                gd = Math.min(gd, _minDistanceToWay(lat, lon, w, distFn));
-            }
-            for (const w of geom.innerWays || []) {
-              if (w.coordinates && w.coordinates.length > 1)
-                gd = Math.min(gd, _minDistanceToWay(lat, lon, w, distFn));
-            }
-          }
-        }
+        const gd = insideThis ? 0 : _minDistanceToGeom(lat, lon, geom, true);
         if (gd < minGreenDist) minGreenDist = gd;
 
-        // sampling grid density
         for (const sPt of samplingPoints) {
-          if (
-            !sPt._hit &&
-            _isPointInGreenSpace(geom, sPt.lat, sPt.lon, pipFn)
-          ) {
+          if (!sPt._hit && _isPointInGreenSpace(geom, sPt.lat, sPt.lon)) {
             sPt._hit = true;
             greenHits += sPt.w;
           }
@@ -903,22 +822,21 @@ export const OSMEnricher = {
       // Fraction of the sampling grid under a wood/forest polygon, or within
       // CANOPY_BUFFER_M of a natural=tree_row way / natural=tree node.
       if (_isCanopy(geom)) {
-        const isNode = geom.type === 'node'; // natural=tree
-        const isLinear = geom.tags.natural === 'tree_row'; // linear way
+        const isNode = geom.type === 'node';
+        const isLinear = geom.tags.natural === 'tree_row';
         for (const sPt of samplingPoints) {
           if (sPt._canopyHit) continue;
           let hit = false;
           if (isNode) {
             hit =
-              havFn(sPt.lat, sPt.lon, geom.lat, geom.lon) <= CANOPY_BUFFER_M;
+              GeoUtils.haversineMeters(sPt.lat, sPt.lon, geom.lat, geom.lon) <=
+              CANOPY_BUFFER_M;
           } else if (isLinear) {
             hit =
-              geom.coordinates &&
-              geom.coordinates.length > 1 &&
-              _minDistanceToWay(sPt.lat, sPt.lon, geom, distFn) <=
-                CANOPY_BUFFER_M;
+              geom.coordinates?.length > 1 &&
+              _minDistanceToWay(sPt.lat, sPt.lon, geom) <= CANOPY_BUFFER_M;
           } else {
-            hit = _isPointInGreenSpace(geom, sPt.lat, sPt.lon, pipFn); // wood / forest polygon
+            hit = _isPointInGreenSpace(geom, sPt.lat, sPt.lon);
           }
           if (hit) {
             sPt._canopyHit = true;
@@ -992,96 +910,58 @@ export const OSMEnricher = {
    */
   _projectToTimeline(raw, computedMetrics, positions = null) {
     if (computedMetrics.length === 0) return;
+    const FIELDS = [
+      ['osm_road_class', 'roadClass', 'step', null],
+      ['osm_in_park', 'inPark', 'step', NaN],
+      ['osm_dist_major_road', 'distMajorRoad', 'dist', NaN],
+      ['osm_green_pct_50m', 'greenSpacePct', 'lerp', NaN],
+      ['osm_dist_green', 'distGreen', 'dist', NaN],
+      ['osm_canopy_pct_50m', 'canopyPct', 'lerp', NaN],
+      ['osm_building_density_50m', 'buildingDensity', 'step', NaN],
+      ['osm_dist_water', 'distWater', 'dist', NaN],
+      ['osm_tree_density_50m', 'treeDensity', 'step', NaN],
+      ['osm_amenity_count_50m', 'amenityCount', 'step', NaN],
+    ];
     const { first: firstPos, last: lastPos } = this._positionedRange(
       raw,
       positions,
     );
     for (let i = 0; i < raw.length; i++) {
       if (i >= firstPos && i <= lastPos) continue;
-      raw[i].osm_road_class = null;
-      raw[i].osm_in_park = NaN;
-      raw[i].osm_dist_major_road = NaN;
-      raw[i].osm_green_pct_50m = NaN;
-      raw[i].osm_dist_green = NaN;
-      raw[i].osm_canopy_pct_50m = NaN;
-      raw[i].osm_building_density_50m = NaN;
-      raw[i].osm_dist_water = NaN;
-      raw[i].osm_tree_density_50m = NaN;
-      raw[i].osm_amenity_count_50m = NaN;
+      for (const [rawKey, , , blank] of FIELDS) raw[i][rawKey] = blank;
     }
 
-    // Single-evaluation edge case: broadcast to every positioned sample
-    if (computedMetrics.length === 1) {
-      const m = computedMetrics[0].metrics;
-      for (let i = firstPos; i <= lastPos; i++) {
-        raw[i].osm_road_class = m.roadClass;
-        raw[i].osm_in_park = m.inPark;
-        raw[i].osm_dist_major_road = m.distMajorRoad;
-        raw[i].osm_green_pct_50m = m.greenSpacePct;
-        raw[i].osm_dist_green = m.distGreen;
-        raw[i].osm_canopy_pct_50m = m.canopyPct;
-        raw[i].osm_building_density_50m = m.buildingDensity;
-        raw[i].osm_dist_water = m.distWater;
-        raw[i].osm_tree_density_50m = m.treeDensity;
-        raw[i].osm_amenity_count_50m = m.amenityCount;
-      }
-      return;
-    }
-
-    let segIdx = 1; // current segment: between [segIdx-1] and [segIdx]
-
+    let segIdx = 1;
     for (let i = firstPos; i <= lastPos; i++) {
-      // Advance segment when we cross the next evaluation index
       while (
         segIdx < computedMetrics.length &&
         i >= computedMetrics[segIdx].idx
       ) {
         segIdx++;
       }
-
       const prev = computedMetrics[segIdx - 1];
       const next =
         computedMetrics[Math.min(segIdx, computedMetrics.length - 1)];
-
       const span = next.idx - prev.idx;
       // Clamped: positioned samples before the first evaluation point hold
       // its value rather than extrapolating backwards (e.g. to a negative
       // green-space %).
       const t = span > 0 ? Math.max(0, Math.min(1, (i - prev.idx) / span)) : 0;
-      const p = prev.metrics,
-        n = next.metrics;
+      const p = prev.metrics;
+      const n = next.metrics;
 
-      const lerp = (a, b) => a + (b - a) * t;
-      const step = (a, b) => (t >= 0.5 ? b : a);
-      // Distance fields: when one endpoint is the SENTINEL_DIST "no feature
-      // within radius" marker the distance is censored (> radius), so a lerp
-      // would invent mid-range distances. Step instead: each sample takes its
-      // nearer evaluation point's value, so the far half stays "beyond
-      // radius" (and is dropped by consumers that filter === 999) rather than
-      // being given a fabricated near distance.
-      const lerpDist = (a, b) => {
-        if (a === SENTINEL_DIST || b === SENTINEL_DIST) return step(a, b);
-        return lerp(a, b);
-      };
-
-      raw[i].osm_road_class = step(p.roadClass, n.roadClass);
-      raw[i].osm_in_park = step(p.inPark, n.inPark);
-      raw[i].osm_dist_major_road = lerpDist(p.distMajorRoad, n.distMajorRoad);
-      raw[i].osm_green_pct_50m = lerp(p.greenSpacePct, n.greenSpacePct);
-      raw[i].osm_dist_green = lerpDist(p.distGreen, n.distGreen);
-      raw[i].osm_canopy_pct_50m = lerp(p.canopyPct, n.canopyPct);
-      // Discrete counts: step to the nearest evaluation point. Interpolating
-      // them manufactures fractional buildings / trees / amenities that never
-      // existed and over-smooths the predictor — which inflates its serial
-      // autocorrelation, exactly what the dashboard then has to correct back
-      // out when it down-weights the effective sample size.
-      raw[i].osm_building_density_50m = step(
-        p.buildingDensity,
-        n.buildingDensity,
-      );
-      raw[i].osm_dist_water = lerpDist(p.distWater, n.distWater);
-      raw[i].osm_tree_density_50m = step(p.treeDensity, n.treeDensity);
-      raw[i].osm_amenity_count_50m = step(p.amenityCount, n.amenityCount);
+      for (const [rawKey, mKey, mode] of FIELDS) {
+        const a = p[mKey];
+        const b = n[mKey];
+        if (
+          mode === 'step' ||
+          (mode === 'dist' && (a === SENTINEL_DIST || b === SENTINEL_DIST))
+        ) {
+          raw[i][rawKey] = t >= 0.5 ? b : a;
+        } else {
+          raw[i][rawKey] = a + (b - a) * t;
+        }
+      }
     }
   },
 

@@ -137,7 +137,7 @@ async function bootScrub() {
   const scrubs = [];
   AppState.on('scrub', (p) => scrubs.push(p));
   const scrubber = () =>
-    window.GSRRenderer.handleScrubber(0, 19, 0, 1, 100, 0, 1, 110, 200);
+    window.GSRRenderer.handleScrubber(0, 19, 0, 1, 110, 200);
   return { window, AppState, scrubs, scrubber };
 }
 

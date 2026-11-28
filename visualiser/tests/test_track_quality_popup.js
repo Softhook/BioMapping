@@ -82,7 +82,6 @@ test('GSRTrackQualityPopup.computeSummary: computes full metrics for a GPS+GSR t
       hasGpsData: true,
       hasRfData: false,
       recordingStartTime: startTime,
-      formatDateShort: () => '03.03.2026',
       formatDateUK: (rel) => AnalyzerTimeFormat.dateUK(startTime, rel),
       formatTimeOnly: () => '08:00',
       _userPeakLabels: new Map([
@@ -191,7 +190,6 @@ test('GSRTrackQualityPopup.computeSummary: detects flatline and disconnected GSR
       hasGpsData: false,
       hasRfData: false,
       recordingStartTime: 0,
-      formatDateShort: () => '',
       formatTimeOnly: () => '',
       _userPeakLabels: new Map(),
       _peaks: [],
@@ -229,7 +227,6 @@ test('GSRTrackQualityPopup.computeSummary: detects RF telemetry and bands', () =
       hasGpsData: true,
       hasRfData: true,
       recordingStartTime: 1710000000,
-      formatDateShort: () => '10 Mar',
       formatDateUK: () => '9th Mar 2024',
       formatTimeOnly: () => '12:00',
       bandFloors: { 868: -95, 915: -98 },

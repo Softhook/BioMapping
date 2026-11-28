@@ -6,7 +6,6 @@
  * GSREvents — Environmental Analysis dashboard tab controls. Merged into
  * GSREvents by events.mjs.
  */
-import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
 
 export const EnvironmentalDashboardEvents = {
@@ -38,12 +37,9 @@ export const EnvironmentalDashboardEvents = {
         // If user switches to Junction Turns tab and tracks are missing OSM geoms,
         // attempt a background ensureOsmGeoms (reuses cache or fetches)
         if (btnId === 'btnEnvTabJunctions' && Controllers.ui?.ensureOsmGeoms) {
-          const allActive =
-            AppState.viewMode === 'collective'
-              ? AppState.collectiveManager?.getActiveTracks?.() || []
-              : AppState.analyzer
-                ? [{ analyzer: AppState.analyzer }]
-                : [];
+          const allActive = Controllers.ui.getActiveViewTracks
+            ? Controllers.ui.getActiveViewTracks()
+            : [];
           const missing = allActive.some(
             (t) => t.analyzer?.isEnriched && !t.analyzer?.osmGeoms?.ways,
           );

@@ -47,6 +47,7 @@
  *     threshold will be wrong.
  */
 import { GSR_CONST } from '../core/constants.mjs';
+import { SpatialGrid } from '../spatial/spatial_grid.mjs';
 import { GeoUtils } from './geo_utils.mjs';
 import { Junctions } from './junctions.mjs';
 
@@ -389,8 +390,7 @@ export const MapMatcher = {
     ) {
       return NaN;
     }
-    const br = GeoUtils.bearingRad(a.lat, a.lon, b.lat, b.lon);
-    return ((br * 180) / Math.PI + 360) % 360;
+    return GeoUtils.bearingDeg(a.lat, a.lon, b.lat, b.lon);
   },
 
   /**
@@ -571,8 +571,8 @@ export const MapMatcher = {
    * step.  Flat-earth metres: steps are a few metres long.
    */
   _stepMismatchM(c1, c2, gLat1, gLon1, gLat2, gLon2) {
-    const my = GeoUtils.METERS_PER_DEG_LAT;
-    const mx = my * Math.cos((gLat1 * Math.PI) / 180);
+    const { degToMeterLat: my, degToMeterLon: mx } =
+      GeoUtils.getGeodesicScale(gLat1);
     const dx = (gLon2 - gLon1 - (c2.snapLon - c1.snapLon)) * mx;
     const dy = (gLat2 - gLat1 - (c2.snapLat - c1.snapLat)) * my;
     return Math.hypot(dx, dy);
@@ -635,14 +635,9 @@ export const MapMatcher = {
 
     // Grid of nodes (cells ≈ 11 m tall, ≥ JOIN_GAP_M wide at UK latitudes)
     // so each dangling end only checks its neighbourhood.
-    const CELL = 0.0001;
-    const cellKey = (lat, lon) =>
-      `${Math.floor(lat / CELL)},${Math.floor(lon / CELL)}`;
-    const grid = new Map();
+    const grid = new SpatialGrid(0.0001);
     for (const [key, n] of nodes) {
-      const ck = cellKey(n.lat, n.lon);
-      if (!grid.has(ck)) grid.set(ck, []);
-      grid.get(ck).push(key);
+      grid.insertPoint(n.lat, n.lon, key);
     }
     for (const [id, coords] of ways) {
       for (const p of [coords[0], coords[coords.length - 1]]) {
@@ -651,19 +646,13 @@ export const MapMatcher = {
         if (n.ways.size > 1) continue;
         let best = null;
         let bestM = this.JOIN_GAP_M;
-        const ci = Math.floor(p.lat / CELL);
-        const cj = Math.floor(p.lon / CELL);
-        for (let di = -1; di <= 1; di++) {
-          for (let dj = -1; dj <= 1; dj++) {
-            for (const k2 of grid.get(`${ci + di},${cj + dj}`) || []) {
-              const n2 = nodes.get(k2);
-              if (n2.ways.has(id)) continue;
-              const m = GeoUtils.haversineMeters(p.lat, p.lon, n2.lat, n2.lon);
-              if (m <= bestM) {
-                bestM = m;
-                best = k2;
-              }
-            }
+        for (const k2 of grid.getNearby(p.lat, p.lon)) {
+          const n2 = nodes.get(k2);
+          if (n2.ways.has(id)) continue;
+          const m = GeoUtils.haversineMeters(p.lat, p.lon, n2.lat, n2.lon);
+          if (m <= bestM) {
+            bestM = m;
+            best = k2;
           }
         }
         if (best) link(key, best, bestM);

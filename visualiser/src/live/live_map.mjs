@@ -391,6 +391,13 @@ export function resetLiveMapSession() {
       liveMarker = null;
     }
   }
+  // A pending entry's pkt.tonic/pkt.phasic only ever gets set by a
+  // feedLiveAnalyzer() that still has that packet in LiveState.packets —
+  // once packets is reset, any leftover entry from the old session would
+  // never settle, wedging flushSettledSegments()'s FIFO on it forever.
+  pendingSegments.length = 0;
+  allTrackSegments.length = 0;
+  clearLiveMapMarkers();
   liveLastLatLng = null;
   gsrMin = Infinity;
   gsrMax = -Infinity;

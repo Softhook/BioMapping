@@ -3,11 +3,9 @@
  * Single source of truth for magic numbers scattered across files.
  */
 
-import { ResponseDynamics } from '../signal/response_dynamics.mjs';
-
 export const GSR_CONST = {
   // ── Graph layout (p5.js canvas) ──────────────────────────────────────────
-  MARGIN: { top: 22, bottom: 10, left: 70, right: 35, gap: 40 },
+  MARGIN: { top: 22, bottom: 10, left: 70, right: 35 },
 
   TIMELINE_HEIGHT: 22, // Overview timeline bar height (px)
   TIMELINE_GAP: 12, // Gap between main graph and timeline (px)
@@ -92,7 +90,7 @@ export const GSR_CONST = {
 
   // ── SCR deconvolution (Benedek & Kaernbach, 2010) ────────────────────────
   // Bi-exponential (Bateman) SCRF kernel parameters. When useDeconvolution is
-  // enabled, GSRAnalyzer._runDeconvolutionPipeline() runs ONE global
+  // enabled, AnalyzerDeconv.runDeconvolutionPipeline() runs ONE global
   // nonnegative deconvolution of the whole phasic trace against this kernel,
   // recovering a sparse driver signal. Each driver impulse becomes a peak
   // directly (replacing the default detector for that analysis run), with
@@ -162,8 +160,8 @@ export const GSR_CONST = {
     cvxApexSearchHalfWinSec: 1.0,
     // Minimum resolved-apex value (µS) for a gated impulse to be treated as
     // a genuine local rise in the original phasic signal, not just a
-    // driver-domain artefact — see _runDeconvolutionPipeline()'s gating
-    // comment in analyzer.mjs. Deliberately far below impulseThreshold; this
+    // driver-domain artefact — see runDeconvolutionPipeline()'s gating
+    // comment in analyzer_deconv.mjs. Deliberately far below impulseThreshold; this
     // only rejects near-zero apexes, not small-but-real ones.
     minApexVal: 0.001,
     // SparsEDA-specific defaults (production; strictReference: true keeps the
@@ -301,7 +299,7 @@ export const GSR_CONST = {
   // detectors: MAX_RISE_TIME bounds the onset walk-back in full-scan /
   // prominence / the deconvolution curve scan; MIN_SNR is the Min SNR
   // fallback; QUALITY_WEIGHTS feed the composite quality score
-  // (_computePeakQuality), whose own ideal-range breakpoints are inline
+  // (PeakShape.computePeakQuality), whose own ideal-range breakpoints are inline
   // literals, not these constants.
   PEAK_SHAPE: {
     MAX_RISE_TIME: 4.0, // Max onset→peak (s) — onset walk-back search bound
@@ -458,10 +456,6 @@ export const GSR_CONST = {
     },
   },
 
-  // Colour for each SparsEDA rise-speed category across UI, graph, and map.
-  // Defined canonically in ResponseDynamics (src/signal/response_dynamics.mjs).
-  SPARSEDA_SPEED_COLORS: ResponseDynamics.SPEED_COLORS,
-
   // Display unit for the 'phasicDriver' graph view, keyed by
   // analyzer._driverAlgorithm — the two detectors' "driver" arrays are not
   // the same physical quantity, so one shared label would misrepresent one
@@ -520,15 +514,12 @@ export const GSR_CONST = {
   AROUSAL_INDEX: {
     wTonic: 0.3,
     wPhasic: 0.7,
-    windowAucSec: 30,
   },
 
   TRI_INDEX: {
     wTonic: 0.1,
     wPhasic: 0.45,
     wDensity: 0.45,
-    windowAucSec: 30,
-    windowDensitySec: 60,
   },
 
   // ── EDASymp spectral sympathetic index ───────────────────────────────────
@@ -592,10 +583,6 @@ export const GSR_CONST = {
   // everything else is derived or fixed.
   AROUSAL_PLACES: {
     mergeM: 35, // default grouping radius in metres (compactClusters leader radius)
-    minMergeM: 10, // slider bounds
-    maxMergeM: 120,
-    minPlaces: 1, // slider bounds
-    maxPlacesLimit: 50,
     seedSeparationFactor: 1.8, // compactClusters: two place centres must be >= this * mergeM apart;
     // peaks in the mergeM..(this*mergeM) ring are absorbed by the nearest
     // existing place rather than seeding an overlapping neighbour

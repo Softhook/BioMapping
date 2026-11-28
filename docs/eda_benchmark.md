@@ -214,7 +214,7 @@ Full-Scan's precision reflects that real tonic micro-fluctuations produce more o
   median's piecewise-constant plateaus inject step artefacts as peaks enter/exit its window;
   EMA's local-floor repositioning pass (±6s running minimum) prevents baseline clipping without
   that cost.
-- **`_findOnsetIndex`'s backward walk-back** is why Full-Scan needs an absolute amplitude floor
+- **`PeakShape.findOnsetIndex`'s backward walk-back** is why Full-Scan needs an absolute amplitude floor
   at all: without one, small ripples riding a slow baseline slope accumulate enough rise from a
   distant onset to pass a near-zero threshold, even with near-zero topographic prominence. A
   *hard* prominence gate isn't the fix either — real ambulatory compound bursts (e.g.

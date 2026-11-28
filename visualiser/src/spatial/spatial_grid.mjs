@@ -13,6 +13,8 @@
  * wrappers around this shared bucket mechanism, not folded together, since
  * they're genuinely different correctness requirements per caller.
  */
+import { GeoUtils } from '../gps/geo_utils.mjs';
+
 export class SpatialGrid {
   constructor(cellSizeLat, cellSizeLon) {
     this.grid = new Map();
@@ -64,6 +66,15 @@ export class SpatialGrid {
         bucket.push(item);
       }
     }
+  }
+
+  /** Insert a single point item at `(lat, lon)`. */
+  insertPoint(lat, lon, item, paddingCells = 0) {
+    this.insert(
+      { minLat: lat, maxLat: lat, minLon: lon, maxLon: lon },
+      item,
+      paddingCells,
+    );
   }
 
   /**
@@ -133,7 +144,7 @@ export class SpatialGrid {
     bounds,
     rows,
     cols,
-    degToMeterLat = 111320.0,
+    degToMeterLat = GeoUtils.METERS_PER_DEG_LAT,
     degToMeterLon = null,
   ) {
     const lonScale =

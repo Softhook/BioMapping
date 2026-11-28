@@ -1091,7 +1091,7 @@ test('renderer.handleScrubber does not wipe a globe-owned hover (ownership token
   };
 
   assert.doesNotThrow(() =>
-    window.GSRRenderer.handleScrubber(0, 19, 0, 1, 100, 0, 1, 110, 200),
+    window.GSRRenderer.handleScrubber(0, 19, 0, 1, 110, 200),
   );
 
   assert.strictEqual(

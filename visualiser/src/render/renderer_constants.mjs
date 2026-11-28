@@ -25,22 +25,17 @@ export function getQualityLabel(score) {
   return { pct, label };
 }
 
-// Excluded-peak visual style constants
 export const EXCLUDED_STYLE = {
   color: '#9a9a9a',
   lineColor: '#b0b0b0',
-  lineAlpha: '3c',
   fillAlpha: '1a',
-  dash: [2, 4],
   weight: 1.2,
   dotWeight: 1.5,
 };
 
-export const NORMAL_DASH = [3, 3];
-
 export const EXCLUDE_BTN = {
   r: 5, // button radius
-  offsetY: -8, // Y offset from yBottomU (bottom of upper graph)
+  offsetY: -8, // Y offset from plotBottom
   symbol: '\u2715', // ✕ character
 };
 

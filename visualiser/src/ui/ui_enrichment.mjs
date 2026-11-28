@@ -91,10 +91,6 @@ export const EnrichmentUI = {
     return { allTracks, validTracks };
   },
 
-  getValidTracksForSpatialAnalysis(options = {}) {
-    return this.getSpatialTracks(options).validTracks;
-  },
-
   /**
    * Update the spatial processing status container and progress bar.
    * @param {boolean} visible
@@ -439,7 +435,7 @@ export const EnrichmentUI = {
   async sampleNdviTrack(silent = false) {
     if (this._samplingNdvi) return;
 
-    const validTracks = this.getValidTracksForSpatialAnalysis({
+    const { validTracks } = this.getSpatialTracks({
       silent,
       featureLabel: 'satellite NDVI sampling',
     });
@@ -482,7 +478,6 @@ export const EnrichmentUI = {
         `Sampled NDVI for ${res.enrichedCount}/${res.totalCount} walk${res.totalCount === 1 ? '' : 's'}`,
       ];
       if (res.mode === 'unified_mosaic') parts[0] += ' (shared mosaic)';
-      if (res.tooBigCount > 0) parts.push(`${res.tooBigCount} too spread out`);
       if (res.failedCount > 0) parts.push(`${res.failedCount} failed`);
       if (res.tilesFailed > 0)
         parts.push(
@@ -509,7 +504,7 @@ export const EnrichmentUI = {
         () => {
           this.setSpatialProgress(false);
         },
-        res.failedCount || res.tooBigCount || res.tilesFailed ? 12000 : 3000,
+        res.failedCount || res.tilesFailed ? 12000 : 3000,
       );
     } catch (err) {
       console.error('NDVI Sampling error:', err);

@@ -140,9 +140,10 @@ export const EnrichmentEvents = {
       btnClearCreds.addEventListener('click', () => {
         NDVISampler.clearCredentials();
         if (copernicusInstanceInput) copernicusInstanceInput.value = '';
-        if (copernicusRawLayerInput) copernicusRawLayerInput.value = 'NDVI_RAW';
+        if (copernicusRawLayerInput)
+          copernicusRawLayerInput.value = NDVISampler.DEFAULT_RAW_LAYER_ID;
         if (copernicusTimeInput)
-          copernicusTimeInput.value = '2024-05-01/2024-09-30';
+          copernicusTimeInput.value = NDVISampler.DEFAULT_TIME_RANGE;
         syncCopernicusBadge();
         if (AppState.mapManager?.ndviTileLayer) {
           AppState.mapManager.showNdviLayer();

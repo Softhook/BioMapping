@@ -251,20 +251,21 @@ export const EnvironmentalStats = {
    * series is re-aggregated to one point per bin in correlationMatrix().
    */
   peakCountsPerSample(activeTracks, allData) {
-    const peakCounts = [];
-    activeTracks.forEach((track) => {
+    const binsByTrack = new Map();
+    for (const track of activeTracks) {
       const peakBinMap = new Map();
-      countedPeaks(track.analyzer).forEach((p) => {
+      for (const p of countedPeaks(track.analyzer)) {
         const bin = Math.floor(p.time / PEAK_BIN_S);
         peakBinMap.set(bin, (peakBinMap.get(bin) || 0) + 1);
-      });
-      allData.forEach((d) => {
-        if (d.trackId === track.id) {
-          peakCounts.push(peakBinMap.get(Math.floor(d.time / PEAK_BIN_S)) || 0);
-        }
-      });
+      }
+      binsByTrack.set(track.id, peakBinMap);
+    }
+    return allData.map((d) => {
+      const peakBinMap = binsByTrack.get(d.trackId);
+      return peakBinMap
+        ? peakBinMap.get(Math.floor(d.time / PEAK_BIN_S)) || 0
+        : 0;
     });
-    return peakCounts;
   },
 
   /**
@@ -305,8 +306,7 @@ export const EnvironmentalStats = {
   /**
    * Valid samples for one feature, bucketed per walk (allData is
    * track-contiguous; a track is an independent recording):
-   *  - xPhasic / phasic : environment vs momentary arousal
-   *  - xTonic  / tonic  : environment vs baseline arousal
+   *  - x / phasic / tonic : environment vs momentary & baseline arousal
    *  - peakBinX / peakBinY : one point per 15 s bin (mean feature vs peak
    *    count) — no per-second duplication of the binned count
    * validX is every walk's environment values pooled, for the variance check.
@@ -320,9 +320,8 @@ export const EnvironmentalStats = {
       let b = byTrack.get(row.trackId);
       if (!b) {
         b = {
-          xPhasic: [],
+          x: [],
           phasic: [],
-          xTonic: [],
           tonic: [],
           speedTonic: [],
           binX: new Map(),
@@ -333,8 +332,10 @@ export const EnvironmentalStats = {
       const xP = f.binary ? coerceBin(row[f.key]) : row[f.key];
 
       if (validNum(xP)) {
-        b.xPhasic.push(xP);
+        b.x.push(xP);
         b.phasic.push(row.phasic);
+        b.tonic.push(row.tonic);
+        b.speedTonic.push(isNum(row.tonicSpeed) ? row.tonicSpeed : row.speed);
         validX.push(xP);
         const bin = Math.floor(row.time / PEAK_BIN_S);
         let bx = b.binX.get(bin);
@@ -344,9 +345,6 @@ export const EnvironmentalStats = {
         }
         bx.push(xP);
         b.binPk.set(bin, peakCounts[i] || 0);
-        b.xTonic.push(xP);
-        b.tonic.push(row.tonic);
-        b.speedTonic.push(isNum(row.tonicSpeed) ? row.tonicSpeed : row.speed);
       }
     }
     const walks = [...byTrack.values()];
@@ -394,11 +392,11 @@ export const EnvironmentalStats = {
       );
     };
     const chPhasic = analyse(
-      (w) => w.xPhasic,
+      (w) => w.x,
       (w) => w.phasic,
     );
     const chTonic = analyse(
-      (w) => w.xTonic,
+      (w) => w.x,
       (w) => w.tonic,
     );
     const chPeaks = analyse(
@@ -417,28 +415,20 @@ export const EnvironmentalStats = {
       if (s) speedBase = StatsMath.calculatePearsonCorrelation(s.x, s.y).r;
       chTonicSpeed = { r: pc.r, p: pc.p, method: 'single' };
     } else {
-      const usable = walks
+      const usableMeta = (s) => StatsMath.metaCorrelation([s]).k > 0;
+      const paired = walks
         .map(EnvironmentalStats._speedSeries)
-        .filter((s) => s !== null);
-      if (usable.length) {
-        const paired = usable
-          .map((s) => ({
-            raw: s,
-            residual: EnvironmentalStats._speedResiduals(s),
-          }))
-          .filter(
-            ({ raw, residual }) =>
-              StatsMath.metaCorrelation([raw]).k > 0 &&
-              StatsMath.metaCorrelation([residual]).k > 0,
-          );
-        if (paired.length) {
-          speedBase = StatsMath.metaCorrelation(paired.map((p) => p.raw)).r;
-          chTonicSpeed = gradeMeta(
-            StatsMath.metaCorrelation(paired.map((p) => p.residual)),
-          );
-        } else {
-          chTonicSpeed = { r: NaN, p: NaN, method: 'fewWalks' };
-        }
+        .filter((s) => s !== null && usableMeta(s))
+        .map((s) => ({
+          raw: s,
+          residual: EnvironmentalStats._speedResiduals(s),
+        }))
+        .filter(({ residual }) => usableMeta(residual));
+      if (paired.length) {
+        speedBase = StatsMath.metaCorrelation(paired.map((p) => p.raw)).r;
+        chTonicSpeed = gradeMeta(
+          StatsMath.metaCorrelation(paired.map((p) => p.residual)),
+        );
       } else {
         chTonicSpeed = { r: NaN, p: NaN, method: 'fewWalks' };
       }
@@ -448,11 +438,10 @@ export const EnvironmentalStats = {
     // explains no variance in arousal whatever its r. Continuous fields
     // need a coefficient of variation ≥ 1%.
     const sx = StatsMath.calculateStats(validX);
-    const trueStd = Math.sqrt(sx.variance);
-    const cv = trueStd / (Math.abs(sx.mean) + 1e-9);
+    const cv = sx.std / (Math.abs(sx.mean) + 1e-9);
     const hasVariance = f.binary
       ? new Set(validX).size > 1
-      : validX.length > 2 && trueStd > 0 && cv >= 0.01;
+      : validX.length > 2 && sx.std > 0 && cv >= 0.01;
 
     return {
       name: f.name,
@@ -493,7 +482,7 @@ export const EnvironmentalStats = {
     const z = [];
     for (let i = 0; i < w.speedTonic.length; i++) {
       if (!isNum(w.speedTonic[i])) continue;
-      x.push(w.xTonic[i]);
+      x.push(w.x[i]);
       y.push(w.tonic[i]);
       z.push(w.speedTonic[i]);
     }
@@ -507,13 +496,8 @@ export const EnvironmentalStats = {
    * @private
    */
   _speedResiduals(s) {
-    const regX = StatsMath.calculateLinearRegression(s.z, s.x);
-    const regY = StatsMath.calculateLinearRegression(s.z, s.y);
-    return {
-      x: s.x.map((v, i) => v - (regX.m * s.z[i] + regX.c)),
-      y: s.y.map((v, i) => v - (regY.m * s.z[i] + regY.c)),
-      nCovariates: 1,
-    };
+    const { resX, resY } = StatsMath.residualisePair(s.x, s.y, s.z);
+    return { x: resX, y: resY, nCovariates: 1 };
   },
 
   /**

@@ -35,6 +35,22 @@ export const GSRUI = {
   ...EnvironmentalDashboardUI,
   ...ModalsUI,
 
+  /**
+   * Active walk objects for the current view: all enabled tracks in collective
+   * mode, or a single-item array wrapping `AppState.analyzer` in single mode.
+   */
+  getActiveViewTracks() {
+    if (
+      AppState.viewMode === 'collective' &&
+      AppState.collectiveManager?.getActiveTracks
+    ) {
+      return AppState.collectiveManager.getActiveTracks();
+    }
+    return AppState.analyzer
+      ? [{ id: AppState.activeTrackId, analyzer: AppState.analyzer }]
+      : [];
+  },
+
   _resolveTrackAndAnalyzer(trackId) {
     let track = null;
     let analyzer = null;

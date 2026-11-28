@@ -14,13 +14,20 @@
  */
 
 import { exactLayerPoint } from '../map/smooth_wheel_zoom.mjs';
-import { GSRAnalyzer } from '../signal/analyzer.mjs';
+import { calcEmFog } from '../signal/em_fog.mjs';
 import { SpatialGrid } from '../spatial/spatial_grid.mjs';
 import {
   bandHasActiveSignal,
   normDbm,
   recordedBandFloor,
 } from './rf_signal_utils.mjs';
+
+const RF_GRADIENT_STOPS = [
+  [0.0, 1.0],
+  [0.4, 0.75],
+  [0.8, 0.3],
+  [1.0, 0.0],
+];
 
 export class RFFluidRenderer {
   constructor(map, options = {}) {
@@ -527,15 +534,15 @@ export class RFFluidRenderer {
       const has915 = pt.rssi_915 !== undefined && !isNaN(pt.rssi_915);
       const emFogMissing = pt.em_fog === undefined || isNaN(pt.em_fog);
       let fog = emFogMissing ? 0 : pt.em_fog;
-      if (emFogMissing && GSRAnalyzer?.calcEmFog) {
-        const fallback = GSRAnalyzer.calcEmFog(pt);
+      if (emFogMissing) {
+        const fallback = calcEmFog(pt);
         if (!isNaN(fallback)) fog = fallback;
       }
       const hasFog = fog > 0;
 
-      const r815 = has815 ? pt.rssi_815 : pt.r_815 || -91.5;
-      const r868 = has868 ? pt.rssi_868 : pt.r_868 || -91.5;
-      const r915 = has915 ? pt.rssi_915 : pt.r_915 || -91.5;
+      const r815 = has815 ? pt.rssi_815 : -91.5;
+      const r868 = has868 ? pt.rssi_868 : -91.5;
+      const r915 = has915 ? pt.rssi_915 : -91.5;
       const hasRf = has815 || has868 || has915 || hasFog;
 
       nodes.push({
@@ -677,6 +684,23 @@ export class RFFluidRenderer {
     return null;
   }
 
+  /** @private Project a node's precomputed fan geometry and track max pixel radius. */
+  _projectNodeFan(node, originPx, toPx) {
+    const rayPoints = new Array(node.fanGeo.length);
+    let maxPxRadius = 10;
+    for (let r = 0; r < node.fanGeo.length; r++) {
+      const pxPt = toPx(node.fanGeo[r]);
+      rayPoints[r] = pxPt;
+      const dx = pxPt.x - originPx.x;
+      const dy = pxPt.y - originPx.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq > maxPxRadius * maxPxRadius) {
+        maxPxRadius = Math.sqrt(distSq);
+      }
+    }
+    return { rayPoints, maxPxRadius };
+  }
+
   /**
    * Crisp Redraw Loop
    * Projects pre-computed geographic fan points to container pixels using Leaflet layer points.
@@ -684,7 +708,6 @@ export class RFFluidRenderer {
   redraw() {
     if (!this.ctx || !this.canvas || !this.options.visible || !this.map) return;
 
-    const _size = this.map.getSize();
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
     if (!this.cachedNodes || this.cachedNodes.length === 0) return;
@@ -748,26 +771,17 @@ export class RFFluidRenderer {
     for (let p = 0; p < visibleNodes.length; p++) {
       const { node, originPx } = visibleNodes[p];
 
-      // Fast projection of pre-computed lat/lon fan points
-      const rayPoints = [];
-      let maxPxRadius = 10;
-
-      for (let r = 0; r < node.fanGeo.length; r++) {
-        const ptGeo = node.fanGeo[r];
-        const lpt = exactLayerPoint(this.map, [ptGeo.lat, ptGeo.lon]);
-        const pxPt = {
-          x: lpt.x - originLayerOffset.x,
-          y: lpt.y - originLayerOffset.y,
-        };
-        rayPoints.push(pxPt);
-
-        const dx = pxPt.x - originPx.x;
-        const dy = pxPt.y - originPx.y;
-        const distSq = dx * dx + dy * dy;
-        if (distSq > maxPxRadius * maxPxRadius) {
-          maxPxRadius = Math.sqrt(distSq);
-        }
-      }
+      const { rayPoints, maxPxRadius } = this._projectNodeFan(
+        node,
+        originPx,
+        (ptGeo) => {
+          const lpt = exactLayerPoint(this.map, [ptGeo.lat, ptGeo.lon]);
+          return {
+            x: lpt.x - originLayerOffset.x,
+            y: lpt.y - originLayerOffset.y,
+          };
+        },
+      );
 
       // Multi-Spectral Color based on Mode
       let rVal = 0,
@@ -832,22 +846,20 @@ export class RFFluidRenderer {
 
       if (alpha <= 0) continue;
 
-      // Smooth Gaussian falloff gradient fan
       const grad = this.ctx.createRadialGradient(
         originPx.x,
         originPx.y,
         0,
         originPx.x,
         originPx.y,
-        Math.max(8, maxPxRadius),
+        maxPxRadius,
       );
-      grad.addColorStop(0.0, `rgba(${rVal}, ${gVal}, ${bVal}, ${alpha})`);
-      grad.addColorStop(
-        0.4,
-        `rgba(${rVal}, ${gVal}, ${bVal}, ${alpha * 0.75})`,
-      );
-      grad.addColorStop(0.8, `rgba(${rVal}, ${gVal}, ${bVal}, ${alpha * 0.3})`);
-      grad.addColorStop(1.0, `rgba(${rVal}, ${gVal}, ${bVal}, 0)`);
+      for (const [offset, weight] of RF_GRADIENT_STOPS) {
+        grad.addColorStop(
+          offset,
+          `rgba(${rVal}, ${gVal}, ${bVal}, ${alpha * weight})`,
+        );
+      }
 
       // Fill pre-computed ray polygon
       this.ctx.beginPath();
@@ -916,12 +928,13 @@ export class RFFluidRenderer {
       originPx,
       targetLayerKey,
     ) => {
+      const stops = RF_GRADIENT_STOPS.map(
+        ([offset, weight]) =>
+          `  <stop offset="${Math.round(offset * 100)}%" stop-color="rgb(${rVal},${gVal},${bVal})" stop-opacity="${weight === 0 ? '0' : (alpha * weight * globalOpacity).toFixed(3)}" />`,
+      ).join('\n');
       const gradStr =
         `<radialGradient id="${gradId}" cx="${originPx.x.toFixed(2)}" cy="${originPx.y.toFixed(2)}" r="${effectiveRadius.toFixed(2)}" gradientUnits="userSpaceOnUse">\n` +
-        `  <stop offset="0%" stop-color="rgb(${rVal},${gVal},${bVal})" stop-opacity="${(alpha * globalOpacity).toFixed(3)}" />\n` +
-        `  <stop offset="40%" stop-color="rgb(${rVal},${gVal},${bVal})" stop-opacity="${(alpha * 0.75 * globalOpacity).toFixed(3)}" />\n` +
-        `  <stop offset="80%" stop-color="rgb(${rVal},${gVal},${bVal})" stop-opacity="${(alpha * 0.3 * globalOpacity).toFixed(3)}" />\n` +
-        `  <stop offset="100%" stop-color="rgb(${rVal},${gVal},${bVal})" stop-opacity="0" />\n` +
+        `${stops}\n` +
         `</radialGradient>`;
 
       defs.push(gradStr);
@@ -939,27 +952,16 @@ export class RFFluidRenderer {
       const originPx = project({ lat: node.lat, lon: node.lon });
       if (isNaN(originPx.x) || isNaN(originPx.y)) continue;
 
-      const rayPoints = [];
-      let maxPxRadius = 10;
-
-      for (let r = 0; r < node.fanGeo.length; r++) {
-        const ptGeo = node.fanGeo[r];
-        const pxPt = project({ lat: ptGeo.lat, lon: ptGeo.lon });
-        rayPoints.push(pxPt);
-
-        const dx = pxPt.x - originPx.x;
-        const dy = pxPt.y - originPx.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist > maxPxRadius) {
-          maxPxRadius = dist;
-        }
-      }
+      const { rayPoints, maxPxRadius: effectiveRadius } = this._projectNodeFan(
+        node,
+        originPx,
+        (ptGeo) => project({ lat: ptGeo.lat, lon: ptGeo.lon }),
+      );
 
       if (rayPoints.length < 3) continue;
       const ptsStr = rayPoints
         .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
         .join(' ');
-      const effectiveRadius = Math.max(8, maxPxRadius);
 
       // Separate exports for individual frequency channels
       const process815 = mode === 'triband' || mode === '815';

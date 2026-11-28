@@ -257,12 +257,18 @@ export const GSRGlobe3DView = {
     if (typeof redraw === 'function') redraw();
   },
 
-  /** A tour stopped: take its cursor off the graph and maps. */
-  _releaseTourCursor() {
-    if (AppState.scrubSource !== 'tour') return;
+  /** Release cursor ownership when held by `source`, optionally scheduling a graph redraw. */
+  _releaseScrubSource(source, shouldRedraw = false) {
+    if (AppState.scrubSource !== source) return;
     AppState.scrubSource = null;
     AppState.hoveredIndex = -1;
     AppState.emit('scrub', { clear: true, source: 'globe' });
+    if (shouldRedraw && typeof redraw === 'function') redraw();
+  },
+
+  /** A tour stopped: take its cursor off the graph and maps. */
+  _releaseTourCursor() {
+    GSRGlobe3DView._releaseScrubSource('tour');
   },
 
   /**
@@ -458,12 +464,7 @@ export const GSRGlobe3DView = {
       if (mgr._requestRender) mgr._requestRender();
     }
     GSRGlobe3DView._lastScrubKey = null;
-    if (AppState.scrubSource === 'globe') {
-      AppState.scrubSource = null;
-      AppState.hoveredIndex = -1;
-      AppState.emit('scrub', { clear: true, source: 'globe' });
-      if (typeof redraw === 'function') redraw();
-    }
+    GSRGlobe3DView._releaseScrubSource('globe', true);
   },
 
   /**
@@ -480,12 +481,7 @@ export const GSRGlobe3DView = {
     if (!GSRGlobe3DView._graphVisible()) return;
 
     if (idx == null || !ll) {
-      if (AppState.scrubSource === 'globe') {
-        AppState.scrubSource = null;
-        AppState.hoveredIndex = -1;
-        AppState.emit('scrub', { clear: true, source: 'globe' });
-        if (typeof redraw === 'function') redraw();
-      }
+      GSRGlobe3DView._releaseScrubSource('globe', true);
       return;
     }
 
@@ -534,8 +530,8 @@ export const GSRGlobe3DView = {
         m().toggle3DRf(
           true,
           GSRGlobe3DView._headerRfMode(),
-          els.rfHeight ? parseFloat(els.rfHeight.value) : 25,
-          els.rfOpacity ? parseFloat(els.rfOpacity.value) : 0.45,
+          GSRGlobe3DView._rfHeight(),
+          GSRGlobe3DView._rfOpacity(),
         );
       }
     };
@@ -675,7 +671,10 @@ export const GSRGlobe3DView = {
     const peak = analyzer?.peaks?.[peakIdx];
     if (!peak || typeof MapPopups.buildPeakPopup !== 'function') return;
 
-    const coords = analyzer.getCoordinates?.(peak.index) || {};
+    const coords =
+      analyzer.placeOf?.(peak.index) ||
+      analyzer.getCoordinates?.(peak.index) ||
+      {};
     const trackId =
       AppState.viewMode === 'collective' ? AppState.activeTrackId : undefined;
 
@@ -883,47 +882,30 @@ export const GSRGlobe3DView = {
    * fetch that is then stored back), so a 2D enrich and a 3D buildings toggle
    * never double-download, and either one makes the 2D OSM shapes button live.
    */
-  applyBuildings(on) {
+  async applyBuildings(on) {
     const mgr = GSRGlobe3DView.manager;
-    if (!GSRGlobe3DView.isActive || !mgr) return Promise.resolve();
+    if (!GSRGlobe3DView.isActive || !mgr) return;
     const style = GSRGlobe3DView.els.buildingStyle?.value || 'monochrome';
 
-    if (!on) {
-      return Promise.resolve(
-        mgr.toggle3DBuildings(false, style, (m) =>
-          GSRGlobe3DView._setStatus(m),
-        ),
-      )
-        .then(() => {
-          GSRGlobe3DView._setStatus('');
-          GSRGlobe3DView._updateAttribution();
-        })
-        .catch(() => {
-          GSRGlobe3DView._setStatus('');
-          GSRGlobe3DView._updateAttribution();
-        });
-    }
-
-    return Promise.resolve(GSRGlobe3DView._resolveOsmJson())
-      .then((osmJson) => {
-        if (!GSRGlobe3DView.isActive || !GSRGlobe3DView.manager) {
-          GSRGlobe3DView._setStatus('');
-          return;
-        }
-        if (osmJson) GSRGlobe3DView.manager.cachedOsmJson = osmJson;
-        return GSRGlobe3DView.manager.toggle3DBuildings(true, style, (m) =>
+    try {
+      if (!on) {
+        await mgr.toggle3DBuildings(false, style, (m) =>
           GSRGlobe3DView._setStatus(m),
         );
-      })
-      .then(() => {
-        GSRGlobe3DView._setStatus('');
-        GSRGlobe3DView._updateAttribution();
-      })
-      .catch((e) => {
-        console.warn('3D buildings OSM fetch failed:', e);
-        GSRGlobe3DView._setStatus('');
-        GSRGlobe3DView._updateAttribution();
-      });
+        return;
+      }
+      const osmJson = await GSRGlobe3DView._resolveOsmJson();
+      if (!GSRGlobe3DView.isActive || !GSRGlobe3DView.manager) return;
+      if (osmJson) GSRGlobe3DView.manager.cachedOsmJson = osmJson;
+      await GSRGlobe3DView.manager.toggle3DBuildings(true, style, (m) =>
+        GSRGlobe3DView._setStatus(m),
+      );
+    } catch (e) {
+      if (on) console.warn('3D buildings OSM fetch failed:', e);
+    } finally {
+      GSRGlobe3DView._setStatus('');
+      GSRGlobe3DView._updateAttribution();
+    }
   },
 
   /**
@@ -1194,12 +1176,7 @@ export const GSRGlobe3DView = {
       GSRGlobe3DView.els.btnOrbit.classList.remove('active');
     }
     // Hand cursor ownership back to the graph if the 3D track had it.
-    if (AppState.scrubSource === 'globe') {
-      AppState.scrubSource = null;
-      AppState.hoveredIndex = -1;
-      AppState.emit('scrub', { clear: true, source: 'globe' });
-      if (typeof redraw === 'function') redraw();
-    }
+    GSRGlobe3DView._releaseScrubSource('globe', true);
     if (mgr?.viewer) mgr.viewer.useDefaultRenderLoop = false; // keep warm, stop rendering
   },
 

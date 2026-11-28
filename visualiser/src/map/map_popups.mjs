@@ -292,44 +292,41 @@ export const MapPopups = {
     L.DomUtil.create('h4', '', headerRow).textContent =
       `${place.label} — ${place.memberCount} ${place.memberCount === 1 ? 'peak' : 'peaks'}`;
 
-    const table = L.DomUtil.create('table', 'popup-table', container);
-    const row = (k, v) => {
-      const tr = L.DomUtil.create('tr', '', table);
+    const addRow = (tbl, k, v) => {
+      const tr = L.DomUtil.create('tr', '', tbl);
       L.DomUtil.create('td', '', tr).textContent = k;
       L.DomUtil.create('td', '', tr).textContent = v;
     };
+    const table = L.DomUtil.create('table', 'popup-table', container);
 
     if (multiTrack) {
-      row(
+      addRow(
+        table,
         'Walks reacted:',
         `${place.trackCount} of ${place.visitCount} that passed${place.provisional ? ' (provisional)' : ''}`,
       );
     }
-    row('Arousal rate:', `${place.rate.toFixed(2)} µS·s/min`);
-    row('Arousal energy:', `${place.energy.toFixed(2)} µS·s`);
-    row('Dwell:', formatMMSS(place.dwellSeconds));
-    row(
+    addRow(table, 'Arousal rate:', `${place.rate.toFixed(2)} µS·s/min`);
+    addRow(table, 'Arousal energy:', `${place.energy.toFixed(2)} µS·s`);
+    addRow(table, 'Dwell:', formatMMSS(place.dwellSeconds));
+    addRow(
+      table,
       'Peak amplitude:',
       `${place.meanAmp.toFixed(3)} µS mean / ${place.maxAmp.toFixed(3)} µS max`,
     );
     if (place.firstTime != null)
-      row('First visit:', formatMMSS(place.firstTime));
+      addRow(table, 'First visit:', formatMMSS(place.firstTime));
 
     if (place.osm) {
       L.DomUtil.create('div', 'popup-subhead', container).textContent =
         'Street context';
       const t2 = L.DomUtil.create('table', 'popup-table', container);
-      const row2 = (k, v) => {
-        const tr = L.DomUtil.create('tr', '', t2);
-        L.DomUtil.create('td', '', tr).textContent = k;
-        L.DomUtil.create('td', '', tr).textContent = v;
-      };
       if (place.osm.roadClass != null)
-        row2('Road class:', String(place.osm.roadClass));
+        addRow(t2, 'Road class:', String(place.osm.roadClass));
       if (place.osm.distGreen != null)
-        row2('Dist. to green:', `${Math.round(place.osm.distGreen)} m`);
+        addRow(t2, 'Dist. to green:', `${Math.round(place.osm.distGreen)} m`);
       if (place.osm.canopyPct != null)
-        row2('Tree canopy:', `${place.osm.canopyPct.toFixed(0)} %`);
+        addRow(t2, 'Tree canopy:', `${place.osm.canopyPct.toFixed(0)} %`);
     } else {
       L.DomUtil.create('div', 'popup-note', container).textContent =
         'Run OSM enrichment for street context.';

@@ -449,6 +449,8 @@ test('Arousal Places "first visit": the time the walker was at the place, as on 
   const mgr = {
     map: { latLngToLayerPoint: () => ({ x: 0, y: 0 }) },
     _buildPeakMarker: stub,
+    _renderTrackPeaksCore: proto._renderTrackPeaksCore,
+    _attachTrackLayer() {},
     _registerTrackLayer() {},
     _placesTrack: () => ({}),
     _renderArousalPlacesFor: (peaks) => {
@@ -708,4 +710,41 @@ test('row tables give the same pairing as a search, both ways', () => {
   a.setResponseDelay(2);
   a.raw.push({ ...a.raw[5] });
   check('out of order');
+});
+
+test('delay connector lines follow the Peaks button when the map is redrawn', () => {
+  // The dashed line from where a peak was recorded to where it is drawn
+  // belongs to the peak dot: with Peaks switched off, a redraw (new walk,
+  // new delay) must not bring the lines back without their dots.
+  const { GSRMapPeaks } = require('../src/map/manager/peaks.mjs');
+  const proto = GSRMapPeaks.prototype;
+  global.L = { polyline: () => ({}) };
+  const a = walk({}, 2);
+  for (const showPeaks of [true, false]) {
+    const attached = [];
+    const mgr = {
+      map: { latLngToLayerPoint: () => ({ x: 0, y: 0 }) },
+      showPeaks,
+      showLabels: false,
+      _buildPeakMarker: () => ({ bindPopup() {}, on() {} }),
+      _attachTrackLayer: (_track, _layer, kind, visible) =>
+        attached.push({ kind, visible }),
+    };
+    proto._renderTrackPeaksCore.call(mgr, a, null, {
+      layerGroup: null,
+      peakKind: 'peak',
+      connectorKind: 'connector',
+      connectorStyle: {},
+      buildPopup: () => '',
+      onClick: null,
+      activePeaksSink: null,
+      trackId: 'single',
+    });
+    const lines = attached.filter((x) => x.kind === 'connector');
+    assert.ok(lines.length > 0, 'the walk has delay connector lines');
+    assert.ok(
+      lines.every((x) => x.visible === showPeaks),
+      `Peaks ${showPeaks ? 'on' : 'off'}: lines ${showPeaks ? 'shown' : 'hidden'}`,
+    );
+  }
 });

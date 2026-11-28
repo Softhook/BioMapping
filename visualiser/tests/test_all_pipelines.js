@@ -33,6 +33,7 @@ loadModule(path.join(__dirname, '../src/signal/analyzer.mjs'));
 
 const {
   GsrFilter,
+  StatsMath,
   GSRSpatialClustering,
   MarchingSquares,
   GSRCollectiveManager,
@@ -742,7 +743,7 @@ for (const src of ['gsr', 'auc', 'peak_density']) {
   };
   for (const [src, key] of Object.entries(SERIES)) {
     const rawSeries = analyzer[key];
-    const st = GsrFilter.calculateStats(rawSeries.map((d) => d.val));
+    const st = StatsMath.calculateStats(rawSeries.map((d) => d.val));
     const std = st.std || 1;
     const clone = Object.create(Object.getPrototypeOf(analyzer));
     Object.assign(clone, analyzer);
@@ -1100,9 +1101,9 @@ assert(
 );
 
 // 6f2. Memorable-event ("hotspot") metric — a separate question from
-// qualityScore (see _computeSalienceScore()'s doc comment): not "is this a
+// qualityScore (see PeakShape.computeSalienceScore()'s doc comment): not "is this a
 // real SCR" but "would a person notice/remember this moment" (high
-// amplitude). Checked in both modes since _computeSalienceScore() is shared
+// amplitude). Checked in both modes since PeakShape.computeSalienceScore() is shared
 // by the default detector and _detectPeaksFromCurve(). Selection is percentile-based
 // (top 2% by amplitude, see the memorableEvents comment in analyze()) — an
 // earlier absolute-score-threshold version selected too many peaks in

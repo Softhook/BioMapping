@@ -72,30 +72,15 @@ export const RendererInteraction = {
   },
 
   /**
-   * Return the peak click-target under a canvas (mx, my), or null. A hit is any
-   * of: the upper filtered dot, the lower phasic dot, or the vertical line
-   * joining them (within 6px horizontally, between the two dots). Pure hit-test
-   * shared by the click handler and the hover-cursor probe.
+   * Return the peak click-target under a canvas (mx, my), or null.
    */
   _hitPeakTarget(mx, my) {
     const targets = AppState._peakClickTargets;
     if (!targets || targets.length === 0) return null;
     for (const target of targets) {
       const dx = mx - target.x;
-      const rSq = target.r * target.r;
-      const dyF = my - target.yFiltered;
-      const dyP = my - target.yPhasic;
-      const isNearLine =
-        Math.abs(dx) <= 6 &&
-        my >= Math.min(target.yFiltered, target.yPhasic) - 6 &&
-        my <= Math.max(target.yFiltered, target.yPhasic) + 6;
-      if (
-        dx * dx + dyF * dyF <= rSq ||
-        dx * dx + dyP * dyP <= rSq ||
-        isNearLine
-      ) {
-        return target;
-      }
+      const dy = my - target.y;
+      if (dx * dx + dy * dy <= target.r * target.r) return target;
     }
     return null;
   },
@@ -150,21 +135,8 @@ export const RendererInteraction = {
     AppState.emit('scrub', { clear: true, source: 'graph' });
   },
 
-  handleScrubber(
-    tMin,
-    tMax,
-    yMinU,
-    yMaxU,
-    yBottomU,
-    yMinL,
-    yMaxL,
-    yTopL,
-    yBottomL,
-  ) {
-    // One full-height plot: the time label goes in the top margin. In 'signal'
-    // view the scrubber shows a Filtered dot (+ a Phasic dot when that overlay
-    // is on); in a metric view it shows the metric's dot.
-    const _view = AppState.graphView || 'signal';
+  handleScrubber(tMin, tMax, yMin, yMax, plotTop, plotBottom) {
+    const view = AppState.graphView || 'signal';
     // When the 3D globe owns the cursor (the user is hovering the 3D track),
     // draw the scrubber from AppState.hoveredIndex directly and skip the mouse
     // hit-testing below — otherwise this per-frame pass would immediately wipe
@@ -192,13 +164,12 @@ export const RendererInteraction = {
         (typeof document.elementFromPoint !== 'function' ||
           document.elementFromPoint(winMouseX, winMouseY) ===
             AppState.myCanvas.elt);
-      // Only show scrubber when the mouse is inside the graph's plot area
       const onPlot =
         onCanvas &&
         mouseX >= GSR_CONST.MARGIN.left &&
         mouseX <= width - GSR_CONST.MARGIN.right &&
         mouseY >= GSR_CONST.MARGIN.top &&
-        mouseY <= yBottomL &&
+        mouseY <= plotBottom &&
         !AppState.isDragging;
       if (!onPlot) {
         if (!tourHover) {
@@ -325,7 +296,7 @@ export const RendererInteraction = {
 
     stroke(scrubberColor);
     strokeWeight(1);
-    line(xScrub, GSR_CONST.MARGIN.top, xScrub, yBottomL);
+    line(xScrub, GSR_CONST.MARGIN.top, xScrub, plotBottom);
 
     // Time label on scrubber — in the top margin above the single plot
     const gapCenter = GSR_CONST.MARGIN.top - 6;
@@ -339,29 +310,24 @@ export const RendererInteraction = {
     text(`${labelTime.toFixed(1)}s`, xScrub, gapCenter);
     textStyle(NORMAL);
 
-    const yU = map(dFilt.val, yMinU, yMaxU, yBottomU, GSR_CONST.MARGIN.top);
-    const yL = map(dLower.val, yMinL, yMaxL, yBottomL, yTopL);
+    const yOf = (val) => map(val, yMin, yMax, plotBottom, plotTop);
 
-    if (_view === 'signal') {
+    if (view === 'signal') {
       stroke(colorFiltered);
       fill(colorFiltered);
-      circle(xScrub, yU, 6);
+      circle(xScrub, yOf(dFilt.val), 6);
       // Phasic dot on the same µS axis, only while that overlay is shown
       if (AppState.showPhasic && dPhasic) {
         const cPhasic = this.getThemeColor('--color-phasic', '#008f3c');
         stroke(cPhasic);
         fill(cPhasic);
-        circle(
-          xScrub,
-          map(dPhasic.val, yMinU, yMaxU, yBottomU, GSR_CONST.MARGIN.top),
-          6,
-        );
+        circle(xScrub, yOf(dPhasic.val), 6);
       }
     } else if (Number.isFinite(dLower.val)) {
       // Pulse and step rates are blank where none was found: no dot there.
       stroke(colorLower);
       fill(colorLower);
-      circle(xScrub, yL, 6);
+      circle(xScrub, yOf(dLower.val), 6);
     }
 
     // The floating tooltip is anchored to mouseX/mouseY; when the hover is

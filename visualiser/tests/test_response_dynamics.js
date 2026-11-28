@@ -187,14 +187,11 @@ test('Response Dynamics: constants definitions', () => {
   assert.strictEqual(GSR_CONST.LOWER_GRAPH_MODES.responseDynamics.decimals, 3);
 
   assert.ok(
-    GSR_CONST.SPARSEDA_SPEED_COLORS,
-    'SPARSEDA_SPEED_COLORS is defined',
+    ResponseDynamics.SPEED_COLORS,
+    'ResponseDynamics.SPEED_COLORS is defined',
   );
   for (const s of ResponseDynamics.SPEED_LABELS) {
-    assert.ok(
-      GSR_CONST.SPARSEDA_SPEED_COLORS[s],
-      `Color exists for speed ${s}`,
-    );
+    assert.ok(ResponseDynamics.SPEED_COLORS[s], `Color exists for speed ${s}`);
   }
 });
 

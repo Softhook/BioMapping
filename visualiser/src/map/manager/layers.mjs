@@ -12,7 +12,7 @@
  * side used by the SVG exporter, fitToTrack() and focusOnPeak(). clearMap() /
  * clearAll() are the teardown entry points.
  *
- * clearMap() also calls clearOsmShapes / _clearRfFluid / updateLegend /
+ * clearMap() also calls _clearRfFluid / updateLegend, and clearAll() calls
  * clearCollectiveLayers, which classes further down the chain define.
  */
 import { GSRMapBase } from '../map_base.mjs';
@@ -24,15 +24,50 @@ import { GSRMapBase } from '../map_base.mjs';
 
 export class GSRMapLayers extends GSRMapBase {
   /**
-   * Remove all layers in the array from the map and clear the array.
+   * Remove all layers in the array from the map and return a fresh empty array.
    */
   _clearLayerGroup(arr) {
-    if (!this.map) return;
-    if (arr)
-      arr.forEach((item) => {
+    if (this.map && arr) {
+      for (const item of arr) {
         this.map.removeLayer(item);
-      });
+      }
+    }
     return [];
+  }
+
+  /**
+   * True when `_gsrKind` belongs to the peak-dot / delay-connector family.
+   * @protected
+   */
+  _isPeakFamilyKind(kind) {
+    return (
+      kind === 'peak' ||
+      kind === 'connector' ||
+      kind === 'collectivePeak' ||
+      kind === 'collectiveConnector'
+    );
+  }
+
+  /**
+   * Tag a layer with its role and track group, add it to the group (or map
+   * in the unowned fallback) when `visible` is true, and register ownership.
+   * @protected
+   */
+  _attachTrackLayer(track, layer, kind, visible = true, groupOverride) {
+    const layerGroup =
+      groupOverride !== undefined
+        ? groupOverride
+        : track
+          ? track.layerGroup
+          : null;
+    layer._gsrKind = kind;
+    if (layerGroup) {
+      layer._gsrLayerGroup = layerGroup;
+      if (visible) layerGroup.addLayer(layer);
+    } else if (visible && this.map) {
+      layer.addTo(this.map);
+    }
+    this._registerTrackLayer(track, layer);
   }
 
   /**
@@ -90,12 +125,7 @@ export class GSRMapLayers extends GSRMapBase {
       const kind = l._gsrKind;
       if (kind === 'path' || kind === 'collectivePath') {
         paths.push(l);
-      } else if (
-        kind === 'peak' ||
-        kind === 'connector' ||
-        kind === 'collectivePeak' ||
-        kind === 'collectiveConnector'
-      ) {
+      } else if (this._isPeakFamilyKind(kind)) {
         peakMarkers.push(l);
       } else if (kind === 'hotspot') {
         hotspots.push(l);

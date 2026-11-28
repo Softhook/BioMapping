@@ -70,6 +70,7 @@ export const GeoUtils = {
     else if (typeof p.lng === 'number') lon = p.lng;
     else if (Array.isArray(p)) lon = p[1];
     else if (typeof p.lon === 'function') lon = p.lon();
+    else if (typeof p.lng === 'function') lon = p.lng();
     else if (p.lon != null) lon = parseFloat(p.lon);
     else if (p.lng != null) lon = parseFloat(p.lng);
 
@@ -319,25 +320,10 @@ export const GeoUtils = {
     const EPS = 1e-9;
 
     const toPt = (p) => {
-      if (!p) return { lat: 0, lon: 0, lng: 0 };
-      if (Array.isArray(p)) return { lat: p[0], lon: p[1], lng: p[1] };
-      const lat =
-        typeof p.lat === 'number'
-          ? p.lat
-          : typeof p.lat === 'function'
-            ? p.lat()
-            : 0;
-      const lon =
-        typeof p.lon === 'number'
-          ? p.lon
-          : typeof p.lng === 'number'
-            ? p.lng
-            : typeof p.lng === 'function'
-              ? p.lng()
-              : typeof p.lon === 'function'
-                ? p.lon()
-                : 0;
-      return { lat, lon, lng: lon };
+      const c = GeoUtils.extractCoord(p);
+      return c
+        ? { lat: c.lat, lon: c.lon, lng: c.lon }
+        : { lat: 0, lon: 0, lng: 0 };
     };
 
     let pts = [];

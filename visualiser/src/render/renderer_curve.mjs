@@ -147,52 +147,21 @@ export const RendererCurve = {
     };
   },
 
-  _drawVertices(ctx, data, tMin, yMin, yBottom, useCurveVertex) {
-    const drawIndices = ctx.indices || null;
-    const vertexFn = useCurveVertex ? curveVertex : vertex;
-
-    if (drawIndices) {
-      for (const i of drawIndices) {
-        const d = data[i];
-        const x = GSR_CONST.MARGIN.left + (d.time - tMin) * ctx.xScale;
-        const y = yBottom + (d.val - yMin) * ctx.yScale;
-        vertexFn(x, y);
-      }
+  _forEachSampleIndex(ctx, fn) {
+    if (ctx.indices) {
+      for (let k = 0; k < ctx.indices.length; k++) fn(ctx.indices[k]);
     } else {
-      for (let i = ctx.startIdx; i <= ctx.endIdx; i += ctx.step) {
-        const d = data[i];
-        const x = GSR_CONST.MARGIN.left + (d.time - tMin) * ctx.xScale;
-        const y = yBottom + (d.val - yMin) * ctx.yScale;
-        vertexFn(x, y);
-      }
+      for (let i = ctx.startIdx; i <= ctx.endIdx; i += ctx.step) fn(i);
     }
   },
 
-  _drawPeakShadedRegion(
-    p,
-    tMin,
-    scales,
-    yBottomL,
-    yMinL,
-    fillColor,
-    xOnset,
-    xPeak,
-  ) {
-    this._clipToPlot(() => {
-      fill(fillColor);
-      noStroke();
-      beginShape();
-      vertex(xOnset, yBottomL);
-      for (let i = p.onsetIndex; i <= p.index; i++) {
-        const xVal =
-          GSR_CONST.MARGIN.left +
-          (AppState.analyzer.phasic[i].time - tMin) * scales.xScale;
-        const yVal =
-          yBottomL + (AppState.analyzer.phasic[i].val - yMinL) * scales.yScaleL;
-        vertex(xVal, yVal);
-      }
-      vertex(xPeak, yBottomL);
-      endShape(CLOSE);
+  _drawVertices(ctx, data, tMin, yMin, yBottom, useCurveVertex) {
+    const vertexFn = useCurveVertex ? curveVertex : vertex;
+    this._forEachSampleIndex(ctx, (i) => {
+      const d = data[i];
+      const x = GSR_CONST.MARGIN.left + (d.time - tMin) * ctx.xScale;
+      const y = yBottom + (d.val - yMin) * ctx.yScale;
+      vertexFn(x, y);
     });
   },
 
@@ -224,7 +193,6 @@ export const RendererCurve = {
       forceIndices,
     );
     if (!ctx) return;
-    const _drawIndices = ctx.indices || null;
 
     this._clipToPlot(() => {
       noFill();
@@ -282,7 +250,6 @@ export const RendererCurve = {
       forceIndices,
     );
     if (!ctx) return;
-    const _drawIndices = ctx.indices || null;
 
     const fillHex =
       fillColorHex || this.getThemeColor('--color-phasic', '#008f3c');
@@ -359,27 +326,14 @@ export const RendererCurve = {
 
     // Collect rendered points with speed bucket
     const pts = [];
-    const drawIndices = ctx.indices || null;
-    if (drawIndices) {
-      for (let k = 0; k < drawIndices.length; k++) {
-        const i = drawIndices[k];
-        const d = phasicData[i];
-        const dynVal = dynData?.[i] ? dynData[i].val : 0;
-        const bucket = ResponseDynamics.getBucketIndex(dynVal);
-        const x = GSR_CONST.MARGIN.left + (d.time - tMin) * ctx.xScale;
-        const y = yBottom + (d.val - yMin) * ctx.yScale;
-        pts.push({ x, y, bucket });
-      }
-    } else {
-      for (let i = ctx.startIdx; i <= ctx.endIdx; i += ctx.step) {
-        const d = phasicData[i];
-        const dynVal = dynData?.[i] ? dynData[i].val : 0;
-        const bucket = ResponseDynamics.getBucketIndex(dynVal);
-        const x = GSR_CONST.MARGIN.left + (d.time - tMin) * ctx.xScale;
-        const y = yBottom + (d.val - yMin) * ctx.yScale;
-        pts.push({ x, y, bucket });
-      }
-    }
+    this._forEachSampleIndex(ctx, (i) => {
+      const d = phasicData[i];
+      const dynVal = dynData?.[i] ? dynData[i].val : 0;
+      const bucket = ResponseDynamics.getBucketIndex(dynVal);
+      const x = GSR_CONST.MARGIN.left + (d.time - tMin) * ctx.xScale;
+      const y = yBottom + (d.val - yMin) * ctx.yScale;
+      pts.push({ x, y, bucket });
+    });
     if (pts.length < 2) return;
 
     // Group into contiguous runs

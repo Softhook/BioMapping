@@ -140,12 +140,7 @@ export class GSRMapOsm extends GSRMapLegend {
   }
 
   clearOsmShapes() {
-    if (this.osmLayers) {
-      this.osmLayers.forEach((layer) => {
-        this.map.removeLayer(layer);
-      });
-    }
-    this.osmLayers = [];
+    this.osmLayers = this._clearLayerGroup(this.osmLayers);
   }
 
   /**

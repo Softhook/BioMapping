@@ -91,12 +91,7 @@ export const HeartRate = {
     );
     if (fs / 2 > HeartRate.LOWPASS_HZ + 0.2) {
       x = Float64Array.from(
-        GsrFilter.applyZeroPhaseButterworth(
-          Array.from(x),
-          HeartRate.LOWPASS_HZ,
-          4,
-          fs,
-        ),
+        GsrFilter.applyZeroPhaseButterworth(x, HeartRate.LOWPASS_HZ, 4, fs),
       );
     }
     return HeartRate.removeClockLocked(x, fs);
@@ -455,20 +450,13 @@ export const HeartRate = {
     }
 
     const beatIdx = H.findBeats(x, bpm, fs);
-    const beats = beatIdx.map((pos, k) => {
+    const beats = beatIdx.map((pos) => {
       const i0 = Math.floor(pos);
       const t =
         i0 + 1 < n
           ? times[i0] + (pos - i0) * (times[i0 + 1] - times[i0])
           : times[i0];
-      // Rate from the gap to the previous beat, when it is one beat away.
-      let b = NaN;
-      if (k > 0) {
-        const gap = pos - beatIdx[k - 1];
-        const expect = (60 / bpm[i0]) * fs;
-        if (gap < expect * 1.5) b = (60 * fs) / gap;
-      }
-      return { index: i0, time: t, bpm: b };
+      return { index: i0, time: t };
     });
     return {
       bpm,

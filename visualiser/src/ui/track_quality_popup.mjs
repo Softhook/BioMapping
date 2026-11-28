@@ -472,10 +472,10 @@ export const GSRTrackQualityPopup = {
 
     // GSR setup: calibration and the 0.5 V bias check (only when the file
     // records them)
+    const esc = GSRNotices.escapeHtml;
     let setupRowHtml = '';
     const setup = s.gsr.setup;
     if (setup && (setup.calibrated !== null || setup.bias)) {
-      const esc = GSRNotices.escapeHtml;
       const parts = [];
       if (setup.calibrated === true) {
         parts.push(
@@ -532,7 +532,7 @@ export const GSRTrackQualityPopup = {
         <div class="tq-sensor-row">
           <div class="tq-sensor-label"><i class="fa-solid fa-tower-broadcast"></i> RF:</div>
           <div class="tq-sensor-value">
-            <span class="tq-tag tq-tag-info">${GSRNotices.escapeHtml(bandsStr)}</span>
+            <span class="tq-tag tq-tag-info">${esc(bandsStr)}</span>
           </div>
         </div>
       `;
@@ -542,7 +542,7 @@ export const GSRTrackQualityPopup = {
     let warningsHtml = '';
     if (s.warnings && s.warnings.length > 0) {
       const cleanWarnings = s.warnings
-        .map((w) => `<li>${GSRNotices.escapeHtml(w)}</li>`)
+        .map((w) => `<li>${esc(w)}</li>`)
         .join('');
       warningsHtml = `
         <div class="tq-warnings">
@@ -556,8 +556,8 @@ export const GSRTrackQualityPopup = {
       <div class="tq-card">
         <div class="tq-header">
           <div class="tq-title-group">
-            <span class="tq-color-dot" style="background-color: ${GSRNotices.escapeHtml(s.color)};"></span>
-            <span class="tq-name">${GSRNotices.escapeHtml(s.name)}</span>
+            <span class="tq-color-dot" style="background-color: ${esc(s.color)};"></span>
+            <span class="tq-name">${esc(s.name)}</span>
           </div>
           <div class="tq-status-group">
             <span class="tq-type-badge">${s.trackType}</span>
@@ -569,7 +569,7 @@ export const GSRTrackQualityPopup = {
           <span class="tq-meta-item"><i class="fa-regular fa-clock"></i> ${s.durationStr}</span>
           ${s.gps.hasGps ? `<span class="tq-meta-item"><i class="fa-solid fa-route"></i> ${s.distanceStr}</span>` : ''}
           ${notesHtml}
-          ${s.dateTimeStr ? `<span class="tq-meta-item tq-date"><i class="fa-regular fa-calendar"></i> ${GSRNotices.escapeHtml(s.dateTimeStr)}</span>` : ''}
+          ${s.dateTimeStr ? `<span class="tq-meta-item tq-date"><i class="fa-regular fa-calendar"></i> ${esc(s.dateTimeStr)}</span>` : ''}
         </div>
 
         <div class="tq-sensors">

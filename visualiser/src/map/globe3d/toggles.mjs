@@ -11,12 +11,7 @@
 import { GSRGlobePeaks } from './peaks.mjs';
 
 export class GSRGlobeToggles extends GSRGlobePeaks {
-  /**
-   * Toggle 3D peak spires
-   */
-  togglePeaks(visible, minQuality = 0.0) {
-    this.showPeaks = visible;
-    this.minPeakQuality = minQuality;
+  _syncPeakEntities() {
     this.clearPeakEntities();
     if ((this.showPeaks || this.showLabels) && this.currentAnalyzer) {
       this._renderPeakSpires(this.currentAnalyzer, this.currentPeaks);
@@ -25,16 +20,21 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
   }
 
   /**
+   * Toggle 3D peak spires
+   */
+  togglePeaks(visible, minQuality = 0.0) {
+    this.showPeaks = visible;
+    this.minPeakQuality = minQuality;
+    this._syncPeakEntities();
+  }
+
+  /**
    * Toggle the floating peak labels. With spires off, this still keeps the
    * labelled peaks on screen (same as the 2D map's "Labels" toggle).
    */
   toggleLabels(visible) {
     this.showLabels = visible;
-    this.clearPeakEntities();
-    if ((this.showPeaks || this.showLabels) && this.currentAnalyzer) {
-      this._renderPeakSpires(this.currentAnalyzer, this.currentPeaks);
-    }
-    this._requestRender();
+    this._syncPeakEntities();
   }
 
   /**

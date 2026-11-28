@@ -539,7 +539,7 @@ test('GSRNotices.dialog: restores focus to the trigger when it closes', async ()
   }
 });
 
-test('GSRNotices.escapeHtml: safely escapes &, <, >, " and handles null/undefined/numbers', () => {
+test('GSRNotices.escapeHtml: safely escapes &, <, >, ", \' and handles null/undefined/numbers', () => {
   assert.strictEqual(
     GSRNotices.escapeHtml('hello & world'),
     'hello &amp; world',
@@ -547,6 +547,12 @@ test('GSRNotices.escapeHtml: safely escapes &, <, >, " and handles null/undefine
   assert.strictEqual(
     GSRNotices.escapeHtml('<script>alert("xss")</script>'),
     '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;',
+  );
+  // An apostrophe is escaped too, so the result is safe inside a
+  // single-quoted attribute (onclick='…', title='…'), not only a double one.
+  assert.strictEqual(
+    GSRNotices.escapeHtml("Peak's label' onmouseover='x"),
+    'Peak&#39;s label&#39; onmouseover=&#39;x',
   );
   assert.strictEqual(GSRNotices.escapeHtml(null), '');
   assert.strictEqual(GSRNotices.escapeHtml(undefined), '');

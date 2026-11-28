@@ -522,7 +522,7 @@ export const PeakDetectors = {
    * @param {Array<number>|null} candidateIndices - When supplied, only these
    *   apex positions are evaluated (each still re-verified as a genuine local
    *   maximum) instead of scanning every sample — used by the cvxEDA branch
-   *   of GSRAnalyzer._runDeconvolutionPipeline() to detect candidates in the
+   *   of AnalyzerDeconv.runDeconvolutionPipeline() to detect candidates in the
    *   sparse driver rather than the smoothed reconstruction; see that call
    *   site's comment for why. Matching-pursuit's call (no candidateIndices) is
    *   unaffected — it keeps the original dense scan.

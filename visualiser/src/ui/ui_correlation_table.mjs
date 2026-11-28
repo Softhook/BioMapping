@@ -8,7 +8,7 @@
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { StatsMath } from '../signal/stats_math.mjs';
-import { updateSortHeaders } from './table_sort.mjs';
+import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
 
 export const CorrelationTableUI = {
   /** Percentile of an already-ascending-sorted array (no copy, no re-sort). */
@@ -292,31 +292,25 @@ export const CorrelationTableUI = {
    * Sort the Correlation Matrix table by a column key ('name'|'rPhasic'|'rTonic'|'rPeaks'|'qPhasic'|'qTonic'|'qPeaks'|'interpretation').
    */
   sortCorrelationTable(col) {
-    if (!col) return;
-    if (AppState.corrSortColumn === col) {
-      AppState.corrSortDirection =
-        AppState.corrSortDirection === 'asc' ? 'desc' : 'asc';
-    } else {
-      AppState.corrSortColumn = col;
-      AppState.corrSortDirection =
-        col === 'rPhasic' || col === 'rTonic' || col === 'rPeaks'
-          ? 'desc'
-          : 'asc';
+    if (
+      !toggleSortState('corrSortColumn', 'corrSortDirection', col, (c) =>
+        c === 'rPhasic' || c === 'rTonic' || c === 'rPeaks' ? 'desc' : 'asc',
+      )
+    ) {
+      return;
     }
     const cacheTarget =
-      AppState.viewMode === 'single'
+      this.getEnvCacheTarget?.() ??
+      (AppState.viewMode === 'single'
         ? AppState.analyzer
-        : AppState.collectiveManager;
+        : AppState.collectiveManager);
     if (cacheTarget?._cachedEnvStats) {
       const stats = cacheTarget._cachedEnvStats;
-      const allActive =
-        AppState.viewMode === 'single'
-          ? AppState.analyzer
-            ? [{ id: AppState.activeTrackId, analyzer: AppState.analyzer }]
-            : []
-          : AppState.collectiveManager
-            ? AppState.collectiveManager.getActiveTracks()
-            : [];
+      const allActive = this.getActiveViewTracks
+        ? this.getActiveViewTracks()
+        : AppState.analyzer
+          ? [{ id: AppState.activeTrackId, analyzer: AppState.analyzer }]
+          : [];
       this.renderCorrelationTable(
         stats.correlationMatrix,
         stats.trackCount,

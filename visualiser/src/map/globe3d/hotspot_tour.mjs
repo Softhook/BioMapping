@@ -622,23 +622,11 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
       );
     }
 
-    let terrainAlt = 0;
-    try {
-      if (
-        this.viewer.scene?.globe &&
-        typeof this.viewer.scene.globe.getHeight === 'function'
-      ) {
-        const cartoCam = Cesium.Cartographic.fromDegrees(camLon, camLat);
-        const cartoWp = Cesium.Cartographic.fromDegrees(wp.lon, wp.lat);
-        const hCam = this.viewer.scene.globe.getHeight(cartoCam);
-        const hWp = this.viewer.scene.globe.getHeight(cartoWp);
-        const validHCam =
-          typeof hCam === 'number' && isFinite(hCam) ? Math.max(0, hCam) : 0;
-        const validHWp =
-          typeof hWp === 'number' && isFinite(hWp) ? Math.max(0, hWp) : 0;
-        terrainAlt = Math.max(validHCam, validHWp);
-      }
-    } catch (_e) {}
+    const terrainAlt = Math.max(
+      0,
+      this._groundHeightAt(camLat, camLon),
+      this._groundHeightAt(wp.lat, wp.lon),
+    );
 
     const targetAltitude = terrainAlt + altitudeOffset;
     const destination = Cesium.Cartesian3.fromDegrees(

@@ -6,12 +6,10 @@
 import { backoffMs, retryAfterMs } from './http_retry.mjs';
 
 export const OverpassClient = {
-  // Tried in order. Only a connection-level failure (the host itself
-  // unreachable — DNS/TCP/CORS, surfaced by fetch() as a thrown TypeError,
-  // never an HTTP status) falls through to the next one; a real HTTP error
-  // from a live server (rate limit exhausted, malformed query, area too
-  // large) would fail identically on every mirror, so it's reported
-  // immediately instead of silently retried elsewhere.
+  // Tried in order. Transient server errors (502/503/504), rate limits (429),
+  // timeouts, stream truncations, and connection failures fall through to the
+  // next mirror; only permanent client errors (malformed query, access denied,
+  // body too large — see _isNonRetryableError) abort immediately.
   ENDPOINTS: [
     'https://overpass-api.de/api/interpreter',
     'https://overpass.kumi.systems/api/interpreter',
@@ -147,7 +145,7 @@ out skel qt;`;
         }
         const host = endpoint.split('/')[2];
         if (onProgress) {
-          onProgress(`${host} unreachable — trying a mirror…`);
+          onProgress(`${host} failed — trying a mirror…`);
         }
       }
     }

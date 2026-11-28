@@ -315,31 +315,36 @@ export const GpsPipeline = {
    */
   reconstructFilteredGps(analyzer, data, gpsPoints, maxSpeed = 3.0) {
     const filteredGps = new Array(data.length);
-    const filteredMap = new Map();
-    gpsPoints.forEach((p) => {
-      filteredMap.set(p.origIdx, p);
-    });
-
-    const validIndices = gpsPoints.map((p) => p.origIdx).sort((a, b) => a - b);
-    if (validIndices.length === 0) {
+    if (gpsPoints.length === 0) {
       for (let i = 0; i < data.length; i++)
         filteredGps[i] = { lat: NaN, lon: NaN };
       analyzer.filteredGps = filteredGps;
       return;
     }
 
+    let sorted = true;
+    for (let i = 1; i < gpsPoints.length; i++) {
+      if (gpsPoints[i].origIdx < gpsPoints[i - 1].origIdx) {
+        sorted = false;
+        break;
+      }
+    }
+    const pts = sorted
+      ? gpsPoints
+      : [...gpsPoints].sort((a, b) => a.origIdx - b.origIdx);
+
     // No position before the first fix: those rows are not drawn or used.
-    for (let i = 0; i < validIndices[0]; i++)
+    for (let i = 0; i < pts[0].origIdx; i++)
       filteredGps[i] = { lat: NaN, lon: NaN };
 
     // Interpolate between valid points, leaving only physically impossible
     // jumps as NaN (see isImpossibleJump). Anything less — a brisk walk, a
     // noisy fix, a snap offset — is real data and stays connected.
-    for (let k = 0; k < validIndices.length - 1; k++) {
-      const idxA = validIndices[k],
-        idxB = validIndices[k + 1];
-      const cA = filteredMap.get(idxA),
-        cB = filteredMap.get(idxB);
+    for (let k = 0; k < pts.length - 1; k++) {
+      const cA = pts[k];
+      const cB = pts[k + 1];
+      const idxA = cA.origIdx;
+      const idxB = cB.origIdx;
       filteredGps[idxA] = { lat: cA.lat, lon: cA.lon };
       const timeGap = data[idxB].time - data[idxA].time;
       const gapDistM = GeoUtils.haversineMeters(cA.lat, cA.lon, cB.lat, cB.lon);
@@ -429,8 +434,8 @@ export const GpsPipeline = {
 
     // The last fix itself; no position after it (those rows are not drawn
     // or used, like the rows before the first fix).
-    const lastIdx = validIndices[validIndices.length - 1];
-    const lastCoord = filteredMap.get(lastIdx);
+    const lastCoord = pts[pts.length - 1];
+    const lastIdx = lastCoord.origIdx;
     filteredGps[lastIdx] = { lat: lastCoord.lat, lon: lastCoord.lon };
     for (let i = lastIdx + 1; i < data.length; i++)
       filteredGps[i] = { lat: NaN, lon: NaN };

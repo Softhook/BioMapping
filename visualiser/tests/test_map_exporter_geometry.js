@@ -53,7 +53,7 @@ test('_ratioToHex: clamps out-of-range ratios into [0, 1] instead of extrapolati
 test('_esc: escapes the 4 XML-significant characters', () => {
   assert.strictEqual(
     GSRMapExporter._esc(`<a href="x">&'y'</a>`),
-    "&lt;a href=&quot;x&quot;&gt;&amp;'y'&lt;/a&gt;",
+    '&lt;a href=&quot;x&quot;&gt;&amp;&#39;y&#39;&lt;/a&gt;',
   );
 });
 

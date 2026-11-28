@@ -128,12 +128,6 @@ export class GSRGlobeOsm extends GSRGlobeBase {
       this.viewer.scene.primitives.remove(this.buildingPrimitive);
       this.buildingPrimitive = null;
     }
-    if (this.osmBuildingEntities && this.osmBuildingEntities.length > 0) {
-      this.osmBuildingEntities.forEach((ent) => {
-        this.viewer.entities.remove(ent);
-      });
-      this.osmBuildingEntities = [];
-    }
   }
 
   /**

@@ -18,6 +18,16 @@ import { GSRMapToggles } from './toggles.mjs';
 
 export class GSRMapRender extends GSRMapToggles {
   /**
+   * Resolve the managed track object for the currently active single track, if any.
+   * @private
+   */
+  _getActiveTrack() {
+    return AppState.collectiveManager
+      ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
+      : null;
+  }
+
+  /**
    * Render color-coded path segments and add stress peak markers.
    *
    * @param {GSRAnalyzer} analyzer
@@ -41,9 +51,7 @@ export class GSRMapRender extends GSRMapToggles {
     // (which is on the map), never directly onto the map. When there is no
     // managed track for this analyzer (e.g. cacheKey 'single' fallback), the
     // renderers fall back to the legacy direct-to-map path.
-    const activeTrack = AppState.collectiveManager
-      ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-      : null;
+    const activeTrack = this._getActiveTrack();
     this._getTrackLayerGroup(activeTrack);
 
     // Use cached GPS pipeline result (cache keyed by active track id)
@@ -202,9 +210,7 @@ export class GSRMapRender extends GSRMapToggles {
     if (!this.map || !analyzer) return;
     const opts = options || {};
 
-    const activeTrack = AppState.collectiveManager
-      ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-      : null;
+    const activeTrack = this._getActiveTrack();
 
     if (!activeTrack) {
       this.renderData(analyzer, gpsParams);
@@ -256,9 +262,7 @@ export class GSRMapRender extends GSRMapToggles {
     if (!this.map || !analyzer) return;
     const p = gpsParams || {};
 
-    const activeTrack = AppState.collectiveManager
-      ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-      : null;
+    const activeTrack = this._getActiveTrack();
 
     if (!activeTrack) {
       this.renderData(analyzer, gpsParams);

@@ -271,7 +271,7 @@ export function mouseWheel(event) {
 
     AppState.viewDuration = constrain(
       AppState.viewDuration * step.zoom,
-      2.0,
+      GSR_CONST.ZOOM_MIN_DURATION,
       AppState.timeAxisSpan,
     );
     AppState.zoomFactor = AppState.timeAxisSpan / AppState.viewDuration;

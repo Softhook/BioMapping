@@ -60,21 +60,10 @@ export const BASEMAP_PROVIDERS = {
 };
 
 /**
- * Colouring metric -> analyzer per-sample series field. Mirrors DERIVED_METRIC_SERIES
- * in map/manager/path.mjs; anything not listed falls back to the raw GSR series.
+ * Colouring metric -> analyzer per-sample series field. Shared via MapColors;
+ * anything not listed falls back to the raw GSR series.
  */
-export const SERIES_FIELD = {
-  phasic: 'phasic',
-  tonic: 'tonic',
-  arousalIndex: 'arousalIndex',
-  triIndex: 'triIndex',
-  peakDensity: 'peakDensity',
-  phasicAUC: 'phasicAUC',
-  edasymp: 'edasymp',
-  responseDynamics: 'responseDynamics',
-  em_fog: 'em_fog',
-  emFog: 'em_fog',
-};
+export const SERIES_FIELD = MapColors.SERIES_FIELD;
 
 /**
  * Metrics whose values are an arousal magnitude and so make sense as a wall
@@ -278,7 +267,6 @@ export class GSRGlobeBase {
     this.peakEntities = [];
     this.hotspotEntities = [];
     this.clusterEntities = [];
-    this.osmBuildingEntities = [];
     this.scrubEntity = null;
     this.buildingsTileset = null;
     this.buildingPrimitive = null;
@@ -1213,18 +1201,7 @@ export class GSRGlobeBase {
       resolvedHeight = this._getTrackHeightAt(lat, lon);
     }
 
-    let terrainAlt = 0;
-    try {
-      if (
-        this.viewer?.scene?.globe &&
-        typeof this.viewer.scene.globe.getHeight === 'function'
-      ) {
-        const carto = Cesium.Cartographic.fromDegrees(lon, lat);
-        const h = this.viewer.scene.globe.getHeight(carto);
-        if (typeof h === 'number' && isFinite(h)) terrainAlt = Math.max(0, h);
-      }
-    } catch (_e) {}
-
+    const terrainAlt = Math.max(0, this._groundHeightAt(lat, lon));
     const pos = Cesium.Cartesian3.fromDegrees(
       lon,
       lat,
@@ -1237,23 +1214,39 @@ export class GSRGlobeBase {
   }
 
   /**
+   * Nearest drawn track point to (lat, lon), using geodesic metre distance.
+   * @protected
+   */
+  _nearestDrawPoint(lat, lon) {
+    const pts = this.currentDrawPoints;
+    if (!pts || pts.length === 0) return null;
+    const R = 6378137;
+    const deg2rad = Math.PI / 180;
+    const cosLat = Math.cos(lat * deg2rad);
+    let best = null;
+    let bestIdx = -1;
+    let bestSq = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      const dx = (p.lon - lon) * deg2rad * cosLat * R;
+      const dy = (p.lat - lat) * deg2rad * R;
+      const dSq = dx * dx + dy * dy;
+      if (dSq < bestSq) {
+        bestSq = dSq;
+        best = p;
+        bestIdx = i;
+      }
+    }
+    return best ? { point: best, index: bestIdx, distSqM: bestSq } : null;
+  }
+
+  /**
    * Resolve extrusion wall height at a given lat/lon based on closest drawn track point.
    */
   _getTrackHeightAt(lat, lon) {
-    if (!this.currentDrawPoints || this.currentDrawPoints.length === 0)
-      return this.baseHeight || 2.0;
-    let closest = null;
-    let minD = Infinity;
-    for (let i = 0; i < this.currentDrawPoints.length; i++) {
-      const p = this.currentDrawPoints[i];
-      const d = (p.lat - lat) ** 2 + (p.lon - lon) ** 2;
-      if (d < minD) {
-        minD = d;
-        closest = p;
-      }
-    }
-    if (!closest || closest.origIdx == null) return this.baseHeight || 2.0;
-    return this._getPointHeight(closest.origIdx);
+    const hit = this._nearestDrawPoint(lat, lon);
+    if (!hit || hit.point.origIdx == null) return this.baseHeight || 2.0;
+    return this._getPointHeight(hit.point.origIdx);
   }
 
   /**
@@ -1328,27 +1321,17 @@ export class GSRGlobeBase {
     const lat = Cesium.Math.toDegrees(carto.latitude);
     const lon = Cesium.Math.toDegrees(carto.longitude);
 
-    const R = 6378137;
-    const cosLat = Math.cos(carto.latitude);
-    const deg2rad = Math.PI / 180;
-    let best = null;
-    let bestSq = Infinity;
-    for (let i = 0; i < this.currentDrawPoints.length; i++) {
-      const p = this.currentDrawPoints[i];
-      const dx = (p.lon - lon) * deg2rad * cosLat * R;
-      const dy = (p.lat - lat) * deg2rad * R;
-      const dSq = dx * dx + dy * dy;
-      if (dSq < bestSq) {
-        bestSq = dSq;
-        best = p;
-      }
-    }
-    if (!best) return null;
+    const hit = this._nearestDrawPoint(lat, lon);
+    if (!hit) return null;
 
     const camH = this.viewer.camera.positionCartographic.height || 1000;
     const thresh = Math.max(15, camH * 0.03);
-    if (bestSq > thresh * thresh) return null;
-    return { origIdx: best.origIdx, lat: best.lat, lon: best.lon };
+    if (hit.distSqM > thresh * thresh) return null;
+    return {
+      origIdx: hit.point.origIdx,
+      lat: hit.point.lat,
+      lon: hit.point.lon,
+    };
   }
 
   /**
@@ -1663,10 +1646,7 @@ export class GSRGlobeBase {
     const metric = this.activeColoringMetric;
     // Colour follows the (possibly host-driven) metric; height follows a fixed
     // arousal-magnitude series so a non-magnitude colour metric still extrudes.
-    const discrete =
-      metric === 'roadClass' ||
-      metric === 'inPark' ||
-      metric === 'responseDynamics';
+    const discrete = MapColors.isDiscreteMetric(metric);
     const rawSeries = this._getMetricSeries(analyzer, metric);
     const heightMetric = HEIGHT_CAPABLE_METRICS.has(metric)
       ? metric
@@ -1745,7 +1725,7 @@ export class GSRGlobeBase {
         for (let i = 0; i < drawPoints.length; i++) {
           const idx = drawPoints[i].origIdx;
           const v = rawSeries[idx];
-          if (v != null && !isNaN(v)) {
+          if (!MapColors.isNoDataValue(metric, v)) {
             if (v < minVal) minVal = v;
             if (v > maxVal) maxVal = v;
           }
@@ -1982,11 +1962,7 @@ export class GSRGlobeBase {
     if (useDerived) {
       out = src.map(seriesValue);
     } else if (src && src.length > 0) {
-      if (rawField === 'gsr') {
-        out = src.map((d) =>
-          d.gsr !== undefined ? d.gsr : d.val !== undefined ? d.val : 0,
-        );
-      } else if (rawField) {
+      if (rawField && rawField !== 'gsr') {
         // Enrichment columns are NaN/absent until the track is enriched — map
         // those to null so the wall renderer's `?? minVal` fallback and the
         // min/max scan can both treat "no data" consistently.

@@ -117,7 +117,6 @@ class FakeAnalyzer {
     this.importedFilterParams = null;
     this.importedGpsFilterParams = null;
     this.recordingStartTime = 0;
-    this.rawMinMaxCached = null;
   }
   parseCSV(text) {
     if (text === '__THROW__') throw new Error('bad csv');
@@ -129,9 +128,6 @@ class FakeAnalyzer {
       this.importedGpsFilterParams = { smoothing: 0.9 };
     }
     this.raw = [{ time: 0 }, { time: 42 }];
-  }
-  formatDateShort() {
-    return 'Jan 1';
   }
   formatTimeOnly() {
     return '00:00';
@@ -149,11 +145,11 @@ class FakeAnalyzer {
 // fixtures — parseCSV (the real parser throws on `text === '__THROW__'`-
 // shaped nonsense, doesn't understand `__IMPORTED__`, and needs a real CSV
 // header tracks.mjs's own fixtures don't bother providing, since they test
-// tracks.mjs's OWN logic, not the CSV parser). formatDateShort/formatTimeOnly
-// are read only from inside the stubbed-out renderTrackList (see file
+// tracks.mjs's OWN logic, not the CSV parser). formatTimeOnly
+// is read only from inside the stubbed-out renderTrackList (see file
 // header), so left real — real GSRAnalyzer's constructor already
 // initializes raw/peaks/importedFilterParams/importedGpsFilterParams/
-// recordingStartTime/rawMinMaxCached compatibly with what FakeAnalyzer set.
+// recordingStartTime compatibly with what FakeAnalyzer set.
 const { GSRAnalyzer: RealGSRAnalyzer } = require('../src/signal/analyzer.mjs');
 RealGSRAnalyzer.prototype.parseCSV = FakeAnalyzer.prototype.parseCSV;
 global.GSRAnalyzer = RealGSRAnalyzer;

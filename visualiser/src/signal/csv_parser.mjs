@@ -724,39 +724,14 @@ export const GSRCSVParser = {
    * }} importedPeakLabels / importedPeakExcluded are keyed by row time.
    * @throws {Error} If the CSV is empty, has too few lines, or no valid data.
    */
-  parse(csvText) {
-    let isResistance = false;
-
-    // Split into lines
-    const lines = csvText.split(/\r?\n/);
-    if (lines.length < 2) {
-      throw new Error('CSV file is empty or has too few lines.');
-    }
-
-    const meta = GSRCSVParser._parseMetadataLines(lines);
-    const {
-      dataStartLine,
-      importedFilterParams,
-      importedGpsFilterParams,
-      bandFloors,
-      hasIntegrityMarker,
-      deviceHeaderLines,
-      recordingMode,
-      gsrSetup,
-    } = meta;
-    // Gets a fallback value further down when the header lacks it.
-    let { recordingStartTime } = meta;
-
-    // Read headers
-    const headerLine = lines[dataStartLine];
-    const headers = GSRCSVParser._parseCsvLine(headerLine).map((h) =>
-      h.trim().toLowerCase(),
-    );
-
-    // Guess column indices from canonical CSV_COLUMNS
-    const csvCols = GSR_CONST.CSV_COLUMNS;
+  /**
+   * Map lower-cased header names onto canonical column indices, RF band slots,
+   * and OSM/NDVI environment columns.
+   * @private
+   */
+  _detectColumns(headers) {
     const colIndices = {};
-    for (const colName of csvCols) {
+    for (const colName of GSR_CONST.CSV_COLUMNS) {
       colIndices[colName] = -1;
     }
 
@@ -766,25 +741,18 @@ export const GSRCSVParser = {
     let preKalmanLat = -1;
     let preKalmanLon = -1;
 
-    // Map headers to canonical names
     for (let i = 0; i < headers.length; i++) {
       const h = headers[i];
-      // Time Column (timestamp, time, etc.)
       if (GSR_CONST.TIME_KEYWORDS.some((kw) => h.includes(kw))) {
         if (colIndices.timestamp === -1) colIndices.timestamp = i;
-      }
-      // GSR Column (gsr_raw, gsr, etc.)
-      else if (
+      } else if (
         GSR_CONST.GSR_KEYWORDS.some((kw) => h.includes(kw)) &&
         !GSR_CONST.TIME_KEYWORDS.some((kw) => h.includes(kw))
       ) {
         if (colIndices.gsr_raw === -1) colIndices.gsr_raw = i;
-      }
-      // Lat / Lon — skip 'alt' (altitude) which includes 'lat' as a substring
-      else if (h === 'alt' || h === 'vdop' || h === 'wdop') {
-        // These are either firmware columns never written (vdop/wdop) or
-        // legacy columns no longer in the canonical schema (alt).  Explicitly
-        // skip so 'alt' doesn't false-match h.includes('lat') below.
+      } else if (h === 'alt' || h === 'vdop' || h === 'wdop' || h === 'fix') {
+        // Skip legacy/unused columns so 'alt' doesn't match 'lat' and GGA 'fix'
+        // isn't misread as GSA 'fix_type'.
       } else if (h.startsWith('pre-kalman') && h.includes('lat')) {
         preKalmanLat = i;
       } else if (h.startsWith('pre-kalman') && h.includes('lon')) {
@@ -793,17 +761,11 @@ export const GSRCSVParser = {
         if (colIndices.lat === -1) colIndices.lat = i;
       } else if (h.includes('lon') || h.includes('lng')) {
         if (colIndices.lon === -1) colIndices.lon = i;
-      }
-      // The rest match exactly or via standard fallback
-      else if (h === 'hdop') colIndices.hdop = i;
+      } else if (h === 'hdop') colIndices.hdop = i;
       else if (h === 'pdop') colIndices.pdop = i;
       else if (h === 'hacc_m') colIndices.hacc_m = i;
       else if (h === 'fix_type') colIndices.fix_type = i;
-      else if (h === 'fix') {
-        // Older firmware's GGA fix quality (0 none, 1 GPS, 2 DGPS), not the
-        // GSA fix_type (1 = no fix): read as fix_type, every ordinary fix
-        // fails the fix-type gate. A no-fix row already has no lat/lon.
-      } else if (h.includes('sat')) colIndices.sats = i;
+      else if (h.includes('sat')) colIndices.sats = i;
       else if (h === 'speed_kts') colIndices.speed_kts = i;
       else if (h === 'course_deg') colIndices.course_deg = i;
     }
@@ -811,8 +773,10 @@ export const GSRCSVParser = {
       colIndices.lat = preKalmanLat;
       colIndices.lon = preKalmanLon;
     }
+    if (colIndices.timestamp === -1) colIndices.timestamp = 0;
+    if (colIndices.gsr_raw === -1)
+      colIndices.gsr_raw = headers.length > 1 ? 1 : 0;
 
-    // Processed-CSV column detection (re-imported data)
     let peakLabelColIndex = -1;
     let isPeakColIndex = -1;
     let peakExcludedColIndex = -1;
@@ -835,12 +799,10 @@ export const GSRCSVParser = {
     // Measured time between device ticks (debug firmware only), kept apart
     // from the rows for _fixDeviceTimes().
     const tickDtColIdx = headers.indexOf('tick_dt_ms');
-    const tickDts = tickDtColIdx !== -1 ? [] : null;
-
-    const RF_BANDS = SUB_GHZ_BANDS.map((b) => b.prop);
+    const rfBands = SUB_GHZ_BANDS.map((b) => b.prop);
     const rfColIdx = {};
     const activeRfBands = [];
-    for (const band of RF_BANDS) {
+    for (const band of rfBands) {
       rfColIdx[band] = headers.indexOf(band);
       if (rfColIdx[band] !== -1) activeRfBands.push(band);
     }
@@ -848,19 +810,285 @@ export const GSRCSVParser = {
       headers.indexOf('em_fog') !== -1
         ? headers.indexOf('em_fog')
         : headers.indexOf('subghz_em_fog');
-    const hasAnyRf = activeRfBands.length > 0 || emFogColIdx !== -1;
-
-    // OSM / NDVI environment columns, each with its position in this file
-    // (-1 when absent).
-    const envCols = [
+    const presentEnvCols = [
       ...GSRCSVParser.OSM_COLUMNS,
       ...GSRCSVParser.NDVI_COLUMNS,
-    ].map((c) => ({ ...c, idx: headers.indexOf(c.field) }));
+    ]
+      .map((c) => ({ ...c, idx: headers.indexOf(c.field) }))
+      .filter((c) => c.idx !== -1);
 
-    // Fallbacks for main biometric columns
-    if (colIndices.timestamp === -1) colIndices.timestamp = 0;
-    if (colIndices.gsr_raw === -1)
-      colIndices.gsr_raw = headers.length > 1 ? 1 : 0;
+    return {
+      colIndices,
+      peakLabelColIndex,
+      isPeakColIndex,
+      peakExcludedColIndex,
+      isGpsFixColIdx,
+      tickDtColIdx,
+      rfBands,
+      rfColIdx,
+      activeRfBands,
+      emFogColIdx,
+      hasAnyRf: activeRfBands.length > 0 || emFogColIdx !== -1,
+      presentEnvCols,
+    };
+  },
+
+  /**
+   * Auto-detect GSR units from header / magnitude and convert `rawDataList` in
+   * place to microsiemens (µS). Returns `isResistance`.
+   * @private
+   */
+  _convertUnitsToMicrosiemens(rawDataList, gsrHeader) {
+    // Auto-detect Units and convert to MicroSiemens (uS). Done before the
+    // checks below so they judge every file in the same unit.
+    const avgVal =
+      rawDataList.reduce((sum, d) => sum + d.val, 0) / rawDataList.length;
+    const gsrUnit = GSRCSVParser._gsrUnitFromHeader(gsrHeader);
+    // A header that states its unit wins over the magnitude guess: the
+    // firmware's `gsr_raw` is nS by schema (docs/csv_schema.md), and a
+    // mostly-disconnected nS recording averages under MICROSIEMENS_MIN_AVG,
+    // which the guess would leave 1000x too large.
+    if (gsrUnit === 'ns') {
+      for (const d of rawDataList) d.val /= 1000.0;
+      return false;
+    }
+    if (gsrUnit === 'us') return false;
+    if (gsrUnit === 'ohm' || avgVal > GSR_CONST.RESISTANCE_MIN_AVG) {
+      for (const d of rawDataList) d.val = d.val > 0 ? 1000000.0 / d.val : 0;
+      return true;
+    }
+    if (
+      avgVal > GSR_CONST.MICROSIEMENS_MIN_AVG &&
+      avgVal <= GSR_CONST.MICROSIEMENS_MAX_AVG
+    ) {
+      for (const d of rawDataList) d.val /= 1000.0;
+    }
+    return false;
+  },
+
+  /**
+   * Validate parsed rows (cut-off tail, time reversals, flat/missing/out-of-range
+   * GSR, (0,0) GPS sentinels, tick-dt hold-ups, and disconnect stretches).
+   * @private
+   */
+  _validateRows(rawDataList, tickDts, opts) {
+    const { cutOffLastRow, recordingMode, gsrMissing } = opts;
+    const warnings = [];
+    if (cutOffLastRow) {
+      warnings.push(
+        'The recording was cut off part-way through its last row. That row has been left out.',
+      );
+    }
+
+    let timeReversals = 0;
+    for (let i = 1; i < rawDataList.length; i++) {
+      if (rawDataList[i].time < rawDataList[i - 1].time) timeReversals++;
+    }
+    if (timeReversals > 0) {
+      warnings.push(
+        `Timestamps are non-monotonic (${timeReversals} reversals). Data may be corrupted.`,
+      );
+    }
+
+    let gsrMin = Infinity;
+    let gsrMax = -Infinity;
+    let gsrSum = 0;
+    const nRows = rawDataList.length;
+    for (let i = 0; i < nRows; i++) {
+      const v = rawDataList[i].val;
+      if (v < gsrMin) gsrMin = v;
+      if (v > gsrMax) gsrMax = v;
+      gsrSum += v;
+    }
+
+    // No GSR in this file. A GPS + RF recording (its "# Mode" line) never has
+    // any: that is expected, so no notice (the track card says "Not
+    // recorded"). Otherwise every reading exactly 0 means the device couldn't
+    // reach its GSR sensor, or, in a file without a Mode line, was in GPS + RF
+    // mode. Said once, in place of the near-zero and flat warnings, which
+    // would blame the electrodes.
+    const gsrNotRecorded = recordingMode === GSR_CONST.GPS_RF_MODE;
+    const noGsr = gsrNotRecorded || (gsrMin === 0 && gsrMax === 0);
+    if (!gsrNotRecorded && noGsr) {
+      warnings.push(
+        recordingMode
+          ? "This recording has no GSR readings (every value is 0): the GSR sensor wasn't found."
+          : "This recording has no GSR readings (every value is 0). It was made in GPS + RF mode, or the GSR sensor wasn't found.",
+      );
+    } else if (!gsrNotRecorded && gsrMin < 0.0001) {
+      warnings.push(
+        `GSR contains near-zero values (min ${(gsrMin * 1000).toFixed(1)} nS). Sensor may have been disconnected.`,
+      );
+    }
+    // A disconnect reads near zero, not high: a reading past the device's
+    // own limit means the electrodes touched or the wiring has a fault.
+    if (gsrMax > GSR_CONST.GSR_VALID_MAX_US) {
+      warnings.push(
+        `GSR goes above ${GSR_CONST.GSR_VALID_MAX_US} µS (max ${(gsrMax * 1000).toFixed(0)} nS), more than skin conducts. The electrodes may have been touching each other, or there is a wiring fault.`,
+      );
+    }
+
+    // Check for a flatlined / stuck signal. A genuine skin-contact recording
+    // always carries some tonic drift and micro-variation; a trace that never
+    // moves (or takes only a handful of distinct values) means the electrode
+    // was not in contact — the tonic/phasic decomposition then yields an
+    // all-zero phasic and no SCR can be detected, so the analysis comes back
+    // empty with no other explanation. Relative std cutoff (0.05 %) separates
+    // a dead trace from a real low-arousal one (real quiet tracks still run
+    // ~1–2 % relative std after electrode contact).
+    const gsrMean = gsrSum / nRows;
+    let gsrSq = 0;
+    for (let i = 0; i < nRows; i++) {
+      const diff = rawDataList[i].val - gsrMean;
+      gsrSq += diff * diff;
+    }
+    const gsrStd = Math.sqrt(gsrSq / nRows);
+
+    if (nRows >= 50 && !noGsr) {
+      const isRelStdLow = gsrMean > 0 && gsrStd / gsrMean < 5e-4;
+      // A dead trace has <=3 distinct values; a relatively flat one needs the
+      // full count for the message. Otherwise stop as soon as a 4th appears.
+      const distinctSet = new Set();
+      for (let i = 0; i < nRows; i++) {
+        distinctSet.add(rawDataList[i].val);
+        if (distinctSet.size > 3 && !isRelStdLow) break;
+      }
+      const distinctGsr = distinctSet.size;
+      if (distinctGsr <= 3 || isRelStdLow) {
+        // One value has no spread; the sum above leaves float noise.
+        const shownStd = distinctGsr === 1 ? 0 : gsrStd;
+        warnings.push(
+          `GSR signal is flat (${distinctGsr} distinct value${distinctGsr === 1 ? '' : 's'}, ` +
+            `std ${shownStd.toPrecision(2)} µS). Electrode was likely not in skin contact — no SCR peaks can be detected.`,
+        );
+      }
+    }
+
+    const zeroGps = rawDataList.filter(
+      (d) => !isNaN(d.lat) && !isNaN(d.lon) && d.lat === 0 && d.lon === 0,
+    ).length;
+    if (zeroGps > 0) {
+      warnings.push(
+        `${zeroGps} GPS points at (0, 0) — likely startup sentinel values.`,
+      );
+    }
+
+    const gsrPresent = nRows - gsrMissing;
+    if (gsrPresent < nRows * 0.5) {
+      warnings.push(
+        `Only ${gsrPresent}/${nRows} rows have GSR data. Check CSV format.`,
+      );
+    }
+
+    // Device hold-ups (debug firmware only), worked out in file order: rows
+    // after one the device never caught up on get their times corrected.
+    if (tickDts) {
+      const t0 = rawDataList[0].time;
+      for (const c of GSRCSVParser._fixDeviceTimes(rawDataList, tickDts)) {
+        const sec = Math.round(c.row.time - t0);
+        warnings.push(
+          `The device fell behind at about ${Math.floor(sec / 60)} min ${sec % 60} s ` +
+            `and didn't catch up. Times from there on have been corrected by ` +
+            `${c.byS.toFixed(1)} s.`,
+        );
+      }
+    }
+
+    // Stretches where the sensor read its flat open-circuit value (cuffs off
+    // or a lead unplugged). Found by shape, not by a level: with a device
+    // calibration the open-circuit reading sits at the calibration offset,
+    // above the firmware's own 100 nS line. A track that is flat from end to
+    // end already has the "flat" warning above.
+    //
+    // Says where the stretches are: most come from putting the cuffs on after
+    // pressing record, or taking them off before stopping, and those can't be
+    // bridged. Only stretches in the middle get the peaks / repair advice.
+    // Durations include the settling after the cuffs go back on, hence "about".
+    const offSpans = detectAndRepairGsrDisconnects(rawDataList).spans.filter(
+      (sp) => !(sp.startIdx === 0 && sp.endIdx >= nRows - 1),
+    );
+    if (offSpans.length > 0) {
+      const spanS = (sp) =>
+        rawDataList[sp.endIdx].time - rawDataList[sp.startIdx].time;
+      const fmt = (s) => {
+        const sec = Math.max(1, Math.round(s));
+        if (sec < 60) return `${sec} s`;
+        return sec % 60 === 0
+          ? `${sec / 60} min`
+          : `${Math.floor(sec / 60)} min ${sec % 60} s`;
+      };
+      const head = offSpans.find((sp) => sp.startIdx === 0);
+      const tail = offSpans.find((sp) => sp !== head && sp.endIdx >= nRows - 1);
+      const middle = offSpans.filter((sp) => sp !== head && sp !== tail);
+
+      const parts = [];
+      if (head) parts.push(`the first ${fmt(spanS(head))}`);
+      if (middle.length > 0) {
+        const midS = middle.reduce((acc, sp) => acc + spanS(sp), 0);
+        const n = middle.length;
+        parts.push(
+          `${fmt(midS)} in the middle (${n} stretch${n === 1 ? '' : 'es'})`,
+        );
+      }
+      if (tail) parts.push(`the last ${fmt(spanS(tail))}`);
+      const list =
+        parts.length === 1
+          ? parts[0]
+          : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+
+      let msg = `The sensor looks disconnected for about ${list} of this recording.`;
+      if (middle.length > 0) {
+        const one = middle.length === 1;
+        msg +=
+          ` Peaks next to the middle ${one ? 'stretch' : 'stretches'} may not be real;` +
+          ` "Repair Sensor Disconnects" bridges ${one ? 'it' : 'them'}.`;
+      }
+      warnings.push(msg);
+    }
+
+    if (warnings.length > 0) console.warn('CSV validation warnings:', warnings);
+    return { noGsr, warnings: warnings.length > 0 ? warnings : null };
+  },
+
+  parse(csvText) {
+    const lines = csvText.split(/\r?\n/);
+    if (lines.length < 2) {
+      throw new Error('CSV file is empty or has too few lines.');
+    }
+
+    const meta = GSRCSVParser._parseMetadataLines(lines);
+    const {
+      dataStartLine,
+      importedFilterParams,
+      importedGpsFilterParams,
+      bandFloors,
+      hasIntegrityMarker,
+      deviceHeaderLines,
+      recordingMode,
+      gsrSetup,
+    } = meta;
+    // Gets a fallback value further down when the header lacks it.
+    let { recordingStartTime } = meta;
+
+    const headerLine = lines[dataStartLine];
+    const headers = GSRCSVParser._parseCsvLine(headerLine).map((h) =>
+      h.trim().toLowerCase(),
+    );
+    const {
+      colIndices,
+      peakLabelColIndex,
+      isPeakColIndex,
+      peakExcludedColIndex,
+      isGpsFixColIdx,
+      tickDtColIdx,
+      rfBands: RF_BANDS,
+      rfColIdx,
+      activeRfBands,
+      emFogColIdx,
+      hasAnyRf,
+      presentEnvCols,
+    } = GSRCSVParser._detectColumns(headers);
+    const tickDts = tickDtColIdx !== -1 ? [] : null;
 
     // Parse data rows
     const rawDataList = [];
@@ -868,7 +1096,6 @@ export const GSRCSVParser = {
     // This row's band readings (dBm), refilled per row; NaN = no reading.
     const rfRow = {};
     for (const band of RF_BANDS) rfRow[band] = NaN;
-    const presentEnvCols = envCols.filter((c) => c.idx !== -1);
 
     // The device ends every row with a newline. A recording that lost power
     // or its card mid-write can end part-way through a row: a cut-off number
@@ -1099,221 +1326,15 @@ export const GSRCSVParser = {
       entry.row = rawDataList[entry.index];
     }
 
-    // Auto-detect Units and convert to MicroSiemens (uS). Done before the
-    // checks below so they judge every file in the same unit.
-    const avgVal =
-      rawDataList.reduce((sum, d) => sum + d.val, 0) / rawDataList.length;
-    const gsrHeader = headers[colIndices.gsr_raw] || '';
-    const gsrUnit = GSRCSVParser._gsrUnitFromHeader(gsrHeader);
-
-    // A header that states its unit wins over the magnitude guess: the
-    // firmware's `gsr_raw` is nS by schema (docs/csv_schema.md), and a
-    // mostly-disconnected nS recording averages under MICROSIEMENS_MIN_AVG,
-    // which the guess would leave 1000x too large.
-    if (gsrUnit === 'ns') {
-      rawDataList.forEach((d) => {
-        d.val = d.val / 1000.0;
-      });
-    } else if (gsrUnit === 'us') {
-      // already µS
-    } else if (gsrUnit === 'ohm' || avgVal > GSR_CONST.RESISTANCE_MIN_AVG) {
-      isResistance = true;
-      rawDataList.forEach((d) => {
-        d.val = d.val > 0 ? 1000000.0 / d.val : 0;
-      });
-    } else if (
-      avgVal > GSR_CONST.MICROSIEMENS_MIN_AVG &&
-      avgVal <= GSR_CONST.MICROSIEMENS_MAX_AVG
-    ) {
-      rawDataList.forEach((d) => {
-        d.val = d.val / 1000.0;
-      });
-    }
-
-    // ── Input validation ──────────────────────────────────────────────────
-    const warnings = [];
-    if (cutOffLastRow) {
-      warnings.push(
-        'The recording was cut off part-way through its last row. That row has been left out.',
-      );
-    }
-
-    // Check timestamp monotonicity
-    let timeReversals = 0;
-    for (let i = 1; i < rawDataList.length; i++) {
-      if (rawDataList[i].time < rawDataList[i - 1].time) timeReversals++;
-    }
-    if (timeReversals > 0) {
-      warnings.push(
-        `Timestamps are non-monotonic (${timeReversals} reversals). Data may be corrupted.`,
-      );
-    }
-
-    // Check the GSR value range in a single pass
-    let gsrMin = Infinity;
-    let gsrMax = -Infinity;
-    let gsrSum = 0;
-    const nRows = rawDataList.length;
-    for (let i = 0; i < nRows; i++) {
-      const v = rawDataList[i].val;
-      if (v < gsrMin) gsrMin = v;
-      if (v > gsrMax) gsrMax = v;
-      gsrSum += v;
-    }
-    // No GSR in this file. A GPS + RF recording (its "# Mode" line) never has
-    // any: that is expected, so no notice (the track card says "Not
-    // recorded"). Otherwise every reading exactly 0 means the device couldn't
-    // reach its GSR sensor, or, in a file without a Mode line, was in GPS + RF
-    // mode. Said once, in place of the near-zero and flat warnings, which
-    // would blame the electrodes.
-    const gsrNotRecorded = recordingMode === GSR_CONST.GPS_RF_MODE;
-    const noGsr = gsrNotRecorded || (gsrMin === 0 && gsrMax === 0);
-    if (gsrNotRecorded) {
-      // expected, nothing to say
-    } else if (noGsr) {
-      warnings.push(
-        recordingMode
-          ? "This recording has no GSR readings (every value is 0): the GSR sensor wasn't found."
-          : "This recording has no GSR readings (every value is 0). It was made in GPS + RF mode, or the GSR sensor wasn't found.",
-      );
-    } else if (gsrMin < 0.0001) {
-      warnings.push(
-        `GSR contains near-zero values (min ${(gsrMin * 1000).toFixed(1)} nS). Sensor may have been disconnected.`,
-      );
-    }
-    // A disconnect reads near zero, not high: a reading past the device's
-    // own limit means the electrodes touched or the wiring has a fault.
-    if (gsrMax > GSR_CONST.GSR_VALID_MAX_US) {
-      warnings.push(
-        `GSR goes above ${GSR_CONST.GSR_VALID_MAX_US} µS (max ${(gsrMax * 1000).toFixed(0)} nS), more than skin conducts. The electrodes may have been touching each other, or there is a wiring fault.`,
-      );
-    }
-
-    // Check for a flatlined / stuck signal. A genuine skin-contact recording
-    // always carries some tonic drift and micro-variation; a trace that never
-    // moves (or takes only a handful of distinct values) means the electrode
-    // was not in contact — the tonic/phasic decomposition then yields an
-    // all-zero phasic and no SCR can be detected, so the analysis comes back
-    // empty with no other explanation. Relative std cutoff (0.05 %) separates
-    // a dead trace from a real low-arousal one (real quiet tracks still run
-    // ~1–2 % relative std after electrode contact).
-    const gsrMean = gsrSum / nRows;
-    let gsrSq = 0;
-    for (let i = 0; i < nRows; i++) {
-      const diff = rawDataList[i].val - gsrMean;
-      gsrSq += diff * diff;
-    }
-    const gsrStd = Math.sqrt(gsrSq / nRows);
-
-    if (nRows >= 50 && !noGsr) {
-      const isRelStdLow = gsrMean > 0 && gsrStd / gsrMean < 5e-4;
-      // A dead trace has <=3 distinct values; a relatively flat one needs the
-      // full count for the message. Otherwise stop as soon as a 4th appears.
-      const distinctSet = new Set();
-      for (let i = 0; i < nRows; i++) {
-        distinctSet.add(rawDataList[i].val);
-        if (distinctSet.size > 3 && !isRelStdLow) break;
-      }
-      const distinctGsr = distinctSet.size;
-      if (distinctGsr <= 3 || isRelStdLow) {
-        // One value has no spread; the sum above leaves float noise.
-        const shownStd = distinctGsr === 1 ? 0 : gsrStd;
-        warnings.push(
-          `GSR signal is flat (${distinctGsr} distinct value${distinctGsr === 1 ? '' : 's'}, ` +
-            `std ${shownStd.toPrecision(2)} µS). Electrode was likely not in skin contact — no SCR peaks can be detected.`,
-        );
-      }
-    }
-
-    // Check for (0, 0) GPS sentinel values
-    const zeroGps = rawDataList.filter(
-      (d) => !isNaN(d.lat) && !isNaN(d.lon) && d.lat === 0 && d.lon === 0,
-    ).length;
-    if (zeroGps > 0) {
-      warnings.push(
-        `${zeroGps} GPS points at (0, 0) — likely startup sentinel values.`,
-      );
-    }
-
-    // Check GSR coverage (rows given the stand-in value don't count)
-    const gsrPresent = rawDataList.length - gsrMissing;
-    if (gsrPresent < rawDataList.length * 0.5) {
-      warnings.push(
-        `Only ${gsrPresent}/${rawDataList.length} rows have GSR data. Check CSV format.`,
-      );
-    }
-
-    // Device hold-ups (debug firmware only), worked out in file order: rows
-    // after one the device never caught up on get their times corrected.
-    if (tickDts) {
-      const t0 = rawDataList[0].time;
-      for (const c of GSRCSVParser._fixDeviceTimes(rawDataList, tickDts)) {
-        const sec = Math.round(c.row.time - t0);
-        warnings.push(
-          `The device fell behind at about ${Math.floor(sec / 60)} min ${sec % 60} s ` +
-            `and didn't catch up. Times from there on have been corrected by ` +
-            `${c.byS.toFixed(1)} s.`,
-        );
-      }
-    }
-
-    // Stretches where the sensor read its flat open-circuit value (cuffs off
-    // or a lead unplugged). Found by shape, not by a level: with a device
-    // calibration the open-circuit reading sits at the calibration offset,
-    // above the firmware's own 100 nS line. A track that is flat from end to
-    // end already has the "flat" warning above.
-    //
-    // Says where the stretches are: most come from putting the cuffs on after
-    // pressing record, or taking them off before stopping, and those can't be
-    // bridged. Only stretches in the middle get the peaks / repair advice.
-    // Durations include the settling after the cuffs go back on, hence "about".
-    const offSpans = detectAndRepairGsrDisconnects(rawDataList).spans.filter(
-      (sp) => !(sp.startIdx === 0 && sp.endIdx >= nRows - 1),
+    const isResistance = GSRCSVParser._convertUnitsToMicrosiemens(
+      rawDataList,
+      headers[colIndices.gsr_raw] || '',
     );
-    if (offSpans.length > 0) {
-      const spanS = (sp) =>
-        rawDataList[sp.endIdx].time - rawDataList[sp.startIdx].time;
-      const fmt = (s) => {
-        const sec = Math.max(1, Math.round(s));
-        if (sec < 60) return `${sec} s`;
-        return sec % 60 === 0
-          ? `${sec / 60} min`
-          : `${Math.floor(sec / 60)} min ${sec % 60} s`;
-      };
-      const head = offSpans.find((sp) => sp.startIdx === 0);
-      const tail = offSpans.find((sp) => sp !== head && sp.endIdx >= nRows - 1);
-      const middle = offSpans.filter((sp) => sp !== head && sp !== tail);
-
-      const parts = [];
-      if (head) parts.push(`the first ${fmt(spanS(head))}`);
-      if (middle.length > 0) {
-        const midS = middle.reduce((acc, sp) => acc + spanS(sp), 0);
-        const n = middle.length;
-        parts.push(
-          `${fmt(midS)} in the middle (${n} stretch${n === 1 ? '' : 'es'})`,
-        );
-      }
-      if (tail) parts.push(`the last ${fmt(spanS(tail))}`);
-      const list =
-        parts.length === 1
-          ? parts[0]
-          : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-
-      let msg = `The sensor looks disconnected for about ${list} of this recording.`;
-      if (middle.length > 0) {
-        const one = middle.length === 1;
-        msg +=
-          ` Peaks next to the middle ${one ? 'stretch' : 'stretches'} may not be real;` +
-          ` "Repair Sensor Disconnects" bridges ${one ? 'it' : 'them'}.`;
-      }
-      warnings.push(msg);
-    }
-
-    let csvWarnings = null;
-    if (warnings.length > 0) {
-      console.warn('CSV validation warnings:', warnings);
-      csvWarnings = warnings;
-    }
+    const { noGsr, warnings: csvWarnings } = GSRCSVParser._validateRows(
+      rawDataList,
+      tickDts,
+      { cutOffLastRow, recordingMode, gsrMissing },
+    );
 
     // Sort chronologically
     rawDataList.sort((a, b) => a.time - b.time);

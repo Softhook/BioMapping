@@ -139,18 +139,9 @@ export const GSRGlobe3DBuildings = {
     return Cesium.Color.fromCssColorString('#46423d');
   },
 
-  /** Roof edge outline colour for crisp silhouette definition. */
-  outlineColorFor(style) {
-    switch (style) {
-      case 'dark':
-        return Cesium.Color.fromCssColorString('#101216').withAlpha(0.8);
-      case 'monochrome':
-        return Cesium.Color.fromCssColorString('#9ba1ac').withAlpha(0.6);
-      case 'glass':
-        return Cesium.Color.fromCssColorString('#00ffff').withAlpha(0.7);
-      default:
-        return Cesium.Color.fromCssColorString('#262320').withAlpha(0.75); // realistic dark edge
-    }
+  /** Roof edge outline colour for realistic architectural silhouette definition. */
+  outlineColorFor() {
+    return Cesium.Color.fromCssColorString('#262320').withAlpha(0.75);
   },
 
   /** Cesium3DTileStyle colour expression for the ion-tiles fallback path. */
@@ -272,7 +263,7 @@ export const GSRGlobe3DBuildings = {
     // 3. Roof edge outline silhouettes (PolygonOutlineGeometry)
     const surfaceInstances = [];
     const outlineInstances = [];
-    const outlineColor = this.outlineColorFor('realistic');
+    const outlineColor = this.outlineColorFor();
 
     for (let i = 0; i < buildingWays.length; i++) {
       const way = buildingWays[i];

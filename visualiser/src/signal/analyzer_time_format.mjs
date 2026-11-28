@@ -4,7 +4,7 @@
  * Every function takes `recordingStartTime` (Unix seconds, or 0/small when the
  * CSV carried no real start clock) as its first argument and is otherwise pure.
  * GSRAnalyzer keeps thin instance wrappers (`formatClockTime`, `formatTimeOnly`,
- * `formatDateUK`, `formatDateShort`) that pass `this.recordingStartTime` through.
+ * `formatDateUK`) that pass `this.recordingStartTime` through.
  */
 
 const MONTH_NAMES = [
@@ -91,26 +91,6 @@ export const AnalyzerTimeFormat = {
     const year = d.getUTCFullYear();
 
     return `${day}${AnalyzerTimeFormat.ordinalSuffix(day)} ${month} ${year}`;
-  },
-
-  /**
-   * Short numeric date, e.g. "30.12.2026". Falls back to clockTime() in
-   * relative mode.
-   * @param {number} recordingStartTime - Unix seconds
-   * @param {number} relativeSeconds - Seconds from recording start
-   * @returns {string}
-   */
-  dateShort(recordingStartTime, relativeSeconds) {
-    if (AnalyzerTimeFormat.isRelative(recordingStartTime)) {
-      return AnalyzerTimeFormat.clockTime(recordingStartTime, relativeSeconds);
-    }
-
-    const d = new Date((recordingStartTime + relativeSeconds) * 1000);
-    const day = pad2(d.getUTCDate());
-    const month = pad2(d.getUTCMonth() + 1);
-    const year = d.getUTCFullYear();
-
-    return `${day}.${month}.${year}`;
   },
 
   /**

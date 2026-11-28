@@ -38,7 +38,14 @@ function setupDOM() {
   };
   const tbodyEl = {
     children: [],
-    innerHTML: '',
+    _html: '',
+    get innerHTML() {
+      return this._html;
+    },
+    set innerHTML(v) {
+      this._html = v;
+      if (v === '') this.children = [];
+    },
     appendChild(child) {
       this.children.push(child);
     },
@@ -221,18 +228,30 @@ test('renderJunctionsTable: only a q<0.05 row is reported as supported', () => {
   assert.ok(tbodyEl.children[1].innerHTML.includes('Supported (q=0.007)'));
 });
 
-test('sortJunctionsTable: toggles sort column and direction', () => {
-  setupDOM();
+test('sortJunctionsTable: toggles sort column and direction and re-renders from _cachedJunctionStats', () => {
+  const { tbodyEl } = setupDOM();
+  AppState.viewMode = 'single';
+  AppState.analyzer = {
+    _cachedJunctionStats: {
+      stats: baseStats([
+        mockRow('before', 'meanPhasic', { diff: 0.1 }),
+        mockRow('after', 'meanPhasic', { diff: 0.4 }),
+      ]),
+    },
+  };
   AppState.junctionSortColumn = null;
   AppState.junctionSortDirection = 'asc';
 
   JunctionsTableUI.sortJunctionsTable('diff');
   assert.strictEqual(AppState.junctionSortColumn, 'diff');
   assert.strictEqual(AppState.junctionSortDirection, 'desc');
+  assert.strictEqual(tbodyEl.children.length, 2);
+  assert.ok(tbodyEl.children[0].innerHTML.includes('After'));
 
   JunctionsTableUI.sortJunctionsTable('diff');
   assert.strictEqual(AppState.junctionSortColumn, 'diff');
   assert.strictEqual(AppState.junctionSortDirection, 'asc');
+  assert.ok(tbodyEl.children[0].innerHTML.includes('Before'));
 });
 
 test('renderJunctionsTable: percentages are hidden on null rows and near-zero baselines', () => {

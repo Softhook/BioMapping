@@ -3,7 +3,7 @@
  * (check_prominence_agreement.js): same phasic curve, same set of candidate
  * points, compare only the ONE piece of logic in question.
  *
- * Ours: _findOnsetIndex(vals, i, maxOnsetSteps, minDip=0) - the Full-Scan
+ * Ours: PeakShape.findOnsetIndex(vals, i, maxOnsetSteps, minDip=0) - the Full-Scan
  * detector's onset walk, minDip=0 mode ("stop at the first preceding local
  * minimum, however shallow", bounded to MAX_RISE_TIME=5s and to vals>0).
  * NeuroKit2: signal_findpeaks()'s "Onsets" field - for every candidate peak,
@@ -27,13 +27,13 @@ global.GSR_CONST = require('../../../src/core/constants.mjs').GSR_CONST;
 const { loadModule } = require('../../support/load_module.js');
 
 const SRC = path.join(__dirname, '../../../src/signal');
-loadModule(path.join(SRC, 'dwt_filter.mjs'));
+loadModule(path.join(SRC, 'peak_shape.mjs'));
 loadModule(path.join(SRC, 'gsr_filter.mjs'));
 loadModule(path.join(SRC, 'cvxeda.mjs'));
 loadModule(path.join(SRC, 'deconvolution.mjs'));
 loadModule(path.join(SRC, 'csv_parser.mjs'));
 loadModule(path.join(SRC, 'analyzer.mjs'));
-const { GSRAnalyzer } = global;
+const { GSRAnalyzer, PeakShape } = global;
 const useGaitFilter = process.env.BIOMAP_USE_GAIT_FILTER === '1';
 const D = { ...global.GSR_CONST.GSR_DEFAULT, useGaitFilter };
 const GSR_CONST = global.GSR_CONST;
@@ -57,7 +57,7 @@ if (mode === 'dump') {
   const results = [];
   for (let i = 1; i < vals.length - 1; i++) {
     if (vals[i] > vals[i - 1] && vals[i] >= vals[i + 1]) {
-      const onsetIdx = a._findOnsetIndex(vals, i, maxOnsetSteps, 0);
+      const onsetIdx = PeakShape.findOnsetIndex(vals, i, maxOnsetSteps, 0);
       results.push({
         peakIndex: i,
         peakTime: times[i],

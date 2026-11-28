@@ -10,9 +10,10 @@
  * adding/removing it from the scene.
  */
 
+import { GeoUtils } from '../../gps/geo_utils.mjs';
 import {
-  bandHasActiveSignal as bandHasActiveSignalShared,
-  normDbm as normDbmShared,
+  bandHasActiveSignal,
+  normDbm,
   recordedBandFloor,
 } from '../../render/rf_signal_utils.mjs';
 
@@ -185,7 +186,7 @@ export const GSRGlobe3DRf = {
     for (let i = 1; i < rfPoints.length; i++) {
       cum[i] =
         cum[i - 1] +
-        haversineM(
+        GeoUtils.haversineMeters(
           rfPoints[i - 1].lat,
           rfPoints[i - 1].lon,
           rfPoints[i].lat,
@@ -327,18 +328,6 @@ function clamp01(v) {
   return Math.max(0.0, Math.min(1.0, v));
 }
 
-/** Great-circle distance in metres between two lat/lon points. */
-function haversineM(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const toRad = Math.PI / 180;
-  const dLat = (lat2 - lat1) * toRad;
-  const dLon = (lon2 - lon1) * toRad;
-  const s =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
-}
-
 /**
  * Linear-interpolate an RF reading across a resampled segment. A null (band
  * absent at an endpoint) falls back to the other endpoint; both null -> null,
@@ -351,25 +340,4 @@ function lerpRf(x, y, f) {
   if (xn) return y;
   if (yn) return x;
   return x + (y - x) * f;
-}
-
-/**
- * Shared with RFFluidRenderer._calculateRssiStats() via rf_signal_utils.mjs
- * so the 3D expanse and the 2D overlay squelch identical data identically:
- * a band only counts as active if its peak clears the -90 dBm hardware
- * noise floor AND spans at least 3 dB. `mn`/`mx` are the raw per-band RSSI
- * extremes in dBm.
- */
-function bandHasActiveSignal(mn, mx) {
-  return bandHasActiveSignalShared(mn, mx);
-}
-
-/**
- * Shared with RFFluidRenderer._normDbm() via rf_signal_utils.mjs: 0 for an
- * inactive band or any sample at/below the local threshold (the greater of
- * -90 dBm and floor + 3 dB); a gamma-boosted 0..1 ramp from there up to the
- * band peak.
- */
-function normDbm(val, mn, mx, active) {
-  return normDbmShared(val, mn, mx, active);
 }

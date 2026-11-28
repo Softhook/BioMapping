@@ -80,10 +80,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
 
     // Signature of which tracks are active — used below to only auto-fit the viewport when
     // the active track set actually changed, not on every contour/cluster slider re-render.
-    const trackSetSignature = activeTracks
-      .map((t) => t.id)
-      .sort()
-      .join(',');
+    const trackSetSignature = this._getTrackSetSignature(collectiveManager);
 
     const allActivePeaksAcrossTracks = [];
     const collectiveDrawPoints = [];
@@ -94,7 +91,6 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
 
     // 1. Draw dashed, semi-transparent paths for each track
     activeTracks.forEach((track) => {
-      const _data = track.analyzer.raw;
       const p = track.gpsFilterParams || {};
 
       // Each active track owns a layerGroup; all of this
@@ -129,17 +125,13 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
         opacity: 0.35,
         dashArray: '5, 8',
       });
-      // The collective path renders into this track's own
-      // layerGroup, never directly onto the map. Tag the group ALWAYS (even
-      // when showTracks is off) so toggling the Tracks control back on routes
-      // the path through the group — tagging only when visible made paths
-      // fall back to direct-to-map adds that survived the track's removal.
-      poly._gsrKind = 'collectivePath';
-      poly._gsrLayerGroup = layerGroup;
-      if (this.showTracks) {
-        layerGroup.addLayer(poly);
-      }
-      this._registerTrackLayer(track, poly);
+      this._attachTrackLayer(
+        track,
+        poly,
+        'collectivePath',
+        Boolean(this.showTracks),
+        layerGroup,
+      );
 
       // 2. Draw peak dot markers — 360° label placement with collision avoidance
       this._renderCollectiveTrackPeaks(

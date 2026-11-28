@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Recovery-time (half-decay) algorithm check: does our forward-scan
-# _findRecoveryIndex agree with NeuroKit2's closest-value segment search
+# PeakShape.findRecoveryIndex agree with NeuroKit2's closest-value segment search
 # (eda_peaks.py::_eda_peaks_getfeatures)? Both run on the exact same
 # phasic curve and the exact same peaks/onsets/amplitudes - see
 # check_recovery_agreement.js for rationale.

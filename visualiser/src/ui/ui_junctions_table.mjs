@@ -4,7 +4,7 @@
  */
 import { AppState } from '../core/app_state.mjs';
 import { JunctionResponse } from '../gps/junction_response.mjs';
-import { updateSortHeaders } from './table_sort.mjs';
+import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
 
 /**
  * @typedef {{passages?: Array<*>, overview?: Array<*>, responses?: Array<*>,
@@ -24,21 +24,24 @@ export const JunctionsTableUI = {
    * Sort the Junctions contrast table by column key.
    */
   sortJunctionsTable(col) {
-    if (!col) return;
-    if (AppState.junctionSortColumn === col) {
-      AppState.junctionSortDirection =
-        AppState.junctionSortDirection === 'asc' ? 'desc' : 'asc';
-    } else {
-      AppState.junctionSortColumn = col;
-      AppState.junctionSortDirection =
-        col === 'phase' || col === 'metric' || col === 'pVal' ? 'asc' : 'desc';
+    if (
+      !toggleSortState(
+        'junctionSortColumn',
+        'junctionSortDirection',
+        col,
+        (c) =>
+          c === 'phase' || c === 'metric' || c === 'pVal' ? 'asc' : 'desc',
+      )
+    ) {
+      return;
     }
     const cacheTarget =
-      AppState.viewMode === 'single'
+      this.getEnvCacheTarget?.() ??
+      (AppState.viewMode === 'single'
         ? AppState.analyzer
-        : AppState.collectiveManager;
-    if (cacheTarget?._cachedEnvStats?.junctionStats) {
-      this.renderJunctionsTable(cacheTarget._cachedEnvStats.junctionStats);
+        : AppState.collectiveManager);
+    if (cacheTarget?._cachedJunctionStats?.stats) {
+      this.renderJunctionsTable(cacheTarget._cachedJunctionStats.stats);
     }
   },
 

@@ -6,7 +6,7 @@
  */
 import { AppState } from '../core/app_state.mjs';
 import { GSRNotices } from '../core/notices.mjs';
-import { updateSortHeaders } from './table_sort.mjs';
+import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
 
 // Road classes come from OSM tags or an imported CSV — escape before innerHTML.
 const esc = (s) => GSRNotices.escapeHtml(s);
@@ -16,18 +16,18 @@ export const RoadProfileUI = {
    * Sort the Road Arousal table by a column key ('name'|'timeSpent'|'meanPhasic'|'stdPhasic'|'ciPhasic'|'meanTonic'|'ciTonic'|'peakRate').
    */
   sortRoadArousalTable(col) {
-    if (!col) return;
-    if (AppState.roadSortColumn === col) {
-      AppState.roadSortDirection =
-        AppState.roadSortDirection === 'asc' ? 'desc' : 'asc';
-    } else {
-      AppState.roadSortColumn = col;
-      AppState.roadSortDirection = col === 'name' ? 'asc' : 'desc';
+    if (
+      !toggleSortState('roadSortColumn', 'roadSortDirection', col, (c) =>
+        c === 'name' ? 'asc' : 'desc',
+      )
+    ) {
+      return;
     }
     const cacheTarget =
-      AppState.viewMode === 'single'
+      this.getEnvCacheTarget?.() ??
+      (AppState.viewMode === 'single'
         ? AppState.analyzer
-        : AppState.collectiveManager;
+        : AppState.collectiveManager);
     if (cacheTarget?._cachedEnvStats) {
       const stats = cacheTarget._cachedEnvStats;
       this.renderRoadProfile(stats.roadProfile, stats.roadComparison);

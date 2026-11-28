@@ -15,18 +15,23 @@ import { EnvironmentalStats } from '../spatial/environmental_stats.mjs';
 import { GSRStorage } from './storage.mjs';
 
 export const EnvironmentalDashboardUI = {
+  /**
+   * Object carrying `_cachedEnvStats` and `_cachedJunctionStats` for the
+   * current view scope (collective manager in collective view, analyzer in single).
+   */
+  getEnvCacheTarget() {
+    return AppState.viewMode === 'collective'
+      ? AppState.collectiveManager || AppState.analyzer
+      : AppState.analyzer;
+  },
+
   updateEnvironmentalDashboard() {
     const isCollective = AppState.viewMode === 'collective';
 
     // Every active track (the walks the user has toggled on), and the
     // enriched subset the analysis can actually use.
-    // In collective mode: all active tracks. In single mode: just the active track.
-    const allActive = isCollective
-      ? AppState.collectiveManager?.getActiveTracks
-        ? AppState.collectiveManager.getActiveTracks()
-        : AppState.analyzer
-          ? [{ id: AppState.activeTrackId, analyzer: AppState.analyzer }]
-          : []
+    const allActive = this.getActiveViewTracks
+      ? this.getActiveViewTracks()
       : AppState.analyzer
         ? [{ id: AppState.activeTrackId, analyzer: AppState.analyzer }]
         : [];
@@ -61,10 +66,7 @@ export const EnvironmentalDashboardUI = {
     // Cache on the analyzer (single active mode) or the collective manager
     // (all mode — survives active-track switches).
     const effectiveScope = isCollective ? 'all' : 'active';
-    const cacheTarget =
-      effectiveScope === 'active'
-        ? AppState.analyzer
-        : AppState.collectiveManager || AppState.analyzer;
+    const cacheTarget = this.getEnvCacheTarget();
     const cache = cacheTarget._cachedEnvStats;
     const needsRecalc =
       !cache ||

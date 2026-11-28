@@ -28,30 +28,24 @@ export const GsrFilter = {
     }
     win.sort((a, b) => a - b);
 
-    function insert(val) {
-      let lo = 0,
-        hi = win.length;
+    function lowerBound(val) {
+      let lo = 0;
+      let hi = win.length;
       while (lo < hi) {
         const mid = (lo + hi) >>> 1;
         if (win[mid] < val) lo = mid + 1;
         else hi = mid;
       }
-      win.splice(lo, 0, val);
+      return lo;
+    }
+
+    function insert(val) {
+      win.splice(lowerBound(val), 0, val);
     }
 
     function remove(val) {
-      let lo = 0,
-        hi = win.length - 1,
-        found = -1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >>> 1;
-        if (win[mid] === val) {
-          found = mid;
-          break;
-        } else if (win[mid] < val) lo = mid + 1;
-        else hi = mid - 1;
-      }
-      if (found !== -1) win.splice(found, 1);
+      const idx = lowerBound(val);
+      if (idx < win.length && win[idx] === val) win.splice(idx, 1);
     }
 
     return { window: win, insert, remove };
@@ -255,7 +249,7 @@ export const GsrFilter = {
    * for, so it is not cascaded on automatically. Turn `useGaitFilter` off
    * for a seated/stationary recording.
    *
-   * @param {Array<number>} arr        - Source data array
+   * @param {ArrayLike<number> & Iterable<number>} arr - Source data array
    * @param {number} cutoffHz          - Low-pass cutoff frequency in Hz
    * @param {number} order             - Filter order, MUST be even (cascaded
    *                                      as order/2 second-order sections)
@@ -414,7 +408,7 @@ export const GsrFilter = {
    */
   standardizeSignal(signal, out = null) {
     const vals = signal.map((d) => d.val);
-    const stats = this.calculateStats(vals);
+    const stats = StatsMath.calculateStats(vals);
     const n = signal.length;
     // A constant signal has std 0; dividing by 1 instead z-scores it to all zeros.
     const safeStd = stats.std || 1;

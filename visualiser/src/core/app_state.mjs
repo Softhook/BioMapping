@@ -29,12 +29,6 @@ export const AppState = {
   responseDelay: ResponseDelay.DEFAULT_S,
   surfaceView: 'map', // 'map' | 'globe'          (render surface — see globe3d_view.mjs)
   isDisplayMode: false,
-  get isTotalFullscreen() {
-    return this.isDisplayMode;
-  },
-  set isTotalFullscreen(v) {
-    this.isDisplayMode = !!v;
-  },
 
   // ── Track colour palette ─────────────────────────────────────────────────
   // 14 colours distinct on the light basemap, so a typical multi-walk project
@@ -207,7 +201,7 @@ export const AppState = {
   corrSortDirection: 'asc',
   roadSortColumn: 'meanPhasic',
   roadSortDirection: 'desc',
-  junctionSortColumn: null, // null preserves default order; or 'phase'|'metric'|'meanTurn'|'meanStraight'|'pairedMeanDiff'|'pairedP'|'pairedQ'
+  junctionSortColumn: null, // null preserves default order; or 'phase'|'metric'|'meanTurn'|'meanStraight'|'meanControl'|'diff'|'diffJunction'|'pVal'
   junctionSortDirection: 'asc',
 
   // ── DOM element cache (populated by cacheDOMElements) ──────────────────────

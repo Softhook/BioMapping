@@ -25,7 +25,7 @@ by also changing how strict the final gate is:
 Both then apply the identical amplitude (trough-to-peak >= peakThreshold)
 and SNR (amplitude / local noise floor >= shapeMinSnr) gates, at BioMapping's
 own production values, mirroring analyzer.js's _detectPeaksFromCurve and
-_computeNoiseFloor exactly (ported by hand below, not by importing JS) so
+PeakShape.computeNoiseFloor exactly (ported by hand below, not by importing JS) so
 this is a genuinely independent re-implementation, not a call into
 BioMapping's own code running on someone else's numbers.
 
@@ -111,7 +111,7 @@ def build_kernel(sample_rate, tau_slow, tau_fast, kernel_sec):
 
 def onset_amplitude(curve, apex_idx, max_onset_steps):
     """Standard trough-to-peak walk-back - byte-for-byte port of
-    analyzer.js's _findOnsetIndex minDip<=0 mode, INCLUDING its `onsetIdx <
+    PeakShape.findOnsetIndex minDip<=0 mode, INCLUDING its `onsetIdx <
     i` guard: without that guard, the break condition is checked against
     apex_idx itself on the very first iteration, which a non-strict local
     maximum (see gate()'s comment on why driver-resolved apexes need the
@@ -132,7 +132,7 @@ def onset_amplitude(curve, apex_idx, max_onset_steps):
 
 def noise_floor(filtered, idx, half_window):
     """Lag-1-difference (von Neumann) noise estimator - direct Python port
-    of analyzer.js's _computeNoiseFloor (same halfWindow convention, same
+    of PeakShape.computeNoiseFloor (same halfWindow convention, same
     1e-6 epsilon floor): std of successive sample differences in a
     +/-half_window slice of the PRE-decomposition signal, divided by
     sqrt(2). Trend-immune, so a tonic slope under the onset doesn't get

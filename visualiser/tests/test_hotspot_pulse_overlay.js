@@ -159,7 +159,9 @@ test('drawHotspotMarkers() clears pulse rings when showHotspots is off, even if 
     memorableEvents: [{ index: 0, onsetIndex: 0, time: 0 }],
     peaks: [],
   };
-  GSRRenderer.drawHotspotMarkers(0, 10, 0, 1, 0, 100, 0, 1, 100, 200, true);
+  GSRRenderer.drawHotspotMarkers(0, 10, 0, 1, 0, 100, {
+    showPhasicRegion: true,
+  });
 
   assert.strictEqual(
     overlay.querySelectorAll('.graph-hotspot-pulse').length,

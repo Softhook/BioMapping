@@ -25,25 +25,6 @@ import { GSRMapRfFluid } from './rf_fluid.mjs';
  * @import { GSRMapManager } from '../map.mjs'
  */
 
-// Map-colouring metrics backed by a per-sample analyzer array (analyzer.phasic[i],
-// analyzer.tonic[i], etc.) rather than a static field already present on the
-// drawPoint objects. Looked up live at render time via origIdx — see
-// _renderPathSegments — rather than baked into the GPS-cached drawPoints,
-// since those are cached across GSR re-analyses keyed only on GPS params and
-// would otherwise go stale the moment a GSR slider changes.
-const DERIVED_METRIC_SERIES = {
-  phasic: 'phasic',
-  tonic: 'tonic',
-  peakDensity: 'peakDensity',
-  phasicAUC: 'phasicAUC',
-  arousalIndex: 'arousalIndex',
-  triIndex: 'triIndex',
-  edasymp: 'edasymp',
-  responseDynamics: 'responseDynamics',
-  em_fog: 'em_fog',
-  emFog: 'em_fog',
-};
-
 // Colour metrics that are body data (from the skin). A place on the path shows
 // the reading its Response delay later (analyzer.readingAt), so the colour
 // lines up with the peak markers. Everything else — EM fog, HDOP, OSM and
@@ -64,20 +45,6 @@ const BODY_METRICS = new Set([
 // route: the recording ended before its response could arrive), the path is
 // drawn in this neutral grey rather than a colour from the scale.
 const NO_READING_COLOUR = '#9ca3af';
-
-// Distance-to-feature OSM metrics use a 999 "none within radius" sentinel
-// (osm_enrichment.mjs SENTINEL_DIST). It must not enter the colour range —
-// otherwise real 0..~100 m distances collapse into the first couple of buckets
-// and the whole path reads as one colour.
-const DISTANCE_METRICS = new Set(['distMajorRoad', 'distWater', 'distGreen']);
-
-/** True when `v` is not a real measurement for `metric` (NaN/missing/sentinel). */
-const isNoDataValue = (metric, v) => {
-  if (v === undefined || v === null || (typeof v === 'number' && isNaN(v)))
-    return true;
-  if (DISTANCE_METRICS.has(metric)) return v >= 999;
-  return false;
-};
 
 // How long after a zoom settles the overlap recolour waits (see
 // _schedulePathRefreshOnZoom).
@@ -228,22 +195,18 @@ export class GSRMapPath extends GSRMapRfFluid {
   }
 
   _renderPathSegments(drawPoints, trackWeight, analyzer, track) {
-    const layerGroup = track ? track.layerGroup : null;
     const metric = this.activeColoringMetric || 'gsr';
     const key = this._getMetricKey(metric);
     // 'roadClass' is categorical, 'inPark' is 0/1 binary, and 'responseDynamics'
     // is discrete event-gated (0 = resting, >0 = speed multiplier).
-    const isCategorical =
-      metric === 'roadClass' ||
-      metric === 'inPark' ||
-      metric === 'responseDynamics';
+    const isCategorical = MapColors.isDiscreteMetric(metric);
     const needsUnique = isCategorical;
 
     // Phasic/Tonic/Peak Density/Phasic AUC/Arousal Index live in per-sample
     // analyzer arrays, not on the (cached) drawPoint objects — see
-    // DERIVED_METRIC_SERIES. Fall back to the static drawPoint[key] lookup
+    // MapColors.SERIES_FIELD. Fall back to the static drawPoint[key] lookup
     // for everything else (raw GSR, HDOP, OSM enrichment fields).
-    const derivedSeriesKey = DERIVED_METRIC_SERIES[metric];
+    const derivedSeriesKey = MapColors.SERIES_FIELD[metric];
     const derivedSeries =
       derivedSeriesKey && analyzer ? analyzer[derivedSeriesKey] : null;
     const isBody = BODY_METRICS.has(metric);
@@ -332,7 +295,7 @@ export class GSRMapPath extends GSRMapRfFluid {
       const v = vals[i];
       if (v === undefined || v === null) continue;
 
-      if (!isCategorical && !isNoDataValue(metric, v)) {
+      if (!isCategorical && !MapColors.isNoDataValue(metric, v)) {
         if (v < minVal) minVal = v;
         if (v > maxVal) maxVal = v;
       }
@@ -412,17 +375,7 @@ export class GSRMapPath extends GSRMapRfFluid {
       return out;
     };
     const addPoly = (poly) => {
-      // Path segments render into the track's layerGroup
-      // (on the map), never directly onto the map. `layerGroup` is null when
-      // there is no managed track — fall back to the legacy direct add.
-      if (layerGroup) {
-        poly._gsrLayerGroup = layerGroup;
-        poly._gsrKind = 'path';
-        layerGroup.addLayer(poly);
-      } else {
-        poly.addTo(this.map);
-      }
-      this._registerTrackLayer(track, poly);
+      this._attachTrackLayer(track, poly, 'path', true);
     };
 
     for (let s = 0; s < segments.length; s += 2) {

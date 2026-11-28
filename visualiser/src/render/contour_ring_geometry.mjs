@@ -516,22 +516,19 @@ export const ContourRingGeometry = {
         }
 
         let localMax = 0;
-        nodes.forEach(({ node }) => {
-          const excess =
+        const excesses = nodes.map(({ node }) => {
+          const ex =
             node.val === null || isNaN(node.val)
               ? 0
               : Math.max(0, node.val - level);
-          if (excess > localMax) localMax = excess;
+          if (ex > localMax) localMax = ex;
+          return ex;
         });
 
-        return nodes.map(({ node, rel }) => {
+        return nodes.map(({ node, rel }, idx) => {
           const relPos = rel / span;
           const envelope = Math.sin(Math.PI * relPos);
-          const excess =
-            node.val === null || isNaN(node.val)
-              ? 0
-              : Math.max(0, node.val - level);
-          const dataFrac = localMax > 1e-9 ? excess / localMax : 0;
+          const dataFrac = localMax > 1e-9 ? excesses[idx] / localMax : 0;
           const dist = L2 * envelope * (0.3 + 0.7 * dataFrac);
           return {
             lat: node.lat + node.normal.lat * dist,
@@ -587,18 +584,15 @@ export const ContourRingGeometry = {
           const backward = arcInsideForward[prevIdx];
 
           let nextIdx, boundaryPts;
-          if (forward && !backward) {
+          if (forward) {
             nextIdx = (otherIdx + 1) % n;
             boundaryPts = boundaryWalk(sorted[otherIdx].t, sorted[nextIdx].t);
-          } else if (backward && !forward) {
+          } else if (backward) {
             nextIdx = prevIdx;
             boundaryPts = boundaryWalk(
               sorted[nextIdx].t,
               sorted[otherIdx].t,
             ).reverse();
-          } else if (forward) {
-            nextIdx = (otherIdx + 1) % n;
-            boundaryPts = boundaryWalk(sorted[otherIdx].t, sorted[nextIdx].t);
           } else {
             closedOk = false;
             break;

@@ -18,6 +18,7 @@ export const GSRLayoutManager = {
   _shortcutsBound: false,
   _canvasObserver: null,
   _mapObserver: null,
+  _globeObserver: null,
   _regressionObserver: null,
   _statsObserver: null,
   // Timer for deferring display-mode teardown after a fullscreenchange exit
@@ -33,7 +34,6 @@ export const GSRLayoutManager = {
   _lastSizes: {},
   // rAF token for coalescing bursts of resize notifications into one layout pass.
   _resizeRaf: null,
-  _pendingResize: null,
 
   // Fullscreen/visibility handling is delegated to GSRFullscreen
   // (src/core/fullscreen.mjs) — the shared wrapper both entry points load. It
@@ -144,7 +144,7 @@ export const GSRLayoutManager = {
 
   /**
    * Coalesce a ResizeObserver notification into a single rAF layout pass,
-   * skipping no-change sizes. `role` is 'canvas' | 'map' | 'regression'.
+   * skipping no-change sizes. `role` is 'canvas' | 'map' | 'stats' | 'regression'.
    * @private
    */
   _scheduleResize(role, w, h) {
@@ -231,7 +231,7 @@ export const GSRLayoutManager = {
     if (!active?.overlay) return;
 
     AppState.isDisplayMode = true;
-    active.overlay.classList.add('display-mode', 'total-fullscreen');
+    active.overlay.classList.add('display-mode');
 
     // Always (re)assert the request — even when already fullscreen — so
     // GSRFullscreen's sticky target tracks this overlay for lock/unlock.
@@ -251,7 +251,7 @@ export const GSRLayoutManager = {
     GSRFullscreen.clearTarget();
 
     if (active?.overlay) {
-      active.overlay.classList.remove('display-mode', 'total-fullscreen');
+      active.overlay.classList.remove('display-mode');
       this._triggerPanelResize(active.panelId, active.overlay);
     }
   },
@@ -295,17 +295,21 @@ export const GSRLayoutManager = {
     else this.enterLiveDisplayMode();
   },
 
+  /** @private Sync the top-bar #btnFullscreen icon and active class. */
+  _syncFullscreenBtn(fs) {
+    const btn = document.getElementById('btnFullscreen');
+    if (!btn) return;
+    const ic = btn.querySelector('i');
+    if (ic) ic.className = fs ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
+    btn.classList.toggle('is-fullscreen', fs);
+  },
+
   enterLiveDisplayMode() {
     const app = document.querySelector('.app-container');
     if (!app) return;
     app.classList.add('live-display-mode');
     AppState.isDisplayMode = true;
-    const btn = document.getElementById('btnFullscreen');
-    if (btn) {
-      const ic = btn.querySelector('i');
-      if (ic) ic.className = 'fa-solid fa-compress';
-      btn.classList.add('is-fullscreen');
-    }
+    this._syncFullscreenBtn(true);
     // Always (re)assert — sets GSRFullscreen's sticky target so a lock/unlock
     // re-enters fullscreen instead of silently dropping the user out.
     GSRFullscreen.request(app);
@@ -318,12 +322,7 @@ export const GSRLayoutManager = {
     const app = document.querySelector('.app-container');
     if (app) app.classList.remove('live-display-mode');
     AppState.isDisplayMode = false;
-    const btn = document.getElementById('btnFullscreen');
-    if (btn) {
-      const ic = btn.querySelector('i');
-      if (ic) ic.className = 'fa-solid fa-expand';
-      btn.classList.remove('is-fullscreen');
-    }
+    this._syncFullscreenBtn(false);
     GSRFullscreen.exit();
     if (Controllers.liveView?.onDisplayModeChange) {
       Controllers.liveView.onDisplayModeChange(false);
@@ -402,13 +401,6 @@ export const GSRLayoutManager = {
     const el = document.querySelector('.app-container');
     if (!btn || !el) return;
 
-    const toggleIcon = (fs) => {
-      const ic = btn.querySelector('i');
-      if (ic) ic.className = fs ? 'fa-solid fa-compress' : 'fa-solid fa-expand';
-      btn.classList.toggle('is-fullscreen', fs);
-      AppState.isBrowserFullscreen = fs;
-    };
-
     btn.addEventListener('click', () => {
       if (this._isLiveView()) {
         this.toggleLiveDisplayMode();
@@ -424,7 +416,8 @@ export const GSRLayoutManager = {
     });
 
     GSRFullscreen.onChange((active) => {
-      toggleIcon(active);
+      this._syncFullscreenBtn(active);
+      AppState.isBrowserFullscreen = active;
       if (!active) this._handleFullscreenExit(el);
       // #liveMap is under no ResizeObserver — re-measure it now that the
       // viewport has actually changed size (the request()/exit() call that
@@ -557,3 +550,5 @@ export const GSRLayoutManager = {
     });
   },
 };
+
+Controllers.layoutManager = GSRLayoutManager;

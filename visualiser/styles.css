@@ -220,10 +220,6 @@ body {
   transition: grid-template-columns var(--transition-standard);
 }
 
-.main-layout.sidebar-collapsed {
-  grid-template-columns: 0px 1fr;
-}
-
 /* Sidebar */
 .sidebar {
   display: flex;
@@ -237,12 +233,6 @@ body {
   transition:
     opacity 0.25s ease,
     transform var(--transition-standard);
-}
-
-.main-layout.sidebar-collapsed .sidebar {
-  opacity: 0;
-  pointer-events: none;
-  transform: translateX(-12px);
 }
 
 /* Mobile sidebar drawer — the hamburger toggle and its scrim are inert on
@@ -569,31 +559,6 @@ input[type="range"]:focus-visible,
   border-color: var(--border-focus);
 }
 
-/* File Info Box */
-.file-info-box {
-  background: #f5f4f0;
-  border: 1px solid var(--border-glass);
-  border-radius: 4px;
-  padding: 10px 12px;
-  margin-top: 10px;
-}
-
-.file-name {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.file-meta {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  margin-top: 2px;
-  margin-bottom: 8px;
-}
-
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -619,16 +584,6 @@ input[type="range"]:focus-visible,
 
 .btn-primary:hover {
   background: #333333;
-}
-
-.btn-danger {
-  background: #dc2626;
-  color: #ffffff;
-  border: 1px solid #b91c1c;
-}
-
-.btn-danger:hover:not(:disabled) {
-  background: #b91c1c;
 }
 
 .btn-secondary {
@@ -664,17 +619,6 @@ input[type="range"]:focus-visible,
 
 .btn-outline:hover {
   background: #f5f4f0;
-}
-
-.btn-text-danger {
-  background: transparent;
-  color: var(--danger);
-  padding: 4px 0;
-  font-size: 0.78rem;
-}
-
-.btn-text-danger:hover {
-  text-decoration: underline;
 }
 
 .export-buttons {
@@ -873,8 +817,7 @@ input[type="range"]:focus-visible,
   flex-shrink: 0;
 }
 
-.visualization-panel .canvas-container,
-.visualization-panel .canvas-footer {
+.visualization-panel .canvas-container {
   opacity: 1;
   visibility: visible;
   transition:
@@ -916,25 +859,6 @@ input[type="range"]:focus-visible,
 
 .panel-header h3 i {
   color: var(--accent-primary);
-}
-
-.metric-select-dropdown {
-  background: #ffffff !important;
-  color: var(--text-primary) !important;
-  border: 1px solid var(--border-glass) !important;
-  border-radius: 4px !important;
-  padding: 2px 6px !important;
-  font-size: 0.74rem !important;
-  font-weight: 500 !important;
-  height: 25px !important;
-  cursor: pointer;
-  outline: none;
-  transition: all 0.2s ease;
-}
-
-.metric-select-dropdown:hover {
-  background: #f5f4f0 !important;
-  border-color: var(--border-focus) !important;
 }
 
 /* A toolbar too wide for its panel (the map's, especially in collective view)
@@ -1089,34 +1013,6 @@ input[type="range"]:focus-visible,
   }
 }
 
-.rf-fluid-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  background: rgba(0, 0, 0, 0.2);
-  padding: 1px;
-  border-radius: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.rf-fluid-group .btn-outline {
-  border: none !important;
-  background: transparent !important;
-}
-
-.rf-fluid-group .btn-outline.active {
-  background: rgba(6, 182, 212, 0.22) !important;
-  color: var(--accent-cyan) !important;
-}
-
-.rf-fluid-group select {
-  border: none !important;
-  background: rgba(255, 255, 255, 0.08) !important;
-  font-size: 0.72rem !important;
-  height: 23px !important;
-  padding: 0 4px !important;
-}
-
 .icon-btn {
   background: transparent;
   border: none;
@@ -1257,64 +1153,6 @@ input[type="range"]:focus-visible,
     transform: scale(1);
     opacity: 0.3;
   }
-}
-
-.canvas-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 10px 20px;
-  font-size: 0.75rem;
-  background: rgba(17, 17, 17, 0.03);
-  border-top: 1px solid var(--border-glass);
-  user-select: none;
-  -webkit-user-select: none;
-}
-
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.legend-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-secondary);
-}
-
-.color-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-}
-
-.color-dot.raw {
-  background-color: var(--color-raw);
-}
-.color-dot.filtered {
-  background-color: var(--color-filtered);
-}
-.color-dot.tonic {
-  background-color: var(--color-tonic);
-}
-.color-dot.phasic {
-  background-color: var(--color-phasic);
-}
-.color-dot.peak {
-  background-color: var(--color-peak);
-}
-
-.navigation-hints {
-  display: flex;
-  gap: 12px;
-  color: var(--text-muted);
-}
-
-.navigation-hints span i {
-  margin-right: 4px;
 }
 
 /* Peak Table Panel */
@@ -1682,20 +1520,6 @@ input[type="range"]:focus-visible,
   font-style: italic;
 }
 
-/* Map popup label edit section */
-.popup-label-edit {
-  margin-bottom: 8px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.popup-label-edit label {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
 .popup-label-input {
   background: #ffffff;
   border: 1px solid var(--border-glass);
@@ -1733,12 +1557,6 @@ input[type="range"]:focus-visible,
 .popup-label-input::placeholder {
   color: var(--text-muted);
   font-style: italic;
-}
-
-/* Label display in popup heading */
-.peak-label-display {
-  color: var(--color-peak);
-  font-weight: 700;
 }
 
 .btn-table-action {
@@ -2207,12 +2025,6 @@ input[type="range"]:focus-visible,
   color: var(--text-primary);
 }
 
-.popup-coords {
-  font-size: 0.7rem;
-  color: var(--text-muted);
-  margin: 2px 0 6px 0;
-}
-
 /* External links row (Street View / Mapillary) — inside popup-bottom-row */
 .popup-bottom-row {
   display: flex;
@@ -2414,15 +2226,15 @@ input[type="range"]:focus-visible,
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
- * Total Fullscreen / Display Mode (Borderless Clean Screen)
+ * Display Mode (Borderless Clean Screen)
  * ───────────────────────────────────────────────────────────────────────────── */
 
-.panel-fullscreen-overlay.total-fullscreen {
+.panel-fullscreen-overlay.display-mode {
   padding: 0 !important;
   background: #000 !important;
 }
 
-.panel-fullscreen-overlay.total-fullscreen > section {
+.panel-fullscreen-overlay.display-mode > section {
   border: none !important;
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -2432,13 +2244,13 @@ input[type="range"]:focus-visible,
   max-height: none !important;
 }
 
-.panel-fullscreen-overlay.total-fullscreen .panel-header {
+.panel-fullscreen-overlay.display-mode .panel-header {
   display: none !important;
 }
 
-.panel-fullscreen-overlay.total-fullscreen #map,
-.panel-fullscreen-overlay.total-fullscreen #globe3dContainer,
-.panel-fullscreen-overlay.total-fullscreen .canvas-container {
+.panel-fullscreen-overlay.display-mode #map,
+.panel-fullscreen-overlay.display-mode #globe3dContainer,
+.panel-fullscreen-overlay.display-mode .canvas-container {
   border-radius: 0 !important;
   width: 100% !important;
   height: 100% !important;
@@ -2446,16 +2258,16 @@ input[type="range"]:focus-visible,
 }
 
 /* In display mode, hide all legends, copyright/attribution notices, zoom controls, and status badges */
-.panel-fullscreen-overlay.total-fullscreen .map-legend,
-.panel-fullscreen-overlay.total-fullscreen .globe3d-legend,
-.panel-fullscreen-overlay.total-fullscreen #g3dLegend,
-.panel-fullscreen-overlay.total-fullscreen .leaflet-control-attribution,
-.panel-fullscreen-overlay.total-fullscreen .globe3d-attribution,
-.panel-fullscreen-overlay.total-fullscreen #g3dAttribution,
-.panel-fullscreen-overlay.total-fullscreen .leaflet-control-zoom,
-.panel-fullscreen-overlay.total-fullscreen .leaflet-control-container,
-.panel-fullscreen-overlay.total-fullscreen .globe3d-status,
-.panel-fullscreen-overlay.total-fullscreen .cesium-widget-credits {
+.panel-fullscreen-overlay.display-mode .map-legend,
+.panel-fullscreen-overlay.display-mode .globe3d-legend,
+.panel-fullscreen-overlay.display-mode #g3dLegend,
+.panel-fullscreen-overlay.display-mode .leaflet-control-attribution,
+.panel-fullscreen-overlay.display-mode .globe3d-attribution,
+.panel-fullscreen-overlay.display-mode #g3dAttribution,
+.panel-fullscreen-overlay.display-mode .leaflet-control-zoom,
+.panel-fullscreen-overlay.display-mode .leaflet-control-container,
+.panel-fullscreen-overlay.display-mode .globe3d-status,
+.panel-fullscreen-overlay.display-mode .cesium-widget-credits {
   display: none !important;
 }
 
@@ -2512,8 +2324,7 @@ input[type="range"]:focus-visible,
 .visualization-panel.collapsed .panel-header {
   border-bottom: 1px solid transparent !important;
 }
-.visualization-panel.collapsed .canvas-container,
-.visualization-panel.collapsed .canvas-footer {
+.visualization-panel.collapsed .canvas-container {
   opacity: 0 !important;
   visibility: hidden !important;
   transition:
@@ -2747,27 +2558,12 @@ input[type="range"]:focus-visible,
   color: var(--text-primary);
 }
 
-.track-action-btn.apply-btn:hover {
-  color: #0288d1;
-}
-
 .track-action-btn.edit-btn:hover {
   color: var(--accent-primary);
 }
 
 .track-action-btn.delete-btn:hover {
   color: var(--danger);
-}
-
-.track-preset-indicator {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  display: inline-block;
-  margin-right: 8px;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1);
-  cursor: help;
 }
 
 /* Track Quality Report Hover Card */
@@ -4727,7 +4523,6 @@ body:has(.live-mode) {
 /* Peak, Hotspot, and Label Toggling via Map Container Classes */
 #map.hide-map-peaks .peak-dot,
 #map.hide-map-peaks .peak-glow-ring,
-#map.hide-map-peaks .peak-pulse-ring,
 #map.hide-map-peaks .leaflet-marker-icon.peak-dot {
   display: none !important;
 }

@@ -186,7 +186,7 @@ test('buildSamples: a second with no speed reading has no speed, not 0 m/s', () 
 
 test('speed adjustment uses only the seconds that have a speed reading', () => {
   const w = {
-    xTonic: Array.from({ length: 30 }, (_, i) => i),
+    x: Array.from({ length: 30 }, (_, i) => i),
     tonic: Array.from({ length: 30 }, (_, i) => i * 2),
     speedTonic: Array.from({ length: 30 }, (_, i) =>
       i % 2 ? NaN : 1 + (i % 7),
@@ -197,7 +197,7 @@ test('speed adjustment uses only the seconds that have a speed reading', () => {
   assert.ok(s.z.every(Number.isFinite));
   assert.deepStrictEqual(
     s.x,
-    w.xTonic.filter((_, i) => i % 2 === 0),
+    w.x.filter((_, i) => i % 2 === 0),
   );
   // Too few readings cannot support an adjustment.
   const sparse = {

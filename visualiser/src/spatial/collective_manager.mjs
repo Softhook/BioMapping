@@ -10,6 +10,48 @@ import { StatsMath } from '../signal/stats_math.mjs';
 import { GSRSpatialClustering } from './spatial_clustering.mjs';
 import { SpatialGrid } from './spatial_grid.mjs';
 
+const isTriIndex = (s) => s === 'tri_index' || s === 'triIndex';
+
+/**
+ * O(N) running-sum moving average over `{ val }` series entries.
+ */
+function getSmoothArray(arr, winSize) {
+  if (!arr || arr.length === 0) return new Float64Array(0);
+  const result = new Float64Array(arr.length);
+  const half = Math.floor(winSize / 2);
+  let sum = 0;
+  let count = 0;
+
+  for (let j = 0; j < Math.min(arr.length, half); j++) {
+    const v = arr[j] ? arr[j].val : null;
+    if (v !== null && !isNaN(v)) {
+      sum += v;
+      count++;
+    }
+  }
+
+  for (let j = 0; j < arr.length; j++) {
+    const rightIdx = j + half;
+    if (rightIdx < arr.length) {
+      const v = arr[rightIdx] ? arr[rightIdx].val : null;
+      if (v !== null && !isNaN(v)) {
+        sum += v;
+        count++;
+      }
+    }
+    const leftIdx = j - half - 1;
+    if (leftIdx >= 0) {
+      const v = arr[leftIdx] ? arr[leftIdx].val : null;
+      if (v !== null && !isNaN(v)) {
+        sum -= v;
+        count--;
+      }
+    }
+    result[j] = count > 0 ? sum / count : 0;
+  }
+  return result;
+}
+
 export class GSRCollectiveManager {
   constructor() {
     this.tracks = []; // { id, name, color, enabled, analyzer, filterParams }
@@ -133,25 +175,19 @@ export class GSRCollectiveManager {
         }
 
         if (useBicubic) {
-          const p = [];
-          for (let i = -1; i <= 2; i++) {
-            p[i + 1] = [];
-            const rowIdx = r0 + i;
-            for (let j = -1; j <= 2; j++) {
-              p[i + 1][j + 1] = srcGrid[rowIdx][c0 + j];
-            }
-          }
-
-          const rVals = [];
-          for (let i = 0; i < 4; i++) {
-            rVals[i] = cubicInterpolate(p[i][0], p[i][1], p[i][2], p[i][3], dc);
-          }
+          const row0 = srcGrid[r0 - 1];
+          const row1 = srcGrid[r0];
+          const row2 = srcGrid[r0 + 1];
+          const row3 = srcGrid[r0 + 2];
+          const cm1 = c0 - 1;
+          const cp1 = c0 + 1;
+          const cp2 = c0 + 2;
 
           upsampled[r][c] = cubicInterpolate(
-            rVals[0],
-            rVals[1],
-            rVals[2],
-            rVals[3],
+            cubicInterpolate(row0[cm1], row0[c0], row0[cp1], row0[cp2], dc),
+            cubicInterpolate(row1[cm1], row1[c0], row1[cp1], row1[cp2], dc),
+            cubicInterpolate(row2[cm1], row2[c0], row2[cp1], row2[cp2], dc),
+            cubicInterpolate(row3[cm1], row3[c0], row3[cp1], row3[cp2], dc),
             dr,
           );
         } else {
@@ -403,44 +439,6 @@ export class GSRCollectiveManager {
       const baseFsStep = Math.max(1, Math.round(Fs));
       const step = baseFsStep * globalStride;
 
-      // Implement O(N) running-sum moving average
-      function getSmoothArray(arr, winSize) {
-        if (!arr || arr.length === 0) return new Float64Array(0);
-        const result = new Float64Array(arr.length);
-        const half = Math.floor(winSize / 2);
-        let sum = 0;
-        let count = 0;
-
-        for (let j = 0; j < Math.min(arr.length, half); j++) {
-          const v = arr[j] ? arr[j].val : null;
-          if (v !== null && !isNaN(v)) {
-            sum += v;
-            count++;
-          }
-        }
-
-        for (let j = 0; j < arr.length; j++) {
-          const rightIdx = j + half;
-          if (rightIdx < arr.length) {
-            const v = arr[rightIdx] ? arr[rightIdx].val : null;
-            if (v !== null && !isNaN(v)) {
-              sum += v;
-              count++;
-            }
-          }
-          const leftIdx = j - half - 1;
-          if (leftIdx >= 0) {
-            const v = arr[leftIdx] ? arr[leftIdx].val : null;
-            if (v !== null && !isNaN(v)) {
-              sum -= v;
-              count--;
-            }
-          }
-          result[j] = count > 0 ? sum / count : 0;
-        }
-        return result;
-      }
-
       const trackStartIdx = points.length;
       const range = gpsRange(t.analyzer);
 
@@ -494,10 +492,7 @@ export class GSRCollectiveManager {
                   range,
                 )
               : a.arousalIndex || [];
-        } else if (
-          topographySource === 'tri_index' ||
-          topographySource === 'triIndex'
-        ) {
+        } else if (isTriIndex(topographySource)) {
           const cfg = GSR_CONST.TRI_INDEX;
           activeSeries =
             range && a.phasicAUC?.length && a.peakDensity?.length
@@ -695,7 +690,6 @@ export class GSRCollectiveManager {
     // a cell, regardless of how long it dwelled there or how many samples fell nearby), then
     // summing those per-track maxima across tracks, turns this into "how many distinct people
     // came near this spot" rather than "how many samples landed near this spot."
-    let coverageRatioGrid = null;
     let upsampledCoverageRatioGrid = null;
     if (coverageWeighting > 0) {
       const coverageRadius = isolationRadius * 1.5; // same spatial scale as the IDW/envelope radius below
@@ -755,7 +749,7 @@ export class GSRCollectiveManager {
       }
       sortedCoverageVals.sort((a, b) => a - b);
 
-      coverageRatioGrid = Array.from({ length: rows }, () =>
+      const coverageRatioGrid = Array.from({ length: rows }, () =>
         new Array(cols).fill(null),
       );
       for (let r = 0; r < rows; r++) {
@@ -779,7 +773,7 @@ export class GSRCollectiveManager {
           : coverageRatioGrid;
     }
 
-    return { coverageRatioGrid, upsampledCoverageRatioGrid };
+    return { upsampledCoverageRatioGrid };
   }
 
   /**
@@ -822,8 +816,7 @@ export class GSRCollectiveManager {
     const isCentred =
       useNormalization ||
       topographySource === 'arousal_index' ||
-      topographySource === 'tri_index' ||
-      topographySource === 'triIndex';
+      isTriIndex(topographySource);
     const prior = isCentred ? priorWalkers : 0;
     const {
       rows,
@@ -1066,7 +1059,7 @@ export class GSRCollectiveManager {
     minVal,
     maxVal,
   ) {
-    // Perform Bilinear upsampling on the blurred 40x40 grid to get a high-resolution 160x160 grid
+    // Bicubic-upsample the blurred grid to upsampledResolution×upsampledResolution
     const upsampledGrid =
       upsampledResolution > gridResolution
         ? GSRCollectiveManager.upsampleGrid(

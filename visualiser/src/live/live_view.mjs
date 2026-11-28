@@ -18,12 +18,10 @@
  * bridge reflection (tests/support/realm_bridge.js).
  */
 
-import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRFileSaver } from '../core/file_saver.mjs';
 import { GSRFullscreen } from '../core/fullscreen.mjs';
-import { GSRLayoutManager } from '../core/layout_manager.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { GSRLiveBluetoothManager } from './live_bluetooth.mjs';
@@ -35,14 +33,11 @@ import {
   NS_TO_US,
 } from './live_graph.mjs';
 import {
-  allTrackSegments,
   cacheCurrentMapArea,
-  clearLiveMapMarkers,
   flushSettledSegments,
   hideMap,
   LIVE_ZOOM,
   liveMap,
-  pendingSegments,
   recolorAllTrackSegments,
   renderLiveMapMarkers,
   resetLiveMapSession,
@@ -72,17 +67,6 @@ function isCompactLiveLayout() {
     typeof window !== 'undefined' &&
     typeof window.matchMedia === 'function' &&
     window.matchMedia(LIVE_MOBILE_QUERY).matches
-  );
-}
-
-// GSRLayoutManager is a real static import, so it exists in every context — including standalone live.html, which never loads
-// index.html's app shell. `.app-container` (only present in index.html's
-// markup) is the real in-app/standalone signal GSRLayoutManager's own
-// enterLiveDisplayMode()/exitLiveDisplayMode() already gate on internally.
-function isInAppShell() {
-  return (
-    typeof document !== 'undefined' &&
-    !!document.querySelector('.app-container')
   );
 }
 
@@ -124,7 +108,7 @@ const LIVE_VIEW_MARKUP = `
       <option value="tonic">Tonic (SCL)</option>
       <option value="phasic">Phasic (SCR)</option>
     </select>
-    <div class="btn-group" id="liveSessionActions">
+    <div class="btn-group">
       <button class="btn btn-outline" id="connectionBtn" style="display: none;">Connect</button>
       <button class="btn btn-outline" id="exportBtn" disabled>Export CSV</button>
       <button class="btn btn-outline" id="toggleMapBtn" title="Show or hide the map (M)">Show Map</button>
@@ -229,11 +213,11 @@ const LIVE_ANALYZE_PARAMS = {
 //     at 60fps from the last computed series; markers are withheld for the
 //     last LIVE_SETTLE_TAIL_S regardless.
 //
-// `let` on the tunables so tests can retune without feeding thousands of
-// packets or waiting on a real clock.
+// `let` on the tunables so tests can retune via _setLiveAnalyzeTuningForTest
+// without feeding thousands of packets or waiting on a real clock.
 export const LIVE_ANALYZE_WINDOW_S = 300; // trailing slice handed to analyze()
-export let LIVE_ANALYZE_WARMUP_ROWS = 400; // ~2 min of session at STREAM_INTERVAL_S
-export let LIVE_ANALYZE_MIN_INTERVAL_MS = 1500;
+let LIVE_ANALYZE_WARMUP_ROWS = 400; // ~2 min of session at STREAM_INTERVAL_S
+let LIVE_ANALYZE_MIN_INTERVAL_MS = 1500;
 let lastLiveAnalyzeAt = 0; // Date.now() of the last analyze(); reset per session
 
 // The mobile FAB's metric chips — same three options as #liveGraphView above
@@ -375,17 +359,6 @@ export function feedLiveAnalyzer() {
   flushSettledSegments();
   renderLiveMapMarkers();
 }
-
-// drawGraph() + its helpers (graphThemeColor / niceStep) and constants
-// (GRAPH_WINDOW_S / GRAPH_MARGIN / NS_TO_US / LIVE_GRAPH_VIEWS) live in
-// src/live/live_graph.mjs — loaded before this file, same global lexical
-// scope, so they're called here as bare globals.
-
-// The live follow-map (liveMap, updateLiveMap, renderLiveMapMarkers,
-// flushSettledSegments/recolorAllTrackSegments, cacheCurrentMapArea, showMap/
-// hideMap, LIVE_ZOOM, …) lives in src/live/live_map.mjs — loaded before this
-// file, same global lexical scope, so those names are used here as bare
-// globals (resetSession() below clears liveMap's segment queues + markers).
 
 // ==========================================================================
 // CSV export. buildLiveCsv() (src/live/live_csv.mjs) does the schema
@@ -666,13 +639,6 @@ export function resetSession() {
   // itself via resetLiveMapSession().
   resetLiveMapSession();
   LiveState.reset();
-  // A pending entry's pkt.tonic/pkt.phasic only ever gets set by a
-  // feedLiveAnalyzer() that still has that packet in LiveState.packets —
-  // once packets is reset above, any leftover entry from the old session
-  // would never settle, wedging flushSettledSegments()'s FIFO on it
-  // forever.
-  pendingSegments.length = 0;
-  allTrackSegments.length = 0;
   lastPacketTimestamp = 0;
   lastPacketArrivalTime = 0;
   savedPacketCount = 0;
@@ -687,7 +653,6 @@ export function resetSession() {
   document.getElementById('statGps').textContent = 'GPS: --';
   document.getElementById('statLastSeen').textContent = '--';
   exportBtn.disabled = true;
-  clearLiveMapMarkers();
   drawGraph();
 }
 
@@ -810,7 +775,7 @@ function renderFabMenu() {
     );
   }
 
-  // 2. Raw, peaks, hotspots
+  // 2. Peaks, hotspots
   for (const t of LIVE_FAB_TOGGLES) {
     chips.push(
       `<button type="button" class="live-fab-chip${liveGsrView[t.key] ? ' active' : ''}" data-toggle="${t.key}">${t.label}</button>`,
@@ -828,8 +793,7 @@ function renderFabMenu() {
   const isDisplayMode =
     (typeof document !== 'undefined' &&
       !!document.querySelector('.app-container.live-display-mode')) ||
-    (typeof document !== 'undefined' &&
-      !!(document.fullscreenElement || document.webkitFullscreenElement));
+    GSRFullscreen.active;
   if (isDisplayMode) {
     chips.push(
       '<button type="button" class="live-fab-chip live-fab-chip-action" data-action="exit-fullscreen"><i class="fa-solid fa-compress"></i> Exit Full Screen</button>',
@@ -877,18 +841,18 @@ function bindLiveFab() {
       setMapVisible(true);
       closeFabMenu();
     } else if (btn.dataset.action === 'enter-fullscreen') {
-      if (isInAppShell() && GSRLayoutManager.enterLiveDisplayMode) {
-        GSRLayoutManager.enterLiveDisplayMode();
+      if (Controllers.layoutManager?.enterLiveDisplayMode) {
+        Controllers.layoutManager.enterLiveDisplayMode();
       } else {
-        // Standalone live.html has no .app-container for GSRLayoutManager
-        // to act on — fullscreen the document root directly; GSRFullscreen
-        // keeps it sticky across lock/unlock just like the in-app path.
+        // Standalone live.html has no GSRLayoutManager — fullscreen the
+        // document root directly; GSRFullscreen keeps it sticky across
+        // lock/unlock just like the in-app path.
         GSRFullscreen.request(document.documentElement);
       }
       closeFabMenu();
     } else if (btn.dataset.action === 'exit-fullscreen') {
-      if (isInAppShell() && GSRLayoutManager.exitLiveDisplayMode) {
-        GSRLayoutManager.exitLiveDisplayMode();
+      if (Controllers.layoutManager?.exitLiveDisplayMode) {
+        Controllers.layoutManager.exitLiveDisplayMode();
       } else {
         GSRFullscreen.exit();
       }
@@ -1041,9 +1005,7 @@ function bindLiveMapControls() {
   const liveBtnExitDisplay = document.getElementById('liveBtnExitDisplay');
   if (liveBtnExitDisplay) {
     liveBtnExitDisplay.addEventListener('click', () => {
-      if (GSRLayoutManager?.exitLiveDisplayMode) {
-        GSRLayoutManager.exitLiveDisplayMode();
-      }
+      Controllers.layoutManager?.exitLiveDisplayMode?.();
     });
   }
 
@@ -1095,15 +1057,10 @@ function bindLiveMapControls() {
 
 function bindLiveKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
-    // Inside index.html these listeners outlive the Live tab (mount is
-    // once, no unmount) — only claim the p/m/c shortcuts while the Live
-    // view is actually the one on screen. (There is no live-view fullscreen
-    // shortcut: in-app GSRLayoutManager owns F for the whole app; standalone
-    // live.html has no self-fullscreen affordance.) AppState is a real
-    // static import now (always defined, defaulting to viewMode:'single'),
-    // so `isInAppShell()` — not AppState's mere existence — is what tells
-    // standalone live.html apart from index.html's embedded Live tab.
-    if (isInAppShell() && AppState.viewMode !== 'live') return;
+    // Inside index.html these listeners outlive the Live tab (mount is once,
+    // no unmount) — only claim the p/m/c shortcuts while the Live view is
+    // active (standalone live.html keeps viewActive true from load).
+    if (!viewActive) return;
     // Don't hijack keys while typing in an input.
     const target = /** @type {HTMLElement|null} */ (e.target);
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'))

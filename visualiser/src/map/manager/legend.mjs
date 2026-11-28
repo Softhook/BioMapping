@@ -278,54 +278,44 @@ export class GSRMapLegend extends GSRMapViewport {
     // Append RF Fluid Legend if active and active track has RF data:
     if (this.showRFFluid && this.rfFluidRenderer && this.hasRfData) {
       const rfMode = this.rfFluidRenderer.options.mode;
+      const rfBands = [
+        {
+          key: '815',
+          color: '#ff0000',
+          triLabel: '815 MHz (LTE)',
+          singleLabel: '815 MHz Active',
+        },
+        {
+          key: '868',
+          color: '#00ff00',
+          triLabel: '868 MHz (Grid)',
+          singleLabel: '868 MHz Active',
+        },
+        {
+          key: '915',
+          color: '#0000ff',
+          triLabel: '915 MHz (ISM)',
+          singleLabel: '915 MHz Active',
+        },
+      ];
+      const swatchRow = (color, label) => `
+            <div class="legend-swatch-row">
+              <span class="legend-swatch" style="background:${color}; border-radius:3px;"></span>
+              ${label}
+            </div>`;
+      const singleBand = rfBands.find((b) => b.key === rfMode);
       let rfHtml = '';
       if (rfMode === 'triband') {
         rfHtml = `
           <hr style="margin: 8px 0; border: 0; border-top: 1px dashed #ccc;" />
           <div class="legend-title" style="margin-bottom: 6px;">RF Fluid (Tri-Band)</div>
-          <div class="legend-swatches">
-            <div class="legend-swatch-row">
-              <span class="legend-swatch" style="background:#ff0000; border-radius:3px;"></span>
-              815 MHz (LTE)
-            </div>
-            <div class="legend-swatch-row">
-              <span class="legend-swatch" style="background:#00ff00; border-radius:3px;"></span>
-              868 MHz (Grid)
-            </div>
-            <div class="legend-swatch-row">
-              <span class="legend-swatch" style="background:#0000ff; border-radius:3px;"></span>
-              915 MHz (ISM)
-            </div>
+          <div class="legend-swatches">${rfBands.map((b) => swatchRow(b.color, b.triLabel)).join('')}
           </div>`;
-      } else if (rfMode === '815') {
+      } else if (singleBand) {
         rfHtml = `
           <hr style="margin: 8px 0; border: 0; border-top: 1px dashed #ccc;" />
-          <div class="legend-title" style="margin-bottom: 6px;">RF Fluid (815 MHz)</div>
-          <div class="legend-swatches">
-            <div class="legend-swatch-row">
-              <span class="legend-swatch" style="background:#ff0000; border-radius:3px;"></span>
-              815 MHz Active
-            </div>
-          </div>`;
-      } else if (rfMode === '868') {
-        rfHtml = `
-          <hr style="margin: 8px 0; border: 0; border-top: 1px dashed #ccc;" />
-          <div class="legend-title" style="margin-bottom: 6px;">RF Fluid (868 MHz)</div>
-          <div class="legend-swatches">
-            <div class="legend-swatch-row">
-              <span class="legend-swatch" style="background:#00ff00; border-radius:3px;"></span>
-              868 MHz Active
-            </div>
-          </div>`;
-      } else if (rfMode === '915') {
-        rfHtml = `
-          <hr style="margin: 8px 0; border: 0; border-top: 1px dashed #ccc;" />
-          <div class="legend-title" style="margin-bottom: 6px;">RF Fluid (915 MHz)</div>
-          <div class="legend-swatches">
-            <div class="legend-swatch-row">
-              <span class="legend-swatch" style="background:#0000ff; border-radius:3px;"></span>
-              915 MHz Active
-            </div>
+          <div class="legend-title" style="margin-bottom: 6px;">RF Fluid (${singleBand.key} MHz)</div>
+          <div class="legend-swatches">${swatchRow(singleBand.color, singleBand.singleLabel)}
           </div>`;
       } else if (rfMode === 'fog') {
         rfHtml = `

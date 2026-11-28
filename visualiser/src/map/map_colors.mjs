@@ -11,6 +11,51 @@ function normalize(val, minVal, maxVal) {
 export const MapColors = {
   _colorLutCache: new Map(),
 
+  /**
+   * Colouring metric -> per-sample analyzer series property name.
+   * Shared by the 2D path renderer, 3D globe wall, and 3D exporters.
+   */
+  SERIES_FIELD: {
+    phasic: 'phasic',
+    tonic: 'tonic',
+    peakDensity: 'peakDensity',
+    phasicAUC: 'phasicAUC',
+    arousalIndex: 'arousalIndex',
+    triIndex: 'triIndex',
+    edasymp: 'edasymp',
+    responseDynamics: 'responseDynamics',
+    em_fog: 'em_fog',
+    emFog: 'em_fog',
+  },
+
+  /**
+   * True when `metric` is categorical/discrete rather than a continuous range.
+   */
+  isDiscreteMetric(metric) {
+    return (
+      metric === 'roadClass' ||
+      metric === 'inPark' ||
+      metric === 'responseDynamics'
+    );
+  },
+
+  /**
+   * True when `v` is missing, NaN, or the 999 m "none within radius" distance sentinel.
+   */
+  isNoDataValue(metric, v) {
+    if (v === undefined || v === null || (typeof v === 'number' && isNaN(v))) {
+      return true;
+    }
+    if (
+      metric === 'distMajorRoad' ||
+      metric === 'distWater' ||
+      metric === 'distGreen'
+    ) {
+      return v >= 999;
+    }
+    return false;
+  },
+
   ROAD_COLORS: {
     motorway: '#ff0055',
     trunk: '#ff4400',

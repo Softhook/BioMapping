@@ -40,53 +40,24 @@ export class GSRMapToggles extends GSRMapCollective {
 
     const mapEl = document.getElementById(this.containerId);
     if (mapEl) {
-      if (this.showPeaks) {
-        mapEl.classList.remove('hide-map-peaks');
-      } else {
-        mapEl.classList.add('hide-map-peaks');
-      }
-
-      if (this.showLabels) {
-        mapEl.classList.remove('hide-map-labels');
-      } else {
-        mapEl.classList.add('hide-map-labels');
-      }
-
-      if (this.showHotspots) {
-        mapEl.classList.remove('hide-map-hotspots');
-      } else {
-        mapEl.classList.add('hide-map-hotspots');
-      }
+      mapEl.classList.toggle('hide-map-peaks', !this.showPeaks);
+      mapEl.classList.toggle('hide-map-labels', !this.showLabels);
+      mapEl.classList.toggle('hide-map-hotspots', !this.showHotspots);
     }
 
     // Markers owned by a track's layerGroup are toggled through that group
     // (child in/out of the group — the group is on the map, so the marker
-    // appears/disappears with it). Collective markers now live in per-track
+    // appears/disappears with it). Collective markers live in per-track
     // groups too; any layer without a group (legacy) is toggled directly
-    // against the map. The per-track flat arrays are gone — markers are owned
-    // by each track's layerGroup. Toggle every rendered track's layers by role
-    // (from the full registry, so hidden layers can be restored).
-    const allMarkers = [];
-    const allHotspotMarkers = [];
+    // against the map.
     for (const m of this._allTrackLayers()) {
       const kind = m._gsrKind;
-      if (
-        kind === 'peak' ||
-        kind === 'connector' ||
-        kind === 'collectivePeak' ||
-        kind === 'collectiveConnector'
-      ) {
-        allMarkers.push(m);
+      if (this._isPeakFamilyKind(kind)) {
+        this._toggleLayer(m, this.showPeaks || (this.showLabels && m.hasLabel));
       } else if (kind === 'hotspot') {
-        allHotspotMarkers.push(m);
+        this._toggleLayer(m, this.showHotspots);
       }
     }
-    allMarkers.forEach((m) => {
-      this._toggleLayer(m, this.showPeaks || (this.showLabels && m.hasLabel));
-    });
-    allHotspotMarkers.forEach((m) => {
-      this._toggleLayer(m, this.showHotspots);
-    });
   }
 
   /**
@@ -140,24 +111,8 @@ export class GSRMapToggles extends GSRMapCollective {
    */
   toggleSurface(visible) {
     this.showSurface = visible;
-    if (this.surfaceOverlay) {
-      if (visible) {
-        if (!this.map.hasLayer(this.surfaceOverlay))
-          this.surfaceOverlay.addTo(this.map);
-      } else {
-        if (this.map.hasLayer(this.surfaceOverlay))
-          this.map.removeLayer(this.surfaceOverlay);
-      }
-    }
-    if (this.coverageOverlay) {
-      if (visible) {
-        if (!this.map.hasLayer(this.coverageOverlay))
-          this.coverageOverlay.addTo(this.map);
-      } else {
-        if (this.map.hasLayer(this.coverageOverlay))
-          this.map.removeLayer(this.coverageOverlay);
-      }
-    }
+    if (this.surfaceOverlay) this._toggleLayer(this.surfaceOverlay, visible);
+    if (this.coverageOverlay) this._toggleLayer(this.coverageOverlay, visible);
   }
 
   /**

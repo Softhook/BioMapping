@@ -31,7 +31,7 @@ export const StatsMath = {
    * `std` is the true spread and can be 0 (constant or empty input) — callers
    * that divide by it must guard against zero themselves.
    *
-   * @param {number[]} values
+   * @param {ArrayLike<number>} values
    * @returns {{mean: number, std: number, variance: number, min: number, max: number}}
    */
   calculateStats(values) {
@@ -274,15 +274,7 @@ export const StatsMath = {
     const ySlice = y.slice(0, n);
     const zSlice = z.slice(0, n);
 
-    const regX = this.calculateLinearRegression(zSlice, xSlice);
-    const regY = this.calculateLinearRegression(zSlice, ySlice);
-
-    const resX = new Array(n);
-    const resY = new Array(n);
-    for (let i = 0; i < n; i++) {
-      resX[i] = xSlice[i] - (regX.m * zSlice[i] + regX.c);
-      resY[i] = ySlice[i] - (regY.m * zSlice[i] + regY.c);
-    }
+    const { resX, resY } = this.residualisePair(xSlice, ySlice, zSlice);
 
     // One covariate (z) partialled out → one fewer degree of freedom.
     const resCorr = this.calculateAutocorrCorrelation(resX, resY, 1);
@@ -293,6 +285,27 @@ export const StatsMath = {
       nEff: resCorr.nEff,
       rawR: raw.r,
     };
+  },
+
+  /**
+   * Regress `x` and `y` independently onto covariate `z` via OLS and return
+   * their linear residuals `{ resX, resY }`.
+   * @param {number[]} x
+   * @param {number[]} y
+   * @param {number[]} z
+   * @returns {{ resX: number[], resY: number[] }}
+   */
+  residualisePair(x, y, z) {
+    const n = Math.min(x.length, y.length, z.length);
+    const regX = this.calculateLinearRegression(z, x);
+    const regY = this.calculateLinearRegression(z, y);
+    const resX = new Array(n);
+    const resY = new Array(n);
+    for (let i = 0; i < n; i++) {
+      resX[i] = x[i] - (regX.m * z[i] + regX.c);
+      resY[i] = y[i] - (regY.m * z[i] + regY.c);
+    }
+    return { resX, resY };
   },
 
   /**

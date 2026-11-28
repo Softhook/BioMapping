@@ -395,7 +395,7 @@ test('fetchOSMData: a connection-level failure (TypeError) on the primary falls 
     'tries the primary, then falls through to the mirror',
   );
   assert.ok(
-    progress.some((m) => /unreachable.*mirror/i.test(m)),
+    progress.some((m) => /failed.*mirror/i.test(m)),
     'reports the fallback to the user',
   );
 });

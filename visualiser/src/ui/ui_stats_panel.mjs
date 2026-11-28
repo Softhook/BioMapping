@@ -16,7 +16,7 @@ export const StatsPanelUI = {
   /**
    * Show/hide the SCR-deconvolution truncation warning (index.html,
    * #deconvTruncationWarning). phasicDeconvTruncated is set by
-   * _runDeconvolutionPipeline() (analyzer.mjs) whenever matching pursuit hits
+   * AnalyzerDeconv.runDeconvolutionPipeline() (analyzer_deconv.mjs) whenever matching pursuit hits
    * maxIter before the residual actually converges — a real, possible
    * failure mode (some genuine SCRs left unmodelled with no other visible
    * sign) that previously had no indication anywhere in the UI; the flag
@@ -28,18 +28,12 @@ export const StatsPanelUI = {
     // Collective mode runs the same detector on every active track, so any one
     // of them hitting its iteration cap is worth surfacing — not just the one
     // AppState.analyzer currently points at.
-    const analyzers =
-      AppState.viewMode === 'single'
-        ? AppState.analyzer
-          ? [AppState.analyzer]
-          : []
-        : AppState.collectiveManager
-          ? AppState.collectiveManager
-              .getActiveTracks()
-              .map((t) => t.analyzer)
-              .filter(Boolean)
-          : [];
-    const truncated = analyzers.some((a) => a.phasicDeconvTruncated);
+    const tracks = this.getActiveViewTracks
+      ? this.getActiveViewTracks()
+      : AppState.analyzer
+        ? [{ analyzer: AppState.analyzer }]
+        : [];
+    const truncated = tracks.some((t) => t.analyzer?.phasicDeconvTruncated);
     el.style.display = truncated ? '' : 'none';
   },
 
@@ -328,14 +322,24 @@ export const StatsPanelUI = {
       );
     }
 
+    const scheduleResize = () => {
+      const fn =
+        typeof windowResized === 'function'
+          ? windowResized
+          : typeof window !== 'undefined'
+            ? window.windowResized
+            : null;
+      if (typeof fn === 'function') {
+        requestAnimationFrame(() => fn());
+        setTimeout(() => fn(), 220);
+      }
+    };
+
     if (!hasSpatial) {
       mapPanel.dataset.autoCollapsedNoSpatial = 'true';
       if (!mapPanel.classList.contains('collapsed')) {
         mapPanel.classList.add('collapsed');
-        if (typeof windowResized === 'function') {
-          requestAnimationFrame(() => windowResized());
-          setTimeout(() => windowResized(), 220);
-        }
+        scheduleResize();
       }
     } else if (mapPanel.dataset.autoCollapsedNoSpatial === 'true') {
       mapPanel.classList.remove('collapsed');
@@ -349,13 +353,7 @@ export const StatsPanelUI = {
           debounceMoveend: true,
         });
       }
-      if (
-        typeof window !== 'undefined' &&
-        typeof window.windowResized === 'function'
-      ) {
-        requestAnimationFrame(() => window.windowResized());
-        setTimeout(() => window.windowResized(), 220);
-      }
+      scheduleResize();
     }
   },
 };

@@ -1,6 +1,6 @@
 /**
  * GSRMapManager — peak / hotspot marker rendering (one link of the class
- * chain in map/map.mjs), plus the two shared icon builders as statics.
+ * chain in map/map.mjs).
  *
  * Covers the single-track peak dots + labels + Response delay connectors
  * (_renderPeakMarkers), the memorable-event hotspot stars
@@ -31,18 +31,31 @@ import { GSRMapPath } from './path.mjs';
  */
 
 export class GSRMapPeaks extends GSRMapPath {
-  _renderPeakMarkers(analyzer, _data, track, options) {
-    options = options || {};
-    const layerGroup = track ? track.layerGroup : null;
+  /**
+   * Shared single-track & collective peak-dot + label + response-delay-connector
+   * renderer. Computes 360° collision-avoiding label positions per track, builds
+   * markers via `_buildPeakMarker`, attaches popups/click handlers, draws delay
+   * connectors, and optionally pushes active peaks into `activePeaksSink`.
+   * @private
+   */
+  _renderTrackPeaksCore(analyzer, track, cfg) {
+    const {
+      layerGroup,
+      peakKind,
+      connectorKind,
+      connectorStyle,
+      buildPopup,
+      onClick,
+      activePeaksSink,
+      trackId,
+    } = cfg;
     const map = this.map;
     const labelCandidates = [];
     const allPeaks = [];
 
-    // First pass: collect pixel positions
     analyzer.peaks.forEach((peak, index) => {
       // Where the peak was recorded — used for the connector line
       const origCoords = analyzer.getCoordinates(peak.index);
-
       // Where it is drawn: the Response delay back along the route
       const coords = analyzer.placeOf(peak.index);
       if (!coords) return;
@@ -64,53 +77,38 @@ export class GSRMapPeaks extends GSRMapPath {
           text: peak.label,
         });
       }
+      if (activePeaksSink && !peak.excluded) {
+        activePeaksSink.push({
+          lat: coords.lat,
+          lon: coords.lon,
+          amplitude: peak.amplitude,
+          trackId,
+          // Place time (when the walker was where the peak is drawn), the
+          // clock the graph shows.
+          time: peak.time - (analyzer.responseDelay || 0),
+        });
+      }
     });
 
-    // Compute 360° label positions
     const labelPositions =
       GSRLabelManager.computeLabelPositions(labelCandidates);
 
     allPeaks.forEach(({ peak, index, coords, px, py }) => {
-      const displayLabel = peak.label || '';
       const marker = this._buildPeakMarker(
         coords.lat,
         coords.lon,
-        displayLabel,
+        peak.label || '',
         labelPositions.get(index),
         px,
         py,
       );
-
-      // Tag the peak index so focusOnPeak can resolve the
-      // marker without the old flat array.
+      // Tag the peak index so focusOnPeak can resolve the marker.
       marker._gsrPeakIndex = index;
+      const shouldAdd = Boolean(
+        this.showPeaks || (this.showLabels && marker.hasLabel),
+      );
+      this._attachTrackLayer(track, marker, peakKind, shouldAdd, layerGroup);
 
-      // The marker belongs to the track's layerGroup REGARDLESS of whether it's
-      // currently visible. Tagging it only inside the `shouldAdd` gate left
-      // hidden-at-render markers untagged, so toggling them on later fell back
-      // to the legacy direct-to-map path and they escaped the group — surviving
-      // track removal (removal only takes the group). Tag always; add to the
-      // group only when visible.
-      //
-      // _gsrKind must be set unconditionally (not just in the layerGroup
-      // branch) — getRenderLayers()/getPeakMarkerByIndex()/
-      // updateMarkerVisibility() all classify layers by _gsrKind, including
-      // ones rendered via the legacy no-track fallback below. Leaving it
-      // unset there made fallback-rendered peaks invisible to all three
-      // (found via refreshPeakMarkers()'s fallback-path test — see
-      // _createHotspotMarker for the pattern this now matches).
-      marker._gsrKind = 'peak';
-      const shouldAdd = this.showPeaks || (this.showLabels && marker.hasLabel);
-      if (layerGroup) {
-        marker._gsrLayerGroup = layerGroup;
-        if (shouldAdd) {
-          layerGroup.addLayer(marker);
-        }
-      } else if (shouldAdd) {
-        marker.addTo(this.map);
-      }
-
-      // Dim excluded peak markers
       if (peak.excluded) {
         GSRMapMarkers.dimPeakMarker(marker);
       }
@@ -123,62 +121,58 @@ export class GSRMapPeaks extends GSRMapPath {
       // minWidth it never grows past whatever the Street View button + Exclude
       // row need, ignoring the (width:100%) textarea entirely since a percentage
       // width can't push an auto-sized parent wider.
-      marker.bindPopup(
-        () =>
-          MapPopups.buildSinglePeakPopup(analyzer, peak, index, coords, marker),
-        { closeButton: false, minWidth: 300, maxWidth: 300 },
-      );
-
-      marker.on('click', () => {
-        GSRUI.focusOnPeak(index, 'map');
+      marker.bindPopup(() => buildPopup(peak, index, coords, marker), {
+        closeButton: false,
+        minWidth: 300,
+        maxWidth: 300,
       });
-
-      this._registerTrackLayer(track, marker);
+      if (onClick) {
+        marker.on('click', () => onClick(index));
+      }
     });
 
     // Draw connector lines from where each peak was recorded to where it is drawn
     if (analyzer.responseDelay > 0) {
       for (const ap of allPeaks) {
         if (!ap.origLatLon) continue;
-        const shiftedLatLon = [ap.coords.lat, ap.coords.lon];
-        const conn = L.polyline([ap.origLatLon, shiftedLatLon], {
-          color: '#f43f5e',
-          weight: 1.5,
-          opacity: 0.35,
-          dashArray: '3, 5',
-        });
-        // Same unconditional-_gsrKind fix as the peak marker above.
-        conn._gsrKind = 'connector';
-        if (layerGroup) {
-          conn._gsrLayerGroup = layerGroup;
-          layerGroup.addLayer(conn);
-        } else {
-          conn.addTo(this.map);
-        }
-        this._registerTrackLayer(track, conn);
+        const conn = L.polyline(
+          [ap.origLatLon, [ap.coords.lat, ap.coords.lon]],
+          connectorStyle,
+        );
+        this._attachTrackLayer(
+          track,
+          conn,
+          connectorKind,
+          this.showPeaks !== false,
+          layerGroup,
+        );
       }
     }
+  }
 
-    // Arousal Places (manager/arousal_places.mjs). Skipped when
-    // options.skipClustering is set — refreshPeakMarkers()'s label-edit path,
-    // whose input (lat/lon/amplitude per active peak) a label can't change, so
-    // recomputing here was provably wasted: ~33ms of a ~36ms single-track
-    // refresh. An exclusion toggle DOES change the active-peak set, so it must
-    // keep recomputing — refreshPeakMarkers() only passes skipClustering for
-    // the label-edit call site, not the exclusion one.
-    if (!options.skipClustering) {
-      const trackId = track ? track.id : 'single';
-      const activePeaks = allPeaks
-        .filter((ap) => !ap.peak.excluded)
-        .map((ap) => ({
-          lat: ap.coords.lat,
-          lon: ap.coords.lon,
-          amplitude: ap.peak.amplitude,
-          trackId,
-          // Place time (when the walker was where the peak is drawn), the
-          // clock the graph shows.
-          time: ap.peak.time - (analyzer.responseDelay || 0),
-        }));
+  _renderPeakMarkers(analyzer, _data, track, options) {
+    options = options || {};
+    const trackId = track ? track.id : 'single';
+    const activePeaks = options.skipClustering ? null : [];
+
+    this._renderTrackPeaksCore(analyzer, track, {
+      layerGroup: track ? track.layerGroup : null,
+      peakKind: 'peak',
+      connectorKind: 'connector',
+      connectorStyle: {
+        color: '#f43f5e',
+        weight: 1.5,
+        opacity: 0.35,
+        dashArray: '3, 5',
+      },
+      buildPopup: (peak, index, coords, marker) =>
+        MapPopups.buildSinglePeakPopup(analyzer, peak, index, coords, marker),
+      onClick: (index) => GSRUI.focusOnPeak(index, 'map'),
+      activePeaksSink: activePeaks,
+      trackId,
+    });
+
+    if (!options.skipClustering && activePeaks) {
       /** @type {GSRMapManager} */ (
         /** @type {unknown} */ (this)
       )._renderArousalPlacesFor(
@@ -250,30 +244,19 @@ export class GSRMapPeaks extends GSRMapPath {
     const coords = analyzer.placeOf(peak.index);
     if (!coords) return null;
 
-    const layerGroup = track ? track.layerGroup : null;
     const marker = L.marker([coords.lat, coords.lon], {
       icon: GSRMapMarkers.buildHotspotIcon(L),
     });
     marker.setZIndexOffset(1500); // Above labelled peaks and Arousal Place badges
-    // Single-track hotspots render into the track's layerGroup. Collective
-    // callers don't pass a group → legacy direct add. The group is tagged
-    // ALWAYS (even when currently hidden) so toggling the hotspot on later
-    // routes it through the group — tagging only inside the `showHotspots` gate
-    // made hidden hotspots fall back to direct-to-map adds that survived the
-    // track's removal.
-    marker._gsrKind = 'hotspot';
-    if (layerGroup) {
-      marker._gsrLayerGroup = layerGroup;
-      if (this.showHotspots) {
-        layerGroup.addLayer(marker);
-      }
-    } else if (this.showHotspots) {
-      marker.addTo(this.map);
-    }
-    this._registerTrackLayer(track, marker);
+    this._attachTrackLayer(
+      track,
+      marker,
+      'hotspot',
+      Boolean(this.showHotspots),
+    );
 
     // closeButton: false — see the matching comment on the peak-marker
-    // bindPopup() in _renderPeakMarkers(); click-away already dismisses it.
+    // bindPopup() in _renderTrackPeaksCore(); click-away already dismisses it.
     marker.bindPopup(() => popupCallback(index, coords, marker), {
       closeButton: false,
       minWidth: 300,
@@ -283,7 +266,7 @@ export class GSRMapPeaks extends GSRMapPath {
       marker.on('click', () => clickCallback(index));
     }
 
-    // Dim excluded hotspots the same way _renderPeakMarkers() dims excluded
+    // Dim excluded hotspots the same way _renderTrackPeaksCore() dims excluded
     // peak dots — a hotspot IS a peak (memorableEvents holds the same object
     // references as analyzer.peaks), so excluding it must be visible here too.
     if (peak.excluded) {
@@ -297,7 +280,7 @@ export class GSRMapPeaks extends GSRMapPath {
     if (!events || events.length === 0) return;
 
     events.forEach((peak) => {
-      const _marker = this._createHotspotMarker(
+      this._createHotspotMarker(
         analyzer,
         peak,
         (index, coords, m) =>
@@ -312,11 +295,6 @@ export class GSRMapPeaks extends GSRMapPath {
    * Collective/multi-track counterpart to _renderHotspotMarkers() — same
    * shared icon (GSRMapMarkers.buildHotspotIcon()) and position
    * (analyzer.placeOf()), so the two views can't visually drift apart.
-   * Popup/interaction wiring follows the existing collective peak-marker
-   * convention instead of the single-track one: bindPopup only, no
-   * click-to-focus — collective view has no single "active track" for a
-   * focus action to target (see the regular per-track peak markers built
-   * just above this method's call site in renderCollectiveData()).
    * @protected
    */
   _renderCollectiveTrackHotspots(track) {
@@ -325,7 +303,7 @@ export class GSRMapPeaks extends GSRMapPath {
     if (!events || events.length === 0) return;
 
     events.forEach((peak) => {
-      const _marker = this._createHotspotMarker(
+      this._createHotspotMarker(
         analyzer,
         peak,
         (index, coords, m) =>
@@ -346,127 +324,33 @@ export class GSRMapPeaks extends GSRMapPath {
   /**
    * Render one track's collective-mode peak dot markers + connector lines,
    * with 360° label-collision avoidance scoped to just this track's own
-   * peaks (collectiveLabelCandidates/collectiveAllPeaks are per-call, not
-   * shared across tracks — a label change on one track can't perturb
-   * another track's layout). Shared by renderCollectiveData() (full
-   * rebuild, passes activePeaksSink so non-excluded peaks feed the global
-   * clustering pass) and refreshCollectivePeakMarkers() (label-edit-only
-   * partial refresh, passes null — see that method's doc comment for why
-   * skipping the clustering push is correct there).
+   * peaks. Shared by renderCollectiveData() and refreshCollectivePeakMarkers().
    * @protected
    */
   _renderCollectiveTrackPeaks(track, layerGroup, trackColor, activePeaksSink) {
-    const map = this.map;
-    const collectiveLabelCandidates = [];
-    const collectiveAllPeaks = [];
-
-    // First pass: collect pixel positions (placed through the Response delay)
-    track.analyzer.peaks.forEach((peak, index) => {
-      // Where the peak was recorded, for the connector line
-      const origCoords = track.analyzer.getCoordinates(peak.index);
-
-      // Where it is drawn
-      const coords = track.analyzer.placeOf(peak.index);
-      if (coords) {
-        const pt = map.latLngToLayerPoint([coords.lat, coords.lon]);
-        collectiveAllPeaks.push({
+    this._renderTrackPeaksCore(track.analyzer, track, {
+      layerGroup,
+      peakKind: 'collectivePeak',
+      connectorKind: 'collectiveConnector',
+      connectorStyle: {
+        color: trackColor,
+        weight: 1,
+        opacity: 0.25,
+        dashArray: '2, 4',
+      },
+      buildPopup: (peak, index, coords, marker) =>
+        MapPopups.buildCollectivePeakPopup(
+          track,
           peak,
           index,
-          lat: coords.lat,
-          lon: coords.lon,
-          px: pt.x,
-          py: pt.y,
-          origLatLon: origCoords ? [origCoords.lat, origCoords.lon] : null,
-        });
-        if (peak.label?.trim()) {
-          collectiveLabelCandidates.push({
-            idx: index,
-            px: pt.x,
-            py: pt.y,
-            text: peak.label,
-          });
-        }
-        if (activePeaksSink && !peak.excluded) {
-          activePeaksSink.push({
-            lat: coords.lat,
-            lon: coords.lon,
-            amplitude: peak.amplitude,
-            trackId: track.id,
-            // Place time, the clock the graph shows.
-            time: peak.time - (track.analyzer.responseDelay || 0),
-          });
-        }
-      }
+          coords.lat,
+          coords.lon,
+          marker,
+        ),
+      onClick: null,
+      activePeaksSink,
+      trackId: track.id,
     });
-
-    // 360° collision avoidance for collective labels
-    const collectivePositions = GSRLabelManager.computeLabelPositions(
-      collectiveLabelCandidates,
-    );
-
-    collectiveAllPeaks.forEach(({ peak, index, lat, lon, px, py }) => {
-      const displayLabel = peak.label || '';
-      const marker = this._buildPeakMarker(
-        lat,
-        lon,
-        displayLabel,
-        collectivePositions.get(index),
-        px,
-        py,
-      );
-
-      // closeButton: false — see the matching comment on the peak-marker
-      // bindPopup() in _renderPeakMarkers(); click-away already dismisses it.
-      marker.bindPopup(
-        () =>
-          MapPopups.buildCollectivePeakPopup(
-            track,
-            peak,
-            index,
-            lat,
-            lon,
-            marker,
-          ),
-        { closeButton: false, minWidth: 300, maxWidth: 300 },
-      );
-
-      // Collective peak markers render into this track's
-      // own layerGroup; the peak index is tagged so focusOnPeak can resolve it.
-      // Tag the group ALWAYS (even when currently hidden) so toggling the
-      // marker on later routes it through the group — tagging only when
-      // visible made hidden markers fall back to direct-to-map adds that
-      // survived the track's removal.
-      marker._gsrKind = 'collectivePeak';
-      marker._gsrPeakIndex = index;
-      marker._gsrLayerGroup = layerGroup;
-      const shouldAdd = this.showPeaks || (this.showLabels && marker.hasLabel);
-      if (shouldAdd) {
-        layerGroup.addLayer(marker);
-      }
-      // Dim excluded peak markers
-      if (peak.excluded) {
-        GSRMapMarkers.dimPeakMarker(marker);
-      }
-      this._registerTrackLayer(track, marker);
-    });
-
-    // Draw connector lines from where each peak was recorded to where it is drawn
-    if (track.analyzer.responseDelay > 0) {
-      for (const ap of collectiveAllPeaks) {
-        if (!ap.origLatLon) continue;
-        const shiftedLatLon = [ap.lat, ap.lon];
-        const conn = L.polyline([ap.origLatLon, shiftedLatLon], {
-          color: trackColor,
-          weight: 1,
-          opacity: 0.25,
-          dashArray: '2, 4',
-        });
-        conn._gsrKind = 'collectiveConnector';
-        conn._gsrLayerGroup = layerGroup;
-        layerGroup.addLayer(conn);
-        this._registerTrackLayer(track, conn);
-      }
-    }
   }
 
   /**

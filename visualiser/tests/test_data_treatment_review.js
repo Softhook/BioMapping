@@ -80,8 +80,9 @@ test('a label is not copied onto a neighbouring peak within a second of it', () 
   const near = { ...first, index: first.index + 8, time: first.time + 0.8 };
   near.label = '';
   a.peaks.splice(1, 0, near);
+  const { PeakShape } = require('../src/signal/peak_shape.mjs');
   const { oldLabels } = a._preserveLabelsAndExclusions();
-  const rebuilt = a._buildPeakObject(
+  const rebuilt = PeakShape.buildPeakObject(
     near.index,
     near.value,
     a.phasic.map((d) => d.val),

@@ -11,7 +11,7 @@ import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { getQualityColor, getQualityLabel } from '../render/renderer.mjs';
 import { GSRCSVParser } from '../signal/csv_parser.mjs';
 import { GSRStorage } from './storage.mjs';
-import { updateSortHeaders } from './table_sort.mjs';
+import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
 
 export const PeaksTableUI = {
   /**
@@ -203,14 +203,7 @@ export const PeaksTableUI = {
    * Sort the peaks table by a column key ('index'|'label'|'amplitude'|'riseTime'|'quality'|'excluded').
    */
   sortPeaksTable(col) {
-    if (!col) return;
-    if (AppState.peakSortColumn === col) {
-      AppState.peakSortDirection =
-        AppState.peakSortDirection === 'asc' ? 'desc' : 'asc';
-    } else {
-      AppState.peakSortColumn = col;
-      AppState.peakSortDirection = 'asc';
-    }
+    if (!toggleSortState('peakSortColumn', 'peakSortDirection', col)) return;
     this.updatePeaksTable();
   },
 

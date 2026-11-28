@@ -26,6 +26,17 @@ module.exports = {
       from: { path: '^src/(signal|gps|osm)/' },
       to: { path: '^src/(ui|map|render|live)/' },
     },
+    {
+      name: 'no-main-app-ui-in-live',
+      severity: 'error',
+      comment:
+        'live/ powers standalone live.html as a lightweight mobile receiver — ' +
+        'keep it free of main-app UI, 3D globe, canvas renderers, OSM, and AppState/LayoutManager.',
+      from: { path: '^src/live/' },
+      to: {
+        path: '^src/(ui|render|spatial|osm|map/globe3d|core/layout_manager|core/app_state)',
+      },
+    },
   ],
   options: {
     doNotFollow: { path: 'node_modules' },

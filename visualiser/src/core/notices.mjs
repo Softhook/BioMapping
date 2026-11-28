@@ -273,7 +273,7 @@ export const GSRNotices = {
   },
 
   /**
-   * Escape HTML special characters (&, <, >, ") for safe inclusion in markup.
+   * Escape HTML special characters (&, <, >, ", ') for safe inclusion in markup.
    * @param {*} str - Input to escape.
    * @returns {string} Escaped string.
    */
@@ -283,7 +283,8 @@ export const GSRNotices = {
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   },
 };
 

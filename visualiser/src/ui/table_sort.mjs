@@ -2,6 +2,33 @@
 // Licensed under the Bio Mapping Community Licence 1.0.
 // See LICENCE.md in the project root for terms.
 
+import { AppState } from '../core/app_state.mjs';
+
+/**
+ * Toggle or initialise a table's sort column and direction on AppState.
+ *
+ * @param {string} colKey - AppState property holding the active column key
+ * @param {string} dirKey - AppState property holding `'asc'` | `'desc'`
+ * @param {string} col - Clicked column key
+ * @param {(col: string) => 'asc' | 'desc'} [defaultDirFn]
+ * @returns {boolean} True when sort state was updated
+ */
+export function toggleSortState(
+  colKey,
+  dirKey,
+  col,
+  defaultDirFn = () => 'asc',
+) {
+  if (!col) return false;
+  if (AppState[colKey] === col) {
+    AppState[dirKey] = AppState[dirKey] === 'asc' ? 'desc' : 'asc';
+  } else {
+    AppState[colKey] = col;
+    AppState[dirKey] = defaultDirFn(col);
+  }
+  return true;
+}
+
 /**
  * Show the active sort on a results table's `<th class="sortable">` headers:
  * the sorted column gets a sort-asc / sort-desc class and an up / down arrow,

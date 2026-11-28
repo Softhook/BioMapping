@@ -1,21 +1,14 @@
 /**
- * GSRRenderer — static graph chrome: the X/Y grid, the hover tooltip, and
- * the bottom timeline-overview strip.
- * Extracted module for GSRRenderer static graph chrome: the X/Y grid, the hover
- * tooltip, and the bottom timeline-overview strip. Exported as `RendererChrome`
- * and composed onto `GSRRenderer` in renderer.mjs.
+ * GSRRenderer — static graph chrome: the X/Y grid, reference lines/overlays,
+ * the hover tooltip, and the bottom timeline-overview strip. Composed onto
+ * `GSRRenderer` in renderer.mjs.
  */
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { getQualityColor, getQualityLabel } from './renderer_constants.mjs';
 
 export const RendererChrome = {
-  /**
-   * @param {boolean} [singleGraph] - When true there is only one plot region
-   *   spanning MARGIN.top..yUpperBottom (yLowerBottom is ignored); time labels
-   *   sit just below the plot instead of in the inter-graph gap.
-   */
-  drawGridX(tMin, tMax, yUpperBottom, yLowerBottom, singleGraph) {
+  drawGridX(tMin, tMax, plotBottom) {
     const span = tMax - tMin;
     let step = 10;
     if (span < 5) step = 0.5;
@@ -43,18 +36,14 @@ export const RendererChrome = {
       'rgba(17, 17, 17, 0.15)',
     );
 
-    // ── Pass 1: all vertical grid lines (one stroke() call for the whole pass) ──
     stroke(gridColor);
     strokeWeight(1);
     for (let t = firstGridTime; t <= tMax; t += step) {
       if (t < tMin) continue;
       const x = timeToX(t);
-      line(x, GSR_CONST.MARGIN.top, x, yUpperBottom);
-      if (!singleGraph)
-        line(x, yUpperBottom + GSR_CONST.MARGIN.gap, x, yLowerBottom);
+      line(x, GSR_CONST.MARGIN.top, x, plotBottom);
     }
 
-    // ── Pass 2: all time labels (noStroke set once, fill set once) ──────────
     noStroke();
     fill(textColor);
     textAlign(CENTER, CENTER);
@@ -74,13 +63,7 @@ export const RendererChrome = {
         const s = Math.floor(t % 60);
         label = `${m}:${s < 10 ? '0' : ''}${s}`;
       }
-      text(
-        label,
-        x,
-        singleGraph
-          ? yUpperBottom + 10
-          : yUpperBottom + GSR_CONST.MARGIN.gap / 2,
-      );
+      text(label, x, plotBottom + 10);
     }
 
     stroke(axisColor);
@@ -88,28 +71,73 @@ export const RendererChrome = {
       GSR_CONST.MARGIN.left,
       GSR_CONST.MARGIN.top,
       GSR_CONST.MARGIN.left,
-      yUpperBottom,
+      plotBottom,
     );
     line(
       GSR_CONST.MARGIN.left,
-      yUpperBottom,
+      plotBottom,
       width - GSR_CONST.MARGIN.right,
-      yUpperBottom,
+      plotBottom,
     );
-    if (!singleGraph) {
-      line(
-        GSR_CONST.MARGIN.left,
-        yUpperBottom + GSR_CONST.MARGIN.gap,
-        GSR_CONST.MARGIN.left,
-        yLowerBottom,
-      );
-      line(
-        GSR_CONST.MARGIN.left,
-        yLowerBottom,
-        width - GSR_CONST.MARGIN.right,
-        yLowerBottom,
-      );
-    }
+  },
+
+  /** Dashed horizontal reference line (threshold or zero line). */
+  drawRefLine(y, dash, colorPeak, hexAlpha) {
+    stroke(color(colorPeak + hexAlpha));
+    strokeWeight(1);
+    drawingContext.setLineDash(dash);
+    line(GSR_CONST.MARGIN.left, y, width - GSR_CONST.MARGIN.right, y);
+    drawingContext.setLineDash([]);
+  },
+
+  /** Right-edge label for a reference line on a card-coloured backing. */
+  drawRefLabel(y, colorPeak, label) {
+    noStroke();
+    textSize(9);
+    textAlign(RIGHT, CENTER);
+    const x = width - GSR_CONST.MARGIN.right - 5;
+    const ty = y - 8;
+    const pad = 3;
+    const w = textWidth(label) + pad * 2;
+    fill(color(`${this.getThemeColor('--bg-card', '#ffffff')}d9`));
+    rect(x - w + pad, ty - 6, w, 12, 2);
+    fill(color(`${colorPeak}96`));
+    text(label, x, ty);
+  },
+
+  /** Grey out the pre-0 region where delayed readings have no map place yet. */
+  drawNoPlaceShade({ viewStartTime, viewEndTime, plotTop, plotBottom }) {
+    if (viewStartTime >= 0) return;
+    const left = GSR_CONST.MARGIN.left;
+    const right = width - GSR_CONST.MARGIN.right;
+    const x0 = map(0, viewStartTime, viewEndTime, left, right);
+    if (x0 <= left) return;
+    const bg = this.getThemeColor('--canvas-bg', '#ffffff');
+    noStroke();
+    fill(color(`${bg}b3`));
+    rect(left, plotTop, Math.min(x0, right) - left, plotBottom - plotTop);
+  },
+
+  /** Draw the 3D tour playhead line and top pointer at AppState.tourHeadTime. */
+  drawTourPlayhead({ viewStartTime, viewEndTime, plotTop, plotBottom }) {
+    const t = AppState.tourHeadTime;
+    if (t == null || t < viewStartTime || t > viewEndTime) return;
+    const x = map(
+      t,
+      viewStartTime,
+      viewEndTime,
+      GSR_CONST.MARGIN.left,
+      width - GSR_CONST.MARGIN.right,
+    );
+    const c = this.getThemeColor('--text-primary', '#111111');
+    push();
+    stroke(c);
+    strokeWeight(1.5);
+    line(x, plotTop, x, plotBottom);
+    noStroke();
+    fill(c);
+    triangle(x - 5, plotTop - 6, x + 5, plotTop - 6, x, plotTop);
+    pop();
   },
 
   /**
@@ -450,16 +478,12 @@ export const RendererChrome = {
     ) {
       minRaw = globalRaw.min;
       maxRaw = globalRaw.max;
-    } else if (AppState.analyzer?.rawMinMaxCached) {
-      minRaw = AppState.analyzer.rawMinMaxCached.minVal;
-      maxRaw = AppState.analyzer.rawMinMaxCached.maxVal;
     } else if (AppState.analyzer?.raw) {
       for (let i = 0; i < AppState.analyzer.raw.length; i++) {
         const val = AppState.analyzer.raw[i].val;
         if (val < minRaw) minRaw = val;
         if (val > maxRaw) maxRaw = val;
       }
-      AppState.analyzer.rawMinMaxCached = { minVal: minRaw, maxVal: maxRaw };
     }
 
     if (minRaw === maxRaw) maxRaw = minRaw + 0.5;

@@ -12,21 +12,7 @@
  */
 
 import { ResponseDelay } from '../../signal/response_delay.mjs';
-import { seriesValue } from './globe3d_base.mjs';
-
-// Mirrors SERIES_FIELD in globe3d_base.mjs (and DERIVED_METRIC_SERIES in
-// map/manager/path.mjs) — colouring metric -> analyzer per-sample series field.
-const G3DX_SERIES_FIELD = {
-  phasic: 'phasic',
-  tonic: 'tonic',
-  arousalIndex: 'arousalIndex',
-  triIndex: 'triIndex',
-  peakDensity: 'peakDensity',
-  phasicAUC: 'phasicAUC',
-  edasymp: 'edasymp',
-  em_fog: 'em_fog',
-  emFog: 'em_fog',
-};
+import { SERIES_FIELD, seriesValue } from './globe3d_base.mjs';
 
 export const GSRGlobe3DExport = {
   DEFAULT_BASE_HEIGHT: 2.0,
@@ -39,7 +25,8 @@ export const GSRGlobe3DExport = {
    * fog is place data and stays where it was measured.
    */
   resolveSeries(analyzer, metric) {
-    const field = G3DX_SERIES_FIELD[metric];
+    const field =
+      metric !== 'responseDynamics' ? SERIES_FIELD[metric] : undefined;
     if (field && analyzer[field] && analyzer[field].length > 0) {
       const vals = analyzer[field].map(seriesValue);
       return field === 'em_fog' ? vals : ResponseDelay.byPlace(analyzer, vals);

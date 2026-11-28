@@ -9,17 +9,6 @@ import { SpatialGrid } from './spatial_grid.mjs';
 
 export const GSRSpatialClustering = {
   /**
-   * Helper to compute conversion factors from degrees to meters at a given latitude.
-   *
-   * @param {number} lat - Latitude in degrees.
-   * @returns {{degToMeterLat: number, degToMeterLon: number}} Scaling factors.
-   * @private
-   */
-  _getGeodesicScale(lat) {
-    return GeoUtils.getGeodesicScale(lat);
-  },
-
-  /**
    * Compact spatial clustering for the Arousal Places layer.
    *
    * Density-ordered leader assignment: every peak's local density (neighbours
@@ -70,7 +59,7 @@ export const GSRSpatialClustering = {
     }
     const latMid = latSum / n;
     const lonMid = lonSum / n;
-    const scale = GSRSpatialClustering._getGeodesicScale(latMid);
+    const scale = GeoUtils.getGeodesicScale(latMid);
 
     const x = new Float64Array(n);
     const y = new Float64Array(n);
@@ -237,7 +226,7 @@ export const GSRSpatialClustering = {
     const bounds = GeoUtils.expandBounds(rawBounds, paddingMeters);
 
     const latMid = (bounds.minLat + bounds.maxLat) / 2;
-    const scale = GSRSpatialClustering._getGeodesicScale(latMid);
+    const scale = GeoUtils.getGeodesicScale(latMid);
 
     const rows = 70;
     const cols = 70;

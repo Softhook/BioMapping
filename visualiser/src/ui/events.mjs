@@ -189,22 +189,11 @@ export const GSREvents = {
 
   /**
    * Update the dimmed state of a slider-group based on whether value is 0 (off).
-   * If a parentId is provided, dims based on the parent slider's value instead.
    */
-  updateFilterDim(slider, parentId) {
+  updateFilterDim(slider) {
     const group = slider.closest('.slider-group');
     if (!group) return;
-    let val;
-    if (typeof parentId === 'string' && parentId) {
-      const parent = /** @type {HTMLInputElement} */ (
-        document.getElementById(parentId)
-      );
-      if (!parent) return;
-      val = parseFloat(parent.value);
-    } else {
-      val = parseFloat(slider.value);
-    }
-    group.classList.toggle('filter-off', val === 0);
+    group.classList.toggle('filter-off', parseFloat(slider.value) === 0);
   },
 
   /**
@@ -247,66 +236,61 @@ export const GSREvents = {
   },
 
   /**
-   * Bind a GSR slider: update label immediately, re-run analysis, save settings.
-   * Shows "off" when value is 0 and dims the slider group.
+   * Shared range-slider binder: updates the value label and filter-off dim
+   * state immediately on `input`, then runs `onCommit` once per animation frame.
    */
-  bindGsrSlider(id, labelId, suffix) {
-    const slider = document.getElementById(id);
+  bindRangeSlider(id, labelId, formatSlider, onCommit) {
+    const slider = /** @type {HTMLInputElement} */ (
+      document.getElementById(id)
+    );
+    if (!slider) return;
     const label = document.getElementById(labelId);
     const updateDim = () => GSREvents.updateFilterDim(slider);
-
-    // Initial dim state
     updateDim();
-
-    const runHeavyWork = GSREvents.rafCoalesce(() => {
-      if (Controllers.trackManager) {
-        Controllers.trackManager.saveActiveTrackParams();
-        Controllers.trackManager.renderTrackList();
-      }
-      Controllers.ui.runAnalysis();
-    });
-
+    const runHeavyWork = GSREvents.rafCoalesce(onCommit);
     slider.addEventListener('input', () => {
-      label.innerText = GSREvents._gsrLabelText(slider, suffix);
+      if (label) label.innerText = formatSlider(slider);
       updateDim();
       runHeavyWork();
     });
   },
 
   /**
+   * Bind a GSR slider: update label immediately, re-run analysis, save settings.
+   * Shows "off" when value is 0 and dims the slider group.
+   */
+  bindGsrSlider(id, labelId, suffix) {
+    GSREvents.bindRangeSlider(
+      id,
+      labelId,
+      (slider) => GSREvents._gsrLabelText(slider, suffix),
+      () => {
+        if (Controllers.trackManager) {
+          Controllers.trackManager.saveActiveTrackParams();
+          Controllers.trackManager.renderTrackList();
+        }
+        Controllers.ui.runAnalysis();
+      },
+    );
+  },
+
+  /**
    * Bind a GPS slider: update label, re-render map, save settings.
    * Dims the slider group when value is 0 (off).
-   * If parentId is set, dims based on the parent slider's value instead.
    */
-  bindGpsSlider(id, labelId, fmt, parentId) {
-    const slider = /** @type {HTMLInputElement} */ (
-      document.getElementById(id)
+  bindGpsSlider(id, labelId, fmt) {
+    GSREvents.bindRangeSlider(
+      id,
+      labelId,
+      (slider) => fmt(parseFloat(slider.value)),
+      () => {
+        if (Controllers.trackManager) {
+          Controllers.trackManager.saveActiveGpsParams();
+          Controllers.trackManager.renderTrackList();
+        }
+        Controllers.ui.rerenderMap();
+      },
     );
-    const label = document.getElementById(labelId);
-    const updateDim = () => GSREvents.updateFilterDim(slider, parentId);
-
-    // Initial dim state
-    updateDim();
-
-    const runHeavyWork = GSREvents.rafCoalesce(() => {
-      if (Controllers.trackManager) {
-        Controllers.trackManager.saveActiveGpsParams();
-        Controllers.trackManager.renderTrackList();
-      }
-      Controllers.ui.rerenderMap();
-    });
-
-    slider.addEventListener('input', () => {
-      label.innerText = fmt(parseFloat(slider.value));
-      updateDim();
-      runHeavyWork();
-    });
-
-    // Re-evaluate dim state when the parent slider changes
-    if (parentId) {
-      const parent = document.getElementById(parentId);
-      if (parent) parent.addEventListener('input', updateDim);
-    }
   },
 
   /**
@@ -323,41 +307,27 @@ export const GSREvents = {
   },
 
   /**
-   * Bind the "Place Merge Distance" slider (#placeMergeDistance). Unlike the
-   * generic GPS sliders it does NOT trigger a full rerenderMap() — the merge
-   * distance only reshapes the Arousal Places layer, so a scoped
-   * mapManager.refreshArousalPlaces() rebuilds just that (perf-routes doc
-   * SS2.2), leaving path/peak/hotspot/contour layers alone. Still persists the
-   * value via commitMapDisplaySetting() (it rides in gpsFilterParams / the
-   * project file). Falls back to rerenderMap() if the scoped method is unavailable.
+   * Bind an Arousal Places slider: triggers a scoped refreshArousalPlaces()
+   * rather than a full rerenderMap(), leaving path/peak/hotspot/contour layers alone.
    */
   bindArousalPlacesSlider(id, labelId, fmt) {
-    const slider = /** @type {HTMLInputElement} */ (
-      document.getElementById(id)
+    GSREvents.bindRangeSlider(
+      id,
+      labelId,
+      (slider) => fmt(parseFloat(slider.value)),
+      () => {
+        GSREvents.commitMapDisplaySetting();
+        if (Controllers.trackManager) {
+          Controllers.trackManager.renderTrackList();
+        }
+        const mm = AppState.mapManager;
+        if (mm) {
+          mm.refreshArousalPlaces();
+        } else {
+          Controllers.ui.rerenderMap();
+        }
+      },
     );
-    const label = document.getElementById(labelId);
-    if (!slider) return;
-    const updateDim = () => GSREvents.updateFilterDim(slider);
-    updateDim();
-
-    const runRefresh = GSREvents.rafCoalesce(() => {
-      GSREvents.commitMapDisplaySetting();
-      if (Controllers.trackManager) {
-        Controllers.trackManager.renderTrackList();
-      }
-      const mm = AppState.mapManager;
-      if (mm) {
-        mm.refreshArousalPlaces();
-      } else {
-        Controllers.ui.rerenderMap();
-      }
-    });
-
-    slider.addEventListener('input', () => {
-      if (label) label.innerText = fmt(parseFloat(slider.value));
-      updateDim();
-      runRefresh();
-    });
   },
 
   /**

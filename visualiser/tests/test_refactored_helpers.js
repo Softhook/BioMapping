@@ -441,21 +441,19 @@ test('MapColors.ROAD_COLORS is populated and matches getColorForMetric', () => {
 });
 
 test('GSRAnalyzer peak detection helpers work correctly', () => {
-  const analyzer = new GSRAnalyzer();
-  analyzer.sampleRate = 10;
-  // Mock filtered signal for noise floor check
-  analyzer.filtered = Array.from({ length: 20 }, (_, _i) => ({ val: 0.1 }));
+  const { PeakShape } = require('../src/signal/peak_shape.mjs');
+  const filtered = Array.from({ length: 20 }, (_, _i) => ({ val: 0.1 }));
 
   const vals = [0.1, 0.1, 0.2, 0.5, 0.8, 0.4, 0.2, 0.1, 0.1];
   const times = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
 
-  const onsetIdx = analyzer._findOnsetIndex(vals, 4, 10);
+  const onsetIdx = PeakShape.findOnsetIndex(vals, 4, 10);
   assert.strictEqual(onsetIdx, 0, 'onset index is at index 0 (value 0.1)');
 
   const amplitude = vals[4] - vals[onsetIdx];
   closeTo(amplitude, 0.7, 1e-6);
 
-  const recoveryIdx = analyzer._findRecoveryIndex(vals, 4, onsetIdx, amplitude);
+  const recoveryIdx = PeakShape.findRecoveryIndex(vals, 4, onsetIdx, amplitude);
   assert.strictEqual(
     recoveryIdx,
     5,
@@ -463,19 +461,20 @@ test('GSRAnalyzer peak detection helpers work correctly', () => {
   );
 
   const noiseHalfWin = 10;
-  const metrics = analyzer._calculateShapeMetrics(
+  const metrics = PeakShape.calculateShapeMetrics(
     vals,
     times,
     4,
     onsetIdx,
     recoveryIdx,
     noiseHalfWin,
+    filtered,
   );
   closeTo(metrics.amplitude, 0.7, 1e-6);
   closeTo(metrics.riseTime, 0.4, 1e-6);
   closeTo(metrics.halfRecoveryTime, 0.1, 1e-6);
   closeTo(metrics.onsetSlope, 0.7 / 0.4, 1e-6);
-  closeTo(metrics.decaySlope, (0.8 - 0.4) / 0.1, 1e-6);
+  closeTo(metrics.decaySlope, (0.8 - 0.4) / 1e-1, 1e-6);
 });
 
 test('GSRAnalyzer.hasSpatialData correctly identifies tracks with and without GPS', () => {
@@ -489,11 +488,6 @@ test('GSRAnalyzer.hasSpatialData correctly identifies tracks with and without GP
       false,
       'track 27 has no spatial data',
     );
-    assert.strictEqual(
-      a27.hasGps,
-      false,
-      'hasGps alias matches hasSpatialData',
-    );
   }
 
   const aDemo = new GSRAnalyzer();
@@ -503,7 +497,6 @@ test('GSRAnalyzer.hasSpatialData correctly identifies tracks with and without GP
   );
   aDemo.parseCSV(demoCsv);
   assert.strictEqual(aDemo.hasSpatialData, true, 'demo track has spatial data');
-  assert.strictEqual(aDemo.hasGps, true, 'hasGps alias is true for demo track');
 });
 
 test('GSRUI.syncMapPanelForSpatialData collapses map window for tracks with no spatial data and restores when auto-collapsed', () => {

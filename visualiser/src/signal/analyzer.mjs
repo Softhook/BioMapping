@@ -10,21 +10,20 @@
 import { GSR_CONST } from '../core/constants.mjs';
 import { GeoUtils } from '../gps/geo_utils.mjs';
 import { GpsPipeline } from '../gps/gps_pipeline.mjs';
+import { AnalyzerDeconv } from './analyzer_deconv.mjs';
 import { AnalyzerExport } from './analyzer_export.mjs';
 import { AnalyzerStats } from './analyzer_stats.mjs';
 import { AnalyzerTimeFormat } from './analyzer_time_format.mjs';
 import { GSRCSVParser } from './csv_parser.mjs';
-import { CvxedaCache } from './cvxeda_cache.mjs';
-import { SCRDeconvolution } from './deconvolution.mjs';
 import { calcEmFog } from './em_fog.mjs';
 import { detectAndRepairGsrDisconnects } from './gsr_disconnect_repair.mjs';
 import { GsrFilter } from './gsr_filter.mjs';
 import { HeartRate } from './heart_rate.mjs';
 import { PeakDetectors } from './peak_detectors.mjs';
-import { PeakShape } from './peak_shape.mjs';
 import { ResponseDelay } from './response_delay.mjs';
 import { ResponseDynamics } from './response_dynamics.mjs';
 import { SpectralEDA } from './spectral_eda.mjs';
+import { StatsMath } from './stats_math.mjs';
 
 /**
  * Keep the closest {t, pk, diff} pairs first, each store key `t` and each
@@ -41,6 +40,19 @@ function closestOneToOne(pairs) {
     usedPeaks.add(pk);
   }
   return byKey;
+}
+
+/** Min/max of a `{ time, val }` series (`nanZero` maps NaN to 0 for EDASymp). */
+function seriesMinMax(arr, nanZero = false) {
+  let mn = Infinity;
+  let mx = -Infinity;
+  for (let i = 0; i < arr.length; i++) {
+    let v = arr[i].val;
+    if (nanZero && isNaN(v)) v = 0;
+    if (v < mn) mn = v;
+    if (v > mx) mx = v;
+  }
+  return { min: mn, max: mx };
 }
 
 export class GSRAnalyzer {
@@ -467,7 +479,7 @@ export class GSRAnalyzer {
     return closestOneToOne(pairs);
   }
 
-  /** Apply the stored exclusion decisions to freshly detected peaks. @private */
+  /** Apply the stored exclusion decisions to freshly detected peaks. @package */
   _assignExclusionsToPeaks() {
     if (this._userPeakExclusions.size === 0) return;
     for (const [t, pk] of this._matchExclusionEntriesToPeaks()) {
@@ -490,69 +502,22 @@ export class GSRAnalyzer {
   }
 
   /**
-   * Retrieve a user peak label by timestamp, using exact match first then nearest-neighbour lookup within tolerance.
-   * @param {number} targetTime - Peak timestamp in seconds
-   * @param {number} [maxToleranceSec=1.0] - Proximity window tolerance in seconds
-   * @returns {string} Matching label or empty string
-   */
-  getMatchingLabel(targetTime, maxToleranceSec = 1.0) {
-    if (targetTime == null || this._userPeakLabels.size === 0) return '';
-    const key = Number(targetTime.toFixed(3));
-    if (this._userPeakLabels.has(key)) {
-      return this._userPeakLabels.get(key);
-    }
-    let bestMatch = '';
-    let minDiff = Infinity;
-    for (const [t, label] of this._userPeakLabels.entries()) {
-      const diff = Math.abs(t - targetTime);
-      if (diff <= maxToleranceSec && diff < minDiff) {
-        minDiff = diff;
-        bestMatch = label;
-      }
-    }
-    return bestMatch;
-  }
-
-  /**
-   * Assign persistent user labels to a list of detected peak objects using optimal 1-to-1 timestamp matching.
+   * Assign persistent user labels to a list of detected peak objects using 1-to-1 timestamp matching.
    * @param {Array<GSRPeak>} peaks - List of detected peak objects
-   * @private
+   * @package
    */
   _assignLabelsToPeaks(peaks) {
-    if (
-      !peaks ||
-      peaks.length === 0 ||
-      !this._userPeakLabels ||
-      this._userPeakLabels.size === 0
-    )
-      return;
-
-    // Build list of candidate (peak, labelKey, diff) pairs within tolerance window (1.0s)
-    const candidates = [];
-    for (let pIdx = 0; pIdx < peaks.length; pIdx++) {
-      const peak = peaks[pIdx];
-      const pTime = peak.time;
-      for (const [tKey, labelStr] of this._userPeakLabels.entries()) {
-        const diff = Math.abs(pTime - tKey);
-        if (diff <= 1.0 && labelStr) {
-          candidates.push({ pIdx, tKey, labelStr, diff });
-        }
+    if (!peaks?.length || !this._userPeakLabels?.size) return;
+    const pairs = [];
+    for (const pk of peaks) {
+      for (const [t, label] of this._userPeakLabels) {
+        if (!label) continue;
+        const diff = Math.abs(pk.time - t);
+        if (diff <= 1.0) pairs.push({ t, pk, diff });
       }
     }
-
-    // Sort candidate pairs by ascending distance diff (closest matches first)
-    candidates.sort((a, b) => a.diff - b.diff);
-
-    // Greedily match 1-to-1: each peak gets at most 1 label, and each label key is used at most once
-    const assignedPeaks = new Set();
-    const assignedLabels = new Set();
-
-    for (const cand of candidates) {
-      if (!assignedPeaks.has(cand.pIdx) && !assignedLabels.has(cand.tKey)) {
-        peaks[cand.pIdx].label = cand.labelStr;
-        assignedPeaks.add(cand.pIdx);
-        assignedLabels.add(cand.tKey);
-      }
+    for (const [t, pk] of closestOneToOne(pairs)) {
+      pk.label = this._userPeakLabels.get(t);
     }
   }
 
@@ -560,37 +525,22 @@ export class GSRAnalyzer {
    * Binary search the raw data array for the index closest to a target time.
    */
   findClosestIndex(targetTime) {
-    if (!this.raw || this.raw.length === 0) return -1;
     const data = this.raw;
-    let low = 0;
-    let high = data.length - 1;
+    if (!data || data.length === 0) return -1;
+    const last = data.length - 1;
+    if (targetTime <= data[0].time) return 0;
+    if (targetTime >= data[last].time) return last;
 
-    if (targetTime <= data[low].time) return low;
-    if (targetTime >= data[high].time) return high;
-
-    while (low <= high) {
-      const mid = Math.floor((low + high) / 2);
-      const midTime = data[mid].time;
-
-      if (midTime === targetTime) return mid;
-
-      if (midTime < targetTime) {
-        if (mid < data.length - 1 && data[mid + 1].time > targetTime) {
-          return targetTime - midTime < data[mid + 1].time - targetTime
-            ? mid
-            : mid + 1;
-        }
-        low = mid + 1;
-      } else {
-        if (mid > 0 && data[mid - 1].time < targetTime) {
-          return targetTime - data[mid - 1].time < midTime - targetTime
-            ? mid - 1
-            : mid;
-        }
-        high = mid - 1;
-      }
+    let lo = 0;
+    let hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (data[mid].time < targetTime) lo = mid + 1;
+      else hi = mid;
     }
-    return -1;
+    return lo > 0 && targetTime - data[lo - 1].time < data[lo].time - targetTime
+      ? lo - 1
+      : lo;
   }
 
   /**
@@ -627,14 +577,6 @@ export class GSRAnalyzer {
     );
   }
 
-  /**
-   * Alias for hasSpatialData.
-   * @returns {boolean}
-   */
-  get hasGps() {
-    return this.hasSpatialData;
-  }
-
   // Time/date formatting implementations live in AnalyzerTimeFormat
   // (analyzer_time_format.mjs); these wrappers just pass recordingStartTime.
 
@@ -657,14 +599,6 @@ export class GSRAnalyzer {
   /** UK-formatted date, e.g. "30th Dec 2026" (relative clock fallback). */
   formatDateUK(relativeSeconds) {
     return AnalyzerTimeFormat.dateUK(this.recordingStartTime, relativeSeconds);
-  }
-
-  /** Short numeric date, e.g. "30.12.2026" (relative clock fallback). */
-  formatDateShort(relativeSeconds) {
-    return AnalyzerTimeFormat.dateShort(
-      this.recordingStartTime,
-      relativeSeconds,
-    );
   }
 
   /**
@@ -731,6 +665,8 @@ export class GSRAnalyzer {
       params.lpfWindow +
       '|' +
       (params.lpfMethod || 'butterworth') +
+      '|' +
+      (params.lpfCutoff || '') +
       '|' +
       params.tonicWindow +
       '|' +
@@ -864,7 +800,7 @@ export class GSRAnalyzer {
         this.phasic,
         this._seriesPool.phasicZ,
       );
-      this.phasicStd = GsrFilter.calculateStats(phasicVals).std;
+      this.phasicStd = StatsMath.calculateStats(phasicVals).std;
       // The pooled phasicZ buffer and the pristine ranges below are now rebuilt
       // from pristine data; any lingering deconvolution state is stale. (If this
       // analyze() is itself a deconvolution run, _runDeconvolutionPipeline() sets
@@ -880,21 +816,6 @@ export class GSRAnalyzer {
         pristineAUC,
       );
 
-      let aucMn = Infinity,
-        aucMx = -Infinity;
-      for (let i = 0; i < pristineAUC.length; i++) {
-        const v = pristineAUC[i].val;
-        if (v < aucMn) aucMn = v;
-        if (v > aucMx) aucMx = v;
-      }
-      let aiMn = Infinity,
-        aiMx = -Infinity;
-      for (let i = 0; i < pristineArousal.length; i++) {
-        const v = pristineArousal[i].val;
-        if (v < aiMn) aiMn = v;
-        if (v > aiMx) aiMx = v;
-      }
-
       this._prefixCache = {
         key: prefixKey,
         phasicVals,
@@ -904,8 +825,8 @@ export class GSRAnalyzer {
         phasicRange: this._seriesRange.phasic,
         phasicAUC: pristineAUC,
         arousalIndex: pristineArousal,
-        aucRange: { min: aucMn, max: aucMx },
-        aiRange: { min: aiMn, max: aiMx },
+        aucRange: seriesMinMax(pristineAUC),
+        aiRange: seriesMinMax(pristineArousal),
       };
     }
 
@@ -1001,7 +922,6 @@ export class GSRAnalyzer {
       if (v > efMx) efMx = v;
     }
     this.em_fog = efArr;
-    this.emFog = efArr;
     this._seriesRange.em_fog = { min: efMn, max: efMx };
 
     // 7. Build display cache for fast rendering (Y-range pyramid, timeline)
@@ -1038,7 +958,7 @@ export class GSRAnalyzer {
    * top of the range the ground-truth sweep validated: real recordings (the
    * live ones especially) can measure far noisier than any synthetic track,
    * and an unclamped epsilon there drops most of a walk's responses.
-   * @private
+   * @package
    */
   _sparsedaEpsilon(scf) {
     const floor = scf.sparsedaEpsilon;
@@ -1078,7 +998,7 @@ export class GSRAnalyzer {
 
   /**
    * The canonical SCRF kernel's own peak offset: samples from kernel start to
-   * kernel apex. _runDeconvolutionPipeline() uses it to predict where an
+   * kernel apex. The deconvolution pipeline (analyzer_deconv.mjs) uses it to predict where an
    * impulse's reconstructed apex should land, for resolveApex()'s search.
    *
    * Per Benedek & Kaernbach (2010) and the equivalent Ledalab/cvxEDA methods
@@ -1086,7 +1006,6 @@ export class GSRAnalyzer {
    * only free parameter per event — which is what makes superposed SCRs
    * separable. Per-peak rise/recovery/skew/FWHM are measured empirically off
    * the reconstructed curve by _detectPeaksFromCurve(), not derived here.
-   * @private
    */
   _kernelPeakOffset(kernel) {
     let kPeakIdx = 0;
@@ -1097,603 +1016,14 @@ export class GSRAnalyzer {
   }
 
   /**
-   * SCR Deconvolution Pipeline (Benedek & Kaernbach, 2010).
-   *
-   * Runs ONE global nonnegative deconvolution over the entire phasic trace
-   * (not a per-peak local window) against a canonical bi-exponential SCRF
-   * kernel, recovering a sparse "driver" signal whose impulses each
-   * correspond to one SCR — superposed/overlapping responses that a
-   * trough-to-peak detector undercounts become separable because each
-   * impulse only has to explain the residual left after every other impulse
-   * already placed has been subtracted out.
-   *
-   * A single global pass (rather than deconvolving a window around each
-   * already-detected peak) is what the published method does, and it avoids
-   * double-counting: overlapping per-peak windows can each explain the same
-   * physical SCR. One pass plus one global minimum-gap sweep over the driver
-   * rules that out, matching the ~0.5 s minimum-separation constraint from the
-   * sparse-EDA-deconvolution literature.
-   *
-   * Known limitation of the base method (Benedek & Kaernbach 2010 note it):
-   * nonnegative/matching-pursuit deconvolution can explain residual noise as a
-   * spurious small-amplitude SCR. Mitigated here by (a) the same amplitude
-   * threshold as the non-deconvolution path and (b) requiring each impulse to
-   * match a genuine local rise in the original phasic signal, not just a
-   * driver-domain artefact — not eliminated the way a regularised convex
-   * solver (e.g. cvxEDA) would.
-   *
-   * Amplitude accuracy: MP's per-atom amplitude is exact for isolated SCRs but
-   * overestimates energy where adjacent kernel copies overlap, since each new
-   * atom's residual is contaminated by prior atoms' tails. The rescaling step
-   * below corrects it: all impulse amplitudes are multiplied by
-   * sum(phasicVals)/sum(cleanVals), so aggregate energy — and therefore
-   * phasicAUC, arousalIndex and exported amplitudes — is at the right scale.
-   * The scalar is uniform, so per-peak ordering is preserved.
-   *
-   * @param {Array<number>} phasicVals - Tonic-subtracted phasic values (>= 0).
-   * @param {GSRParams} params - Analysis parameters (peakThreshold, minPeakQuality, shapeMinSnr).
+   * SCR Deconvolution Pipeline (Benedek & Kaernbach, 2010); delegates to
+   * AnalyzerDeconv.runDeconvolutionPipeline.
+   * @param {Array<number>} phasicVals
+   * @param {GSRParams} params
    * @private
    */
   _runDeconvolutionPipeline(phasicVals, params) {
-    const n = phasicVals.length;
-    this.phasicDriver = [];
-    this.phasicClean = [];
-    this.phasicDriverPeaks = [];
-    this.sparsedaStats = null;
-    this.responseDynamics = [];
-    this._wasDeconv = true;
-    if (n === 0) {
-      this.peaks = [];
-      return;
-    }
-
-    const { oldLabels, oldExcluded } = this._preserveLabelsAndExclusions();
-
-    const scf = GSR_CONST.SCRF;
-    const times = this.phasic.map((d) => d.time);
-    const phasicArr = new Float64Array(phasicVals);
-
-    // Opt-in cvxEDA convex optimization algorithm (Greco et al., 2016)
-    const algorithm = params.deconvAlgorithm || scf.deconvAlgorithm;
-    if (algorithm === 'cvxeda') {
-      this._driverAlgorithm = 'cvxeda';
-      // cvxEDA models tonic and phasic jointly, so it is fed the full filtered
-      // skin-conductance signal (tonic still present), NOT the EMA
-      // tonic-subtracted phasic the matching-pursuit path uses. Its B-spline
-      // tonic estimate then replaces this.tonic for the rest of this run
-      // (the pooled buffer is left pristine; the prefix-cache restore in
-      // analyze() swaps the EMA tonic back on the next non-cvxEDA call).
-      const scVals = new Float64Array(n);
-      for (let i = 0; i < n; i++) scVals[i] = this.filtered[i].val;
-
-      // Every cvxEDA knob comes from the CVXEDA config block — there are no
-      // per-recording sliders for these (as with SCRF's deconvolution
-      // constants). Bateman taus default to the reference tau0=2.0 / tau1=0.7,
-      // not SCRF's fixed-kernel pair. Resolved to local consts (not inlined
-      // below) so the kernel built for apex-resolution further down uses the
-      // exact same taus the solve itself used.
-      const cvxCfg = GSR_CONST.CVXEDA;
-      const { tauSlow, tauFast } = cvxCfg;
-      const res = CvxedaCache.decompose(scVals, this.sampleRate, {
-        tauSlow,
-        tauFast,
-        alpha: cvxCfg.alpha,
-        gamma: cvxCfg.gamma,
-        maxIter: cvxCfg.maxIter,
-      });
-      const cleanVals = res.phasic;
-
-      // Joint tonic estimate → this.tonic (fresh array; pool stays pristine).
-      this._tonicOrig = this.tonic;
-      const tonicClean = new Array(n);
-      let toMn = Infinity,
-        toMx = -Infinity;
-      for (let i = 0; i < n; i++) {
-        const v = res.tonic[i];
-        tonicClean[i] = { time: times[i], val: v };
-        if (v < toMn) toMn = v;
-        if (v > toMx) toMx = v;
-      }
-      this.tonic = tonicClean;
-      this._seriesRange.tonic = { min: toMn, max: toMx };
-      this.tonicZ = GsrFilter.standardizeSignal(this.tonic, null);
-
-      this.phasicDriver = new Array(n);
-      for (let i = 0; i < n; i++) {
-        this.phasicDriver[i] = { time: times[i], val: res.driver[i] };
-      }
-      this.phasicDriverPeaks = [];
-      // cvx-prefixed overrides let this driver-domain candidate scan be tuned
-      // independently of the matching-pursuit path below, which shares the
-      // same scf.impulseThreshold/minImpulseGapSec keys for its own (differently-
-      // scaled) driver — unset, these fall back to the exact prior behaviour.
-      const thresh = scf.cvxImpulseThreshold ?? scf.impulseThreshold;
-      const minGap = Math.max(
-        1,
-        Math.round(
-          (scf.cvxMinImpulseGapSec ?? scf.minImpulseGapSec) * this.sampleRate,
-        ),
-      );
-      let lastPIdx = -minGap;
-      for (let i = 1; i < n - 1; i++) {
-        if (
-          res.driver[i] >= thresh &&
-          res.driver[i] >= res.driver[i - 1] &&
-          res.driver[i] >= res.driver[i + 1]
-        ) {
-          if (i - lastPIdx >= minGap) {
-            this.phasicDriverPeaks.push({
-              index: i,
-              time: times[i],
-              amplitude: res.driver[i],
-            });
-            lastPIdx = i;
-          }
-        }
-      }
-
-      // Candidate apex positions for discrete peak detection come from the
-      // sparse DRIVER (p = A·q), not a blind scan of the smooth reconstructed
-      // curve (r = M·q) below — mirrors Ledalab's CDA approach (Benedek &
-      // Kaernbach 2010a) of detecting SCRs in the deconvolved driver itself.
-      // cvxEDA's L1 penalty drives sparsity via an optimisation constraint,
-      // not a hard threshold, so small residual driver values between real
-      // events still convolve through the Bateman kernel into faint ripple on
-      // the reconstructed curve; a local-maximum scan of that curve (as the
-      // matching-pursuit path below uses, fine there because MP's atoms are
-      // cleanly separated) mistakes some of that ripple for extra events.
-      // Scanning the driver's own local maxima first skips the ripple by
-      // construction (see docs/eda_decomposition_analysis.md §3.E for the
-      // measured effect: precision 69.4%→94.7%+ when NeuroKit2's independent
-      // cvxEDA port is driven by an absolute-threshold driver-style picker
-      // instead of the smoothed-curve default).
-      //
-      // A driver sample is each event's ARMA-model onset-ish position, not
-      // its apex (same as the matching-pursuit driver below) — the true
-      // apex sits roughly one kernel-peak-offset later in the reconstructed
-      // curve, found by resolveApex()'s own search-window logic just below,
-      // reused here rather than duplicated.
-      const cvxKernel = SCRDeconvolution.buildSCRFKernel(
-        this.sampleRate,
-        tauSlow,
-        tauFast,
-        scf.kernelSec || 5.0,
-      );
-      const cvxKPeakIdx = this._kernelPeakOffset(cvxKernel);
-      const cvxApexSearchHalfWin = Math.max(
-        1,
-        Math.round((scf.cvxApexSearchHalfWinSec ?? 0.5) * this.sampleRate),
-      );
-      const cvxCandidateIndices = this.phasicDriverPeaks.map(({ index }) => {
-        const predicted = Math.min(n - 1, index + cvxKPeakIdx);
-        const lo = Math.max(0, index, predicted - cvxApexSearchHalfWin);
-        const hi = Math.min(n - 1, predicted + cvxApexSearchHalfWin);
-        let bestIdx = Math.max(index, predicted),
-          bestVal = cleanVals[bestIdx] || 0;
-        for (let j = lo; j <= hi; j++) {
-          if (cleanVals[j] > bestVal) {
-            bestVal = cleanVals[j];
-            bestIdx = j;
-          }
-        }
-        return bestIdx;
-      });
-
-      // cvxEDA solves the convex problem to a residual tolerance; a run that
-      // hits its iteration cap first is flagged the same way a truncated
-      // matching-pursuit run is (drives the same "results may be undercounted"
-      // UI warning).
-      this.phasicDeconvTruncated = !res.converged;
-      this.phasicClean = new Array(n);
-      for (let i = 0; i < n; i++) {
-        this.phasicClean[i] = { time: times[i], val: cleanVals[i] };
-      }
-      this._phasicOrig = this.phasic;
-      this.phasic = this.phasicClean;
-      this.phasicZ = GsrFilter.standardizeSignal(
-        this.phasic,
-        this._seriesPool?.phasicZ,
-      );
-      this.phasicStd = GsrFilter.calculateStats(cleanVals).std;
-      let phMn = Infinity,
-        phMx = -Infinity;
-      for (let i = 0; i < n; i++) {
-        const v = cleanVals[i];
-        if (v < phMn) phMn = v;
-        if (v > phMx) phMx = v;
-      }
-      this._seriesRange.phasic = { min: phMn, max: phMx };
-      this.peaks = this._detectPeaksFromCurve(
-        cleanVals,
-        times,
-        params,
-        oldLabels,
-        oldExcluded,
-        cvxCandidateIndices,
-      );
-      this._assignLabelsToPeaks(this.peaks);
-      this._assignExclusionsToPeaks();
-      return;
-    }
-
-    this._driverAlgorithm =
-      algorithm === 'sparseda' ? 'sparseda' : 'matching_pursuit';
-    // Both SparsEDA and Matching Pursuit operate on the tonic-subtracted phasic
-    // signal (phasicArr), leaving this.tonic as the smooth, physiological lower-envelope
-    // baseline (with floor repositioning) computed by GsrFilter.decomposeTonicPhasic.
-    // This avoids SparsEDA's unconstrained sliding-window polynomial baseline, which on
-    // real continuous data suffers from boundary drift and rides above signal troughs.
-    const deconvInput = phasicArr;
-    const deconvOpts =
-      algorithm === 'sparseda'
-        ? {
-            maxIter: scf.sparsedaKmax ?? 120,
-            epsilon: this._sparsedaEpsilon(scf),
-            dminSec: scf.sparsedaDminSec ?? 0.25,
-            rho: scf.sparsedaRho ?? 0.0,
-            // Input is the tonic-subtracted phasic (floor 0), not raw SC.
-            zeroBaseline: true,
-            algorithm: algorithm,
-          }
-        : {
-            tauSlow: scf.tauSlow,
-            tauFast: scf.tauFast,
-            kernelSec: scf.kernelSec,
-            maxIter: scf.maxIter,
-            lr: scf.lr,
-            convTol: scf.convTol,
-            minImpulseGapSec: scf.minImpulseGapSec,
-            algorithm: algorithm,
-          };
-    // The solve depends only on the phasic input and the solver options, not
-    // on any peak-detection slider (threshold, SNR, quality, hotspots), so
-    // reuse it while those are all that changed. phasicVals is the prefix
-    // cache's array, so its identity changes exactly when filtering or
-    // decomposition does. Nothing below mutates `result` (every downstream
-    // array or impulse object is a fresh copy).
-    const solveKey = `${this.sampleRate}|${JSON.stringify(deconvOpts)}`;
-    const sc = this._deconvSolveCache;
-    const result =
-      sc && sc.input === phasicVals && sc.key === solveKey
-        ? sc.result
-        : SCRDeconvolution.deconvolve(deconvInput, this.sampleRate, deconvOpts);
-    this._deconvSolveCache = { input: phasicVals, key: solveKey, result };
-
-    // Diagnostic: whether the selected deconvolution path converged before
-    // exhausting its iteration budget. A truncated run means real SCRs may
-    // have been left unmodelled with no visible sign in the results — check
-    // this if peak counts look low for a long/busy recording.
-    this.phasicDeconvTruncated = !result.converged;
-
-    this.phasicDriver = new Array(n);
-    for (let i = 0; i < n; i++) {
-      this.phasicDriver[i] = { time: times[i], val: result.driver[i] };
-    }
-    let reconstructionImpulses;
-    let cleanValsRaw;
-    if (algorithm === 'sparseda') {
-      const impulseLogMap = new Map();
-      if (Array.isArray(result.impulseLog)) {
-        for (const logEntry of result.impulseLog) {
-          impulseLogMap.set(
-            logEntry.trueIndex ?? logEntry.clampedIndex,
-            logEntry,
-          );
-        }
-      }
-      this.phasicDriverPeaks = [];
-      for (let i = 0; i < n; i++) {
-        if (result.driver[i] > 0) {
-          const meta = impulseLogMap.get(i);
-          this.phasicDriverPeaks.push({
-            index: i,
-            time: times[i],
-            amplitude: result.driver[i],
-            height: meta ? meta.height : result.driver[i],
-            onsetSec: meta ? meta.onsetSec : i / this.sampleRate,
-            bandAmps: meta ? meta.bandAmps : null,
-            bandIdx: meta ? meta.bandIdx : 2,
-            durationScale: meta ? meta.durationScale : 1.0,
-            scaleFactor: meta ? meta.scaleFactor : 1.0,
-            speedLabel: meta ? meta.speedLabel : 'Typical',
-          });
-        }
-      }
-      this._sparsedaKinetics = result.bandKernels
-        ? {
-            bandKernels: result.bandKernels,
-            workRate: result.workRate,
-            signal: deconvInput,
-          }
-        : null;
-      reconstructionImpulses = this.phasicDriverPeaks.map(
-        ({ index, amplitude }) => ({ index, amplitude }),
-      );
-      cleanValsRaw =
-        result.clean && result.clean.length === n
-          ? new Float64Array(result.clean)
-          : SCRDeconvolution.reconstructPhasic(
-              reconstructionImpulses,
-              n,
-              result.kernel,
-            );
-    } else {
-      // Global impulse detection: minImpulseGapSec is enforced exactly once,
-      // across the whole track, so no two accepted impulses can be closer than
-      // that regardless of how many original peaks would once have generated
-      // overlapping local windows around them.
-      const rawImpulses = SCRDeconvolution.detectImpulses(
-        result.driver,
-        this.sampleRate,
-        scf.impulseThreshold,
-        scf.minImpulseGapSec,
-      );
-
-      const kPeakIdx = this._kernelPeakOffset(result.kernel);
-
-      // Map each clamped driver-array position back to the individual
-      // matching-pursuit atom(s) that were combined into it — usually exactly
-      // one, but multiple whenever two+ atoms independently clamp to the same
-      // position, which in practice only happens right at the recording
-      // boundary (see deconvolve()'s clampedImpIdx comment). rawImpulses
-      // below (from detectImpulses(), which only sees the already-collapsed
-      // `driver` array) only knows the CLAMPED position; resolving/
-      // reconstructing a boundary impulse from that clamped position instead
-      // of its true (possibly negative) one reproduces a mistimed, reshaped
-      // bump — verified empirically (see deconvolve()'s impulseLog doc
-      // comment: true apex at sample 4 reconstructed at sample ~kPeakIdx=12).
-      const logByClampedIndex = new Map();
-      for (const entry of result.impulseLog) {
-        if (!logByClampedIndex.has(entry.clampedIndex))
-          logByClampedIndex.set(entry.clampedIndex, []);
-        logByClampedIndex.get(entry.clampedIndex).push(entry);
-      }
-      // For the apex-prediction sanity check below, use the single largest
-      // contributor's true position when multiple atoms share a clamped slot
-      // — a coarse "is there really a rise near here" gate doesn't need every
-      // contributor, just the dominant one's true position.
-      const dominantTrueIndex = (clampedIndex) => {
-        const entries = logByClampedIndex.get(clampedIndex);
-        if (!entries || entries.length === 0) return clampedIndex; // shouldn't happen; safe fallback
-        let best = entries[0];
-        for (const e of entries) if (e.amplitude > best.amplitude) best = e;
-        return best.trueIndex;
-      };
-
-      // imp.index from detectImpulses() is the driver-domain ONSET position, not
-      // the SCR's apex: deconvolve() places each impulse at maxIdx - kPeakIdx so
-      // that convolving it with the kernel puts the bump's own peak back at
-      // maxIdx, i.e. the true apex is imp.index + kPeakIdx.
-      //
-      // Resolve the true apex by searching the *original* phasic signal near the
-      // kernel-predicted position — the canonical kernel is only an approximation
-      // of any real SCR, so the actual maximum can sit a little either side of
-      // kPeakIdx samples after onset. The ±0.5 s window is deliberate; ±0.75 s
-      // was tried and slightly hurt both apex accuracy and raw-detector
-      // agreement (it snaps onto neighbouring peaks). resolveApex() here only
-      // gates which raw impulses feed the reconstruction; the final peak
-      // positions come from _detectPeaksFromCurve() scanning the reconstructed
-      // curve.
-      const apexSearchHalfWin = Math.max(1, Math.round(0.5 * this.sampleRate));
-      const resolveApex = (onsetIdx) => {
-        const predicted = Math.min(n - 1, onsetIdx + kPeakIdx);
-        // Clamp the search window's lower bound to onsetIdx itself, not just
-        // predicted-halfWin: near the end of a recording, `predicted` gets
-        // clamped down to n-1, which can pull predicted-halfWin below onsetIdx
-        // — without this, the search could return an apex earlier than its own
-        // onset, which is physically nonsensical and breaks anything iterating
-        // the [onsetIndex, index] range (e.g. the graph's shaded-region draw).
-        const lo = Math.max(0, onsetIdx, predicted - apexSearchHalfWin);
-        const hi = Math.min(n - 1, predicted + apexSearchHalfWin);
-        let bestIdx = Math.max(onsetIdx, predicted),
-          bestVal = phasicVals[bestIdx] || 0;
-        for (let i = lo; i <= hi; i++) {
-          if (phasicVals[i] > bestVal) {
-            bestVal = phasicVals[i];
-            bestIdx = i;
-          }
-        }
-        return { apexIdx: bestIdx, apexVal: bestVal };
-      };
-
-      // Gate which raw impulses feed the reconstruction: the same amplitude
-      // threshold (peakThreshold), plus a check that each impulse matches a
-      // genuine local rise in the *original* signal at its resolved apex, not
-      // just a driver-domain artefact (mitigates noise-detected-as-SCR). This is
-      // the only pre-reconstruction filter — SNR and quality judge individual
-      // reported events, not whether a piece of signal is real, so they run
-      // later against the peaks built from the reconstructed curve, matching the
-      // raw detectors' order (amplitude gates candidacy; SNR/quality filter
-      // the finished peak objects). resolveApex() is predicted from the TRUE
-      // (possibly negative) onset via dominantTrueIndex(), not imp.index's
-      // clamped position — a boundary impulse's clamp shift (up to kPeakIdx
-      // samples) would otherwise push the real apex outside the search window.
-      const threshold = params.peakThreshold;
-      const minApexVal = scf.minApexVal ?? 0.001;
-      const impulses = rawImpulses
-        .map((imp) => ({ imp, ...resolveApex(dominantTrueIndex(imp.index)) }))
-        .filter(
-          ({ imp, apexVal }) =>
-            imp.amplitude >= threshold && apexVal >= minApexVal,
-        );
-      this.phasicDriverPeaks = impulses.map(({ imp }) => imp);
-
-      // Reconstruct the clean, superposition-resolved phasic signal from every
-      // impulse that passed the gate above, at each atom's TRUE (possibly
-      // negative) onset position — reconstructPhasic() treats impulse "index"
-      // as the ONSET position (the kernel is convolved starting there), not
-      // the apex, and needs the true position to correctly reproduce only the
-      // visible tail of a kernel whose modelled onset predates t=0 (see that
-      // function's doc comment). Falls back to the clamped position/amplitude
-      // if a gated impulse's clamped index has no logged entry (shouldn't
-      // happen — every driver-array impulse originates from an impulseLog
-      // entry — but degrades safely rather than dropping the impulse).
-      reconstructionImpulses = [];
-      for (const { imp } of impulses) {
-        const entries = logByClampedIndex.get(imp.index);
-        if (entries && entries.length > 0) {
-          for (const e of entries)
-            reconstructionImpulses.push({
-              index: e.trueIndex,
-              amplitude: e.amplitude,
-            });
-        } else {
-          reconstructionImpulses.push({
-            index: imp.index,
-            amplitude: imp.amplitude,
-          });
-        }
-      }
-      // Always rebuild from the GATED set. deconvolve() also returns its own
-      // `clean`, but that is every matching-pursuit atom, including the ones
-      // the gate above just rejected — using it would make the gate a no-op
-      // and break the rescaling invariant below.
-      cleanValsRaw = SCRDeconvolution.reconstructPhasic(
-        reconstructionImpulses,
-        n,
-        result.kernel,
-      );
-    }
-
-    // ═══════════════════════════════════════════════════════════════════════════
-    // CRITICAL: the rescaling below must operate on the EXACT SAME impulse set
-    // that cleanValsRaw was reconstructed from.  If any filtering, merging, or
-    // amplitude adjustment is inserted between reconstructPhasic() here and the
-    // rescaling block below, the scale factor will be calibrated against a
-    // different signal than the one it's applied to — silently corrupting all
-    // downstream amplitudes, phasicAUC, arousalIndex, and CSV exports.
-    //
-    // The three arrays rescaled below (reconstructionImpulses, phasicDriverPeaks,
-    // phasicDriver) are all derived from the SAME gated impulse set (the
-    // `impulses` variable above), keeping the per-atom log entries, the summed
-    // driver-domain peaks, and the driver display array mutually consistent.
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    // Post-hoc amplitude rescaling — corrects MP overestimation from GENUINE
-    // atom crowding (many accepted impulses packed close enough that their
-    // kernel footprints compete for the same residual, biasing the greedy
-    // per-atom fit), not a blanket correction applied everywhere regardless
-    // of whether that crowding exists.
-    //
-    // Ground-truth testing (visualiser/tests/manual/neurokit_compare/
-    // check_ground_truth.js, 2026-09-11) found the OLD unconditional version
-    // of this correction — scale = sum(phasicVals) / sum(cleanValsRaw),
-    // applied uniformly regardless of track density — shrank amplitude by
-    // ~30-35% even on isolated, well-separated synthetic SCRs where a direct
-    // per-atom check (comparing each accepted impulse's pre-rescale amplitude
-    // against the known true amplitude) showed the raw matching-pursuit fit
-    // was already accurate to within 1-2%. The old correction wasn't reacting
-    // to overlap at all: sum(cleanValsRaw) is a plain sum over a purely
-    // additive reconstruction, which is invariant to how much its components
-    // overlap in time (summation is linear) — so the old ratio was actually
-    // measuring a CONSTANT mismatch between the fixed SCRF kernel's own
-    // area-to-peak ratio and whatever true-signal area-to-peak ratio the
-    // track happens to have, unrelated to crowding, and it fired just as hard
-    // on isolated single SCRs as on genuinely dense ones.
-    //
-    // Fix: weight the raw ratio by how densely accepted impulses are actually
-    // packed on THIS track (atomDensity below, 0 = every impulse isolated by
-    // more than one kernel length, 1 = impulses packed back-to-back), so an
-    // isolated-SCR track is left at its own accurate per-atom fit
-    // (rescaleAmplitudes -> 1.0) while a genuinely busy/overlapping track
-    // keeps most of the original correction (rescaleAmplitudes -> raw ratio),
-    // matching what real BioMapping recordings need (checked against
-    // biomap_019/027/053/059: atom density 0.68-0.85, so real tracks keep
-    // ~70-80% of the original correction) without over-punishing the common
-    // case of well-separated genuine responses.
-    //
-    // Guard: if cleanValsRaw sums to zero (no impulses passed the gate, e.g.
-    // a recording with no detectable SCRs), skip the rescaling to avoid ÷0.
-    const shouldRescale = result.applyRescale !== false;
-    let rescaleAmplitudes = 1.0;
-    if (shouldRescale) {
-      let sumClean = 0,
-        sumPhasic = 0;
-      for (let i = 0; i < n; i++) {
-        sumClean += cleanValsRaw[i];
-        sumPhasic += phasicVals[i];
-      }
-      if (sumClean > 0) {
-        const rawRescale = sumPhasic / sumClean;
-        const kernelSamples = scf.kernelSec * this.sampleRate;
-        const sortedIdx = reconstructionImpulses
-          .map((imp) => imp.index)
-          .sort((a, b) => a - b);
-        let overlapWeight = 0;
-        for (let k = 1; k < sortedIdx.length; k++) {
-          const gap = sortedIdx[k] - sortedIdx[k - 1];
-          if (gap < kernelSamples) overlapWeight += 1 - gap / kernelSamples;
-        }
-        const atomDensity =
-          sortedIdx.length > 1 ? overlapWeight / (sortedIdx.length - 1) : 0;
-        rescaleAmplitudes = 1.0 + atomDensity * (rawRescale - 1.0);
-      }
-    }
-    // Apply the scale to every impulse so cleanVals, phasicDriver values, and
-    // the impulse amplitudes stored on phasicDriverPeaks are all consistent.
-    let cleanVals;
-    if (Math.abs(rescaleAmplitudes - 1.0) < 1e-9) {
-      // No inflation detected (isolated SCRs or empty reconstruction) — skip
-      // the second reconstruction pass to save time.
-      cleanVals = cleanValsRaw;
-    } else {
-      for (const imp of reconstructionImpulses)
-        imp.amplitude *= rescaleAmplitudes;
-      for (const imp of this.phasicDriverPeaks)
-        imp.amplitude *= rescaleAmplitudes;
-      // Rescale the driver array in-place so phasicDriver display is consistent.
-      for (let i = 0; i < n; i++) this.phasicDriver[i].val *= rescaleAmplitudes;
-      cleanVals = new Float64Array(n);
-      for (let i = 0; i < n; i++)
-        cleanVals[i] = cleanValsRaw[i] * rescaleAmplitudes;
-    }
-    this.phasicClean = new Array(n);
-    for (let i = 0; i < n; i++) {
-      this.phasicClean[i] = { time: times[i], val: cleanVals[i] };
-    }
-    this._phasicOrig = this.phasic;
-    this.phasic = this.phasicClean;
-    this.phasicZ = GsrFilter.standardizeSignal(
-      this.phasic,
-      this._seriesPool?.phasicZ,
-    );
-    this.phasicStd = GsrFilter.calculateStats(cleanVals).std;
-    // this.phasic is now the reconstructed curve, not the pooled pristine one
-    // _fillSeries() ranged in analyze() — refresh its cached Y-range so
-    // _buildDisplayCache() (and the plot's global-range fast path) match what
-    // deconvolution mode actually draws.
-    let phMn = Infinity,
-      phMx = -Infinity;
-    for (let i = 0; i < n; i++) {
-      const v = cleanVals[i];
-      if (v < phMn) phMn = v;
-      if (v > phMx) phMx = v;
-    }
-    this._seriesRange.phasic = { min: phMn, max: phMx };
-
-    // Build the final, displayed peak list by scanning the reconstructed
-    // curve directly (both matching pursuit and SparsEDA). SparsEDA used to
-    // map each driver atom to one apex via a kernel-offset window, copied
-    // from the cvxEDA branch — but there the indirection filters L1 ripple,
-    // whereas this curve is literally a sum of non-negative atoms, so every
-    // local maximum on it is atom-supported already. Where responses overlap,
-    // several atoms' windows landed on the same neighbour and a visible peak
-    // between them got no candidate at all. Ground truth: the direct scan
-    // recovers +2-3% of responses at unchanged precision.
-    this.peaks = this._detectPeaksFromCurve(
-      cleanVals,
-      times,
-      params,
-      oldLabels,
-      oldExcluded,
-      null,
-    );
-    this._assignExclusionsToPeaks(); // before computeResponseDynamics(), which skips excluded peaks
-    if (algorithm === 'sparseda') {
-      this._tagSparsedaPeaksAndStats();
-      this.responseDynamics = this.computeResponseDynamics();
-    }
-    this._assignLabelsToPeaks(this.peaks);
+    AnalyzerDeconv.runDeconvolutionPipeline(this, phasicVals, params);
   }
 
   /**
@@ -1724,7 +1054,7 @@ export class GSRAnalyzer {
    * measured rise time — see ResponseDynamics.REFERENCE_RISE_SEC) and band index,
    * and compute track-level summary dynamics statistics.
    * Delegated to the ResponseDynamics domain module.
-   * @private
+   * @package
    */
   _tagSparsedaPeaksAndStats() {
     this.sparsedaStats = ResponseDynamics.tagPeaks(
@@ -1740,7 +1070,7 @@ export class GSRAnalyzer {
    * reconstructed, superposition-resolved phasicClean curve for local
    * maxima. Delegates to PeakDetectors.detectPeaksFromCurve — see that
    * function's doc comment for the algorithm and the candidateIndices param.
-   * @private
+   * @package
    */
   _detectPeaksFromCurve(
     cleanVals,
@@ -1759,24 +1089,6 @@ export class GSRAnalyzer {
       oldExcluded,
       candidateIndices,
       this._peakDetectionCtx(),
-    );
-  }
-
-  /**
-   * Construct a peak object from shape metrics, carrying over the label and
-   * exclusion flag of the peak that sat on the same sample before.
-   * Delegates to PeakShape.buildPeakObject.
-   * @private
-   */
-  _buildPeakObject(i, currVal, vals, times, shape, oldLabels, oldExcluded) {
-    return PeakShape.buildPeakObject(
-      i,
-      currVal,
-      vals,
-      times,
-      shape,
-      oldLabels,
-      oldExcluded,
     );
   }
 
@@ -1815,15 +1127,7 @@ export class GSRAnalyzer {
     for (const key of ['peakDensity', 'triIndex', 'edasymp']) {
       const arr = this[key];
       if (!arr || arr.length === 0) continue;
-      let mn = Infinity,
-        mx = -Infinity;
-      for (let i = 0; i < arr.length; i++) {
-        let v = arr[i].val;
-        if (isNaN(v)) v = 0; // EDASymp yields 0 (not NaN) for a flat/zero-power band
-        if (v < mn) mn = v;
-        if (v > mx) mx = v;
-      }
-      this._globalRange[key] = { min: mn, max: mx };
+      this._globalRange[key] = seriesMinMax(arr, key === 'edasymp');
     }
     if (this._wasDeconv) {
       for (const key of [
@@ -1833,16 +1137,8 @@ export class GSRAnalyzer {
         'responseDynamics',
       ]) {
         const arr = this[key];
-
         if (!arr || arr.length === 0) continue;
-        let mn = Infinity,
-          mx = -Infinity;
-        for (let i = 0; i < arr.length; i++) {
-          const v = arr[i].val;
-          if (v < mn) mn = v;
-          if (v > mx) mx = v;
-        }
-        this._globalRange[key] = { min: mn, max: mx };
+        this._globalRange[key] = seriesMinMax(arr);
       }
     } else if (this._prefixCache) {
       if (this._prefixCache.aucRange)
@@ -1852,9 +1148,6 @@ export class GSRAnalyzer {
     }
     if (this._seriesRange.em_fog)
       this._globalRange.em_fog = this._seriesRange.em_fog;
-
-    // Reset per-redraw cache (recomputed once by draw())
-    this.rawMinMaxCached = null;
 
     // Timeline waveform: sub-sampled from raw in _ensureSeriesPool() (raw-only).
     this._timelinePoints = this._timelinePointsCache || [];
@@ -1869,57 +1162,6 @@ export class GSRAnalyzer {
           .map((pk) => pk.time / totalDur);
       }
     }
-  }
-
-  /**
-   * Walk back from apex `i` to the response onset. Delegates to PeakShape —
-   * see that function's doc comment for the `minDip` behaviour.
-   * @private
-   */
-  _findOnsetIndex(vals, i, maxOnsetSteps, minDip = 0) {
-    return PeakShape.findOnsetIndex(vals, i, maxOnsetSteps, minDip);
-  }
-
-  /** @private */
-  _findRecoveryIndex(vals, i, onsetIdx, amplitude) {
-    return PeakShape.findRecoveryIndex(vals, i, onsetIdx, amplitude);
-  }
-
-  /** @private */
-  _calculateShapeMetrics(vals, times, i, onsetIdx, recoveryIdx, noiseHalfWin) {
-    return PeakShape.calculateShapeMetrics(
-      vals,
-      times,
-      i,
-      onsetIdx,
-      recoveryIdx,
-      noiseHalfWin,
-      this.filtered,
-    );
-  }
-
-  /**
-   * Local noise floor around an index, for SNR estimation. Delegates to
-   * PeakShape — see that function's doc comment for the estimator.
-   */
-  _computeNoiseFloor(idx, halfWindow) {
-    return PeakShape.computeNoiseFloor(this.filtered, idx, halfWindow);
-  }
-
-  /**
-   * Compute a quality score (0-1) for a detected peak from how well its
-   * shape matches a canonical SCR. Delegates to PeakShape.
-   */
-  _computePeakQuality(peak) {
-    return PeakShape.computePeakQuality(peak);
-  }
-
-  /**
-   * "Memorability" / salience score (0-1) for a peak. Delegates to
-   * PeakShape — see that function's doc comment for the blend.
-   */
-  _computeSalienceScore(peak) {
-    return PeakShape.computeSalienceScore(peak);
   }
 
   /** Set the Response delay (s) this walk is shown at; see response_delay.mjs. */
@@ -2073,7 +1315,7 @@ export class GSRAnalyzer {
    * with the file and could attach to a neighbouring peak.
    *
    * @returns {{ oldLabels: Map<number,string>, oldExcluded: Set<number> }}
-   * @private
+   * @package
    */
   _preserveLabelsAndExclusions() {
     const oldLabels = new Map();
@@ -2333,13 +1575,10 @@ export class GSRAnalyzer {
     }
     this.heartPulse = heartPulse;
     this.heartRate = heartRate;
-    this.heartBeats = r.beats.map((b) => ({ index: b.index, time: b.time }));
+    this.heartBeats = r.beats;
     this.heartSummary = r.summary;
     this.stepRate = stepRate;
-    this.stepBeats = r.steps.beats.map((b) => ({
-      index: b.index,
-      time: b.time,
-    }));
+    this.stepBeats = r.steps.beats;
     this.stepSummary = r.steps.summary;
     this._heartCache = {
       raw: this.raw,

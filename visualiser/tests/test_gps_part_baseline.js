@@ -21,6 +21,7 @@ global.MarchingSquares =
 
 const { GSRAnalyzer } = require('../src/signal/analyzer.mjs');
 const { GsrFilter } = require('../src/signal/gsr_filter.mjs');
+const { StatsMath } = require('../src/signal/stats_math.mjs');
 const {
   GSRCollectiveManager,
 } = require('../src/spatial/collective_manager.mjs');
@@ -57,7 +58,7 @@ function warmupWalk(bump) {
   }
   a.tonicZ = GsrFilter.standardizeSignal(a.tonic);
   a.phasicZ = GsrFilter.standardizeSignal(a.phasic);
-  a.phasicStd = GsrFilter.calculateStats(a.phasic.map((d) => d.val)).std;
+  a.phasicStd = StatsMath.calculateStats(a.phasic.map((d) => d.val)).std;
   const ai = GSR_CONST.AROUSAL_INDEX;
   a.arousalIndex = a.computeCombinedArousalIndex(
     ai.wTonic,

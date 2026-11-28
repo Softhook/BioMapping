@@ -6,9 +6,8 @@
  * Peak shape measurement and quality/salience scoring for GSRAnalyzer.
  * Every function is pure: signal arrays, indices and any
  * instance state (the filtered series, label lookups) are passed in
- * explicitly rather than read off `this`. GSRAnalyzer keeps thin instance
- * wrappers (`_findOnsetIndex`, `_computeNoiseFloor`, `_buildPeakObject`,
- * etc.) that pass the relevant `this.*` state through.
+ * explicitly rather than read off `this`; GSRAnalyzer and the peak
+ * detectors call these directly with their own state.
  */
 import { GSR_CONST } from '../core/constants.mjs';
 

@@ -13,6 +13,12 @@ import { GSRMapExporter } from '../map/map_exporter.mjs';
 import { GSRStorage } from './storage.mjs';
 
 export const ExportUI = {
+  _sanitizeTrackName(name) {
+    return name
+      ? name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+      : 'gsr_analysis';
+  },
+
   /**
    * Get a sanitised filename base from the active track name.
    */
@@ -20,9 +26,7 @@ export const ExportUI = {
     const track = AppState.activeTrackId
       ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
       : null;
-    const name = track ? track.name.replace(/\.[^/.]+$/, '') : 'gsr_analysis';
-    // Sanitize for filenames: replace non-alphanumeric chars (except . - _) with underscores
-    return name.replace(/[^a-zA-Z0-9._-]/g, '_');
+    return this._sanitizeTrackName(track?.name);
   },
 
   /**
@@ -31,14 +35,17 @@ export const ExportUI = {
    * @returns {Promise<boolean>} True if saved, false if cancelled or failed
    */
   async exportCSV(targetTrackId) {
-    let track = null;
-    let analyzer = AppState.analyzer;
-    if (targetTrackId) {
-      track = AppState.collectiveManager.getTrack(targetTrackId);
-      if (track) analyzer = track.analyzer;
-    } else if (AppState.activeTrackId) {
-      track = AppState.collectiveManager.getTrack(AppState.activeTrackId);
-    }
+    const { track, analyzer } = this._resolveTrackAndAnalyzer
+      ? this._resolveTrackAndAnalyzer(targetTrackId)
+      : {
+          track:
+            targetTrackId || AppState.activeTrackId
+              ? AppState.collectiveManager.getTrack(
+                  targetTrackId || AppState.activeTrackId,
+                )
+              : null,
+          analyzer: AppState.analyzer,
+        };
 
     if (!analyzer || analyzer.raw.length === 0) return false;
     const params = track
@@ -48,13 +55,8 @@ export const ExportUI = {
       ? track.gpsFilterParams
       : GSRStorage.readGpsSliderValues();
     const csvContent = analyzer.exportToCSV(params, gpsParams);
-    const nameToSanitize = track
-      ? track.name
-      : AppState.activeTrackId
-        ? AppState.collectiveManager.getTrack(AppState.activeTrackId)?.name
-        : null;
-    const baseName = nameToSanitize
-      ? nameToSanitize.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9._-]/g, '_')
+    const baseName = track
+      ? this._sanitizeTrackName(track.name)
       : this._exportFilenameBase();
     const saved = await GSRFileSaver.saveFile(
       csvContent,
@@ -62,15 +64,6 @@ export const ExportUI = {
     );
     if (saved !== false) {
       if (track) track.hasUnsavedLabels = false;
-      if (
-        AppState.activeTrackId &&
-        (!targetTrackId || targetTrackId === AppState.activeTrackId)
-      ) {
-        const activeTrack = AppState.collectiveManager.getTrack(
-          AppState.activeTrackId,
-        );
-        if (activeTrack) activeTrack.hasUnsavedLabels = false;
-      }
       return true;
     }
     return false;

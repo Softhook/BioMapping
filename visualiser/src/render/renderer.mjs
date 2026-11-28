@@ -7,6 +7,7 @@ export {
 import { RendererBands } from './renderer_bands.mjs';
 import { RendererChrome } from './renderer_chrome.mjs';
 import { RendererCurve } from './renderer_curve.mjs';
+import { RendererHeart } from './renderer_heart.mjs';
 import { RendererInteraction } from './renderer_interaction.mjs';
 import { RendererMarkers } from './renderer_markers.mjs';
 
@@ -14,6 +15,7 @@ export const GSRRenderer = {
   ...RendererBands,
   ...RendererChrome,
   ...RendererCurve,
+  ...RendererHeart,
   ...RendererInteraction,
   ...RendererMarkers,
   _styleCache: null,

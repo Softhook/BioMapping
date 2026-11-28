@@ -91,11 +91,6 @@ export const ViewSwitcherEvents = {
       const peakCard = document.getElementById('peakDetectionCard');
       if (peakCard) peakCard.style.display = '';
 
-      const btnEnrich = document.getElementById('btnEnrichTrack');
-      if (btnEnrich)
-        btnEnrich.innerHTML =
-          '<i class="fa-solid fa-wand-magic-sparkles"></i> Retrieve Spatial Data';
-
       document.getElementById('gsrPanel').style.display = '';
       document.getElementById('eventsPanel').style.display = '';
 
@@ -165,11 +160,6 @@ export const ViewSwitcherEvents = {
 
       const peakCard = document.getElementById('peakDetectionCard');
       if (peakCard) peakCard.style.display = 'none';
-
-      const btnEnrich = document.getElementById('btnEnrichTrack');
-      if (btnEnrich)
-        btnEnrich.innerHTML =
-          '<i class="fa-solid fa-wand-magic-sparkles"></i> Retrieve Spatial Data';
 
       document.getElementById('gsrPanel').style.display = 'none';
       document.getElementById('eventsPanel').style.display = 'none';

@@ -23,4 +23,5 @@ export const Controllers = {
   trackManager: undefined,
   collectiveProject: undefined,
   liveView: undefined,
+  layoutManager: undefined,
 };

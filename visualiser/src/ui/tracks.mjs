@@ -12,7 +12,7 @@ import { GSRNotices } from '../core/notices.mjs';
 import { windowResized } from '../render/sketch.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { CvxedaCache } from '../signal/cvxeda_cache.mjs';
-import { GSRStorage, normalizeDetectorCheckboxes } from './storage.mjs';
+import { GSRStorage, writeGsrSlidersToDom } from './storage.mjs';
 import { TrackList } from './track_list.mjs';
 import { TrackLoading } from './track_loading.mjs';
 import { GSRTrackQualityPopup } from './track_quality_popup.mjs';
@@ -95,7 +95,6 @@ export const GSRTrackManager = {
     if (!track) return;
 
     AppState.analyzer = track.analyzer;
-    AppState.analyzer.rawMinMaxCached = null; // invalidate timeline cache
     AppState.totalDuration =
       AppState.analyzer.raw.length > 0 &&
       AppState.analyzer.raw[AppState.analyzer.raw.length - 1] &&
@@ -214,50 +213,9 @@ export const GSRTrackManager = {
     // Fill any key the track's params lack from the shipped defaults — a
     // missing key would otherwise leave the previously open track's slider
     // value in place, and runAnalysis() would then analyse this track with it.
-    const params = { ...GSR_CONST.GSR_DEFAULT, ...track.filterParams };
-    const S = AppState.sliders;
-
-    for (const key of Object.keys(params)) {
-      // Params can come from an imported file: only touch real slider keys,
-      // never inherited ones like "__proto__" (would pollute Object.prototype).
-      if (!Object.hasOwn(S, key)) continue;
-      if (
-        key === 'useDeconvolution' ||
-        key === 'useSparsEDA' ||
-        key === 'usePeakProminence' ||
-        key === 'useCvxEDA'
-      )
-        continue;
-      // Checkboxes: assigning .value is a silent no-op, so the previous
-      // track's ticked state would leak into this one.
-      if (key === 'useGaitFilter' || key === 'repairGsrDisconnects') {
-        if (S[key]) S[key].checked = !!params[key];
-        continue;
-      }
-      if (S[key]) {
-        // hotspotPercentile is stored as a 0–1 fraction but its slider is in
-        // percent (0.5–10) — convert, or a default 0.02 clamps to the 0.5 min.
-        // Mirrors GSRStorage.applyPreset().
-        S[key].value =
-          key === 'hotspotPercentile' && params[key] <= 1.0
-            ? params[key] * 100.0
-            : params[key];
-      }
-    }
-
-    if (S.useDeconvolution) {
-      S.useDeconvolution.checked = !!params.useDeconvolution;
-    }
-    if (S.useSparsEDA) {
-      S.useSparsEDA.checked = !!params.useSparsEDA;
-    }
-    if (S.usePeakProminence) {
-      S.usePeakProminence.checked = !!params.usePeakProminence;
-    }
-    if (S.useCvxEDA) {
-      S.useCvxEDA.checked = !!params.useCvxEDA;
-    }
-    normalizeDetectorCheckboxes(S);
+    writeGsrSlidersToDom(track.filterParams, AppState.sliders, {
+      withDefaults: true,
+    });
   },
 
   saveActiveTrackParams() {

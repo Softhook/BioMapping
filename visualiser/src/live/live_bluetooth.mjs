@@ -54,7 +54,7 @@ const BLE_RX_CHAR_UUID = '19ed82ae-ed21-4c9d-4145-228e61fe0000'; // Flipper TX /
 // hides the device from a fresh requestDevice() chooser.
 // BLE_SUBSCRIBE_TIMEOUT_MS bounds the ENTIRE connect-through-startNotifications
 // pipeline as one attempt (not just the initial connect) so the retry loop
-// always completes regardless of which step gets stuck. 4s gives headroom
+// always completes regardless of which step gets stuck. 5s gives headroom
 // for a working attempt's connect + service/characteristic discovery to
 // finish while failing fast instead of wedging Android's BLE controller in
 // HCI_LE_Create_Connection for 15 seconds.
@@ -192,7 +192,7 @@ export class GSRLiveBluetoothManager {
   // step running in the background indefinitely.
   async _subscribe() {
     // Captured up front: tryResumeDevice()'s own outer timeout (3500ms) can
-    // fire before this call's timeout below (15s) does, returning control to
+    // fire before this call's timeout below (5s) does, returning control to
     // its caller — connect()'s fallback requestDevice() — while this call
     // keeps running in the background against whatever `this.device` was at
     // the time. If THAT device is reassigned (or a newer _subscribe() call

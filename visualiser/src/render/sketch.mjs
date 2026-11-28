@@ -4,7 +4,6 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRLayoutManager } from '../core/layout_manager.mjs';
 import { GSRMapManager } from '../map/map.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
-import { HeartRate } from '../signal/heart_rate.mjs';
 import { GSRCollectiveManager } from '../spatial/collective_manager.mjs';
 import { GSRRenderer } from './renderer.mjs';
 import {
@@ -93,37 +92,27 @@ function _easedYRange(key, target) {
   return g.cur;
 }
 
-/**
- * The 3D tours' playhead: a line at AppState.tourHeadTime (place time, set
- * by globe3d_view.mjs) while a tour runs — the replay clock, or the hotspot
- * tour's current stop. It sits at that time itself rather than the nearest
- * sample, so it glides with the scrolling graph.
- */
-function _drawTourPlayhead({
-  viewStartTime,
-  viewEndTime,
-  plotTop,
-  plotBottom,
-}) {
-  const t = AppState.tourHeadTime;
-  if (t == null || t < viewStartTime || t > viewEndTime) return;
-  const x = map(
-    t,
-    viewStartTime,
-    viewEndTime,
-    GSR_CONST.MARGIN.left,
-    width - GSR_CONST.MARGIN.right,
-  );
-  const c = GSRRenderer.getThemeColor('--text-primary', '#111111');
-  push();
-  stroke(c);
-  strokeWeight(1.5);
-  line(x, plotTop, x, plotBottom);
-  noStroke();
-  fill(c);
-  triangle(x - 5, plotTop - 6, x + 5, plotTop - 6, x, plotTop);
-  pop();
-}
+const _PHASIC_GRID = {
+  steps: [
+    [0.05, 0.005],
+    [0.15, 0.01],
+    [0.5, 0.05],
+    [1.5, 0.1],
+  ],
+  defaultStep: 0.5,
+  unit: ' \u03bcS',
+};
+
+const _ZSCORE_GRID = {
+  steps: [
+    [1, 0.2],
+    [3, 0.5],
+    [6, 1],
+    [12, 2],
+  ],
+  defaultStep: 1,
+  unit: ' z',
+};
 
 /**
  * Grid-scale descriptors for every metric view. Module-level so draw()
@@ -141,16 +130,7 @@ const _LOWER_GRID_PRESETS = {
     defaultStep: 2.0,
     unit: ' \u03bcS',
   },
-  phasic: {
-    steps: [
-      [0.05, 0.005],
-      [0.15, 0.01],
-      [0.5, 0.05],
-      [1.5, 0.1],
-    ],
-    defaultStep: 0.5,
-    unit: ' \u03bcS',
-  },
+  phasic: _PHASIC_GRID,
   peakDensity: {
     steps: [
       [5, 1],
@@ -171,26 +151,8 @@ const _LOWER_GRID_PRESETS = {
     defaultStep: 5,
     unit: ' \u03bcS\u00b7s',
   },
-  arousalIndex: {
-    steps: [
-      [1, 0.2],
-      [3, 0.5],
-      [6, 1],
-      [12, 2],
-    ],
-    defaultStep: 1,
-    unit: ' z',
-  },
-  triIndex: {
-    steps: [
-      [1, 0.2],
-      [3, 0.5],
-      [6, 1],
-      [12, 2],
-    ],
-    defaultStep: 1,
-    unit: ' z',
-  },
+  arousalIndex: _ZSCORE_GRID,
+  triIndex: _ZSCORE_GRID,
   edasymp: {
     steps: [
       [0.002, 0.0002],
@@ -223,16 +185,7 @@ const _LOWER_GRID_PRESETS = {
     defaultStep: 20,
     unit: '/min',
   },
-  responseDynamics: {
-    steps: [
-      [0.05, 0.005],
-      [0.15, 0.01],
-      [0.5, 0.05],
-      [1.5, 0.1],
-    ],
-    defaultStep: 0.5,
-    unit: ' \u03bcS',
-  },
+  responseDynamics: _PHASIC_GRID,
 };
 
 export function setup() {
@@ -376,45 +329,31 @@ function _layoutFrame() {
 }
 
 /**
- * Grey out the start of the axis, before 0: readings there have no place
- * (it would be before the recording started), so they are shown but not
- * paired with anything on the map.
+ * Shared frame footer: grey pre-0 region, exclude buttons, 3D tour playhead,
+ * and interactive scrubber.
  */
-function _drawNoPlaceShade({
-  viewStartTime,
-  viewEndTime,
-  plotTop,
-  plotBottom,
-}) {
-  if (viewStartTime >= 0) return;
-  const left = GSR_CONST.MARGIN.left;
-  const right = width - GSR_CONST.MARGIN.right;
-  const x0 = map(0, viewStartTime, viewEndTime, left, right);
-  if (x0 <= left) return;
-  const bg = GSRRenderer.getThemeColor('--canvas-bg', '#ffffff');
-  noStroke();
-  fill(color(`${bg}b3`));
-  rect(left, plotTop, Math.min(x0, right) - left, plotBottom - plotTop);
-}
-
-/**
- * The greyed start goes over the curves and peak markers but under the
- * exclude buttons and the hover cursor and tooltip, which must stay readable.
- */
-function _drawNoPlaceShadeAndButtons(frame) {
-  _drawNoPlaceShade(frame);
+function _finishPlotFrame(frame, yMin, yMax) {
+  GSRRenderer.drawNoPlaceShade(frame);
   GSRRenderer.drawExcludeButtons();
+  GSRRenderer.drawTourPlayhead(frame);
+  GSRRenderer.handleScrubber(
+    frame.bodyStartTime,
+    frame.bodyEndTime,
+    yMin,
+    yMax,
+    frame.plotTop,
+    frame.plotBottom,
+  );
 }
 
 /** Y range (padded, floored at 0) for the µS signal view. */
-function _signalRange(frame, view) {
+function _signalRange(frame) {
   const { globalRange, idxStart, idxEnd } = frame;
   const analyzer = AppState.analyzer;
   let yMin = Infinity;
   let yMax = -Infinity;
 
   if (frame.viewCoversMost) {
-    // Fast path: estimate from pre-computed global ranges
     if (AppState.showRaw && globalRange.raw) {
       yMin = Math.min(yMin, globalRange.raw.min);
       yMax = Math.max(yMax, globalRange.raw.max);
@@ -427,14 +366,11 @@ function _signalRange(frame, view) {
       yMin = Math.min(yMin, globalRange.tonic.min);
       yMax = Math.max(yMax, globalRange.tonic.max);
     }
-    // Phasic overlay rides the same µS axis — pull the floor down so its
-    // (much smaller) values stay on-graph instead of clipping below.
-    if (AppState.showPhasic && view === 'signal' && globalRange.phasic) {
+    if (AppState.showPhasic && globalRange.phasic) {
       yMin = Math.min(yMin, globalRange.phasic.min);
       yMax = Math.max(yMax, globalRange.phasic.max);
     }
   } else {
-    // Scan the visible window (fewer points when zoomed in)
     for (let i = idxStart; i <= idxEnd; i++) {
       if (AppState.showRaw && analyzer.raw[i]) {
         const val = analyzer.raw[i].val;
@@ -451,7 +387,7 @@ function _signalRange(frame, view) {
         if (val < yMin) yMin = val;
         if (val > yMax) yMax = val;
       }
-      if (AppState.showPhasic && view === 'signal' && analyzer.phasic[i]) {
+      if (AppState.showPhasic && analyzer.phasic[i]) {
         const val = analyzer.phasic[i].val;
         if (val < yMin) yMin = val;
         if (val > yMax) yMax = val;
@@ -624,9 +560,33 @@ function _drawContextBands({
 }
 
 /** Peak and hotspot markers always take the same arguments. */
-function _drawPeakAndHotspotMarkers(...args) {
-  GSRRenderer.drawPeakMarkers(...args);
-  GSRRenderer.drawHotspotMarkers(...args);
+function _drawPeakAndHotspotMarkers(
+  tMin,
+  tMax,
+  yMin,
+  yMax,
+  plotTop,
+  plotBottom,
+  opts,
+) {
+  GSRRenderer.drawPeakMarkers(
+    tMin,
+    tMax,
+    yMin,
+    yMax,
+    plotTop,
+    plotBottom,
+    opts,
+  );
+  GSRRenderer.drawHotspotMarkers(
+    tMin,
+    tMax,
+    yMin,
+    yMax,
+    plotTop,
+    plotBottom,
+    opts,
+  );
 }
 
 // 'Signal' - Raw / Filtered / Tonic (+ optional Phasic overlay), full height (uS)
@@ -635,17 +595,11 @@ function _drawSignalView(frame) {
   const { plotTop, plotBottom } = frame;
   const { yMin, yMax } = _easedYRange(
     `signal|${AppState.analyzer._dataVersion}`,
-    _signalRange(frame, frame.view),
+    _signalRange(frame),
   );
-  const grid = _LOWER_GRID_PRESETS.tonic; // the µS signal uses the Tonic grid
+  const grid = _LOWER_GRID_PRESETS.tonic;
 
-  GSRRenderer.drawGridX(
-    viewStartTime,
-    viewEndTime,
-    plotBottom,
-    plotBottom,
-    true,
-  );
+  GSRRenderer.drawGridX(viewStartTime, viewEndTime, plotBottom);
   GSRRenderer.drawGridY(
     yMin,
     yMax,
@@ -701,8 +655,8 @@ function _drawSignalView(frame) {
     );
   }
 
-  // Peaks / hotspots on the Filtered curve only - no phasic-scaled lower half
-  // (showUpperMarker=true, showLowerMarker=false).
+  // Peaks / hotspots on the Filtered curve only: no options, so no phasic
+  // shaded region and no per-series dot.
   _drawPeakAndHotspotMarkers(
     bodyStartTime,
     bodyEndTime,
@@ -710,352 +664,18 @@ function _drawSignalView(frame) {
     yMax,
     plotTop,
     plotBottom,
-    0,
-    1,
-    plotBottom,
-    plotBottom,
-    false,
-    true,
   );
-  _drawNoPlaceShadeAndButtons(frame);
-  _drawTourPlayhead(frame);
-  // L-params = the same uS range so handleScrubber can drop a Phasic dot too.
-  GSRRenderer.handleScrubber(
-    bodyStartTime,
-    bodyEndTime,
-    yMin,
-    yMax,
-    plotBottom,
-    yMin,
-    yMax,
-    plotTop,
-    plotBottom,
-  );
-}
-
-/**
- * Dashed horizontal reference line — the Phasic threshold line and the
- * Arousal-Index zero line, for the single metric view.
- */
-function _drawRefLine(y, dash, colorPeak, hexAlpha) {
-  stroke(color(colorPeak + hexAlpha));
-  strokeWeight(1);
-  drawingContext.setLineDash(dash);
-  line(GSR_CONST.MARGIN.left, y, width - GSR_CONST.MARGIN.right, y);
-  drawingContext.setLineDash([]);
-}
-
-/**
- * Right-edge label for a reference line, on a card-coloured backing so it
- * stays legible over the trace. Drawn after the peak markers, which would
- * otherwise paint over it.
- */
-function _drawRefLabel(y, colorPeak, label) {
-  noStroke();
-  textSize(9);
-  textAlign(RIGHT, CENTER);
-  const x = width - GSR_CONST.MARGIN.right - 5;
-  const ty = y - 8;
-  const pad = 3;
-  const w = textWidth(label) + pad * 2;
-  fill(color(`${GSRRenderer.getThemeColor('--bg-card', '#ffffff')}d9`));
-  rect(x - w + pad, ty - 6, w, 12, 2);
-  fill(color(`${colorPeak}96`));
-  text(label, x, ty);
-}
-
-// ── Heart views — the pulse (or footstep) ripple in the GSR and the rates ──
-// All come from HeartRate (src/signal/heart_rate.mjs): steps where GPS says
-// the walker is moving, the pulse everywhere else. Each rate is blank (NaN)
-// wherever it wasn't clearly found, so each found stretch is drawn as its
-// own line, pulse in red and steps in blue. The wave is drawn everywhere,
-// faint where neither was found, with a dot on each beat or step.
-
-/** Y range for the heart views: from found stretches in view where there are any. */
-function _heartRange(frame, mode) {
-  const A = AppState.analyzer;
-  const { idxStart, idxEnd } = frame;
-  const rate = A.heartRate;
-  const steps = A.stepRate || [];
-  const pulse = A.heartPulse;
-  const found = (i) =>
-    Number.isFinite(rate[i]?.val) || Number.isFinite(steps[i]?.val);
-  if (mode === 'heartRate') {
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let i = idxStart; i <= idxEnd; i++) {
-      for (const v of [rate[i]?.val, steps[i]?.val]) {
-        if (Number.isFinite(v)) {
-          if (v < lo) lo = v;
-          if (v > hi) hi = v;
-        }
-      }
-    }
-    if (lo === Infinity) return { yMin: 40, yMax: 140 };
-    const mid = (lo + hi) / 2;
-    const half = Math.max(10, (hi - lo) / 2 + 5);
-    return { yMin: Math.max(0, mid - half), yMax: mid + half };
-  }
-  // Pulse: the biggest swing inside found stretches; with none in view, the
-  // 98th percentile of the whole view so one twitch can't flatten the rest.
-  let m = 0;
-  for (let i = idxStart; i <= idxEnd; i++) {
-    if (!found(i)) continue;
-    const v = Math.abs(pulse[i]?.val ?? 0);
-    if (v > m) m = v;
-  }
-  if (m === 0) {
-    const abs = [];
-    const step = Math.max(1, Math.floor((idxEnd - idxStart) / 4000));
-    for (let i = idxStart; i <= idxEnd; i += step)
-      if (pulse[i]) abs.push(Math.abs(pulse[i].val));
-    abs.sort((p, q) => p - q);
-    m = abs.length ? abs[Math.floor(abs.length * 0.98)] : 1;
-  }
-  m = Math.max(m, 0.5) * 1.15;
-  return { yMin: -m, yMax: m };
-}
-
-/**
- * One series as a line, only over samples where `keep(i)` is true; each
- * kept stretch is its own line. Many samples a pixel: a min–max band per
- * pixel column. Few: a smooth curve through every sample.
- */
-function _drawHeartLine(series, keep, frame, yOf, strokeColor, weight) {
-  const { bodyStartTime, bodyEndTime, idxStart, idxEnd } = frame;
-  const left = GSR_CONST.MARGIN.left;
-  const right = width - GSR_CONST.MARGIN.right;
-  const xOf = (t) => map(t, bodyStartTime, bodyEndTime, left, right);
-  const count = idxEnd - idxStart + 1;
-  noFill();
-  stroke(strokeColor);
-  strokeWeight(weight);
-  if (count > (right - left) * 1.5) {
-    // Min–max band per pixel column.
-    let col = -1;
-    let lo = 0;
-    let hi = 0;
-    let prev = null;
-    const flush = () => {
-      if (col < 0) return;
-      const yLo = yOf(lo);
-      const yHi = yOf(hi);
-      line(col, yLo, col, yHi);
-      if (prev && prev.col === col - 1)
-        line(prev.col, prev.y, col, (yLo + yHi) / 2);
-      prev = { col, y: (yLo + yHi) / 2 };
-    };
-    for (let i = idxStart; i <= idxEnd; i++) {
-      const d = series[i];
-      if (!d || !keep(i) || !Number.isFinite(d.val)) {
-        flush();
-        col = -1;
-        prev = null;
-        continue;
-      }
-      const c = Math.round(xOf(d.time));
-      if (c !== col) {
-        flush();
-        col = c;
-        lo = hi = d.val;
-      } else {
-        if (d.val < lo) lo = d.val;
-        if (d.val > hi) hi = d.val;
-      }
-    }
-    flush();
-    return;
-  }
-  const smooth = count < GSR_CONST.SPLINE_THRESHOLD;
-  const v = smooth ? curveVertex : vertex;
-  let open = false;
-  let last = null;
-  for (let i = idxStart; i <= idxEnd + 1; i++) {
-    const d = i <= idxEnd ? series[i] : null;
-    const ok = d && keep(i) && Number.isFinite(d.val);
-    if (ok) {
-      const x = xOf(d.time);
-      const y = yOf(d.val);
-      if (!open) {
-        beginShape();
-        if (smooth) curveVertex(x, y);
-        open = true;
-      }
-      v(x, y);
-      last = [x, y];
-    } else if (open) {
-      if (smooth && last) curveVertex(last[0], last[1]);
-      endShape();
-      open = false;
-    }
-  }
+  _finishPlotFrame(frame, yMin, yMax);
 }
 
 function _drawHeartView(frame) {
-  const { viewStartTime, viewEndTime, bodyStartTime, bodyEndTime } = frame;
-  const { plotTop, plotBottom, idxStart, idxEnd } = frame;
-  const A = AppState.analyzer;
   const mode = frame.view;
-  const cfg = GSR_CONST.LOWER_GRAPH_MODES[mode];
-  const rate = A.heartRate || [];
-  const steps = A.stepRate || [];
-  const pulse = A.heartPulse || [];
-  const { yMin, yMax } = _easedYRange(
-    `${mode}|${A._dataVersion}`,
-    _heartRange(frame, mode),
+  const yRange = _easedYRange(
+    `${mode}|${AppState.analyzer._dataVersion}`,
+    GSRRenderer.heartRange(frame, mode),
   );
-  const grid = _LOWER_GRID_PRESETS[mode];
-  const yOf = (val) => map(val, yMin, yMax, plotBottom, plotTop);
-  const colorHeart = GSRRenderer.getThemeColor(cfg.colorVar, cfg.colorDefault);
-  const colorSteps = GSRRenderer.getThemeColor('--color-steps', '#2563eb');
-  const colorMuted = GSRRenderer.getThemeColor('--color-raw', '#7c7c76');
-  const pulseFound = (i) => Number.isFinite(rate[i]?.val);
-  const stepsFound = (i) => Number.isFinite(steps[i]?.val);
-  const found = (i) => pulseFound(i) || stepsFound(i);
-  // Sweat peaks and hotspots aren't drawn here (they mean nothing on a
-  // pulse or /min axis), so clear what the last view left: the hotspot
-  // rings are page elements over the canvas, and the click targets would
-  // still answer clicks.
-  GSRRenderer.clearPulseRings();
-  AppState._peakExcludeButtons = [];
-  AppState._peakClickTargets = [];
-
-  GSRRenderer.drawGridX(
-    viewStartTime,
-    viewEndTime,
-    plotBottom,
-    plotBottom,
-    true,
-  );
-  GSRRenderer.drawGridY(
-    yMin,
-    yMax,
-    plotBottom,
-    plotTop,
-    grid.steps,
-    grid.defaultStep,
-    grid.unit,
-  );
-
-  push();
-  const left = GSR_CONST.MARGIN.left;
-  drawingContext.beginPath();
-  drawingContext.rect(
-    left,
-    plotTop,
-    width - GSR_CONST.MARGIN.right - left,
-    plotBottom - plotTop,
-  );
-  drawingContext.clip();
-
-  let anyFound = false;
-  for (let i = idxStart; i <= idxEnd && !anyFound; i++)
-    if (found(i)) anyFound = true;
-
-  if (mode === 'heartPulse') {
-    _drawHeartLine(
-      pulse,
-      (i) => !found(i),
-      frame,
-      yOf,
-      color(`${colorMuted}66`),
-      1,
-    );
-    _drawHeartLine(pulse, pulseFound, frame, yOf, colorHeart, 1.6);
-    _drawHeartLine(pulse, stepsFound, frame, yOf, colorSteps, 1.6);
-    // A dot on each beat or step, when they are far enough apart to see.
-    const pxPerSec =
-      (width - GSR_CONST.MARGIN.right - left) / (bodyEndTime - bodyStartTime);
-    const marks = [
-      [A.heartBeats || [], colorHeart],
-      [A.stepBeats || [], colorSteps],
-    ];
-    for (const [beats, colorMark] of pxPerSec >= 15 ? marks : []) {
-      noStroke();
-      fill(colorMark);
-      for (const b of beats) {
-        if (b.time < bodyStartTime || b.time > bodyEndTime) continue;
-        const i = b.index;
-        const i1 = Math.min(pulse.length - 1, i + 1);
-        const f =
-          pulse[i1].time > pulse[i].time
-            ? (b.time - pulse[i].time) / (pulse[i1].time - pulse[i].time)
-            : 0;
-        const val = pulse[i].val + f * (pulse[i1].val - pulse[i].val);
-        circle(
-          map(
-            b.time,
-            bodyStartTime,
-            bodyEndTime,
-            left,
-            width - GSR_CONST.MARGIN.right,
-          ),
-          yOf(val),
-          5,
-        );
-      }
-    }
-  } else {
-    _drawHeartLine(rate, pulseFound, frame, yOf, colorHeart, 2);
-    _drawHeartLine(steps, stepsFound, frame, yOf, colorSteps, 2);
-  }
-  pop();
-
-  // Typical rates (whole recording) in the top-left corner, or why there are
-  // none: the pulse part in red, the steps part in blue.
-  const s = A.heartSummary;
-  const st = A.stepSummary;
-  const parts = [];
-  if (s && Number.isFinite(s.bpm) && s.foundSec > 0) {
-    const share = Math.round((100 * s.foundSec) / s.totalSec);
-    let p = `Pulse ${Math.round(s.bpm)}/min · ${share}% of the recording`;
-    if (HeartRate.mayBeFootsteps(s))
-      p += ' · no GPS speed: may be steps if walking indoors';
-    parts.push([p, colorHeart]);
-  }
-  if (st && Number.isFinite(st.bpm) && st.foundSec > 0 && s?.totalSec > 0) {
-    const share = Math.round((100 * st.foundSec) / s.totalSec);
-    parts.push([
-      `Steps ${Math.round(st.bpm)}/min · ${share}% of the recording`,
-      colorSteps,
-    ]);
-  }
-  if (parts.length && !anyFound) parts.push(['none here', colorMuted]);
-  if (!parts.length)
-    parts.push([
-      'No clear pulse or steps found · the pulse only shows when sitting still',
-      colorHeart,
-    ]);
-  noStroke();
-  textSize(10);
-  textAlign(LEFT, TOP);
-  const pad = 4;
-  const gap = 12;
-  const widths = parts.map(([t]) => textWidth(t));
-  const tw =
-    widths.reduce((sum, w) => sum + w, 0) + gap * (parts.length - 1) + pad * 2;
-  fill(color(`${GSRRenderer.getThemeColor('--bg-card', '#ffffff')}d9`));
-  rect(left + 6, plotTop + 4, tw, 16, 2);
-  let tx = left + 6 + pad;
-  parts.forEach(([t, c], k) => {
-    fill(c);
-    text(t, tx, plotTop + 7);
-    tx += widths[k] + gap;
-  });
-
-  _drawNoPlaceShadeAndButtons(frame);
-  _drawTourPlayhead(frame);
-  GSRRenderer.handleScrubber(
-    bodyStartTime,
-    bodyEndTime,
-    0,
-    1,
-    plotBottom,
-    yMin,
-    yMax,
-    plotTop,
-    plotBottom,
-  );
+  GSRRenderer.drawHeartView(frame, yRange, _LOWER_GRID_PRESETS[mode]);
+  _finishPlotFrame(frame, yRange.yMin, yRange.yMax);
 }
 
 // ── Single metric view — one derived series, full height, own Y axis ────
@@ -1081,13 +701,7 @@ function _drawMetricView(frame) {
   const colorMetric = GSRRenderer.getThemeColor(cfg.colorVar, cfg.colorDefault);
   const yOf = (val) => map(val, yMin, yMax, plotBottom, plotTop);
 
-  GSRRenderer.drawGridX(
-    viewStartTime,
-    viewEndTime,
-    plotBottom,
-    plotBottom,
-    true,
-  );
+  GSRRenderer.drawGridX(viewStartTime, viewEndTime, plotBottom);
   GSRRenderer.drawGridY(
     yMin,
     yMax,
@@ -1144,35 +758,29 @@ function _drawMetricView(frame) {
 
   if (cfg.showPeakOverlay) {
     const threshold = parseFloat(AppState.sliders.peakThreshold.value);
-    _drawRefLine(yOf(threshold), [5, 5], colorPeak, '78');
+    GSRRenderer.drawRefLine(yOf(threshold), [5, 5], colorPeak, '78');
     // Phasic view: peak amplitudes ARE on this axis, so draw the full SCR
-    // treatment (shaded region + onset dot) and skip the missing Filtered
-    // half (showLowerMarker=true, showUpperMarker=false).
+    // treatment (shaded region + onset dot).
     _drawPeakAndHotspotMarkers(
       bodyStartTime,
       bodyEndTime,
-      0,
-      1,
-      plotTop,
-      plotBottom,
       yMin,
       yMax,
       plotTop,
       plotBottom,
-      true,
-      false,
+      { showPhasicRegion: true },
     );
-    _drawRefLabel(
+    GSRRenderer.drawRefLabel(
       yOf(threshold),
       colorPeak,
       `Threshold (${threshold.toFixed(3)} μS)`,
     );
   } else {
-    if (cfg.allowNegative) _drawRefLine(yOf(0), [2, 3], colorPeak, '50');
+    if (cfg.allowNegative)
+      GSRRenderer.drawRefLine(yOf(0), [2, 3], colorPeak, '50');
     // Tonic / Peak Density / AUC / Arousal: a peak's µS amplitude means
     // nothing on a µS·s / /min / z axis, so mark each peak (and hotspot) as a
-    // dot on THIS curve at its own time — markerSeries = the plotted series,
-    // U-axis = this metric's range, no phasic lower half.
+    // dot on THIS curve at its own time (markerSeries = the plotted series).
     _drawPeakAndHotspotMarkers(
       bodyStartTime,
       bodyEndTime,
@@ -1180,27 +788,9 @@ function _drawMetricView(frame) {
       yMax,
       plotTop,
       plotBottom,
-      0,
-      1,
-      plotBottom,
-      plotBottom,
-      false,
-      true,
-      series,
+      { markerSeries: series },
     );
   }
 
-  _drawNoPlaceShadeAndButtons(frame);
-  _drawTourPlayhead(frame);
-  GSRRenderer.handleScrubber(
-    bodyStartTime,
-    bodyEndTime,
-    0,
-    1,
-    plotBottom,
-    yMin,
-    yMax,
-    plotTop,
-    plotBottom,
-  );
+  _finishPlotFrame(frame, yMin, yMax);
 }

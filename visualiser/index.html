@@ -53,7 +53,7 @@
         <span id="appHeaderStatusBadge" class="badge" style="display: none;">Not connected</span>
       </div>
       <div class="header-right">
-        <div class="view-switcher" id="viewSwitcher">
+        <div class="view-switcher">
           <button class="view-tab active" id="btnSingleView" type="button">
             <i class="fa-solid fa-chart-line"></i> Single Track
           </button>
@@ -394,13 +394,13 @@
             </button>
 
             <!-- Copernicus Sentinel-2 Band 8 (NIR) Configuration (Collapsed by default) -->
-            <details id="copernicusConfigDetails" class="ndvi-settings-details" style="margin-top: 10px; font-size: 0.78rem;">
+            <details class="ndvi-settings-details" style="margin-top: 10px; font-size: 0.78rem;">
               <summary style="cursor: pointer; color: var(--text-muted, #888); font-size: 0.75rem; user-select: none; display: flex; align-items: center; gap: 6px; padding: 4px 0;">
                 <i class="fa-solid fa-sliders"></i>
                 <span>Satellite &amp; NDVI Settings</span>
                 <span id="copernicusDefaultBadge" class="badge" style="margin-left: auto; font-size: 0.65rem; background: rgba(0,0,0,0.06); color: var(--text-muted); padding: 1px 6px; border-radius: 3px;">Imagery Fallback</span>
               </summary>
-              <div id="copernicusConfigSection" style="margin-top: 8px; padding: 10px; border-radius: 6px; background: rgba(46, 125, 50, 0.08); border: 1px solid rgba(46, 125, 50, 0.25);">
+              <div style="margin-top: 8px; padding: 10px; border-radius: 6px; background: rgba(46, 125, 50, 0.08); border: 1px solid rgba(46, 125, 50, 0.25);">
                 <div style="display: flex; align-items: center; justify-content: space-between; font-size: 0.78rem; font-weight: 600; color: #2e7d32; margin-bottom: 6px;">
                   <span><i class="fa-solid fa-satellite-dish"></i> Sentinel-2 Band 8 (NIR)</span>
                   <span style="font-size: 0.68rem; color: #2e7d32;">Copernicus WMS</span>
@@ -476,7 +476,7 @@
               <p class="help-text">Thickness of the drawn GPS path on the map.</p>
             </div>
 
-            <div class="slider-group" id="responseDelayGroup">
+            <div class="slider-group">
               <div class="slider-label">
                 <span>Response delay</span>
                 <span class="slider-value" id="valResponseDelay">2.0 s</span>
@@ -1095,7 +1095,7 @@
                 </tbody>
               </table>
             </div>
-            <div class="r2-legend" id="roadProfileInterpretation" style="font-size: 0.8rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 16px; border-radius: 4px;">
+            <div class="r2-legend" style="font-size: 0.8rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 16px; border-radius: 4px;">
               <strong style="color: #0055cc; font-size: 0.84rem; display: flex; align-items: center; gap: 6px;">
                 <i class="fa-solid fa-circle-info"></i> What this means for your walk
               </strong>
@@ -1194,8 +1194,8 @@
        gitignored config.local.js. Not an app module — see config.local.example.js. -->
   <script src="config.js"></script>
 
-  <!-- Real entry point — a static ES-module import graph of all 93 src/
-       files (dependency order is resolved by the module graph itself, not
+  <!-- Real entry point — a static ES-module import graph of every src/
+       module (dependency order is resolved by the module graph itself, not
        this tag). Mirrored by SCRIPT_ORDER in tests/support/boot_app.js;
        tests/test_html_wiring.js fails if the two drift apart. -->
   <script type="module" src="src/app_entry.mjs"></script>

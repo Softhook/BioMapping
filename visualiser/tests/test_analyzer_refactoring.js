@@ -12,12 +12,12 @@ loadModule(path.join(__dirname, '../src/gps/geo_utils.mjs'));
 loadModule(path.join(__dirname, '../src/signal/stats_math.mjs'));
 loadModule(path.join(__dirname, '../src/map/map_colors.mjs'));
 loadModule(path.join(__dirname, '../src/gps/gps_pipeline.mjs'));
-loadModule(path.join(__dirname, '../src/signal/dwt_filter.mjs'));
 loadModule(path.join(__dirname, '../src/signal/gsr_filter.mjs'));
 loadModule(path.join(__dirname, '../src/signal/deconvolution.mjs'));
 loadModule(path.join(__dirname, '../src/signal/analyzer_time_format.mjs'));
 
 const { GSRAnalyzer } = require('../src/signal/analyzer.mjs');
+const { PeakShape } = require('../src/signal/peak_shape.mjs');
 const { GSRCSVParser } = require('../src/signal/csv_parser.mjs');
 const { detectRfPeakIndices } = require('../src/signal/rf_peaks.mjs');
 // The parser completes embedded settings from the real shipped defaults.
@@ -39,9 +39,6 @@ test('GSRAnalyzer formatting: relative fallback when recordingStartTime is 0', (
 
   // formatDateUK: falls back to formatClockTime
   assert.strictEqual(a.formatDateUK(45), '0:45');
-
-  // formatDateShort: falls back to formatClockTime
-  assert.strictEqual(a.formatDateShort(45), '0:45');
 });
 
 test('GSRAnalyzer formatting: absolute dates when recordingStartTime is real', () => {
@@ -76,10 +73,6 @@ test('GSRAnalyzer formatting: absolute dates when recordingStartTime is real', (
   // test th suffix: Jan 4th
   a.recordingStartTime = 1798808400 + 3 * 86400 + 3600;
   assert.strictEqual(a.formatDateUK(0), '4th Jan 2027');
-
-  // formatDateShort: Dec 31st 2026
-  a.recordingStartTime = 1798725600;
-  assert.strictEqual(a.formatDateShort(0), '31.12.2026');
 
   // test th suffix for teens: Jan 11th 2027
   a.recordingStartTime = 1798808400 + 10 * 86400 + 3600;
@@ -389,7 +382,7 @@ test('OSM enrichment columns survive a CSV export -> re-import round-trip (incl.
   );
 });
 
-// ── Analyzer helpers: findClosestIndex / getMatchingLabel / peak density ────
+// ── Analyzer helpers: findClosestIndex / peak density ───────────────────────
 
 test('GSRAnalyzer findClosestIndex: binary search over raw timestamps', () => {
   const a = new GSRAnalyzer();
@@ -407,29 +400,6 @@ test('GSRAnalyzer findClosestIndex: binary search over raw timestamps', () => {
   // Between two points returns the nearer index
   assert.strictEqual(a.findClosestIndex(14), 1); // nearer to 10
   assert.strictEqual(a.findClosestIndex(16), 2); // nearer to 20
-});
-
-test('GSRAnalyzer getMatchingLabel: exact match then nearest within tolerance', () => {
-  const a = new GSRAnalyzer();
-  assert.strictEqual(a.getMatchingLabel(10.0), ''); // no labels stored
-
-  a.setPeakLabel(10.0, 'A');
-  a.setPeakLabel(20.0, 'B');
-
-  assert.strictEqual(a.getMatchingLabel(10.0), 'A'); // exact key match
-  assert.strictEqual(a.getMatchingLabel(10.5), 'A'); // nearest within 1.0s
-  assert.strictEqual(a.getMatchingLabel(11.0), 'A'); // at the tolerance boundary
-  assert.strictEqual(a.getMatchingLabel(11.1), ''); // outside tolerance
-  assert.strictEqual(a.getMatchingLabel(19.0), 'B'); // nearer to B
-  assert.strictEqual(a.getMatchingLabel(null), ''); // null target
-  // Custom tolerance actually narrows the window: 0.4s is within the default
-  // 1.0s but outside a 0.3s tolerance.
-  assert.strictEqual(a.getMatchingLabel(10.4, 0.3), '');
-  assert.strictEqual(a.getMatchingLabel(10.4), 'A');
-
-  // Clearing a label removes it (exact + nearby keys)
-  a.setPeakLabel(10.0, '');
-  assert.strictEqual(a.getMatchingLabel(10.0), '');
 });
 
 test('GSRAnalyzer _dataVersion: bumped by every mutation path a self-validating cache must key on', () => {
@@ -614,8 +584,7 @@ test('GSRAnalyzer _assignLabelsToPeaks: no-ops and boundary cases', () => {
   assert.strictEqual(peaks3[1].label, undefined);
 });
 
-test('GSRAnalyzer _computePeakQuality: ideal peak scores 1, poor peak scores low', () => {
-  const a = new GSRAnalyzer();
+test('PeakShape.computePeakQuality: ideal peak scores 1, poor peak scores low', () => {
   const near = (actual, expected, msg) => {
     assert.ok(
       Math.abs(actual - expected) < 1e-9,
@@ -633,7 +602,7 @@ test('GSRAnalyzer _computePeakQuality: ideal peak scores 1, poor peak scores low
     snr: 5.0,
     decaySlope: 0.05,
   };
-  near(a._computePeakQuality(ideal), 1.0, 'ideal peak');
+  near(PeakShape.computePeakQuality(ideal), 1.0, 'ideal peak');
 
   // Everything outside the credited ranges -> only amplitude contributes (0.02)
   const poor = {
@@ -645,7 +614,7 @@ test('GSRAnalyzer _computePeakQuality: ideal peak scores 1, poor peak scores low
     snr: 1.0,
     decaySlope: 0,
   };
-  near(a._computePeakQuality(poor), 0.02, 'poor peak');
+  near(PeakShape.computePeakQuality(poor), 0.02, 'poor peak');
 
   // Half-credit branches: 0.5 amplitude, edge-of-ideal recovery/rise, etc.
   const partial = {
@@ -658,7 +627,7 @@ test('GSRAnalyzer _computePeakQuality: ideal peak scores 1, poor peak scores low
     decaySlope: 0.002,
   };
   // 0.10 + 0.075 + 0.075 + 0.09 + 0.05 + 0.105 + 0.10 = 0.595 (all weights applicable)
-  near(a._computePeakQuality(partial), 0.595, 'partial peak');
+  near(PeakShape.computePeakQuality(partial), 0.595, 'partial peak');
 
   // A clustered / end-of-recording peak: no measurable recovery
   // (halfRecoveryTime <= 0). Recovery time, skewness and decay slope are
@@ -674,7 +643,7 @@ test('GSRAnalyzer _computePeakQuality: ideal peak scores 1, poor peak scores low
     decaySlope: 0,
   };
   near(
-    a._computePeakQuality(idealNoRecovery),
+    PeakShape.computePeakQuality(idealNoRecovery),
     1.0,
     'ideal peak with hidden recovery still scores 1.0',
   );
@@ -692,14 +661,13 @@ test('GSRAnalyzer _computePeakQuality: ideal peak scores 1, poor peak scores low
     decaySlope: 0,
   };
   near(
-    a._computePeakQuality(partialNoRecovery),
+    PeakShape.computePeakQuality(partialNoRecovery),
     0.33 / 0.6,
     'partial peak with hidden recovery is scored on applicable weight only',
   );
 });
 
-test('GSRAnalyzer _computeSalienceScore: fast, high-amplitude, high-SNR peaks win', () => {
-  const a = new GSRAnalyzer();
+test('PeakShape.computeSalienceScore: fast, high-amplitude, high-SNR peaks win', () => {
   const near = (actual, expected, msg) => {
     assert.ok(
       Math.abs(actual - expected) < 1e-9,
@@ -709,40 +677,35 @@ test('GSRAnalyzer _computeSalienceScore: fast, high-amplitude, high-SNR peaks wi
 
   // All maxed -> 1.0
   near(
-    a._computeSalienceScore({ amplitude: 0.5, onsetSlope: 0.5, snr: 3.0 }),
+    PeakShape.computeSalienceScore({
+      amplitude: 0.5,
+      onsetSlope: 0.5,
+      snr: 3.0,
+    }),
     1.0,
     'salient',
   );
   // All zero -> 0.0
   near(
-    a._computeSalienceScore({ amplitude: 0, onsetSlope: 0, snr: 0 }),
+    PeakShape.computeSalienceScore({ amplitude: 0, onsetSlope: 0, snr: 0 }),
     0.0,
     'faint',
   );
   // onsetSlope missing -> falls back to amplitude/riseTime
   near(
-    a._computeSalienceScore({ amplitude: 0.5, riseTime: 1.0, snr: 3.0 }),
+    PeakShape.computeSalienceScore({ amplitude: 0.5, riseTime: 1.0, snr: 3.0 }),
     1.0,
     'slope fallback',
   );
   // snr missing -> default 0.5 score (0.50 + 0.30 + 0.5*0.20 = 0.90)
   near(
-    a._computeSalienceScore({ amplitude: 0.5, onsetSlope: 0.5 }),
+    PeakShape.computeSalienceScore({ amplitude: 0.5, onsetSlope: 0.5 }),
     0.9,
     'no snr default',
   );
 });
 
-// ── _computeNoiseFloor: lag-1 difference (von Neumann) estimator ─────────────
-// _computeNoiseFloor() returns std(successive differences of this.filtered
-// over j ∈ [max(1, idx-hw) .. min(len-1, idx+hw)]) / √2, floored at 1e-6.
-// This is trend-immune: a linear tonic ramp differences to a constant and
-// contributes nothing to the variance — the point being that on real
-// ambulatory data most SCR onsets sit on a tonic slope steeper than the
-// actual noise, which a plain windowed stdev would mis-measure as noise.
-// The direct-index access into this.filtered (no full-array .map() copy) is
-// retained from the earlier perf fix — see the architecture refactor plan's
-// Phase 8 note. These tests pin the estimator math and the boundary clamps.
+// ── PeakShape.computeNoiseFloor: lag-1 difference (von Neumann) estimator ───
 const lag1Floor = (vals, lo, hi) => {
   // vals is the full filtered value array; window is j ∈ [lo..hi], diffs use j-1.
   const d = [];
@@ -753,59 +716,50 @@ const lag1Floor = (vals, lo, hi) => {
   return Math.max(1e-6, Math.sqrt(variance) / Math.SQRT2);
 };
 
-test('GSRAnalyzer _computeNoiseFloor: lag-1 difference stdev over the exact ±halfWindow slice', () => {
-  const a = new GSRAnalyzer();
+test('PeakShape.computeNoiseFloor: lag-1 difference stdev over the exact ±halfWindow slice', () => {
   const raw = [10, 10, 10, 1, 4, 2, 5, 3, 10, 10];
-  a.filtered = raw.map((val, i) => ({ time: i, val }));
-  // idx=5, halfWindow=2 -> window j ∈ [3..7], diffs from filtered[j]-filtered[j-1].
+  const filtered = raw.map((val, i) => ({ time: i, val }));
   const expected = lag1Floor(raw, 3, 7);
-  const actual = a._computeNoiseFloor(5, 2);
+  const actual = PeakShape.computeNoiseFloor(filtered, 5, 2);
   assert.ok(
     Math.abs(actual - expected) < 1e-9,
     `expected ${expected}, got ${actual}`,
   );
 });
 
-test('GSRAnalyzer _computeNoiseFloor: a linear ramp (pure tonic slope) reads as ~zero noise', () => {
-  const a = new GSRAnalyzer();
-  a.filtered = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((val, i) => ({
+test('PeakShape.computeNoiseFloor: a linear ramp (pure tonic slope) reads as ~zero noise', () => {
+  const filtered = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((val, i) => ({
     time: i,
     val,
   }));
-  // Every successive difference is 1 -> zero variance -> floored to 1e-6.
-  assert.strictEqual(a._computeNoiseFloor(5, 2), 1e-6);
+  assert.strictEqual(PeakShape.computeNoiseFloor(filtered, 5, 2), 1e-6);
 });
 
-test('GSRAnalyzer _computeNoiseFloor: clamps the window at the start of the array (idx=0)', () => {
-  const a = new GSRAnalyzer();
+test('PeakShape.computeNoiseFloor: clamps the window at the start of the array (idx=0)', () => {
   const raw = [4, 1, 3, 9, 2];
-  a.filtered = raw.map((val, i) => ({ time: i, val }));
-  // idx=0, halfWindow=2 -> j clamps to [1..2] (j-1 never negative).
+  const filtered = raw.map((val, i) => ({ time: i, val }));
   const expected = lag1Floor(raw, 0, 2);
-  const actual = a._computeNoiseFloor(0, 2);
+  const actual = PeakShape.computeNoiseFloor(filtered, 0, 2);
   assert.ok(
     Math.abs(actual - expected) < 1e-9,
     `expected ${expected}, got ${actual}`,
   );
 });
 
-test('GSRAnalyzer _computeNoiseFloor: clamps the window at the end of the array (idx=length-1)', () => {
-  const a = new GSRAnalyzer();
+test('PeakShape.computeNoiseFloor: clamps the window at the end of the array (idx=length-1)', () => {
   const raw = [4, 1, 3, 9, 2];
-  a.filtered = raw.map((val, i) => ({ time: i, val }));
-  // idx=4 (last), halfWindow=2 -> j clamps to [2..4].
+  const filtered = raw.map((val, i) => ({ time: i, val }));
   const expected = lag1Floor(raw, 2, 4);
-  const actual = a._computeNoiseFloor(4, 2);
+  const actual = PeakShape.computeNoiseFloor(filtered, 4, 2);
   assert.ok(
     Math.abs(actual - expected) < 1e-9,
     `expected ${expected}, got ${actual}`,
   );
 });
 
-test('GSRAnalyzer _computeNoiseFloor: constant window is floored at 1e-6, never 0', () => {
-  const a = new GSRAnalyzer();
-  a.filtered = [5, 5, 5, 5, 5].map((val, i) => ({ time: i, val }));
-  assert.strictEqual(a._computeNoiseFloor(2, 2), 1e-6);
+test('PeakShape.computeNoiseFloor: constant window is floored at 1e-6, never 0', () => {
+  const filtered = [5, 5, 5, 5, 5].map((val, i) => ({ time: i, val }));
+  assert.strictEqual(PeakShape.computeNoiseFloor(filtered, 2, 2), 1e-6);
 });
 
 // ── Sliding-window minimum correctness ───────────────────────────────────────

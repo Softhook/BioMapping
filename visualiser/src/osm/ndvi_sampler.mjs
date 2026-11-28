@@ -54,17 +54,20 @@ import {
   TiffDamagedError,
 } from './tiff_decoder.mjs';
 
+const DEFAULT_TILE_URL =
+  'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg';
+const NASA_GIBS_URL =
+  'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_NDVI_8Day/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png';
+
 export const NDVISampler = {
   // Earth equatorial circumference in meters (EPSG:3857)
   EARTH_CIRCUMFERENCE_M: 40075016.686,
 
   // Imagery providers for the optional visual map overlay (manager/osm.mjs).
   // None of these feed the ndvi/ndvi_50m sampling columns — see file docstring.
-  DEFAULT_TILE_URL:
-    'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg',
+  DEFAULT_TILE_URL,
   COPERNICUS_BASE_URL: 'https://sh.dataspace.copernicus.eu/ogc/wms',
-  NASA_GIBS_URL:
-    'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_NDVI_8Day/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png',
+  NASA_GIBS_URL,
   DEFAULT_INSTANCE_ID: '', // Kept empty in codebase; stored strictly in user's browser localStorage
   DEFAULT_RAW_LAYER_ID: 'NDVI_RAW', // Raw FLOAT32 evalscript layer (sampling + map overlay)
   DEFAULT_TIME_RANGE: '2024-05-01/2024-09-30',
@@ -80,47 +83,21 @@ export const NDVISampler = {
       id: 'sentinel2_cloudless',
       name: 'Sentinel-2 Cloudless Mosaic (EOX) — true colour imagery',
       type: 'xyz',
-      urlTemplate:
-        'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg',
+      urlTemplate: DEFAULT_TILE_URL,
       attribution:
         'Satellite imagery © <a href="https://s2maps.eu" target="_blank">Sentinel-2 / EOX</a>',
-      buildUrl: (tileX, tileY, zoom, options = {}) => {
-        const tmpl = options.urlTemplate || NDVISampler.DEFAULT_TILE_URL;
-        return tmpl
-          .replace('{z}', zoom)
-          .replace('{x}', tileX)
-          .replace('{y}', tileY)
-          .replace('{s}', 'a');
-      },
     },
     nasa_gibs: {
       id: 'nasa_gibs',
       name: 'NASA GIBS MODIS NDVI (rendered, ~250m/8-day, real vegetation product)',
       type: 'xyz',
-      urlTemplate:
-        'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Terra_NDVI_8Day/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png',
+      urlTemplate: NASA_GIBS_URL,
       attribution: 'NASA GIBS / MODIS NDVI',
-      buildUrl: (tileX, tileY, zoom, options = {}) => {
-        const tmpl = options.urlTemplate || NDVISampler.NASA_GIBS_URL;
-        return tmpl
-          .replace('{z}', zoom)
-          .replace('{x}', tileX)
-          .replace('{y}', tileY);
-      },
     },
     custom: {
       id: 'custom',
       name: 'Custom Satellite Tile Layer',
       type: 'custom',
-      buildUrl: (tileX, tileY, zoom, options = {}) => {
-        if (!options.urlTemplate && !options.tileUrl) return '';
-        const tmpl = options.urlTemplate || options.tileUrl;
-        return tmpl
-          .replace('{z}', zoom)
-          .replace('{x}', tileX)
-          .replace('{y}', tileY)
-          .replace('{s}', 'a');
-      },
     },
   },
 
@@ -155,21 +132,25 @@ export const NDVISampler = {
   // 2. Credential Management (Zero Secrets Committed)
   // ---------------------------------------------------------------------------
 
+  _readSetting(storageKey, configKey, fallback) {
+    const stored = SafeStorage.get(storageKey);
+    if (stored?.trim()) return stored.trim();
+    if (typeof window !== 'undefined' && window.BIOMAP_CONFIG?.[configKey]) {
+      return String(window.BIOMAP_CONFIG[configKey]).trim();
+    }
+    return fallback;
+  },
+
   /**
    * Read the active Copernicus Instance ID from localStorage or BIOMAP_CONFIG.
    * @returns {string}
    */
   getInstanceId() {
-    const stored = SafeStorage.get('copernicus_instance_id');
-    if (stored?.trim()) return stored.trim();
-    if (
-      typeof window !== 'undefined' &&
-      window.BIOMAP_CONFIG &&
-      window.BIOMAP_CONFIG.copernicusInstanceId
-    ) {
-      return String(window.BIOMAP_CONFIG.copernicusInstanceId).trim();
-    }
-    return this.DEFAULT_INSTANCE_ID;
+    return this._readSetting(
+      'copernicus_instance_id',
+      'copernicusInstanceId',
+      this.DEFAULT_INSTANCE_ID,
+    );
   },
 
   /**
@@ -180,16 +161,11 @@ export const NDVISampler = {
    * @returns {string}
    */
   getRawLayerId() {
-    const stored = SafeStorage.get('copernicus_raw_layer_id');
-    if (stored?.trim()) return stored.trim();
-    if (
-      typeof window !== 'undefined' &&
-      window.BIOMAP_CONFIG &&
-      window.BIOMAP_CONFIG.copernicusRawLayerId
-    ) {
-      return String(window.BIOMAP_CONFIG.copernicusRawLayerId).trim();
-    }
-    return this.DEFAULT_RAW_LAYER_ID;
+    return this._readSetting(
+      'copernicus_raw_layer_id',
+      'copernicusRawLayerId',
+      this.DEFAULT_RAW_LAYER_ID,
+    );
   },
 
   /**
@@ -197,16 +173,11 @@ export const NDVISampler = {
    * @returns {string}
    */
   getTimeRange() {
-    const stored = SafeStorage.get('copernicus_time_range');
-    if (stored?.trim()) return stored.trim();
-    if (
-      typeof window !== 'undefined' &&
-      window.BIOMAP_CONFIG &&
-      window.BIOMAP_CONFIG.copernicusTimeRange
-    ) {
-      return String(window.BIOMAP_CONFIG.copernicusTimeRange).trim();
-    }
-    return this.DEFAULT_TIME_RANGE;
+    return this._readSetting(
+      'copernicus_time_range',
+      'copernicusTimeRange',
+      this.DEFAULT_TIME_RANGE,
+    );
   },
 
   /**
@@ -258,8 +229,7 @@ export const NDVISampler = {
   MAX_CACHE_TILES: 100,
 
   /**
-   * Clear all cached satellite tiles (raw float grids and visual images)
-   * and radial offset lookup tables.
+   * Clear all cached raw NDVI raster tiles and radial offset lookup tables.
    */
   clearCache() {
     this._tileCache.clear();
@@ -398,14 +368,6 @@ export const NDVISampler = {
     return mpp > 0 ? meters / mpp : 1;
   },
 
-  /**
-   * Validate coordinates against OSM standards.
-   * @private
-   */
-  _isValidCoord(lat, lon) {
-    return OSMEnricher._isValidCoord(lat, lon);
-  },
-
   // ---------------------------------------------------------------------------
   // 5. Raw NDVI Raster Decoding (single-band FLOAT32 TIFF)
   // ---------------------------------------------------------------------------
@@ -427,6 +389,30 @@ export const NDVISampler = {
   },
 
   /**
+   * Extract a WMS ServiceException or JSON error message from response text.
+   * @private
+   * @param {string} text
+   * @returns {{ kind: 'xml' | 'json', message: string } | null}
+   */
+  _parseServiceErrorText(text) {
+    if (!text) return null;
+    const xmlMatch = text.match(
+      /<ServiceException(?:\s[^>]*)?>([\s\S]*?)<\/ServiceException>/i,
+    );
+    if (xmlMatch) return { kind: 'xml', message: xmlMatch[1].trim() };
+    if (text.trim().startsWith('{')) {
+      try {
+        const json = JSON.parse(text);
+        const msg = json?.error?.message || json?.message;
+        if (msg) return { kind: 'json', message: String(msg) };
+      } catch {
+        // Not valid JSON
+      }
+    }
+    return null;
+  },
+
+  /**
    * If a non-TIFF reply is a Copernicus error (WMS ServiceException XML or a
    * JSON error body), return its message; otherwise null.
    * @private
@@ -437,21 +423,13 @@ export const NDVISampler = {
     if (!buffer || buffer.byteLength < 4 || hasTiffByteOrderMarker(buffer)) {
       return null;
     }
-    const text = new TextDecoder().decode(buffer.slice(0, 1024));
-    const xmlMatch = text.match(
-      /<ServiceException(?:\s[^>]*)?>([\s\S]*?)<\/ServiceException>/i,
+    const parsed = this._parseServiceErrorText(
+      new TextDecoder().decode(buffer.slice(0, 1024)),
     );
-    if (xmlMatch) return `Copernicus WMS error: ${xmlMatch[1].trim()}`;
-    if (text.trim().startsWith('{')) {
-      try {
-        const json = JSON.parse(text);
-        const msg = json?.error?.message || json?.message;
-        if (msg) return `Copernicus error: ${msg}`;
-      } catch {
-        // Not valid JSON — fall through to the generic TIFF error.
-      }
-    }
-    return null;
+    if (!parsed) return null;
+    return parsed.kind === 'xml'
+      ? `Copernicus WMS error: ${parsed.message}`
+      : `Copernicus error: ${parsed.message}`;
   },
 
   /**
@@ -678,18 +656,8 @@ export const NDVISampler = {
     try {
       const text = await response.clone().text();
       if (!text) return '';
-      try {
-        const json = JSON.parse(text);
-        const msg = json?.error?.message || json?.message;
-        if (msg) return String(msg).slice(0, 300);
-      } catch (_jsonErr) {
-        // Not JSON — fall through to XML/plain-text handling below.
-      }
-      const xmlMatch = text.match(
-        /<ServiceException(?:\s[^>]*)?>([\s\S]*?)<\/ServiceException>/i,
-      );
-      if (xmlMatch) return xmlMatch[1].trim().slice(0, 300);
-      return text.trim().slice(0, 300);
+      const parsed = this._parseServiceErrorText(text);
+      return (parsed ? parsed.message : text.trim()).slice(0, 300);
     } catch (_readErr) {
       return '';
     }
@@ -890,42 +858,31 @@ export const NDVISampler = {
    */
   _calculateTileBounds(bbox, zoom, maxTiles = 64, adaptiveZoom = true) {
     let currentZoom = zoom;
-    let p1 = this.latLonToTile(bbox.maxLat, bbox.minLon, currentZoom);
-    let p2 = this.latLonToTile(bbox.minLat, bbox.maxLon, currentZoom);
-    let startTileX = Math.min(p1.tileX, p2.tileX);
-    let endTileX = Math.max(p1.tileX, p2.tileX);
-    let startTileY = Math.min(p1.tileY, p2.tileY);
-    let endTileY = Math.max(p1.tileY, p2.tileY);
-    let tilesAcross = endTileX - startTileX + 1;
-    let tilesDown = endTileY - startTileY + 1;
-    let totalTiles = tilesAcross * tilesDown;
-
-    if (adaptiveZoom && totalTiles > maxTiles) {
-      while (totalTiles > maxTiles && currentZoom > 12) {
-        currentZoom--;
-        p1 = this.latLonToTile(bbox.maxLat, bbox.minLon, currentZoom);
-        p2 = this.latLonToTile(bbox.minLat, bbox.maxLon, currentZoom);
-        startTileX = Math.min(p1.tileX, p2.tileX);
-        endTileX = Math.max(p1.tileX, p2.tileX);
-        startTileY = Math.min(p1.tileY, p2.tileY);
-        endTileY = Math.max(p1.tileY, p2.tileY);
-        tilesAcross = endTileX - startTileX + 1;
-        tilesDown = endTileY - startTileY + 1;
-        totalTiles = tilesAcross * tilesDown;
+    for (;;) {
+      const p1 = this.latLonToTile(bbox.maxLat, bbox.minLon, currentZoom);
+      const p2 = this.latLonToTile(bbox.minLat, bbox.maxLon, currentZoom);
+      const startTileX = Math.min(p1.tileX, p2.tileX);
+      const endTileX = Math.max(p1.tileX, p2.tileX);
+      const startTileY = Math.min(p1.tileY, p2.tileY);
+      const endTileY = Math.max(p1.tileY, p2.tileY);
+      const tilesAcross = endTileX - startTileX + 1;
+      const tilesDown = endTileY - startTileY + 1;
+      const totalTiles = tilesAcross * tilesDown;
+      if (!adaptiveZoom || totalTiles <= maxTiles || currentZoom <= 12) {
+        return {
+          zoom: currentZoom,
+          startTileX,
+          endTileX,
+          startTileY,
+          endTileY,
+          tilesAcross,
+          tilesDown,
+          totalTiles,
+          wasAdapted: currentZoom !== zoom,
+        };
       }
+      currentZoom--;
     }
-
-    return {
-      zoom: currentZoom,
-      startTileX,
-      endTileX,
-      startTileY,
-      endTileY,
-      tilesAcross,
-      tilesDown,
-      totalTiles,
-      wasAdapted: currentZoom !== zoom,
-    };
   },
 
   /**
@@ -1099,11 +1056,20 @@ export const NDVISampler = {
     const points = [];
     for (let i = 0; i < analyzer.raw.length; i++) {
       const pt = analyzer.getCoordinates(i);
-      if (pt && this._isValidCoord(pt.lat, pt.lon)) {
+      if (pt && OSMEnricher._isValidCoord(pt.lat, pt.lon)) {
         points.push({ index: i, pt });
       }
     }
     return points;
+  },
+
+  _requireCopernicusConfig() {
+    if (!this.hasCopernicusConfig()) {
+      throw new Error(
+        'Satellite NDVI sampling needs a Copernicus Sentinel Hub instance ID with a raw NDVI layer configured ' +
+          '(Satellite & NDVI Settings) — see research/environmental_enrichment_plan.md §2E for the evalscript and setup steps.',
+      );
+    }
   },
 
   /**
@@ -1118,12 +1084,7 @@ export const NDVISampler = {
    *   Throws when no tile at all could be downloaded.
    */
   async sampleTrack(track, options = {}) {
-    if (!this.hasCopernicusConfig()) {
-      throw new Error(
-        'Satellite NDVI sampling needs a Copernicus Sentinel Hub instance ID with a raw NDVI layer configured ' +
-          '(Satellite & NDVI Settings) — see research/environmental_enrichment_plan.md §2E for the evalscript and setup steps.',
-      );
-    }
+    this._requireCopernicusConfig();
 
     const analyzer = track?.analyzer || track;
     if (!analyzer?.raw || analyzer.raw.length === 0) {
@@ -1232,7 +1193,7 @@ export const NDVISampler = {
    *
    * @param {Array<Object>} tracks - Array of track objects ({ analyzer, name, id })
    * @param {Object} [options={}] - Options { zoom, radiusM, onProgress, signal, maxMosaicAreaKm2, maxMosaicTiles }
-   * @returns {Promise<{ mode: string, totalCount: number, enrichedCount: number, failedCount: number, tooBigCount: number, failedTracks: Array, tilesFetched?: number, tilesFailed?: number }>}
+   * @returns {Promise<{ mode: string, totalCount: number, enrichedCount: number, failedCount: number, failedTracks: Array, tilesFetched?: number, tilesFailed?: number }>}
    *   tilesFetched = satellite tiles downloaded for a shared mosaic.
    *   tilesFailed = satellite tiles that never arrived; the stretches under
    *   them have no reading.
@@ -1244,17 +1205,11 @@ export const NDVISampler = {
         totalCount: 0,
         enrichedCount: 0,
         failedCount: 0,
-        tooBigCount: 0,
         failedTracks: [],
       };
     }
 
-    if (!this.hasCopernicusConfig()) {
-      throw new Error(
-        'Satellite NDVI sampling needs a Copernicus Sentinel Hub instance ID with a raw NDVI layer configured ' +
-          '(Satellite & NDVI Settings) — see research/environmental_enrichment_plan.md §2E for the evalscript and setup steps.',
-      );
-    }
+    this._requireCopernicusConfig();
 
     const onProgress = options.onProgress || (() => {});
     const signal = options.signal || null;
@@ -1279,7 +1234,6 @@ export const NDVISampler = {
         totalCount: tracks.length,
         enrichedCount: 0,
         failedCount: 0,
-        tooBigCount: 0,
         failedTracks: [],
       };
     }
@@ -1391,7 +1345,6 @@ export const NDVISampler = {
         totalCount: validTracks.length,
         enrichedCount,
         failedCount: failedTracks.length,
-        tooBigCount: 0,
         failedTracks,
         tilesFetched: totalTiles,
         tilesFailed: pool.failed,
@@ -1399,11 +1352,10 @@ export const NDVISampler = {
     }
 
     // =========================================================================
-    // Mode 2: Clustered / Per-Track Mode with Fault Isolation (Dispersed Walks)
+    // Mode 2: Per-Track Mode with Fault Isolation (Dispersed Walks)
     // =========================================================================
     let enrichedCount = 0;
     let failedCount = 0;
-    const tooBigCount = 0;
     const failedTracks = [];
     let tilesFailed = 0;
 
@@ -1446,7 +1398,6 @@ export const NDVISampler = {
       totalCount: validTracks.length,
       enrichedCount,
       failedCount,
-      tooBigCount,
       failedTracks,
       tilesFailed,
     };

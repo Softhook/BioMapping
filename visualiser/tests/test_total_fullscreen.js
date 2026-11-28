@@ -36,9 +36,7 @@ test('GSRLayoutManager programmatic display mode API', async () => {
   lm.enterDisplayMode();
   assert.strictEqual(lm.isDisplayMode, true);
   assert.strictEqual(window.AppState.isDisplayMode, true);
-  assert.strictEqual(window.AppState.isTotalFullscreen, true);
   assert.strictEqual(overlay.classList.contains('display-mode'), true);
-  assert.strictEqual(overlay.classList.contains('total-fullscreen'), true);
 
   // Exit display mode via API
   lm.exitDisplayMode();
@@ -76,7 +74,6 @@ test('pressing F while in panel fullscreen toggles display mode', async () => {
   doc.dispatchEvent(evtF);
 
   assert.strictEqual(overlay.classList.contains('display-mode'), true);
-  assert.strictEqual(overlay.classList.contains('total-fullscreen'), true);
   assert.strictEqual(window.AppState.isDisplayMode, true);
 
   // Press 'f' again -> exits display mode back to normal fullscreen

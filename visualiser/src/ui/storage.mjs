@@ -9,7 +9,7 @@ import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRFileSaver } from '../core/file_saver.mjs';
 import { GSRNotices } from '../core/notices.mjs';
-import { GPS_SLIDER_DEFS } from './events_slider_defs.mjs';
+import { CONTOUR_SLIDER_DEFS, GPS_SLIDER_DEFS } from './events_slider_defs.mjs';
 
 /**
  * Typed slider value reader with automatic fallback. Prevents the null-guard
@@ -49,23 +49,81 @@ export function normalizeDetectorCheckboxes(S) {
   }
 }
 
+/**
+ * Write GSR analysis slider and detector-checkbox values into `S` (`AppState.sliders`).
+ * Exported as a standalone function (like `normalizeDetectorCheckboxes`) so both
+ * `GSRStorage.applyPreset` and `GSRTrackManager.loadActiveTrackParams` share one
+ * implementation even when `GSRStorage` is mocked in isolated track unit tests.
+ *
+ * @param {Object<string, HTMLInputElement>|null|undefined} S
+ * @param {Record<string, any>} gsr
+ * @param {{withDefaults?: boolean}} [opts]
+ */
+export function writeGsrSlidersToDom(gsr, S, { withDefaults = false } = {}) {
+  if (!gsr || typeof gsr !== 'object' || !S) return;
+
+  const src = withDefaults
+    ? {
+        useDeconvolution: false,
+        useSparsEDA: false,
+        usePeakProminence: false,
+        useCvxEDA: false,
+        ...GSR_CONST.GSR_DEFAULT,
+        ...gsr,
+      }
+    : gsr;
+
+  for (const key of [
+    'medianSize',
+    'lpfWindow',
+    'tonicWindow',
+    'peakThreshold',
+    'minPeakQuality',
+    'shapeMinSnr',
+  ]) {
+    if (src[key] !== undefined && S[key]) S[key].value = src[key];
+  }
+
+  // A retired baseline method (e.g. a preset saved with 'dwt') would be an
+  // invalid <select> value — a DOM no-op that leaves a stale label; ignore it.
+  if (
+    src.tonicMethod !== undefined &&
+    S.tonicMethod &&
+    GSR_CONST.TONIC_METHODS.includes(src.tonicMethod)
+  ) {
+    S.tonicMethod.value = src.tonicMethod;
+  }
+
+  // hotspotPercentile is stored as a 0–1 fraction in filterParams, while the
+  // slider displays percent (0.5–10).
+  if (src.hotspotPercentile !== undefined && S.hotspotPercentile) {
+    S.hotspotPercentile.value =
+      src.hotspotPercentile <= 1.0
+        ? src.hotspotPercentile * 100.0
+        : src.hotspotPercentile;
+  }
+
+  for (const key of [
+    'useGaitFilter',
+    'repairGsrDisconnects',
+    'useDeconvolution',
+    'useSparsEDA',
+    'usePeakProminence',
+    'useCvxEDA',
+  ]) {
+    if (src[key] !== undefined && S[key]) S[key].checked = Boolean(src[key]);
+  }
+
+  normalizeDetectorCheckboxes(S);
+}
+
 // The Collective view's contour surface sliders: saved in presets
 // (readContourSliderValues), and with the three controls after them in
 // project files (collective_project.mjs). GSREvents binds them all into
 // AppState.contourControls.
-const CONTOUR_SLIDER_KEYS = [
-  'gridResolution',
-  'contourCount',
-  'isolationRadius',
-  'idwExponent',
-  'peakPreservation',
-  'coverageWeighting',
-  'surfaceOpacity',
-  'hillshadeStrength',
-];
+const CONTOUR_SLIDER_KEYS = CONTOUR_SLIDER_DEFS.map((d) => d.id);
 
 export const GSRStorage = {
-  CONTOUR_SLIDER_KEYS,
   CONTOUR_KEYS: [
     ...CONTOUR_SLIDER_KEYS,
     'topoSource',
@@ -102,11 +160,7 @@ export const GSRStorage = {
       peakThreshold: parseFloat(S.peakThreshold.value),
       // Optional sliders — fall back to GSR_DEFAULT (correct values for these keys)
       minPeakQuality: sliderVal(S.minPeakQuality, D.minPeakQuality),
-      peakDensityWindow: sliderVal(
-        S.peakDensityWindow,
-        D.peakDensityWindow || 10,
-        parseInt,
-      ),
+      peakDensityWindow: D.peakDensityWindow,
       hotspotPercentile:
         sliderVal(
           S.hotspotPercentile,
@@ -384,55 +438,7 @@ export const GSRStorage = {
     const S = AppState.sliders;
     if (!S) return false;
 
-    // Restore GSR sliders
-    if (gsr.medianSize !== undefined && S.medianSize)
-      S.medianSize.value = gsr.medianSize;
-    if (gsr.lpfWindow !== undefined && S.lpfWindow)
-      S.lpfWindow.value = gsr.lpfWindow;
-    if (gsr.useGaitFilter !== undefined && S.useGaitFilter)
-      S.useGaitFilter.checked = !!gsr.useGaitFilter;
-    if (gsr.repairGsrDisconnects !== undefined && S.repairGsrDisconnects)
-      S.repairGsrDisconnects.checked = !!gsr.repairGsrDisconnects;
-    // A retired baseline method (e.g. a preset saved with 'dwt') would be an
-    // invalid <select> value — a DOM no-op that leaves a stale label; ignore it.
-    if (
-      gsr.tonicMethod !== undefined &&
-      S.tonicMethod &&
-      GSR_CONST.TONIC_METHODS.includes(gsr.tonicMethod)
-    ) {
-      S.tonicMethod.value = gsr.tonicMethod;
-    }
-    if (gsr.tonicWindow !== undefined && S.tonicWindow)
-      S.tonicWindow.value = gsr.tonicWindow;
-    if (gsr.peakThreshold !== undefined && S.peakThreshold)
-      S.peakThreshold.value = gsr.peakThreshold;
-    if (gsr.minPeakQuality !== undefined && S.minPeakQuality)
-      S.minPeakQuality.value = gsr.minPeakQuality;
-    if (gsr.peakDensityWindow !== undefined && S.peakDensityWindow)
-      S.peakDensityWindow.value = gsr.peakDensityWindow;
-    if (gsr.hotspotPercentile !== undefined && S.hotspotPercentile) {
-      S.hotspotPercentile.value =
-        gsr.hotspotPercentile > 1.0
-          ? gsr.hotspotPercentile
-          : gsr.hotspotPercentile * 100.0;
-    }
-
-    if (gsr.useDeconvolution !== undefined && S.useDeconvolution) {
-      S.useDeconvolution.checked = !!gsr.useDeconvolution;
-    }
-    if (gsr.useSparsEDA !== undefined && S.useSparsEDA) {
-      S.useSparsEDA.checked = !!gsr.useSparsEDA;
-    }
-    if (gsr.usePeakProminence !== undefined && S.usePeakProminence) {
-      S.usePeakProminence.checked = !!gsr.usePeakProminence;
-    }
-    if (gsr.useCvxEDA !== undefined && S.useCvxEDA) {
-      S.useCvxEDA.checked = !!gsr.useCvxEDA;
-    }
-    normalizeDetectorCheckboxes(S);
-
-    if (gsr.shapeMinSnr !== undefined && S.shapeMinSnr)
-      S.shapeMinSnr.value = gsr.shapeMinSnr;
+    writeGsrSlidersToDom(gsr, S);
 
     // Restore GPS & Spatial Clustering sliders
     const gpsBefore = this.readGpsSliderValues();

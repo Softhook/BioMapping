@@ -290,7 +290,6 @@ assert(
 // ── Threshold-aware onset: a synthetic crest notch below peakThreshold is
 //    walked through; one above it is not. ──
 {
-  const a = new GSRAnalyzer();
   // rise 0 -> 1.0 over 20 samples, notch of depth `d` at the crest, tiny tail.
   const mk = (d) => {
     const v = [];
@@ -302,7 +301,8 @@ assert(
     for (let k = 0; k < 20; k++) v.push(1.02 - k * 0.05); // decay
     return v;
   };
-  const reachedBase = (d) => a._findOnsetIndex(mk(d), 23, 50, THR) === 0;
+  const { PeakShape } = require('../src/signal/peak_shape.mjs');
+  const reachedBase = (d) => PeakShape.findOnsetIndex(mk(d), 23, 50, THR) === 0;
   assert(
     reachedBase(THR * 0.5) === true,
     'a notch shallower than peakThreshold is walked through to the true onset',
@@ -313,7 +313,7 @@ assert(
   );
   // Legacy path (minDip 0) is unchanged: stops at the first local minimum.
   assert(
-    a._findOnsetIndex(mk(THR * 0.5), 23, 50) === 21,
+    PeakShape.findOnsetIndex(mk(THR * 0.5), 23, 50) === 21,
     'minDip=0 keeps the original behaviour (stops at the first local minimum)',
   );
 }

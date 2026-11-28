@@ -5,7 +5,7 @@
  * LOGIC, not upstream detection differences (onset agreement was already
  * checked in check_onset_agreement.*, ~99.5-100% exact).
  *
- * Ours: _findRecoveryIndex(vals, i, onsetIdx, amplitude) - scan FORWARD from
+ * Ours: PeakShape.findRecoveryIndex(vals, i, onsetIdx, amplitude) - scan FORWARD from
  * the peak, return the first sample at or below the half-decay value; give
  * up (-1) if the signal starts rising again well above that value first
  * (PEAK_RECOVERY_BREAK guard - a new response intervened before recovery).
@@ -29,13 +29,13 @@ global.GSR_CONST = require('../../../src/core/constants.mjs').GSR_CONST;
 const { loadModule } = require('../../support/load_module.js');
 
 const SRC = path.join(__dirname, '../../../src/signal');
-loadModule(path.join(SRC, 'dwt_filter.mjs'));
+loadModule(path.join(SRC, 'peak_shape.mjs'));
 loadModule(path.join(SRC, 'gsr_filter.mjs'));
 loadModule(path.join(SRC, 'cvxeda.mjs'));
 loadModule(path.join(SRC, 'deconvolution.mjs'));
 loadModule(path.join(SRC, 'csv_parser.mjs'));
 loadModule(path.join(SRC, 'analyzer.mjs'));
-const { GSRAnalyzer } = global;
+const { GSRAnalyzer, PeakShape } = global;
 const useGaitFilter = process.env.BIOMAP_USE_GAIT_FILTER === '1';
 const D = { ...global.GSR_CONST.GSR_DEFAULT, useGaitFilter };
 const GSR_CONST = global.GSR_CONST;
@@ -57,9 +57,14 @@ if (mode === 'dump') {
   const results = [];
   for (let i = 1; i < vals.length - 1; i++) {
     if (vals[i] > vals[i - 1] && vals[i] >= vals[i + 1]) {
-      const onsetIdx = a._findOnsetIndex(vals, i, maxOnsetSteps, 0);
+      const onsetIdx = PeakShape.findOnsetIndex(vals, i, maxOnsetSteps, 0);
       const amplitude = vals[i] - vals[onsetIdx];
-      const recoveryIdx = a._findRecoveryIndex(vals, i, onsetIdx, amplitude);
+      const recoveryIdx = PeakShape.findRecoveryIndex(
+        vals,
+        i,
+        onsetIdx,
+        amplitude,
+      );
       results.push({
         peakIndex: i,
         onsetIndex: onsetIdx,

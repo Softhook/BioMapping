@@ -18,18 +18,11 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 
 const UNEXPORTED_TARGETS = {
   'src/map/globe3d/rf_expanse.mjs': {
-    unexported: [
-      'clamp01',
-      'haversineM',
-      'lerpRf',
-      'bandHasActiveSignal',
-      'normDbm',
-    ],
+    unexported: ['clamp01', 'lerpRf'],
     expectedExports: ['GSRGlobe3DRf'],
   },
   'src/osm/osm_enrichment.mjs': {
     unexported: [
-      'METERS_PER_DEG_LAT',
       'CELL_SIZE_DEG',
       'SENTINEL_DIST',
       'DEFAULT_RADIUS_M',
@@ -40,7 +33,6 @@ const UNEXPORTED_TARGETS = {
       'POINTS_PER_RING',
       'MAJOR_ROAD_CLASSES',
       'VEHICULAR_ROAD_CLASSES',
-      'NON_ROAD_HIGHWAY',
       'AMENITY_TYPES',
       'GREEN_LEISURE',
       'GREEN_LANDUSE',
@@ -74,7 +66,7 @@ const UNEXPORTED_TARGETS = {
     ],
   },
   'src/map/globe3d/exporters.mjs': {
-    unexported: ['G3DX_SERIES_FIELD'],
+    unexported: [],
     expectedExports: ['GSRGlobe3DExport'],
   },
   'src/map/map_exporter.mjs': {
@@ -82,7 +74,7 @@ const UNEXPORTED_TARGETS = {
     expectedExports: ['GSRMapExporter'],
   },
   'src/map/manager/path.mjs': {
-    unexported: ['DERIVED_METRIC_SERIES', 'DISTANCE_METRICS', 'isNoDataValue'],
+    unexported: ['BODY_METRICS', 'NO_READING_COLOUR'],
     expectedExports: ['GSRMapPath'],
   },
   'src/map/basemap.mjs': {

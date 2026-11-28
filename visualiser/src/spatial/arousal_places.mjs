@@ -154,32 +154,30 @@ export const GSRArousalPlaces = {
       maxLon = -Infinity;
     const phasic = Array.isArray(trk.phasic) ? trk.phasic : null;
 
-    for (let i = 0; i < n; i++) {
-      const f = path?.[i];
-      if (f && Number.isFinite(f.lat) && Number.isFinite(f.lon)) {
-        lats[i] = f.lat;
-        lons[i] = f.lon;
-        flags[i] = 1;
-        continue;
-      }
-      const s = raw[i];
-      if (s && s.hasGps !== false && s.lat != null && s.lon != null) {
-        const lat = +s.lat,
-          lon = +s.lon;
-        if (isFinite(lat) && isFinite(lon)) {
-          lats[i] = lat;
-          lons[i] = lon;
-          flags[i] = 1;
-        }
-      }
-    }
     // Bounding box, so _scorePlace can skip walks that never came near a place.
     for (let i = 0; i < n; i++) {
-      if (flags[i] === 0) continue;
-      if (lats[i] < minLat) minLat = lats[i];
-      if (lats[i] > maxLat) maxLat = lats[i];
-      if (lons[i] < minLon) minLon = lons[i];
-      if (lons[i] > maxLon) maxLon = lons[i];
+      let lat = NaN;
+      let lon = NaN;
+      const f = path?.[i];
+      if (f && Number.isFinite(f.lat) && Number.isFinite(f.lon)) {
+        lat = f.lat;
+        lon = f.lon;
+      } else {
+        const s = raw[i];
+        if (s && s.hasGps !== false && s.lat != null && s.lon != null) {
+          lat = +s.lat;
+          lon = +s.lon;
+        }
+      }
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        lats[i] = lat;
+        lons[i] = lon;
+        flags[i] = 1;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+      }
     }
     if (phasic) {
       const m = Math.min(n, phasic.length);
@@ -279,7 +277,7 @@ export const GSRArousalPlaces = {
 
     const centroidLat = sumLat / n;
     const centroidLon = sumLon / n;
-    const scale = geoScale(centroidLat);
+    const scale = GeoUtils.getGeodesicScale(centroidLat);
     const degLat = scale.degToMeterLat;
     const degLon = scale.degToMeterLon;
 
@@ -318,16 +316,17 @@ export const GSRArousalPlaces = {
         const sLon = lons[i];
         if (sLon < bMinLon || sLon > bMaxLon) continue;
 
-        let nearDsq = Infinity;
+        let inFootprint = false;
         for (let m = 0; m < mCount; m++) {
           const dy = (sLat - memberLats[m]) * degLat;
           if (dy * dy > footSq) continue;
           const dx = (sLon - memberLons[m]) * degLon;
-          const d = dx * dx + dy * dy;
-          if (d < nearDsq) nearDsq = d;
-          if (nearDsq <= footSq) break;
+          if (dx * dx + dy * dy <= footSq) {
+            inFootprint = true;
+            break;
+          }
         }
-        if (nearDsq > footSq) continue;
+        if (!inFootprint) continue;
 
         trkDwell += dt;
         const pv = phasicVals[i];
@@ -387,7 +386,4 @@ function num(v, fallback) {
 function numOrNull(v) {
   const n = parseFloat(v);
   return isNaN(n) ? null : n;
-}
-function geoScale(lat) {
-  return GeoUtils.getGeodesicScale(lat);
 }
