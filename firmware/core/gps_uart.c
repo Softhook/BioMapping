@@ -686,12 +686,13 @@ static void ubx_send_valset(const GpsUart* g, const UbxValsetPair* pairs, size_t
 // ── M10Q configuration values ───────────────────────────────────────────
 static void ubx_send_rate(const GpsUart* g) {
     // 100 ms measRate = 10 Hz, which is above the module's rating. With its
-    // default four constellations the SAM-M10Q is rated for 5 Hz; 10 Hz
-    // needs the high CPU clock, a permanent one-time (OTP) write this app
-    // does not make (integration manual §2.1.5, docs/datasheets/). The
-    // module accepts the rate anyway. The cost, per §2.1.5, is a lower fix
-    // rate when very many satellites are tracked: some ticks then repeat
-    // the previous fix, which the visualiser's filter allows for.
+    // default four constellations the SAM-M10Q is rated for 4 Hz (datasheet
+    // Table 1); 10 Hz needs the high CPU clock, a permanent one-time (OTP)
+    // write this app does not make (integration manual §2.1.5,
+    // docs/datasheets/). The module accepts the rate anyway. The cost, per
+    // §2.1.5, is a lower fix rate when very many satellites are tracked:
+    // some ticks then repeat the previous fix, which the visualiser's filter
+    // allows for.
     static const uint8_t meas_val[] = {0x64, 0x00}; // 100 (x 0.001s = 100ms = 10Hz)
     static const uint8_t nav_val[]  = {0x01, 0x00}; // 1 measurement per nav solution
     const UbxValsetPair pairs[] = {
