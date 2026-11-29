@@ -183,10 +183,28 @@ second should be plenty.
 - **Possible bonus:** less power and less data on the GPS serial link.
   Worth measuring, not promised.
 
-The other way to stop the repeated positions is to write the permanent
-faster-clock setting and keep 10 a second. It can't be undone, uses a little
-more power, and still leaves the smoothing and direction problems above.
-This plan doesn't need it.
+### Other ways to stop the repeated positions
+
+This isn't special to our chip. Almost every GPS chip gets slower the more
+satellite systems it uses, because each position is worked out from every
+satellite in view. The M10 datasheets give 4 a second with all four
+systems, 6 with three (GPS, Galileo, GLONASS), 10 with GPS and Galileo only,
+and 18 with one system. Drone users often switch systems off to get their
+rate back.
+
+So besides slowing down, there are two other ways:
+
+- **Write the permanent faster-clock setting** and keep 10 a second with all
+  four systems. It can't be undone, uses a little more power, and still
+  leaves the smoothing and direction problems above.
+- **Keep 10 a second but switch off GLONASS and BeiDou** (GPS and Galileo
+  only). Nothing permanent, but fewer satellites usually means worse
+  positions between tall buildings. For city walks the extra satellites
+  probably matter more than the extra positions a second.
+
+This plan needs neither. If step 4 below shows that slower GPS makes the
+route worse after all, the GPS-and-Galileo option is the one to test next,
+since it can be tried and undone with one setting.
 
 ## The order of work
 
