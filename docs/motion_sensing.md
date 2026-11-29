@@ -124,6 +124,61 @@ to set it properly.
 clean, or a filter for step jolts in the GSR, since earlier tests showed
 they are too small to matter.
 
+## How much better could positions get? A guess
+
+Nothing here is tested. It's an educated guess from our own GPS
+measurements and published walking studies.
+
+**Where we are now** (u-blox walks, distance from the nearest street line,
+see [gps_filtering_pipeline.md](gps_filtering_pipeline.md)):
+
+- A typical point is about 3 m off.
+- The worst one point in ten is more than about 11 m off, and the worst
+  one in a hundred more than about 21 m.
+- Walking the same street twice, the two tracks sit about 4–5 m apart on a
+  typical walk, and sometimes 15 m or more.
+
+**Why the motion sensor helps.** Most of the GPS error is slow: reflections
+off buildings push the position a few metres to one side and keep it there
+for tens of seconds, and the chip's speed and direction get pushed the same
+way. That's why every GPS filter we tried scored about the same. There was
+nothing else to check the GPS against. The motion sensor is independent: it
+knows the shape of the walk (how far, where the corners are, how sharp).
+The GPS then only has to say where that shape sits. A slow GPS error then
+shows up as the GPS pulling the shape to one side, and it can be averaged
+over a minute or more instead of a few seconds.
+
+| | Now | With the motion sensor | How sure |
+|---|---|---|---|
+| Typical point | ~3 m | ~2–2.5 m | Fairly. A small gain |
+| Bad moments (worst 1 in 10) | ~11 m | ~5–7 m | Fairly. Most of the gain is here |
+| Worst 1 in 100 | ~21 m | ~8–12 m | Less sure |
+| Corners | Often cut by several metres | Mostly the right shape | Quite sure: the gyro gets corners to a few degrees |
+| Losing GPS (indoors, under a bridge) | A straight line across the gap | ~2–5 m off after 100 m | Fairly, once step length is learnt |
+| When you turned | To within a few seconds | To within 0.1 s | Very sure |
+
+In short: the typical point improves a little, the bad stretches get
+roughly twice as good, and corners and gaps get much better. This roughly
+matches published phone-based GPS-plus-steps systems, which report about
+3–5 m in cities against 3–10 m for GPS alone in the same streets.
+
+**What it can't fix.** If a whole street is shifted (every pass down one
+narrow street comes out 5 m to the side), the motion sensor can't tell: it
+knows the shape, not where it belongs. Only the street map could catch
+that, by matching gyro corners to real corners. That might bring a typical
+point to about 2 m, at the risk of putting you on the wrong street.
+
+**What matters most for biomapping** is probably timing, not metres. With
+the gyro we'd know whether a GSR rise came just before or just after a
+corner. Today the GPS blurs that by several seconds, so the junction
+analysis ([junction_turn_analysis.md](junction_turn_analysis.md)) would
+gain directly.
+
+**How to check it.** With walks that have GPS and motion together, rebuild
+the street-distance score and walk the same streets several times to see
+whether the tracks move closer together. If the bad moments don't improve
+by at least a third, the combined route isn't worth its complexity.
+
 ## A slower GPS
 
 ### How the GPS is set up now
