@@ -81,18 +81,23 @@ static const uint8_t ADC_PGA = 0x10 | PGA_STEPS;
 // which is exactly what a level meter must not do. Off is the chip's
 // power-on setting; written anyway so the log can say so for certain.
 static const uint8_t ADC_ALC_OFF = 0x00;
-// No extra digital gain. M5Unified leaves this register alone, and the chip
-// keeps whatever an earlier program wrote for as long as it has power (USB
-// keeps it powered even with the switch off), so it is set here.
-static const uint8_t ADC_SCALE_0DB = 0x00;
+// Extra digital gain of +12 dB. Without it a quiet room moves the samples
+// by only 1 or 2 steps, too coarse to measure; with it the loudest sound
+// that fits is still about 105 dB SPL. M5Unified leaves this register
+// alone, and the chip keeps whatever an earlier program wrote for as long as
+// it has power (USB keeps it powered even with the switch off), so it is
+// always set here.
+static const int SCALE_STEPS = 2;  // 2 x 6 dB = +12 dB
+static const uint8_t ADC_SCALE = SCALE_STEPS;
 static const uint32_t CODEC_I2C_HZ = 100000;
 
 // The screen shows rough real-world dB (dB SPL); the log keeps dB below full
 // scale. From the datasheets: the microphone gives -38 dBV at 94 dB SPL
-// (1 Pa), the chip adds +21 dB, and the chip clips at about 2 V rms
-// (+6 dBV). So a full-scale tone is 94 + 38 - 21 + 6 = 117 dB SPL. Good to a
-// few dB; README check 3 tests it against a phone sound meter.
-static const float SPL_AT_FULL_SCALE = 94.0f + 38.0f - PGA_STEPS * 3 + 6.0f;
+// (1 Pa), the chip adds +21 dB analog and +12 dB digital gain, and it clips
+// at about 2 V rms (+6 dBV). So a full-scale tone is
+// 94 + 38 - 21 - 12 + 6 = 105 dB SPL. Good to a few dB; README check 3 tests
+// it against a phone sound meter.
+static const float SPL_AT_FULL_SCALE = 94.0f + 38.0f - PGA_STEPS * 3 - SCALE_STEPS * 6 + 6.0f;
 // One sample at the limit is the tip of a full-scale tone, 3 dB above its level.
 static const float PEAK_SPL_AT_FULL_SCALE = SPL_AT_FULL_SCALE + 3.0f;
 
@@ -251,14 +256,14 @@ static bool mic_begin(void) {
     }
 
     M5.In_I2C.writeRegister8(ES8311_ADDR, REG_ADC_PGA, ADC_PGA, CODEC_I2C_HZ);
-    M5.In_I2C.writeRegister8(ES8311_ADDR, REG_ADC_SCALE, ADC_SCALE_0DB, CODEC_I2C_HZ);
+    M5.In_I2C.writeRegister8(ES8311_ADDR, REG_ADC_SCALE, ADC_SCALE, CODEC_I2C_HZ);
     M5.In_I2C.writeRegister8(ES8311_ADDR, REG_ADC_ALC, ADC_ALC_OFF, CODEC_I2C_HZ);
     const uint8_t regs[5] = {REG_ADC_PGA, REG_ADC_SCALE, REG_ADC_VOLUME, REG_ADC_ALC, REG_ADC_HPF};
     bool ok = true;
     for(int i = 0; i < 5; i++) ok &= codec_read(regs[i], &g_codec[i]);
     Serial.printf("[Sound] codec 14=%02X 16=%02X 17=%02X 18=%02X 1C=%02X\n", g_codec[0], g_codec[1], g_codec[2],
                   g_codec[3], g_codec[4]);
-    if(!ok || g_codec[0] != ADC_PGA || (g_codec[1] & 0x07) != ADC_SCALE_0DB || (g_codec[3] & 0x80)) {
+    if(!ok || g_codec[0] != ADC_PGA || (g_codec[1] & 0x07) != ADC_SCALE || (g_codec[3] & 0x80)) {
         Serial.println("[Sound] codec settings did not take");
         return false;
     }
@@ -389,7 +394,7 @@ static bool start_recording(void) {
              "# Firmware:%s\n"
              "# HardwareAddress:%s\n"
              "# StartTime:none (this logger has no clock)\n"
-             "# Microphone:built-in, ES8311 sound chip, %lu samples a second, analog gain +%d dB, "
+             "# Microphone:built-in, ES8311 sound chip, %lu samples a second, analog gain +%d dB, digital gain +%d dB, "
              "automatic level control off; codec 14=%02X 16=%02X 17=%02X 18=%02X 1C=%02X\n"
              "# Levels:dB relative to full scale (0 = the loudest pure tone the microphone can take "
              "without clipping); not calibrated. The screen adds %.0f to la_db and lz_db (%.0f to peak_db) "
@@ -403,7 +408,7 @@ static bool start_recording(void) {
              "# clipped = samples at the limit in the block (more than 0: too loud for the microphone)\n"
              "# Empty fields: the microphone sent only zeros (it warms up for about a second after start-up)\n"
              "block,ms,la_db,lz_db,peak_db,clipped\n",
-             FIRMWARE, mac, (unsigned long)RATE_HZ, PGA_STEPS * 3, g_codec[0], g_codec[1], g_codec[2], g_codec[3],
+             FIRMWARE, mac, (unsigned long)RATE_HZ, PGA_STEPS * 3, SCALE_STEPS * 6, g_codec[0], g_codec[1], g_codec[2], g_codec[3],
              g_codec[4], (double)SPL_AT_FULL_SCALE, (double)PEAK_SPL_AT_FULL_SCALE, (unsigned long)BLOCK);
     if(!send_text(head)) g_write_errors++;
     g_state = StateRecording;

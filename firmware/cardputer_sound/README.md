@@ -60,8 +60,8 @@ measurement, so it may be a few dB out until check 3 below.
 
 The log files keep the raw numbers, **dB below full scale**: 0 dB is the
 loudest pure tone the microphone can take without clipping, and everything
-else is negative. To get the screen's numbers, add 117 to `la_db` and
-`lz_db`, and 120 to `peak_db` (each file's header says so too).
+else is negative. To get the screen's numbers, add 105 to `la_db` and
+`lz_db`, and 108 to `peak_db` (each file's header says so too).
 
 A-weighting turns down the low and very high sounds the ear hardly hears.
 So a lorry's rumble counts less in `A` than in `Z`. Traffic already puts
@@ -86,8 +86,9 @@ the sound logger back on.
 1. **It hears:** in a quiet room, `A` drops when you stay quiet and rises
    clearly when you speak softly near it. If a soft voice doesn't move it,
    the microphone gain is too low.
-2. **Not too loud:** a loud clap about 30 cm away should not turn `clip`
-   red. If everyday sounds clip, the gain is too high.
+2. **Not too loud:** loud everyday sounds (a shout nearby, a bus going
+   past) should not turn `clip` red; a clap right next to it may. If
+   everyday sounds clip, the gain is too high.
 3. **Real dB check:** put a phone sound meter app (set to dBA) next to
    the Cardputer, with a steady sound such as a fan or running tap, and
    compare it with `A`. If they differ by more than a few dB (for example,
@@ -148,9 +149,12 @@ slow card write can make the microphone miss sound.
 
 The microphone settings: M5Unified switches the sound chip (ES8311) to the
 microphone with the analog gain at its lowest. The logger raises that to
-+21 dB, so a quiet room isn't lost in the chip's own noise. It sets the
-chip's extra digital gain to 0 dB, so the real-world dB on the screen are
-right whatever an earlier program left there. It also makes sure the
++21 dB, so a quiet room isn't lost in the chip's own noise. It also sets
+the chip's extra digital gain to +12 dB: without it a quiet room moves the
+samples by only 1 or 2 steps, too coarse to measure. The loudest sound that
+fits is then about 105 dB SPL, above a passing bus. Setting it every time
+also keeps the real-world dB on the screen right whatever an earlier
+program left there. It also makes sure the
 chip's automatic level control is off, because that would turn quiet sounds
 up and loud ones down. It turns off M5Unified's extra digital gain and
 smoothing too. The chip's settings as read back go in each log's header.
