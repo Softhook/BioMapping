@@ -29,10 +29,11 @@ GPS and motion recorded together.
   step length that changes with pace, and asking the GPS chip for what it
   sees of each satellite, not just its finished position (see
   [Other methods worth trying](#other-methods-worth-trying)).
-- **A different GPS chip:** not the ZED-F9P. The DAN-F10N (two frequencies,
-  antenna built in) is worth a side-by-side test, but it wants a bigger
-  ground plane than our board has (see
-  [A different GPS chip?](#a-different-gps-chip)).
+- **A different GPS chip:** the DAN-F10N (two frequencies, antenna built
+  in) is worth a side-by-side test. It fits on the board in one area, but
+  it wants a bigger ground plane than our board has, and the case would
+  get about 5.6 mm thicker (see
+  [A different GPS chip: the DAN-F10N](#a-different-gps-chip-the-dan-f10n)).
 
 The evidence is in the walk report,
 [motion_walk_2026_11_29.md](motion_walk_2026_11_29.md).
@@ -419,57 +420,28 @@ and factor-graph versions do about equally well on simple problems.
 and step length to it). Only move to a factor graph if we add the
 repeat-street or map rules, which is where it does better.
 
-## A different GPS chip?
+## A different GPS chip: the DAN-F10N
 
-Two chips were looked at as replacements for the SAM-M10Q: the u-blox
-ZED-F9P (a high-precision chip used for surveying and drones) and the
-u-blox DAN-F10N (a newer chip that uses two satellite frequencies and has
-its antenna built in).
+The u-blox DAN-F10N is a newer GPS chip that uses two satellite
+frequencies and has its antenna built in. It's the one replacement for the
+SAM-M10Q that looks worth testing.
 
-| | SAM-M10Q (now) | ZED-F9P | DAN-F10N |
-|---|---|---|---|
-| Satellite frequencies | One (L1) | Two (L1 + L2) | Two (L1 + L5) |
-| Satellite systems by default | GPS, Galileo, BeiDou, GLONASS | All four | GPS, Galileo, BeiDou (no GLONASS) |
-| Antenna | Built in | Separate, two-frequency, usually 5–8 cm across | Built in |
-| Size | 15.5 × 15.5 × 6.3 mm | Module 17 × 22 mm, plus the antenna | 20 × 20 × 11.6 mm, 17.5 g |
-| Ground plane for best results | 50 × 50 mm | Depends on the antenna | **70 × 70 mm** |
-| Top rate with default systems | 4 a second | About 7 a second (forum reports) | **10 a second** |
-| Accuracy alone (datasheet, open sky) | 1.5 m | 1.5 m | 1 m (with SBAS) |
-| Best accuracy | — | 1 cm, with correction data and open sky | — |
-| Current while tracking | About 12 mA | 68 mA | 21 mA (up to 100 mA at switch-on) |
-| Raw satellite data | Per-satellite timing (MEASX), no carrier phase | Full raw data, with carrier phase | Per-satellite timing only, no carrier phase |
-| Board price (SparkFun) | — | About $260 | About $40–60 |
+| | SAM-M10Q (now) | DAN-F10N |
+|---|---|---|
+| Satellite frequencies | One (L1) | Two (L1 + L5) |
+| Satellite systems by default | GPS, Galileo, BeiDou, GLONASS | GPS, Galileo, BeiDou (no GLONASS) |
+| Antenna | Built in | Built in |
+| Size | 15.5 × 15.5 × 6.3 mm | 20 × 20 × 11.6 mm, 17.5 g |
+| Ground plane for best results | 50 × 50 mm | **70 × 70 mm** |
+| Top rate with default systems | 4 a second | **10 a second** |
+| Accuracy alone (datasheet, open sky) | 1.5 m | 1 m (with SBAS) |
+| Current while tracking | About 12 mA | 21 mA (up to 100 mA at switch-on) |
+| Raw satellite data | Per-satellite timing (MEASX), no carrier phase | Per-satellite timing only, no carrier phase |
+| Board price (SparkFun breakout) | — | About $40–60 |
 
-All figures are from the u-blox datasheets, except the F9P's 7 a second,
-which comes from drone forums.
+All figures are from the u-blox datasheets.
 
-### ZED-F9P: no
-
-- **Its centimetre accuracy needs correction data.** That means either a
-  live correction stream (a paid service, or a second F9P as a base
-  station) or processing after the walk. For the second, Ordnance Survey
-  gives free reference-station data (register for a free account), at one
-  reading every 30 seconds, kept for 45 days.
-- **In streets it rarely reaches that accuracy.** One study concluded that
-  with a patch antenna it is "only suitable for precision measurements in
-  conditions of wide-open sky areas". Another found it got its precise
-  solution far less often in cities than in open sky. Handheld walking
-  between buildings is close to the worst case.
-- **Its second frequency (L2) doesn't help with buildings.** L2 mainly
-  corrects for the atmosphere. L5 is the signal designed to resist
-  reflections, and reflections are our main error.
-- **It costs a lot in other ways.** It draws 5–6 times the current, needs a
-  separate antenna that's hard to carry face-up, and means a new board and
-  case.
-
-The one thing it would add is full raw data with carrier phase. With
-post-processing, that might give better than a metre in open parks and
-squares, but not reliably in streets. The motion sensor covers much of the
-same ground more cheaply.
-
-### DAN-F10N: worth a test, with two catches
-
-**What's good:**
+### What's good
 
 - **It aims at our main problem.** u-blox says its two-frequency
   reflection handling gives "solid meter-level position accuracy in urban
@@ -484,24 +456,57 @@ same ground more cheaply.
   signal isn't used by default, because the US hasn't declared it
   operational yet. A setting can use it anyway.
 
-**The two catches, both about our board:**
+### Does it fit on the Cardputer board?
 
-- **Ground plane.** It wants a 70 × 70 mm ground plane for best results,
-  and says gain drops on a smaller one. The Cardputer board gives about
-  48 × 50 mm, which suits the SAM-M10Q (50 × 50 mm) but is well short of
-  70 × 70 mm. The L5 side of its antenna is already weak (peak gain 1 dBic,
-  against 3 dBic on L1). How much a smaller plane costs is the main
-  unknown.
-- **Height.** At 11.6 mm it's almost twice as tall as the SAM-M10Q
-  (6.3 mm), and a little wider. The back case and its GPS gap would need
-  redrawing.
+Checked against the rev G board (`hardware/pcbtools/boards/cardputer.py`)
+and the back case (`hardware/case/cardputer_back.scad`), using each part's
+outline from the board file. The GPS's own small parts (its capacitors,
+test pads, serial resistor and backup cell) were treated as movable,
+because a new module needs its own layout anyway. Everything else stayed
+where it is: the regulator, the GSR circuit, the four screw holes and the
+case's posts under them.
 
-**Smaller points:**
+**Flat on the board: yes, but only in one area.**
 
-- It draws about 9 mA more than the SAM-M10Q, and up to 100 mA at
-  switch-on. The GPS shares its regulator with the GSR's 0.5 V bias, so
-  the regulator's headroom and the bias's sensitivity to load would need
-  checking.
+- The module is up to 20.2 mm square, plus up to 0.5 mm of leftover tabs
+  on its edges, so 21.2 mm was used.
+- Keeping it 10 mm from the metal screws (u-blox's rule for the SAM-M10Q;
+  the DAN-F10N's own rule wasn't checked), its centre has to sit roughly
+  between x 25.5–40 and y 35.5–40.5. That's lower and a little to the right
+  of where the SAM-M10Q sits now (30.5, 33).
+- A good spot is about (33.5, 38.5). That leaves about 12 mm to both long
+  screws, 5.8 mm to the nearest GSR part and 2.8 mm to the keyboard edge of
+  the board.
+- **The backup cell has to move.** It sits below the GPS now, where the
+  bigger module would go. There's room on the left, between the module and
+  the board's end (about 20 × 28 mm free), for the cell, its charger and
+  the test pads.
+- **The module sits off-centre in its ground.** u-blox wants the module in
+  the middle of its ground plane. Here it would have only about 3 mm of
+  board below it and over 25 mm above, in an area that is already smaller
+  than the 70 × 70 mm it asks for.
+
+**In the case: only if the case gets thicker.**
+
+- The case is built up from the tallest part on the board, the GPS
+  (6.8 mm at most for the SAM-M10Q). The DAN-F10N is up to 12.4 mm tall, so
+  the case would be 5.6 mm deeper: about 25.5 mm from rim to floor instead
+  of 19.9, and the whole device about 37 mm thick instead of 31.5.
+- The other way is to keep the case as it is and add a raised square on
+  the back, about 25 mm across and 5.6 mm high, over the module only.
+- Either way the GPS window and pocket in the case floor (18.5 mm now)
+  must grow to about 23 mm.
+- The two long screws are still long enough (checked against the case's
+  own screw-length rule).
+
+**Power: fine.** The regulator (TLV75533) is rated for 500 mA, so the
+100 mA switch-on surge is no problem. The GPS shares this regulator with
+the GSR's 0.5 V bias. Its current swings by about 5 mA between searching
+and tracking, about the same swing as the SAM-M10Q's, so the bias should
+be no worse off.
+
+### Smaller points
+
 - No GLONASS, so fewer satellites in total. Dual-band is meant to make up
   for that.
 - Raw data is per-satellite timing only, like MEASX on the M10. It doesn't
@@ -509,11 +514,13 @@ same ground more cheaply.
 - It has only been on sale since 2025 (the datasheet says "initial
   production").
 
-**How to test it.** A SparkFun DAN-F10N breakout (about $60) carried next
-to the Cardputer on the same walks, logging both. Ideally test once on its
-full-size breakout and once with its ground plane cut down to the
-Cardputer's size (or on a board of that size). That would show whether
-two frequencies still beat the M10 on our ground plane. If it does, the
+### How to test it
+
+Carry a SparkFun DAN-F10N breakout (about $60) next to the Cardputer on
+the same walks, logging both. Ideally test once on its full-size breakout
+and once on a ground plane the size of the Cardputer's GPS area (about
+48 × 50 mm, with the module near one edge, as it would sit). That shows
+whether two frequencies still beat the M10 on our board. If they do, the
 board and case can be redrawn. If it only wins with a large ground plane,
 it isn't worth changing.
 
@@ -550,7 +557,7 @@ After that, in either order:
 - **A short MEASX test log**, to see whether working out our own
   positions is worth it (method 4).
 - **A DAN-F10N side-by-side test**, at any point: it needs only a
-  breakout and the walks (see [A different GPS chip?](#a-different-gps-chip)).
+  breakout and the walks (see [A different GPS chip: the DAN-F10N](#a-different-gps-chip-the-dan-f10n)).
 
 ## Still open
 
@@ -568,4 +575,6 @@ After that, in either order:
 - **How good MEASX is on this chip**, and whether existing free software
   can use it.
 - **Whether the DAN-F10N beats the SAM-M10Q on a Cardputer-sized ground
-  plane**, and whether its extra height fits the case.
+  plane.** If it does: a thicker case, or a raised square on the back over
+  the module, and what u-blox's DAN-F10N integration manual says about
+  distance to metal and module placement.
