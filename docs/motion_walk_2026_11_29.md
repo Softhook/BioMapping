@@ -17,6 +17,10 @@
   **average pull** over those 100 ms is enough to find every step. The
   earlier idea, the biggest minus the smallest pull in each row, gets the
   walking speed wrong more often.
+- **The motion sensor can draw the route.** Steps plus the turning sensor
+  give a street-like route that crosses back over itself where it should.
+  This needs one more column, the **turn rate** (see
+  [Drawing the route from the motion sensor](#drawing-the-route-from-the-motion-sensor)).
 
 ![Timeline: movement, steps per minute and tilt over the walk](motion_walk_2026_11_29_timeline.svg)
 
@@ -155,9 +159,126 @@ The main firmware writes one row every 100 ms. I cut the 200 Hz data into
   timing of each step. In one stretch it read about double the real speed.
 - **Tilt** per 100 ms is steady enough for the alert (see above).
 
-**Suggestion:** two columns, `tilt_deg` and `acc_mg` (the average pull over
-the row). Together they give still or moving, steps and walking speed, and
-which way up it is carried. This isn't agreed yet.
+**Suggestion:** three columns, `tilt_deg`, `acc_mg` (the average pull over
+the row) and `turn_dps` (the average turning around the up-down direction
+over the row, explained in the next section). Together they give still or
+moving, steps and walking speed, which way up it is carried, and the shape
+of the route. This isn't agreed yet.
+
+## Drawing the route from the motion sensor
+
+Counting steps is the easy part: almost any method finds about 2,180 on
+this walk. The more useful question is what the steps and the turning
+sensor (the gyro) tell us together.
+
+### How it works
+
+- Gravity tells us which way is down. The gyro reading around that
+  up-down direction is how fast you are turning left or right.
+- Adding up that turning gives the direction you are facing at each
+  moment.
+- At every step, move one step length in that direction. Here the step
+  length is a guess, 0.72 m, because this log has no GPS.
+
+Draw the pictures and print the numbers in this section again with (needs
+numpy, scipy and matplotlib):
+
+```
+python3 firmware/cardputer_motion/tools/draw_route.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --out docs/motion_walk_2026_11_29
+```
+
+![The walk drawn from the motion sensor alone, coloured by steps a minute](motion_walk_2026_11_29_route.png)
+
+*The walk drawn from the motion sensor alone. Colour is steps a minute
+(red is slower). Squares are stops, bigger for longer stops. Triangles are
+slow-downs without stopping. The green star is the start. North and scale
+are unknown, so the drawing may be turned or slightly too big or small.*
+
+### Can we trust the drawing?
+
+There's no GPS to compare against yet, but the drawing agrees with itself:
+
+- The corners come out close to square, like streets.
+- At 10 minutes the path runs back down the same street as at 2 minutes.
+- At 14 minutes it passes within a few metres of the start.
+- The stops at about 3 minutes and at about 9 minutes land in the same
+  spot.
+
+The gyro barely drifts. On straight stretches the direction stays flat
+(about 0.005 °/s of drift). During the stops the gyro showed about
+0.7 °/s, but that was the hand moving, not a fault in the sensor.
+Correcting for it actually bent the drawing out of shape, so the drawing
+uses the gyro as it is.
+
+The whole walk comes to about 2,150 steps, or roughly 1.5 km at the guessed
+step length.
+
+### It still works at 10 rows a second
+
+The main firmware saves one row every 100 ms. Averaging the turning over
+each 100 ms, and finding steps from the 100 ms average pull, gives almost
+the same route. After 22 minutes the direction is only 2° different.
+
+![The route from 200 readings a second next to the route from 10 rows a second](motion_walk_2026_11_29_route_10hz.png)
+
+*Left: from all 200 readings a second. Right: from one row every 100 ms.
+The numbers along the line are minutes into the walk.*
+
+So a `turn_dps` column (average turning per row, to 0.1 °/s) is enough.
+The firmware already works out which way is down for the tilt column, so
+this is a small addition.
+
+### How the walking changed
+
+- **Pace:** about 110 steps a minute before 9 minutes, about 104 after.
+- **How even the steps are:** usually within 3–5% of each other. In
+  minute 9 this rose to 11%.
+- **Slow-downs without stopping** (pace below 92% of the minute around it
+  for 3 s or more): five, at 9:44, 15:44, 15:58, 17:45 and 17:58.
+- **Corners** barely slow you down: about 2% on average.
+
+We don't yet know what caused the slow-downs (road crossings, people in
+the way, or something else).
+
+### What this could do for biomapping
+
+**Better positions on the map.** Every GSR peak is put on the map by the
+GPS, so a better position means arousal lands in the right place. The most
+advanced method worth building is one program in the visualiser that works
+out where you were from every clue at once, looking both forwards and
+backwards over the walk, as the current GPS filter does:
+
+- **GPS** says roughly where you were.
+- **Steps** say how far you went. The step length is learnt from stretches
+  where the GPS is good. Every walk is by the same walker, so it only has
+  to be learnt once.
+- **The gyro** says when you turned, and by how much.
+- **Stops** say you were standing exactly still.
+- **The street map** says where you could have walked. A corner in the
+  gyro has to match a corner in the streets.
+
+This would help with the GPS problems we keep running into: wandering
+while standing, cutting corners, glitches when walking slowly, spikes when
+the track is snapped to roads, and losing the fix between tall buildings
+or indoors.
+
+**Walking as a second signal next to GSR.** Stops, slow-downs and uneven
+steps show how you reacted to a place. A spot where you slowed down *and*
+your GSR rose is stronger evidence than either one alone.
+
+**Pulse while walking.** The pulse finder can't currently tell a heartbeat
+from footsteps. With the real step rate from the motion sensor, it can
+leave that rate out.
+
+**Bumps.** A GSR peak that comes at the same moment as a sharp jolt can be
+marked as possibly caused by movement rather than a feeling.
+
+**Not worth building:** a fancier step detector, since the steps are
+already clean, or a filter for step jolts in the GSR, since earlier tests
+showed they are already too small to matter.
+
+Nothing in this section has been built into the firmware or the
+visualiser yet.
 
 ## Still open
 
@@ -165,6 +286,10 @@ which way up it is carried. This isn't agreed yet.
   logger's README).
 - A screen-up or forgotten carry, to set the alert limit.
 - A walk with a phone step count to compare against.
+- Does the drawn route match where the walk really went? And what caused
+  the slow-downs at 9:44, 15:44–15:58 and 17:45–17:58?
+- A walk with GPS and motion recorded together, to learn the real step
+  length and which way is north.
 - The motion logger has no way to send files. Getting a log off means
   flashing the main firmware for Wi-Fi Files, and then flashing the motion
   logger back (see its README).

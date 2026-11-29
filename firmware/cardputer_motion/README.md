@@ -80,6 +80,15 @@ time, steps, the sensor at rest, and a check of the planned 10 Hz columns.
 `--svg` also draws a timeline. Standard Python only; about a second for a
 20-minute log.
 
+```
+python3 firmware/cardputer_motion/tools/draw_route.py tracks/motion/<log>.csv --out tracks/motion/<log>
+```
+
+Draws the route of the walk from the steps and the gyro alone (no GPS, so
+north and step length are guesses), coloured by steps a minute with stops
+and slow-downs marked. A second picture checks the same route from one row
+every 100 ms. Needs numpy, scipy and matplotlib.
+
 ## First checks on the device
 
 1. **Still on the desk:** `|a|` reads about 1.000 g, and `g` reads near 0
