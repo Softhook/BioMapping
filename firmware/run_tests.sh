@@ -203,6 +203,12 @@ print("  Python zipfile verification: ok")
 '
 
 echo
+echo "== test_sound_level (sound logger: A-weighting and loudness maths) =="
+gcc -Wall -Wextra -Werror -I . -o build/test_sound_level \
+    tests/test_sound_level.c cardputer_sound/src/sound_level.c -lm
+./build/test_sound_level
+
+echo
 echo "== test_bt_stream (BLE serial profile lifecycle / send-or-drop logic) =="
 gcc -Wall -Wextra -Werror -I . -I flipper -I tests/shims -o build/test_bt_stream \
     tests/test_bt_stream.c flipper/bt_stream.c core/biomap_format.c \
