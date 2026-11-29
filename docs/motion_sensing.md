@@ -272,20 +272,9 @@ since it can be tried and undone with one setting.
 
 Published work on combining GPS with steps and turning suggests a few more
 ideas. These are the ones that look possible for us, roughly from most to
-least promising. Nothing here is tested.
-
-Left out on purpose:
-
-- **Shadow matching**, which tells which side of the street you're on
-  from which satellites the buildings should block. It needs a 3D model of
-  the buildings, which we won't have.
-- **Learned motion models** (neural networks such as RoNIN). They need
-  training walks with known true positions, and our steps are already
-  clean.
-- **Foot-mounted methods** that reset speed to zero at each footfall. They
-  only work with the sensor on a shoe.
-- **Particle filters for street matching.** They're heavier than the
-  street snapping we already have, and solve the same problem.
+least promising. Nothing here is tested. Particle filters for street
+matching are left out: they're heavier than the street snapping we already
+have, and solve the same problem.
 
 ### 1. Average several walks of the same street
 
