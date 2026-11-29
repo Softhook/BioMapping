@@ -25,6 +25,10 @@ GPS and motion recorded together.
 - **Then the GPS can slow down.** The motion sensor is much better at turns
   than the GPS, so the GPS only needs to say where you are. A few positions
   a second, within the chip's rating, should be enough.
+- **More ideas worth trying:** averaging several walks of the same street,
+  step length that changes with pace, and asking the GPS chip for what it
+  sees of each satellite, not just its finished position (see
+  [Other methods worth trying](#other-methods-worth-trying)).
 
 The evidence is in the walk report,
 [motion_walk_2026_11_29.md](motion_walk_2026_11_29.md).
@@ -164,9 +168,12 @@ matches published phone-based GPS-plus-steps systems, which report about
 
 **What it can't fix.** If a whole street is shifted (every pass down one
 narrow street comes out 5 m to the side), the motion sensor can't tell: it
-knows the shape, not where it belongs. Only the street map could catch
-that, by matching gyro corners to real corners. That might bring a typical
+knows the shape, not where it belongs. The street map could catch some of
+it, by matching gyro corners to real corners. That might bring a typical
 point to about 2 m, at the risk of putting you on the wrong street.
+Averaging several walks of the same street, or working out our own
+positions from the satellite data, could also help (see
+[Other methods worth trying](#other-methods-worth-trying)).
 
 **What matters most for biomapping** is probably timing, not metres. With
 the gyro we'd know whether a GSR rise came just before or just after a
@@ -261,18 +268,179 @@ This plan needs neither. If step 4 below shows that slower GPS makes the
 route worse after all, the GPS-and-Galileo option is the one to test next,
 since it can be tried and undone with one setting.
 
+## Other methods worth trying
+
+Published work on combining GPS with steps and turning suggests a few more
+ideas. These are the ones that look possible for us, roughly from most to
+least promising. Nothing here is tested.
+
+Left out on purpose:
+
+- **Shadow matching**, which tells which side of the street you're on
+  from which satellites the buildings should block. It needs a 3D model of
+  the buildings, which we won't have.
+- **Learned motion models** (neural networks such as RoNIN). They need
+  training walks with known true positions, and our steps are already
+  clean.
+- **Foot-mounted methods** that reset speed to zero at each footfall. They
+  only work with the sensor on a shoe.
+- **Particle filters for street matching.** They're heavier than the
+  street snapping we already have, and solve the same problem.
+
+### 1. Average several walks of the same street
+
+**The idea.** All the walks are by one walker, often down the same streets.
+Earlier tests found that the GPS error depends mostly on the time and which
+satellites are up, not on the street or which way you face. Two walks of
+the same street sat about 4–5 m apart on a typical walk, and an
+out-and-back on one walk only 3.8 m. So each walk is wrong in its own way.
+Once the motion sensor gives each walk's shape, walks of the same street
+can be lined up and their GPS averaged.
+
+**What it might give.** If the two walks' errors were completely separate,
+a 4–5 m gap between two walks means each walk is about 3 m off on its own.
+Averaging four walks would then bring that down to about 1.5 m. Any part of
+the error that comes back on every walk (the same building reflecting the
+same way) won't average out, and that part is what's left at the end.
+Research on combining many GPS traces of one route finds the combined
+result clearly better than any single trace.
+
+**What it needs.** Several walks with motion data down the same streets.
+A way to decide which stretches of two walks are "the same street" (the
+street snapping already does most of this). Then each walk's route is
+pulled towards the shared line, and its GSR peaks move with it.
+
+**Cost and risk.** Medium work, all in the visualiser, and no firmware
+change. It only helps streets walked more than once, and a walker on the
+other pavement on a different day looks like GPS error. **This fits
+collective mapping well and is probably the best idea here.**
+
+**How to check it.** Hold one walk back, average the others, and see
+whether the held-back walk moves closer to the average than to its raw
+GPS.
+
+### 2. Step length that changes with pace
+
+**The idea.** The plan learns one step length from good-GPS stretches. Most
+walking methods instead let it change with step rate, for example "step
+length = a + b × steps a minute", learnt the same way. Some also use how
+hard each step bounces.
+
+**Why it matters here.** On the test walk the pace dropped from about 110
+to about 104 steps a minute after 9 minutes. People usually take shorter
+steps when they slow down. With a fixed length, slowing down by 5% would
+come out as a distance error of a similar size.
+
+**Cost and risk.** Small. Step rate comes straight from the six averages.
+The bounce versions are less reliable from 100 ms averages, because
+averaging lowers the peaks, so start with step rate only. Only worth
+keeping if it beats the fixed length on GPS walks.
+
+### 3. Keep the GPS and motion clocks lined up
+
+**The idea.** Each GPS fix describes a moment slightly before it arrives
+on the Cardputer. If that delay is ignored, the GPS and the motion sensor
+disagree about when each corner happened. In a Google competition on phone
+positioning, motion data was used only a little, mainly because its timing
+didn't line up with the GPS.
+
+**What it might give.** At walking speed the delay is probably only
+a fraction of a metre along the street, so this won't change the map much.
+It does matter when matching gyro corners to GPS corners.
+
+**Cost.** Small. The delay can be measured from the walks themselves, by
+finding the time shift where gyro turns and GPS direction changes line up
+best, the same way the GSR response delay was found.
+
+### 4. Ask the chip for more than finished positions
+
+The chip sends finished positions in text sentences now. In its own binary
+format (UBX) it can also say what it sees of each satellite. It can't give
+the fullest raw data that high-end chips give (there's no `UBX-RXM-RAWX` on
+the M10), but three messages get much closer than what we save now. All can
+be switched on with ordinary settings, and none is permanent.
+
+| Message | What it gives, for each satellite | Size |
+|---|---|---|
+| `UBX-NAV-SAT` | Signal strength, position in the sky, how far it disagrees with the chip's answer, whether it was used | about 0.4 KB a reading |
+| `UBX-RXM-MEASX` | Speed along the line to the satellite (to 0.04 m/s), timing of its signal within 1 ms, a reflection flag (low/medium/high), an error estimate | about 0.8 KB a reading |
+| `UBX-NAV-PVT` | One binary fix: north/east/up speed, plus how accurate the speed and direction are | about 0.1 KB a reading |
+
+**NAV-SAT: the cheap first step.** Once a second, it adds about 1.5 MB an
+hour. It can't be used to recompute positions properly, but it shows which
+satellites the chip used and how badly each one disagreed. That would
+explain our bad stretches (for example a low satellite with a big
+disagreement, probably a reflection off a building). It would also let the
+combined route trust the GPS less at those moments. It might even allow a
+rough re-working of the position without the worst satellite. That would
+be approximate, because the chip doesn't say how it weighted each one.
+
+**MEASX: our own GPS sums.** This is the closest the M10 gets to raw data.
+The chip's makers built it so a phone network could work out the position
+instead of the chip. With it, and the satellite orbits for the day (free to
+download, or logged from the chip with `UBX-RXM-SFRBX`), the visualiser
+could work out its own positions:
+
+- Leave out satellites flagged as reflected, or that disagree with the
+  motion sensor.
+- Use each satellite's speed directly with the gyro and steps. Then the
+  motion sensor can check each satellite on its own, not just the chip's
+  final answer.
+
+This goes at our main problem, the slow sideways error from buildings,
+which no filter on the chip's finished positions can see. Costs:
+
+- About 3–6 MB an hour at 1–2 readings a second. The serial link and SD
+  card can manage it.
+- Without the most precise kind of satellite measurement (carrier phase),
+  each satellite is good to a few metres, not centimetres. So this means
+  better choices about which satellites to believe, not survey-grade
+  accuracy.
+- Writing our own GPS solver is the hardest piece in this whole page. A
+  shortcut may be to turn MEASX into the standard exchange format (RINEX)
+  and use existing free software such as RTKLIB. We'd need to check that
+  MEASX's timing is precise enough.
+- We don't yet know how good MEASX is on this chip. A short test log
+  would tell us.
+
+**NAV-PVT** is a tidier version of what we save now, with accuracy figures
+for speed and direction. It's not raw data, so it's only worth it if we're
+changing the GPS messages anyway.
+
+**Suggested:** when the six motion columns go into the firmware, also log
+NAV-SAT once a second. Like the six averages, it saves the information now
+so the choice of method stays open later. Try MEASX on a test log once the
+combined route works, and only build our own solver if it looks good
+enough.
+
+### 5. Solve the whole walk at once (a factor graph)
+
+**The idea.** Our GPS filter is a Kalman filter run forwards and then
+backwards. A newer approach, a factor graph, solves for the whole walk in
+one go. It makes it easy to add rules such as "you stood still here",
+"you were on this street twice" or "this corner is that street corner".
+There is free GPS-plus-steps code built on the GTSAM library, and Kalman
+and factor-graph versions do about equally well on simple problems.
+
+**Advice.** Start by extending the filter we already have (adding heading
+and step length to it). Only move to a factor graph if we add the
+repeat-street or map rules, which is where it does better.
+
 ## The order of work
 
 All of this waits for the full board.
 
 1. **Save the six averages in the main firmware.** Keep GPS at 10 a second
-   for now so nothing is lost.
+   for now so nothing is lost. Suggested: also log `UBX-NAV-SAT` once a
+   second (see [method 4](#4-ask-the-chip-for-more-than-finished-positions)).
 2. **Record walks with GPS and motion together.** Several ordinary walks
    with good sky, plus some with tight corners and stops. Count steps on a
    phone on at least one.
 3. **Build the combined route in the visualiser** from GPS, steps, turning
    and stops, with step length learnt from the GPS. This is the big piece
    of work, and the same walks show which way of finding "down" is right.
+   Measure the GPS delay first (method 3), and try step length that
+   changes with pace (method 2).
 4. **Test slower GPS rates on the computer.** Thin the 10-a-second GPS
    from step 2 down to 4, 2 and 1 a second, feed each into step 3, and see
    where the route starts getting worse. This needs no new walks. It's a
@@ -283,6 +451,13 @@ All of this waits for the full board.
    because GPS error changes a lot from one walk to the next, so separate
    walks can't be compared fairly.
 6. **Pick the rate and change the firmware.** My guess is 2–4 a second.
+
+After that, in either order:
+
+- **Average walks of the same street** (method 1), once there are a few
+  motion walks down the same streets.
+- **A short MEASX test log**, to see whether working out our own
+  positions is worth it (method 4).
 
 ## Still open
 
@@ -296,3 +471,6 @@ All of this waits for the full board.
   motion.
 - **Whether the live view needs the GPS faster** than the saved file does.
 - **Which GPS rate** (step 6 above).
+- **Whether to log NAV-SAT**, and later MEASX (method 4).
+- **How good MEASX is on this chip**, and whether existing free software
+  can use it.
