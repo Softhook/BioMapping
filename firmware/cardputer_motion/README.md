@@ -3,7 +3,8 @@
 A small separate firmware for a bare Cardputer ADV (nothing attached). It
 saves the built-in motion sensor (BMI270) to the SD card, 200 readings a
 second, so we can look at real walks and decide which motion fields the main
-firmware should log. It doesn't use GSR or GPS.
+firmware should log. It doesn't use GSR or GPS. What we've learnt so far, and
+the plan, are in [docs/motion_sensing.md](../../docs/motion_sensing.md).
 
 ## Build and flash
 
@@ -76,9 +77,9 @@ python3 firmware/cardputer_motion/tools/analyze_motion.py tracks/motion/<log>.cs
 ```
 
 It prints the file's health, how the Cardputer was held, still and moving
-time, steps, the sensor at rest, and a check of the planned 10 Hz columns.
-`--svg` also draws a timeline. Standard Python only; about a second for a
-20-minute log.
+time, steps, the sensor at rest, and whether steps can still be found from
+one value per 100 ms. `--svg` also draws a timeline. Standard Python only;
+about a second for a 20-minute log.
 
 ```
 python3 firmware/cardputer_motion/tools/draw_route.py tracks/motion/<log>.csv --out tracks/motion/<log>
@@ -88,6 +89,14 @@ Draws the route of the walk from the steps and the gyro alone (no GPS, so
 north and step length are guesses), coloured by steps a minute with stops
 and slow-downs marked. A second picture checks the same route from one row
 every 100 ms. Needs numpy, scipy and matplotlib.
+
+```
+python3 firmware/cardputer_motion/tools/check_columns.py tracks/motion/<log>.csv
+```
+
+Checks what the six suggested 100 ms averages keep (steps, stops, step
+timing, turning), against the full log. Needs numpy, scipy and matplotlib;
+a minute or two for a 20-minute log.
 
 ## First checks on the device
 

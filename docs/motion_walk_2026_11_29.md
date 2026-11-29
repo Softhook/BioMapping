@@ -1,6 +1,10 @@
-# Carrying the Cardputer screen down: first motion log (29 November 2026)
+# First motion log: carrying the Cardputer screen down (29 November 2026)
 
-## The short version
+This is the evidence from the first motion test walk. What it means for the
+firmware, the visualiser and the GPS is in the overview,
+[motion_sensing.md](motion_sensing.md).
+
+## What the walk showed
 
 - **The test:** a 22-minute walk with a bare Cardputer ADV carried screen
   down, the way it will be carried once the GPS board faces the sky. The
@@ -8,25 +12,18 @@
   saved its motion sensor 200 times a second.
 - **The log is clean.** Nothing was lost, there were no empty fields, and
   every problem count in the `# End` line is 0.
-- **Screen down is a steady way to carry it.** It stayed within about 10°
-  of flat the whole walk. It only turned over when Enter was pressed, at
-  the start and at the end.
+- **Screen down is steady.** It stayed within about 10° of flat the whole
+  walk. It only turned over when Enter was pressed, at the start and at the
+  end.
 - **The steps come through clearly:** 2,178 steps at 107 a minute, very
   even, with no difference between left and right.
-- **For the main firmware:** save **six columns** in every 100 ms row: the
-  average of each of the motion sensor's six readings (three for pull,
-  three for turning). From these the visualiser can find steps, stops,
-  tilt, how even the steps are, and the turning. The earlier idea, the
-  biggest minus the smallest pull in each row, gets the walking speed wrong
-  more often.
-- **The motion sensor can draw the route.** Steps plus the turning sensor
-  give a street-like route that crosses back over itself where it should
-  (see
-  [Drawing the route from the motion sensor](#drawing-the-route-from-the-motion-sensor)).
-- **The turning should not be worked out on the Cardputer.** Reasonable
-  ways of doing it there end the walk 60–130° away from the route above,
-  and we can't tell which is right without GPS. Saving the six averages keeps most of
-  that choice open (see [Why six averages and not a turning column](#why-six-averages-and-not-a-turning-column)).
+- **Steps and turning draw a street-like route** that crosses back over
+  itself where it should.
+- **Six averages per 100 ms row keep almost all of this**: steps, stops,
+  step timing and the route.
+- **Turning worked out on the Cardputer is risky.** Reasonable ways of
+  doing it end the walk 60–130° apart, and we can't tell which is right
+  without GPS.
 
 ![Timeline: movement, steps per minute and tilt over the walk](motion_walk_2026_11_29_timeline.svg)
 
@@ -44,11 +41,16 @@ Bottom: tilt away from screen down. The pale blue bands are the stops.*
 | Sensor | BMI270, 200 readings a second, ±16 g, ±2000 °/s |
 | Carried | Screen down, by hand, all the way |
 
-Run the report again with:
+The three scripts that produce the numbers and pictures below:
 
 ```
 python3 firmware/cardputer_motion/tools/analyze_motion.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --svg out.svg
+python3 firmware/cardputer_motion/tools/draw_route.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --out docs/motion_walk_2026_11_29
+python3 firmware/cardputer_motion/tools/check_columns.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv
 ```
+
+`analyze_motion.py` needs only standard Python. The other two need numpy,
+scipy and matplotlib, and `check_columns.py` takes a minute or two.
 
 ## Is the log healthy?
 
@@ -94,10 +96,8 @@ Tilt is the angle away from flat, screen down.
 | 99% of the walk, each 100 ms | under 21° |
 | Seconds over 45° | 6, all while turning it over for Enter |
 
-So carried this way, it stays close to flat. For the "turn it over" alert
-later, a limit somewhere around 45–60° would leave plenty of room for
-walking. We'd need a log of a forgotten, screen-up carry to set it
-properly.
+So carried this way, it stays close to flat. A "turn it over" alert limit
+around 45–60° would leave plenty of room for walking.
 
 ## Walking and stopping
 
@@ -137,6 +137,18 @@ The step counter has only been checked against itself:
 - No phone or pedometer counted this walk. Comparing with one next time
   would check the count properly.
 
+### How the walking changed
+
+- **Pace:** about 110 steps a minute before 9 minutes, about 104 after.
+- **How even the steps are:** usually within 3–5% of each other. In
+  minute 9 this rose to 11%.
+- **Slow-downs without stopping** (pace below 92% of the minute around it
+  for 3 s or more): five, at 9:44, 15:44, 15:58, 17:45 and 17:58.
+- **Corners** barely slow you down: about 2% on average.
+
+We don't yet know what caused the slow-downs (road crossings, people in
+the way, or something else).
+
 ## The sensor itself
 
 - **Total pull when still:** 1,026.9 mg, against 1,000 mg if the sensor
@@ -148,95 +160,16 @@ The step counter has only been checked against itself:
   16 g) and 464 °/s (the limit is 2000 °/s). A walk would fit in ±4 g and
   ±500 °/s.
 
-## What this means for the main firmware
-
-The main firmware writes one row every 100 ms. I cut the 200 Hz data into
-100 ms pieces to see what each candidate column would keep:
-
-| Column for each 100 ms | Steps found | Steps a minute, error over 20 s |
-|---|---|---|
-| Full 200 Hz data (for comparison) | 2,178 | — |
-| **Average pull** (mean of \|a\|) | **2,189** | **under 1 a minute, at most 3** |
-| Biggest minus smallest pull | — | 2 a minute typically, but sometimes off by up to 96 |
-
-- **Average pull** keeps the rhythm of the steps. A step happens about
-  twice a second, and 10 rows a second is plenty to follow that.
-- **Biggest minus smallest** shows when you're moving, but it loses the
-  timing of each step. In one stretch it read about double the real speed.
-- **Tilt** per 100 ms is steady enough for the alert (see above).
-
-### Suggestion: six columns
-
-Save the average of each of the six motion readings in every row:
-
-| Column | What it is | Saved to |
-|---|---|---|
-| `ax_mg`, `ay_mg`, `az_mg` | Pull along each of the sensor's three directions | 1 mg |
-| `gx_dps`, `gy_dps`, `gz_dps` | Turning around each of the sensor's three directions | 0.01 °/s |
-
-- Each average covers exactly the time since the row before, not "the
-  last 100 ms". A late row then covers its longer time, and nothing is
-  lost.
-- They go on every row, with or without GPS.
-- They add roughly 1–1.5 MB an hour to a recording.
-- The Cardputer still works out tilt itself for the "turn it over" alert.
-  Saving tilt as well isn't needed, because the visualiser can get it from
-  the three pull columns.
-
-Nothing about the six columns is agreed or built yet.
-
-### What the visualiser gets from them
-
-I cut the 200 Hz walk into 100 ms rows, kept only the six averages,
-rounded as in the table, and checked each of these against the full data:
-
-- **Tilt:** the direction of the average pull.
-- **Steps:** 2,173. The full data gives 2,153 to 2,178, depending on the
-  step finder.
-- **Stops:** right for 99% of the walk's seconds. A second counts as still
-  when the average pull hardly changes over it (spread under 15 mg).
-- **Step timing and evenness:** each step's time is within about 7 ms of
-  the full data, and step times vary by 6.1% (6.0% from the full data).
-  Left and right steps still match. **This needs one extra step in the
-  visualiser.** A step's peak usually falls between two rows, so the
-  visualiser has to estimate where between them it fell. Without that,
-  step times are only known to the nearest row, and the steps look much
-  less even than they are (9.8%).
-- **Turning:** the same route as the full data, for the ways of finding
-  "down" that look right on this walk. See
-  [Why six averages and not a turning column](#why-six-averages-and-not-a-turning-column).
-
-### What isn't needed
-
-- **Biggest minus smallest pull:** the averages already find stops well.
-- **A step counter on the Cardputer:** the visualiser can do it better
-  from the averages, and can be improved later without new firmware.
-- **The height of each step's bounce:** some step-length methods use it,
-  but here the step length will be learnt from the GPS.
-- **A compass:** the Cardputer doesn't have one, and compasses are
-  unreliable next to buildings, cars and railings anyway.
-
 ## Drawing the route from the motion sensor
-
-Counting steps is the easy part: almost any method finds about 2,180 on
-this walk. The more useful question is what the steps and the turning
-sensor (the gyro) tell us together.
 
 ### How it works
 
-- Gravity tells us which way is down. The gyro reading around that
-  up-down direction is how fast you are turning left or right.
+- Gravity tells us which way is down. The turning sensor (the gyro) reading
+  around that up-down direction is how fast you are turning left or right.
 - Adding up that turning gives the direction you are facing at each
   moment.
 - At every step, move one step length in that direction. Here the step
   length is a guess, 0.72 m, because this log has no GPS.
-
-Draw the pictures and print the numbers in this section again with (needs
-numpy, scipy and matplotlib):
-
-```
-python3 firmware/cardputer_motion/tools/draw_route.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --out docs/motion_walk_2026_11_29
-```
 
 ![The walk drawn from the motion sensor alone, coloured by steps a minute](motion_walk_2026_11_29_route.png)
 
@@ -266,22 +199,60 @@ step length. The route script has its own step finder, a little stricter
 than the report's, so it counts 2,153 steps instead of 2,178 (2,173 from
 the 100 ms rows instead of 2,189). That 1% doesn't change the shape.
 
-### It still works at 10 rows a second
+**The route is not a mirror image.** The gyro and the pull sensor agree
+on which way each of the three directions points. The z direction (out of
+the screen) is the one that decides left from right on the drawing. It
+can only be checked while the Cardputer is tilted well away from flat,
+which on this walk was about 5 seconds, when it was turned over to press
+Enter. In those seconds the directions as logged fit clearly best, so the
+check passes, but on only a few seconds of data. The edge test in the
+motion logger's README would settle it.
 
-The main firmware saves one row every 100 ms. Averaging the turning over
-each 100 ms, and finding steps from the 100 ms average pull, gives almost
-the same route. After 22 minutes the direction is only 2° different.
+## What the main firmware should save
+
+The main firmware writes one row every 100 ms. To test what a row could
+carry, the 200-a-second data was cut into 100 ms pieces.
+
+### One pull column: average, or biggest minus smallest?
+
+| Column for each 100 ms | Steps found | Steps a minute, error over 20 s |
+|---|---|---|
+| Full 200 Hz data (for comparison) | 2,178 | — |
+| **Average pull** (mean of \|a\|) | **2,189** | **under 1 a minute, at most 3** |
+| Biggest minus smallest pull | — | 2 a minute typically, but sometimes off by up to 96 |
+
+- **Average pull** keeps the rhythm of the steps. A step happens about
+  twice a second, and 10 rows a second is plenty to follow that.
+- **Biggest minus smallest** shows when you're moving, but it loses the
+  timing of each step. In one stretch it read about double the real speed.
+
+### What six averages keep
+
+Six columns per row: the average pull along x, y and z (to 1 mg) and the
+average turning around x, y and z (to 0.01 °/s). Keeping only these, and
+checking each result against the full data:
+
+- **Tilt:** the direction of the average pull.
+- **Steps:** 2,173. The full data gives 2,153 to 2,178, depending on the
+  step finder.
+- **Stops:** right for 99% of the walk's seconds. A second counts as still
+  when the average pull hardly changes over it (spread under 15 mg).
+- **Step timing and evenness:** each step's time is within about 7 ms of
+  the full data, and step times vary by 6.1% (6.0% from the full data).
+  Left and right steps still match. **This needs one extra step in the
+  visualiser.** A step's peak usually falls between two rows, so the
+  visualiser has to estimate where between them it fell. Without that,
+  step times are only known to the nearest row, and the steps look much
+  less even than they are (9.8%).
+- **The route:** almost the same as from all 200 readings a second. After
+  22 minutes the direction is only 2° different.
 
 ![The route from 200 readings a second next to the route from 10 rows a second](motion_walk_2026_11_29_route_10hz.png)
 
 *Left: from all 200 readings a second. Right: from one row every 100 ms.
 The numbers along the line are minutes into the walk.*
 
-The picture averages the turning after working it out from all 200
-readings a second. Working it out from only the six 100 ms averages gives
-the same answer: again 2° different after 22 minutes.
-
-### Why six averages and not a turning column
+### Why not a single turning column
 
 The obvious single column would be the turning around the up-down
 direction, worked out on the Cardputer. There are two problems with that.
@@ -315,103 +286,27 @@ keep most of the choice open:
   six averages these come out 4–26° different from the full data, though
   they are still clearly worse than the first two.
 
-So the visualiser can try each way against the GPS and keep the best. If
-the GPS walk shows that a quick way is right after all, it's worth
+If a GPS walk shows that a quick way is right after all, it's worth
 checking again whether the six averages are good enough for it.
 
 **2. Rows that are late or go missing.** A row can't carry turning that
 happened during a row that was never saved. In a test with a single
 turning column, where 1.3% of the rows were dropped, the direction ended
-up 19° off. This applies to whatever is saved, so the rule is the same
-for the six averages: each row covers all the time since the row before.
-A late row then carries the turning of its longer time, and nothing goes
-missing unless a row is lost altogether. For this to work, the visualiser
-must use the real time between rows (the `ms` column), not assume 100 ms.
+up 19° off. This applies to whatever is saved, so for the six averages
+each row must cover all the time since the row before. A late row then
+carries the turning of its longer time, and nothing goes missing unless a
+row is lost altogether.
 
 **Rounding.** Turning saved to 0.1 °/s moves the end direction by 0.6°.
-Saved to 0.01 °/s, by 0.02° at most. That's why the table above says
-0.01 °/s.
+Saved to 0.01 °/s, by 0.02° at most.
 
-**The route is not a mirror image.** The gyro and the pull sensor agree
-on which way each of the three directions points. The z direction (out of
-the screen) is the one that decides left from right on the drawing. It
-can only be checked while the Cardputer is tilted well away from flat,
-which on this walk was about 5 seconds, when it was turned over to press
-Enter. In those seconds the directions as logged fit clearly best, so the
-check passes, but on only a few seconds of data. The edge test in the
-motion logger's README would settle it.
-
-Print the numbers in this section and in
-[What the visualiser gets from them](#what-the-visualiser-gets-from-them)
-again with (needs numpy, scipy and matplotlib; takes a minute or two):
-
-```
-python3 firmware/cardputer_motion/tools/check_columns.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv
-```
-
-### How the walking changed
-
-- **Pace:** about 110 steps a minute before 9 minutes, about 104 after.
-- **How even the steps are:** usually within 3–5% of each other. In
-  minute 9 this rose to 11%.
-- **Slow-downs without stopping** (pace below 92% of the minute around it
-  for 3 s or more): five, at 9:44, 15:44, 15:58, 17:45 and 17:58.
-- **Corners** barely slow you down: about 2% on average.
-
-We don't yet know what caused the slow-downs (road crossings, people in
-the way, or something else).
-
-### What this could do for biomapping
-
-**Better positions on the map.** Every GSR peak is put on the map by the
-GPS, so a better position means arousal lands in the right place. The most
-advanced method worth building is one program in the visualiser that works
-out where you were from every clue at once, looking both forwards and
-backwards over the walk, as the current GPS filter does:
-
-- **GPS** says roughly where you were.
-- **Steps** say how far you went. The step length is learnt from stretches
-  where the GPS is good. Every walk is by the same walker, so it only has
-  to be learnt once.
-- **The gyro** says when you turned, and by how much.
-- **Stops** say you were standing exactly still.
-- **The street map** says where you could have walked. A corner in the
-  gyro has to match a corner in the streets.
-
-This would help with the GPS problems we keep running into: wandering
-while standing, cutting corners, glitches when walking slowly, spikes when
-the track is snapped to roads, and losing the fix between tall buildings
-or indoors.
-
-**Walking as a second signal next to GSR.** Stops, slow-downs and uneven
-steps show how you reacted to a place. A spot where you slowed down *and*
-your GSR rose is stronger evidence than either one alone.
-
-**Pulse while walking.** The pulse finder can't currently tell a heartbeat
-from footsteps. With the real step rate from the motion sensor, it can
-leave that rate out.
-
-**Bumps.** A GSR peak that comes at the same moment as a sharp jolt can be
-marked as possibly caused by movement rather than a feeling.
-
-**Not worth building:** a fancier step detector, since the steps are
-already clean, or a filter for step jolts in the GSR, since earlier tests
-showed they are already too small to matter.
-
-Nothing in this section has been built into the firmware or the
-visualiser yet.
-
-## Still open
+## Still open from this walk
 
 - The x and y directions of the sensor (the edge test in the motion
   logger's README).
-- A screen-up or forgotten carry, to set the alert limit.
-- A walk with a phone step count to compare against.
 - Does the drawn route match where the walk really went? And what caused
-  the slow-downs at 9:44, 15:44–15:58 and 17:45–17:58?
-- A walk with GPS and motion recorded together, to learn the real step
-  length and which way is north, and to find out which way of finding
-  "down" gives the right turning.
-- The motion logger has no way to send files. Getting a log off means
-  flashing the main firmware for Wi-Fi Files, and then flashing the motion
-  logger back (see its README).
+  the slow-downs?
+- A phone step count to compare against.
+
+The wider list, including the GPS work, is in
+[motion_sensing.md](motion_sensing.md#still-open).

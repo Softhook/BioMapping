@@ -22,7 +22,8 @@ Writes:
                          and slow-downs marked
   PREFIX_route_10hz.png  the route from all readings next to the route from
                          one row every 100 ms (average pull and average
-                         turning per row, as the main firmware would save)
+                         turning per row; check_columns.py tests the six
+                         per-direction averages the main firmware would save)
 and prints the numbers behind them.
 """
 
