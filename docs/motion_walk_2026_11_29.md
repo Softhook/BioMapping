@@ -13,14 +13,20 @@
   the start and at the end.
 - **The steps come through clearly:** 2,178 steps at 107 a minute, very
   even, with no difference between left and right.
-- **For the main firmware:** one row every 100 ms with **tilt** and the
-  **average pull** over those 100 ms is enough to find every step. The
-  earlier idea, the biggest minus the smallest pull in each row, gets the
-  walking speed wrong more often.
+- **For the main firmware:** save **six columns** in every 100 ms row: the
+  average of each of the motion sensor's six readings (three for pull,
+  three for turning). From these the visualiser can find steps, stops,
+  tilt, how even the steps are, and the turning. The earlier idea, the
+  biggest minus the smallest pull in each row, gets the walking speed wrong
+  more often.
 - **The motion sensor can draw the route.** Steps plus the turning sensor
-  give a street-like route that crosses back over itself where it should.
-  This needs one more column, the **turn rate** (see
+  give a street-like route that crosses back over itself where it should
+  (see
   [Drawing the route from the motion sensor](#drawing-the-route-from-the-motion-sensor)).
+- **The turning should not be worked out on the Cardputer.** Reasonable
+  ways of doing it there end the walk 60–130° away from the route above,
+  and we can't tell which is right without GPS. Saving the six averages keeps most of
+  that choice open (see [Why six averages and not a turning column](#why-six-averages-and-not-a-turning-column)).
 
 ![Timeline: movement, steps per minute and tilt over the walk](motion_walk_2026_11_29_timeline.svg)
 
@@ -159,11 +165,56 @@ The main firmware writes one row every 100 ms. I cut the 200 Hz data into
   timing of each step. In one stretch it read about double the real speed.
 - **Tilt** per 100 ms is steady enough for the alert (see above).
 
-**Suggestion:** three columns, `tilt_deg`, `acc_mg` (the average pull over
-the row) and `turn_dps` (the average turning around the up-down direction
-over the row, explained in the next section). Together they give still or
-moving, steps and walking speed, which way up it is carried, and the shape
-of the route. This isn't agreed yet.
+### Suggestion: six columns
+
+Save the average of each of the six motion readings in every row:
+
+| Column | What it is | Saved to |
+|---|---|---|
+| `ax_mg`, `ay_mg`, `az_mg` | Pull along each of the sensor's three directions | 1 mg |
+| `gx_dps`, `gy_dps`, `gz_dps` | Turning around each of the sensor's three directions | 0.01 °/s |
+
+- Each average covers exactly the time since the row before, not "the
+  last 100 ms". A late row then covers its longer time, and nothing is
+  lost.
+- They go on every row, with or without GPS.
+- They add roughly 1–1.5 MB an hour to a recording.
+- The Cardputer still works out tilt itself for the "turn it over" alert.
+  Saving tilt as well isn't needed, because the visualiser can get it from
+  the three pull columns.
+
+Nothing about the six columns is agreed or built yet.
+
+### What the visualiser gets from them
+
+I cut the 200 Hz walk into 100 ms rows, kept only the six averages,
+rounded as in the table, and checked each of these against the full data:
+
+- **Tilt:** the direction of the average pull.
+- **Steps:** 2,173. The full data gives 2,153 to 2,178, depending on the
+  step finder.
+- **Stops:** right for 99% of the walk's seconds. A second counts as still
+  when the average pull hardly changes over it (spread under 15 mg).
+- **Step timing and evenness:** each step's time is within about 7 ms of
+  the full data, and step times vary by 6.1% (6.0% from the full data).
+  Left and right steps still match. **This needs one extra step in the
+  visualiser.** A step's peak usually falls between two rows, so the
+  visualiser has to estimate where between them it fell. Without that,
+  step times are only known to the nearest row, and the steps look much
+  less even than they are (9.8%).
+- **Turning:** the same route as the full data, for the ways of finding
+  "down" that look right on this walk. See
+  [Why six averages and not a turning column](#why-six-averages-and-not-a-turning-column).
+
+### What isn't needed
+
+- **Biggest minus smallest pull:** the averages already find stops well.
+- **A step counter on the Cardputer:** the visualiser can do it better
+  from the averages, and can be improved later without new firmware.
+- **The height of each step's bounce:** some step-length methods use it,
+  but here the step length will be learnt from the GPS.
+- **A compass:** the Cardputer doesn't have one, and compasses are
+  unreliable next to buildings, cars and railings anyway.
 
 ## Drawing the route from the motion sensor
 
@@ -226,9 +277,77 @@ the same route. After 22 minutes the direction is only 2° different.
 *Left: from all 200 readings a second. Right: from one row every 100 ms.
 The numbers along the line are minutes into the walk.*
 
-So a `turn_dps` column (average turning per row, to 0.1 °/s) is enough.
-The firmware already works out which way is down for the tilt column, so
-this is a small addition.
+The picture averages the turning after working it out from all 200
+readings a second. Working it out from only the six 100 ms averages gives
+the same answer: again 2° different after 22 minutes.
+
+### Why six averages and not a turning column
+
+The obvious single column would be the turning around the up-down
+direction, worked out on the Cardputer. There are two problems with that.
+
+**1. It depends on how "down" is found, and we can't yet tell which way is
+right.** To know how much you turned left or right, you first need to know
+which way is down. Down comes from the pull of gravity, but walking adds
+its own bumps and sway, so there are several ways to separate them. On
+this walk they disagree a lot:
+
+| How "down" is found | From all readings: direction at the end, compared with the route above | Passes the start at 14 minutes | From the six averages instead |
+|---|---|---|---|
+| Smoothed forwards and backwards (the route above; needs the whole walk) | — | within 1–2 m | 2° different, within 5 m |
+| The same smoothing done live, as the Cardputer would have to | 72° more | within 2 m | 1.5° different, within 1 m |
+| Stronger live smoothing | 58° less | 73 m away | 23° different, 20 m away |
+| Gyro and pull combined (another common method) | 110–130° less | 70–100 m away | 4–26° different, 65–90 m away |
+
+The route passing the start at 14 minutes suggests the first two are
+closer to the truth. But that only shows the drawing agreeing with itself,
+not that it matches the real walk. Only a walk with GPS will show which
+method is right.
+
+If the Cardputer saved only its own answer, a wrong choice would be built
+into every recording, with no way to fix it afterwards. The six averages
+keep most of the choice open:
+
+- For the two ways that look right on this walk, they give the same answer
+  as all 200 readings a second, to within 2°.
+- The other ways use quicker changes in the pull, and some of those happen
+  inside a single 100 ms row, so averaging loses part of them. From the
+  six averages these come out 4–26° different from the full data, though
+  they are still clearly worse than the first two.
+
+So the visualiser can try each way against the GPS and keep the best. If
+the GPS walk shows that a quick way is right after all, it's worth
+checking again whether the six averages are good enough for it.
+
+**2. Rows that are late or go missing.** A row can't carry turning that
+happened during a row that was never saved. In a test with a single
+turning column, where 1.3% of the rows were dropped, the direction ended
+up 19° off. This applies to whatever is saved, so the rule is the same
+for the six averages: each row covers all the time since the row before.
+A late row then carries the turning of its longer time, and nothing goes
+missing unless a row is lost altogether. For this to work, the visualiser
+must use the real time between rows (the `ms` column), not assume 100 ms.
+
+**Rounding.** Turning saved to 0.1 °/s moves the end direction by 0.6°.
+Saved to 0.01 °/s, by 0.02° at most. That's why the table above says
+0.01 °/s.
+
+**The route is not a mirror image.** The gyro and the pull sensor agree
+on which way each of the three directions points. The z direction (out of
+the screen) is the one that decides left from right on the drawing. It
+can only be checked while the Cardputer is tilted well away from flat,
+which on this walk was about 5 seconds, when it was turned over to press
+Enter. In those seconds the directions as logged fit clearly best, so the
+check passes, but on only a few seconds of data. The edge test in the
+motion logger's README would settle it.
+
+Print the numbers in this section and in
+[What the visualiser gets from them](#what-the-visualiser-gets-from-them)
+again with (needs numpy, scipy and matplotlib; takes a minute or two):
+
+```
+python3 firmware/cardputer_motion/tools/check_columns.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv
+```
 
 ### How the walking changed
 
@@ -291,7 +410,8 @@ visualiser yet.
 - Does the drawn route match where the walk really went? And what caused
   the slow-downs at 9:44, 15:44–15:58 and 17:45–17:58?
 - A walk with GPS and motion recorded together, to learn the real step
-  length and which way is north.
+  length and which way is north, and to find out which way of finding
+  "down" gives the right turning.
 - The motion logger has no way to send files. Getting a log off means
   flashing the main firmware for Wi-Fi Files, and then flashing the motion
   logger back (see its README).
