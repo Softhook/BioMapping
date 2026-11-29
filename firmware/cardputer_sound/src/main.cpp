@@ -447,6 +447,9 @@ static void take_block(const BlockResult& r) {
     if(g_ring_fill < SHOW_BLOCKS) g_ring_fill++;
 
     if(g_state != StateRecording) return;
+    // A block can wait in the queue while Enter is pressed; one measured
+    // before the log started isn't part of it (its ms would come out negative).
+    if((int32_t)(r.at_ms - g_rec_start_ms) < 0) return;
     if(!g_have_first) {
         g_first_seq = r.seq;
         g_have_first = true;
