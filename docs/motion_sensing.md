@@ -505,6 +505,71 @@ the GSR's 0.5 V bias. Its current swings by about 5 mA between searching
 and tracking, about the same swing as the SAM-M10Q's, so the bias should
 be no worse off.
 
+### How it would do on our ground plane
+
+**Two frequencies do help in cities.** The SAM-M10Q is one of the best of
+the older kind of chip, which uses one frequency. Two-frequency chips are
+now about as cheap and draw about as much power. Real tests favour them
+between buildings:
+
+- In DC Rainmaker's Manhattan watch tests, one-frequency watches were
+  "mostly a hot mess in the buildings", and two-frequency ones were
+  clearly cleaner.
+- European Space Agency tests found two-frequency phones beat
+  one-frequency ones, and positions from L5 alone beat L1 alone "even with
+  fewer satellites".
+
+Watches have tiny antennas and very little ground plane, so this suggests
+L5 still helps on small devices. But watch makers tune their antenna to
+their own case.
+
+**What u-blox measured.** The DAN-F10N's design guide (integration manual,
+section 4.3, Figure 14) has graphs of antenna strength on four sizes of
+ground plane. Read straight up off those graphs, against its ideal
+70 × 70 mm plane:
+
+| Ground plane | L1 strength | L5 strength |
+|---|---|---|
+| 70 × 70 mm (ideal) | — | — |
+| **50 × 50 mm (about ours)** | **about −1.3 dB** | **about −4 dB** |
+| 40 × 40 mm | about −3 dB | about −5.3 dB |
+| 20 × 20 mm | about −5 dB | about −9.4 dB |
+
+L5 suffers about three times as much as L1, because its longer wavelength
+needs more ground. The loss is similar across most of the sky, and the
+plane also blocks a little less from below.
+
+**Against the SAM-M10Q on our board** (rough, read off graphs to about
+±0.5 dB). The SAM-M10Q is tuned for a 50 × 50 mm plane and peaks at
+3 dBic there:
+
+| | Antenna strength on our board |
+|---|---|
+| SAM-M10Q, L1 | about 3 dBic (its best) |
+| DAN-F10N, L1 | about 1.7 dBic, a little weaker than now |
+| DAN-F10N, L5 | about −3 dBic, about 6 dB weaker than our L1 now |
+
+**What that means on a walk.**
+
+- **In ordinary streets** it should still hear both frequencies. L5's
+  resistance to reflections comes from the signal's design, not from the
+  antenna, so the benefit stays whenever L5 is heard.
+- **In narrow streets with tall buildings** the signals are already weak,
+  and an extra 4 dB on L5 means it drops out more often. The chip then
+  falls back to L1 only, slightly weaker than the SAM-M10Q. Those are the
+  streets where L5 matters most.
+- **Our ground isn't a clean 50 × 50 mm square.** The board's ground runs
+  about 80 mm along the board but only about 50 mm across, the module
+  would sit off-centre near one edge, and the Cardputer and its battery
+  sit just behind it. The real result could fall either side of the
+  50 × 50 mm curve.
+
+**Best guess:** on our board a two-frequency chip probably still beats the
+SAM-M10Q in ordinary streets, but by less than u-blox's "metre-level in
+cities" suggests. It may only equal it, or do slightly worse, in the
+narrowest streets. A flat chip with a separate two-frequency antenna faces
+the same physics, so it doesn't avoid this.
+
 ### Smaller points
 
 - No GLONASS, so fewer satellites in total. Dual-band is meant to make up
