@@ -12,6 +12,7 @@
 // (`pio device monitor`), with Enter as OK and Esc or ` as Back.
 
 #include <M5Cardputer.h>
+#include <driver/gpio.h>
 #include <atomic>
 
 #include "bt_cardputer.h"
@@ -172,6 +173,13 @@ static bool gps_boot_done(void) {
 void setup() {
     auto cfg = M5.config();
     M5Cardputer.begin(cfg, true);
+    // M5Unified drives pin 46 high as an output at start-up (it keeps the
+    // power on for some other M5 boards) and doesn't give it back on the
+    // Cardputer. On the ADV, pin 46 is the sound chip's microphone output,
+    // so the two would push against each other whenever the chip drives it
+    // low. Back to a plain input, with the pull-down it starts up with.
+    gpio_set_direction(GPIO_NUM_46, GPIO_MODE_INPUT);
+    gpio_pulldown_en(GPIO_NUM_46);
     // M5GFX already turns the ADV's panel to landscape; rotation 0 keeps it there.
     M5Cardputer.Display.setRotation(0);
     M5Cardputer.Display.setBrightness(UI_BRIGHTNESS_ON);
