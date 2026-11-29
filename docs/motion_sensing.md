@@ -29,6 +29,10 @@ GPS and motion recorded together.
   step length that changes with pace, and asking the GPS chip for what it
   sees of each satellite, not just its finished position (see
   [Other methods worth trying](#other-methods-worth-trying)).
+- **A different GPS chip:** not the ZED-F9P. The DAN-F10N (two frequencies,
+  antenna built in) is worth a side-by-side test, but it wants a bigger
+  ground plane than our board has (see
+  [A different GPS chip?](#a-different-gps-chip)).
 
 The evidence is in the walk report,
 [motion_walk_2026_11_29.md](motion_walk_2026_11_29.md).
@@ -415,6 +419,104 @@ and factor-graph versions do about equally well on simple problems.
 and step length to it). Only move to a factor graph if we add the
 repeat-street or map rules, which is where it does better.
 
+## A different GPS chip?
+
+Two chips were looked at as replacements for the SAM-M10Q: the u-blox
+ZED-F9P (a high-precision chip used for surveying and drones) and the
+u-blox DAN-F10N (a newer chip that uses two satellite frequencies and has
+its antenna built in).
+
+| | SAM-M10Q (now) | ZED-F9P | DAN-F10N |
+|---|---|---|---|
+| Satellite frequencies | One (L1) | Two (L1 + L2) | Two (L1 + L5) |
+| Satellite systems by default | GPS, Galileo, BeiDou, GLONASS | All four | GPS, Galileo, BeiDou (no GLONASS) |
+| Antenna | Built in | Separate, two-frequency, usually 5–8 cm across | Built in |
+| Size | 15.5 × 15.5 × 6.3 mm | Module 17 × 22 mm, plus the antenna | 20 × 20 × 11.6 mm, 17.5 g |
+| Ground plane for best results | 50 × 50 mm | Depends on the antenna | **70 × 70 mm** |
+| Top rate with default systems | 4 a second | About 7 a second (forum reports) | **10 a second** |
+| Accuracy alone (datasheet, open sky) | 1.5 m | 1.5 m | 1 m (with SBAS) |
+| Best accuracy | — | 1 cm, with correction data and open sky | — |
+| Current while tracking | About 12 mA | 68 mA | 21 mA (up to 100 mA at switch-on) |
+| Raw satellite data | Per-satellite timing (MEASX), no carrier phase | Full raw data, with carrier phase | Per-satellite timing only, no carrier phase |
+| Board price (SparkFun) | — | About $260 | About $40–60 |
+
+All figures are from the u-blox datasheets, except the F9P's 7 a second,
+which comes from drone forums.
+
+### ZED-F9P: no
+
+- **Its centimetre accuracy needs correction data.** That means either a
+  live correction stream (a paid service, or a second F9P as a base
+  station) or processing after the walk. For the second, Ordnance Survey
+  gives free reference-station data (register for a free account), at one
+  reading every 30 seconds, kept for 45 days.
+- **In streets it rarely reaches that accuracy.** One study concluded that
+  with a patch antenna it is "only suitable for precision measurements in
+  conditions of wide-open sky areas". Another found it got its precise
+  solution far less often in cities than in open sky. Handheld walking
+  between buildings is close to the worst case.
+- **Its second frequency (L2) doesn't help with buildings.** L2 mainly
+  corrects for the atmosphere. L5 is the signal designed to resist
+  reflections, and reflections are our main error.
+- **It costs a lot in other ways.** It draws 5–6 times the current, needs a
+  separate antenna that's hard to carry face-up, and means a new board and
+  case.
+
+The one thing it would add is full raw data with carrier phase. With
+post-processing, that might give better than a metre in open parks and
+squares, but not reliably in streets. The motion sensor covers much of the
+same ground more cheaply.
+
+### DAN-F10N: worth a test, with two catches
+
+**What's good:**
+
+- **It aims at our main problem.** u-blox says its two-frequency
+  reflection handling gives "solid meter-level position accuracy in urban
+  environment". L5 signals are much harder to fool with reflections than
+  L1. (u-blox gives no measured comparison with M10 chips in cities.)
+- **10 a second within its rating** with its default satellite systems.
+  That's not possible on the M10 with four systems.
+- **Antenna built in**, same serial wiring, same UBX binary language. The
+  firmware change would be moderate: the settings keys need checking,
+  because it runs newer chip firmware (SPG 6.00 against the M10's 5.10).
+- **Dual-band by default** for Galileo (E5a) and BeiDou (B2a). GPS's own L5
+  signal isn't used by default, because the US hasn't declared it
+  operational yet. A setting can use it anyway.
+
+**The two catches, both about our board:**
+
+- **Ground plane.** It wants a 70 × 70 mm ground plane for best results,
+  and says gain drops on a smaller one. The Cardputer board gives about
+  48 × 50 mm, which suits the SAM-M10Q (50 × 50 mm) but is well short of
+  70 × 70 mm. The L5 side of its antenna is already weak (peak gain 1 dBic,
+  against 3 dBic on L1). How much a smaller plane costs is the main
+  unknown.
+- **Height.** At 11.6 mm it's almost twice as tall as the SAM-M10Q
+  (6.3 mm), and a little wider. The back case and its GPS gap would need
+  redrawing.
+
+**Smaller points:**
+
+- It draws about 9 mA more than the SAM-M10Q, and up to 100 mA at
+  switch-on. The GPS shares its regulator with the GSR's 0.5 V bias, so
+  the regulator's headroom and the bias's sensitivity to load would need
+  checking.
+- No GLONASS, so fewer satellites in total. Dual-band is meant to make up
+  for that.
+- Raw data is per-satellite timing only, like MEASX on the M10. It doesn't
+  open any new raw-data methods.
+- It has only been on sale since 2025 (the datasheet says "initial
+  production").
+
+**How to test it.** A SparkFun DAN-F10N breakout (about $60) carried next
+to the Cardputer on the same walks, logging both. Ideally test once on its
+full-size breakout and once with its ground plane cut down to the
+Cardputer's size (or on a board of that size). That would show whether
+two frequencies still beat the M10 on our ground plane. If it does, the
+board and case can be redrawn. If it only wins with a large ground plane,
+it isn't worth changing.
+
 ## The order of work
 
 All of this waits for the full board.
@@ -447,6 +549,8 @@ After that, in either order:
   motion walks down the same streets.
 - **A short MEASX test log**, to see whether working out our own
   positions is worth it (method 4).
+- **A DAN-F10N side-by-side test**, at any point: it needs only a
+  breakout and the walks (see [A different GPS chip?](#a-different-gps-chip)).
 
 ## Still open
 
@@ -463,3 +567,5 @@ After that, in either order:
 - **Whether to log NAV-SAT**, and later MEASX (method 4).
 - **How good MEASX is on this chip**, and whether existing free software
   can use it.
+- **Whether the DAN-F10N beats the SAM-M10Q on a Cardputer-sized ground
+  plane**, and whether its extra height fits the case.
