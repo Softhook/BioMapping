@@ -98,7 +98,10 @@ every 100 ms. Needs numpy, scipy and matplotlib.
 3. **Axes:** lay it screen side down (the way the GPS board will face the
    sky), then screen side up, then on each edge. Note which of `ax`, `ay`,
    `az` reads about +1000 each time. This tells us which way the sensor
-   faces, for the main firmware later.
+   faces, for the main firmware later. The first walk log already shows
+   that `az` reads about +1000 screen up and −1000 screen down
+   ([docs/motion_walk_2026_11_29.md](../../docs/motion_walk_2026_11_29.md));
+   the edges are still to do.
 4. **A 10-minute log** with a walk in it: the four problem counts stay 0.
 
 ## File format
@@ -109,7 +112,7 @@ every 100 ms. Needs numpy, scipy and matplotlib.
 # HardwareAddress:<MAC>
 # StartTime:2026-11-29T14:32:05+00:00
 # Clock:typed in by hand at start-up; ...
-# Sensor:BMI270 at 0x68, 200 Hz, accel +-16 g, gyro +-2000 dps (low-noise), normal bandwidth
+# Sensor:BMI270 at 0x69, 200 Hz, accel +-16 g, gyro +-2000 dps (low-noise), normal bandwidth
 # ... (column notes)
 sample,ms,ax_mg,ay_mg,az_mg,gx_dps,gy_dps,gz_dps
 0,3,-12,4,1001,0.12,-0.31,0.06

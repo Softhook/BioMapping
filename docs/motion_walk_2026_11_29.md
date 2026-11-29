@@ -205,13 +205,15 @@ There's no GPS to compare against yet, but the drawing agrees with itself:
   spot.
 
 The gyro barely drifts. On straight stretches the direction stays flat
-(about 0.005 °/s of drift). During the stops the gyro showed about
-0.7 °/s, but that was the hand moving, not a fault in the sensor.
+(about 0.005 °/s of drift). During the stops the turning averaged about
+0.7 °/s one way, but that was the hand moving, not a fault in the sensor.
 Correcting for it actually bent the drawing out of shape, so the drawing
 uses the gyro as it is.
 
 The whole walk comes to about 2,150 steps, or roughly 1.5 km at the guessed
-step length.
+step length. The route script has its own step finder, a little stricter
+than the report's, so it counts 2,153 steps instead of 2,178 (2,173 from
+the 100 ms rows instead of 2,189). That 1% doesn't change the shape.
 
 ### It still works at 10 rows a second
 
