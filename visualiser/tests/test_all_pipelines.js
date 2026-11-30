@@ -961,9 +961,10 @@ function checkWalk(walk, csvText, opts = {}) {
       deconvAnalyzer2.peaks.length > 0
         ? runsOf3Plus / deconvAnalyzer2.peaks.length
         : 0;
+    const maxRunRate = opts.maxTightRunRate ?? 0.1;
     assert(
-      runRate < (opts.maxTightRunRate ?? 0.1),
-      `Tight (>=3 peaks within 3s) clusters stay rare: ${runsOf3Plus} runs across ${deconvAnalyzer2.peaks.length} peaks`,
+      runRate < maxRunRate,
+      `Tight (>=3 peaks within 3s) clusters stay under ${Math.round(maxRunRate * 100)}% of peaks on ${walk}: ${runsOf3Plus} runs across ${deconvAnalyzer2.peaks.length} peaks`,
     );
   }
 

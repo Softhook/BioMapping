@@ -101,30 +101,26 @@ function checkWalk(walk, csvText) {
   // Every large standalone trough-to-peak SCR is still found within one
   // PEAK_MIN_GAP — folding shoulders must not drop genuine standalone
   // responses. Standalone: amp >= 0.3, >= 3 s from either neighbour, AND the
-  // signal falls at least halfway back down before each neighbour. Without
+  // signal falls at least halfway back down before the next peak. Without
   // the fall, a response that levels off and then climbs on into a bigger
   // one 3 s later is a shoulder, which this detector folds on purpose (the
-  // demo walk has one at 824.6 s).
+  // demo walk has one at 824.6 s). No such check is needed before the peak:
+  // its amplitude is measured from the low point just before it.
   const byTime = [...trough.peaks].sort((a, b) => a.time - b.time);
   const tT = byTime.map((p) => p.time);
   const troughVals = trough.phasic.map((d) => d.val);
-  const fallsBetween = (a, b, top, amp) => {
+  const fallsBeforeNext = (p, next) => {
     let lo = Infinity;
-    for (let i = a + 1; i < b; i++) lo = Math.min(lo, troughVals[i]);
-    return top - lo >= amp / 2;
+    for (let i = p.index + 1; i < next.index; i++)
+      lo = Math.min(lo, troughVals[i]);
+    return troughVals[p.index] - lo >= p.amplitude / 2;
   };
   const isolatedBig = byTime.filter((p, k) => {
     if (p.amplitude < 0.3) return false;
-    const prev = byTime[k - 1];
     const next = byTime[k + 1];
-    const top = troughVals[p.index];
     return (
-      (!prev ||
-        (p.time - tT[k - 1] >= 3 &&
-          fallsBetween(prev.index, p.index, top, p.amplitude))) &&
-      (!next ||
-        (tT[k + 1] - p.time >= 3 &&
-          fallsBetween(p.index, next.index, top, p.amplitude)))
+      (k === 0 || p.time - tT[k - 1] >= 3) &&
+      (!next || (tT[k + 1] - p.time >= 3 && fallsBeforeNext(p, next)))
     );
   });
   const pT = prom.peaks.map((p) => p.time);
