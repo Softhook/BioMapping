@@ -122,8 +122,35 @@ your GSR rose is stronger evidence than either alone.
 peaks are footsteps. With the real step rate from the motion sensor, it can
 leave exactly that rate out.
 
-**Bumps.** A GSR peak at the same moment as a sharp jolt can be marked as
-possibly caused by movement rather than a feeling.
+**Telling jolts from reactions.** A knock or tug on a cuff makes a sudden
+jump in the GSR. So does a strong real reaction. From the GSR alone the two
+can't be told apart: when we checked, the sharpest jumps on walks were
+mostly the biggest real hotspots, so marking every sharp jump would grey
+out the best places. The motion sensor gives a second opinion:
+
+- **A jump that starts with a knock in the motion data** (a short burst of
+  pull or turning, well above the steady step rhythm) is possibly a jolt.
+- **A jump while the device is steady** is treated as real.
+- **Timing helps.** A jolt shows in the GSR straight away, in the same row
+  or the next. A real reaction comes 1–3 s after whatever caused it. So the
+  knock and the jump have to line up closely to count. A knock that startles
+  you and brings a real reaction 1–3 s later should still count as real.
+- **Mark, don't repair.** Show possible jolts on the graph only, and leave
+  the readings and the analysis as they are unless we decide otherwise.
+  Wavelet "repair" methods (for example Chen et al. 2015) subtract the bump
+  and draw a smooth line underneath. That hides the fact that the cuff was
+  knocked. It would also shave the top off real fast reactions, since they
+  look like bumps too.
+- **The sensor is in the Cardputer, not the cuffs.** It will catch knocks
+  to the device and whole-body jolts. It may miss a finger squeeze or a tug
+  on the cable that doesn't move the Cardputer.
+- **How big a knock counts** has to be set from a deliberate-jolt recording:
+  tap, squeeze, tug, cough and so on, filmed on a phone so we know exactly
+  when each happened. The same recording shows which kinds of jolt the
+  sensor sees at all.
+
+Footsteps don't need this. They are a steady rhythm, about two a second,
+and the Gait Filter already removes them (see below).
 
 **The "turn it over" alert.** A tilt limit around 45–60° would leave plenty
 of room for normal walking. A log of a forgotten, screen-up carry is needed
@@ -648,6 +675,9 @@ After that, in either order:
   motion walks down the same streets.
 - **A short MEASX test log**, to see whether working out our own
   positions is worth it (method 4).
+- **Jolt marking on the graph**, once there are walks with GSR and motion
+  together, plus a deliberate-jolt recording to set how big a knock counts
+  (see [Telling jolts from reactions](#what-the-visualiser-could-do-with-it)).
 - **A DAN-F10N side-by-side test**, at any point: it needs only a
   breakout and the walks (see [A different GPS chip: the DAN-F10N](#a-different-gps-chip-the-dan-f10n)).
 
@@ -659,6 +689,8 @@ After that, in either order:
 - **Does the drawn route match the real walk?** And what caused the five
   slow-downs (9:44, 15:44, 15:58, 17:45, 17:58)?
 - **A screen-up or forgotten carry**, to set the alert limit.
+- **A deliberate-jolt recording**, to set how big a knock counts and to
+  see which jolts (tap, squeeze, cable tug) the Cardputer's sensor picks up.
 - **Whether the combined route uses the street map**, or only GPS and
   motion.
 - **Whether the live view needs the GPS faster** than the saved file does.
