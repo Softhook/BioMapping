@@ -129,6 +129,33 @@ possibly caused by movement rather than a feeling.
 of room for normal walking. A log of a forgotten, screen-up carry is needed
 to set it properly.
 
+**How hard you were moving.** Climbing a hill or hurrying warms you up and
+can raise GSR on its own, without any feeling behind it. A "how active"
+number for each few seconds would let the analysis allow for that. There
+are standard published formulas for this, so we don't need to invent one.
+All of them start from the size of the pull, whichever way it points:
+`|a| = √(ax² + ay² + az²)`, in g (1 g = 1000 mg).
+
+| Name | Formula, over a short stretch (usually 5 s) | What it means |
+|---|---|---|
+| **ENMO** (van Hees et al. 2013) | average of `max(\|a\| − 1, 0)` | Pull above the 1 g of gravity. 0 when still, rises with effort. The most widely used in health research. |
+| **MAD** (Vähä-Ypyä et al. 2015) | average of `\|\|a\| − (average \|a\|)\|` | How much the pull swings around its own average. Ignores gravity and any small sensor offset. |
+| HFEN | average of the size of the pull after a high-pass filter on each direction | Like ENMO, but the filter takes gravity out instead of subtracting 1 g. |
+| Time above threshold | seconds with `\|a\|` above a set level | Simple, but the answer depends on the level picked. |
+
+- **MAD is the safest first choice for us.** It doesn't care whether the
+  sensor reads exactly 1 g when still. ENMO does: a sensor that reads
+  1.02 g at rest adds 0.02 to every stretch. Each of the sensor's
+  directions has its own small error, so the at-rest reading also shifts
+  a little with how the Cardputer is carried, which moves ENMO but not MAD.
+- **Use them to compare our own walks, not to match published cut-offs.**
+  Published levels (the MAD or ENMO value that counts as "brisk walking",
+  say) come from raw samples taken many times a second. The six 100 ms averages
+  smooth each step a little, so our numbers will read somewhat lower.
+- **The Python package BIOBSS has these formulas**, but its ENMO adds up
+  the values above 1 g without subtracting the 1 g. Each formula is a few
+  lines, so we'd write our own rather than use the package.
+
 **Not worth building:** a fancier step finder, since the steps are already
 clean, or a filter for step jolts in the GSR, since earlier tests showed
 they are too small to matter.
