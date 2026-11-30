@@ -404,11 +404,27 @@ export const GsrFilter = {
   },
 
   /**
-   * Standardizes a signal array of { time, val } objects using Z-score.
+   * Mean and standard deviation of `values` over the rows `mask` marks 1
+   * (all rows when mask is null) — e.g. only the rows with the cuffs on
+   * (GSRAnalyzer.gsrConnectedMask).
+   * @param {ArrayLike<number>} values
+   * @param {Uint8Array|null} [mask]
    */
-  standardizeSignal(signal, out = null) {
+  maskedStats(values, mask = null) {
+    if (!mask) return StatsMath.calculateStats(values);
+    const kept = [];
+    for (let i = 0; i < values.length; i++) if (mask[i]) kept.push(values[i]);
+    return StatsMath.calculateStats(kept);
+  },
+
+  /**
+   * Standardizes a signal array of { time, val } objects using Z-score.
+   * The mean and std come from the rows `mask` marks 1 (all rows when null);
+   * every row is scored.
+   */
+  standardizeSignal(signal, out = null, mask = null) {
     const vals = signal.map((d) => d.val);
-    const stats = StatsMath.calculateStats(vals);
+    const stats = GsrFilter.maskedStats(vals, mask);
     const n = signal.length;
     // A constant signal has std 0; dividing by 1 instead z-scores it to all zeros.
     const safeStd = stats.std || 1;

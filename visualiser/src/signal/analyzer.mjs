@@ -16,14 +16,16 @@ import { AnalyzerStats } from './analyzer_stats.mjs';
 import { AnalyzerTimeFormat } from './analyzer_time_format.mjs';
 import { GSRCSVParser } from './csv_parser.mjs';
 import { calcEmFog } from './em_fog.mjs';
-import { detectAndRepairGsrDisconnects } from './gsr_disconnect_repair.mjs';
+import {
+  connectedRowMask,
+  detectAndRepairGsrDisconnects,
+} from './gsr_disconnect_repair.mjs';
 import { GsrFilter } from './gsr_filter.mjs';
 import { HeartRate } from './heart_rate.mjs';
 import { PeakDetectors } from './peak_detectors.mjs';
 import { ResponseDelay } from './response_delay.mjs';
 import { ResponseDynamics } from './response_dynamics.mjs';
 import { SpectralEDA } from './spectral_eda.mjs';
-import { StatsMath } from './stats_math.mjs';
 
 /**
  * Keep the closest {t, pk, diff} pairs first, each store key `t` and each
@@ -240,6 +242,12 @@ export class GSRAnalyzer {
     // signal curves were altered.
     this._disconnectRepairCache = null;
     this.gsrDisconnectSpans = null;
+    // 1 per row with a real reading, 0 inside a span (connectedRowMask);
+    // null = every row counts. Each walk's own scale (its z-scores, the
+    // Arousal / Tri index, the collective map's normal level) is measured
+    // over these rows only, and peaks inside a span are dropped: a reading
+    // with the cuffs off is not skin conductance.
+    this.gsrConnectedMask = null;
     // Memoised stages 1–3 output (filter + decomposition), keyed on the four
     // params that feed it; see analyze(). Nulled whenever the series pool is
     // rebuilt (raw data changed).
@@ -688,9 +696,15 @@ export class GSRAnalyzer {
       this._disconnectRepairCache.vals.length !== n
     ) {
       const { vals, spans } = detectAndRepairGsrDisconnects(this.raw);
-      this._disconnectRepairCache = { raw: this.raw, vals, spans };
+      this._disconnectRepairCache = {
+        raw: this.raw,
+        vals,
+        spans,
+        mask: connectedRowMask(n, spans),
+      };
     }
     this.gsrDisconnectSpans = this._disconnectRepairCache.spans;
+    this.gsrConnectedMask = this._disconnectRepairCache.mask;
     const rawInputVals = params.repairGsrDisconnects
       ? this._disconnectRepairCache.vals
       : this._rawValsPool;
@@ -711,6 +725,7 @@ export class GSRAnalyzer {
         this.phasicZ = GsrFilter.standardizeSignal(
           this.phasic,
           this._seriesPool.phasicZ,
+          this.gsrConnectedMask,
         );
         // cvxEDA mode replaces this.tonic with its own joint estimate; the
         // pooled buffer is left pristine, so restoring it here (plus its
@@ -795,12 +810,17 @@ export class GSRAnalyzer {
       this.tonicZ = GsrFilter.standardizeSignal(
         this.tonic,
         this._seriesPool.tonicZ,
+        this.gsrConnectedMask,
       );
       this.phasicZ = GsrFilter.standardizeSignal(
         this.phasic,
         this._seriesPool.phasicZ,
+        this.gsrConnectedMask,
       );
-      this.phasicStd = StatsMath.calculateStats(phasicVals).std;
+      this.phasicStd = GsrFilter.maskedStats(
+        phasicVals,
+        this.gsrConnectedMask,
+      ).std;
       // The pooled phasicZ buffer and the pristine ranges below are now rebuilt
       // from pristine data; any lingering deconvolution state is stale. (If this
       // analyze() is itself a deconvolution run, _runDeconvolutionPipeline() sets
@@ -1080,16 +1100,33 @@ export class GSRAnalyzer {
     oldExcluded,
     candidateIndices = null,
   ) {
-    return PeakDetectors.detectPeaksFromCurve(
-      cleanVals,
-      times,
-      this.sampleRate,
-      params,
-      oldLabels,
-      oldExcluded,
-      candidateIndices,
-      this._peakDetectionCtx(),
+    return this._keepConnectedPeaks(
+      PeakDetectors.detectPeaksFromCurve(
+        cleanVals,
+        times,
+        this.sampleRate,
+        params,
+        oldLabels,
+        oldExcluded,
+        candidateIndices,
+        this._peakDetectionCtx(),
+      ),
     );
+  }
+
+  /**
+   * Leaves out the peaks inside a sensor-disconnect stretch (the cuffs off,
+   * or the jump as they go back on): those are not responses. Every detector
+   * hands its peaks through here, so the graph, map, tables, places and
+   * collective map never see them. With "Repair Sensor Disconnects" on, the
+   * middle stretches are already bridged; the ones at either end are not.
+   * @param {Array<GSRPeak>} peaks
+   * @returns {Array<GSRPeak>}
+   * @private
+   */
+  _keepConnectedPeaks(peaks) {
+    const mask = this.gsrConnectedMask;
+    return mask ? peaks.filter((p) => mask[p.index] === 1) : peaks;
   }
 
   /**
@@ -1358,13 +1395,15 @@ export class GSRAnalyzer {
    */
   _runPeakDetector(detect, params) {
     const { oldLabels, oldExcluded } = this._preserveLabelsAndExclusions();
-    this.peaks = detect(
-      this.phasic,
-      this.sampleRate,
-      params,
-      oldLabels,
-      oldExcluded,
-      this._peakDetectionCtx(),
+    this.peaks = this._keepConnectedPeaks(
+      detect(
+        this.phasic,
+        this.sampleRate,
+        params,
+        oldLabels,
+        oldExcluded,
+        this._peakDetectionCtx(),
+      ),
     );
     this._assignLabelsToPeaks(this.peaks);
     this._assignExclusionsToPeaks();
@@ -1431,6 +1470,7 @@ export class GSRAnalyzer {
       wTonic,
       wPhasic,
       range,
+      this.gsrConnectedMask,
     );
   }
 
@@ -1467,6 +1507,7 @@ export class GSRAnalyzer {
       wPhasic,
       wDensity,
       range,
+      this.gsrConnectedMask,
     );
   }
 

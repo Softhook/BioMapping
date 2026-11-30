@@ -397,8 +397,9 @@ export class GSRMapPeaks extends GSRMapPath {
 
   /**
    * One walk as Arousal Places (GSRArousalPlaces.buildPlaces) takes it: its
-   * positions and phasic, and its Response delay pairing (placeRowOf) so a
-   * place's energy is filed where its peaks are drawn.
+   * positions and phasic, its Response delay pairing (placeRowOf) so a
+   * place's energy is filed where its peaks are drawn, and which readings
+   * are real (connected: the cuffs were on).
    */
   _placesTrack(id, analyzer) {
     return {
@@ -410,6 +411,7 @@ export class GSRMapPeaks extends GSRMapPath {
       phasic: analyzer?.phasic,
       responseDelay: analyzer?.responseDelay ?? 0,
       placeRowOf: analyzer ? ResponseDelay.placeRowLookup(analyzer) : null,
+      connected: analyzer?.gsrConnectedMask ?? null,
     };
   }
 }

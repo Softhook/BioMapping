@@ -13,17 +13,19 @@ import { SpatialGrid } from './spatial_grid.mjs';
 const isTriIndex = (s) => s === 'tri_index' || s === 'triIndex';
 
 /**
- * O(N) running-sum moving average over `{ val }` series entries.
+ * O(N) running-sum moving average over `{ val }` series entries. Rows that
+ * `mask` marks 0 (no real reading) are left out like missing values.
  */
-function getSmoothArray(arr, winSize) {
+function getSmoothArray(arr, winSize, mask = null) {
   if (!arr || arr.length === 0) return new Float64Array(0);
   const result = new Float64Array(arr.length);
   const half = Math.floor(winSize / 2);
   let sum = 0;
   let count = 0;
+  const valAt = (j) => (mask && !mask[j] ? null : arr[j] ? arr[j].val : null);
 
   for (let j = 0; j < Math.min(arr.length, half); j++) {
-    const v = arr[j] ? arr[j].val : null;
+    const v = valAt(j);
     if (v !== null && !isNaN(v)) {
       sum += v;
       count++;
@@ -33,7 +35,7 @@ function getSmoothArray(arr, winSize) {
   for (let j = 0; j < arr.length; j++) {
     const rightIdx = j + half;
     if (rightIdx < arr.length) {
-      const v = arr[rightIdx] ? arr[rightIdx].val : null;
+      const v = valAt(rightIdx);
       if (v !== null && !isNaN(v)) {
         sum += v;
         count++;
@@ -41,7 +43,7 @@ function getSmoothArray(arr, winSize) {
     }
     const leftIdx = j - half - 1;
     if (leftIdx >= 0) {
-      const v = arr[leftIdx] ? arr[leftIdx].val : null;
+      const v = valAt(leftIdx);
       if (v !== null && !isNaN(v)) {
         sum -= v;
         count--;
@@ -415,10 +417,21 @@ export class GSRCollectiveManager {
     // null means the whole walk has a position (the precomputed series apply).
     // It is a fact about the walk, taken where each reading was recorded, so
     // it doesn't change with the Response delay.
-    const perTrackNorm = (raw, range) => {
+    //
+    // Rows the walk's gsrConnectedMask marks 0 (the cuffs off) are not
+    // readings: they set no normal level and put no point on the surface,
+    // the same rule the environmental statistics follow. Example: a walk
+    // that stood 30 min at its start with the cuffs off adds nothing there.
+    const perTrackNorm = (raw, range, mask) => {
       if (!useNormalization || !raw || raw.length === 0) return null;
-      const src = range ? raw.slice(range.first, range.last + 1) : raw;
-      const s = StatsMath.calculateStats(src.map((d) => d.val));
+      const r0 = range ? range.first : 0;
+      const r1 = range ? range.last + 1 : raw.length;
+      const vals = [];
+      for (let i = r0; i < r1; i++) if (!mask || mask[i]) vals.push(raw[i].val);
+      // No connected row in range: fall back to every row there.
+      if (vals.length === 0)
+        for (let i = r0; i < r1; i++) vals.push(raw[i].val);
+      const s = StatsMath.calculateStats(vals);
       return { mean: s.mean, std: s.std || 1 };
     };
     const gpsRange = (a) => {
@@ -441,6 +454,7 @@ export class GSRCollectiveManager {
 
       const trackStartIdx = points.length;
       const range = gpsRange(t.analyzer);
+      const mask = t.analyzer.gsrConnectedMask || null;
 
       // Readings and peaks are placed through the Response delay (placeOf:
       // where the walker was that many seconds earlier). The coverage points
@@ -449,6 +463,7 @@ export class GSRCollectiveManager {
         // Peaks mode only uses lat/lon for corridor masking and coverage calculation.
         // Skipping all continuous series smoothing drops ~90% of prep overhead.
         for (let i = 0; i < rawData.length; i += step) {
+          if (mask && !mask[i]) continue;
           const coords = t.analyzer.getCoordinates(i);
           if (coords) {
             points.push({
@@ -468,19 +483,19 @@ export class GSRCollectiveManager {
         if (topographySource === 'tonic') {
           if (useNormalization && range) {
             activeSeries = a.tonic || [];
-            norm = perTrackNorm(activeSeries, range);
+            norm = perTrackNorm(activeSeries, range, mask);
           } else {
             activeSeries = useNormalization ? a.tonicZ || [] : a.tonic || [];
           }
         } else if (topographySource === 'auc') {
           activeSeries = a.phasicAUC || [];
-          norm = perTrackNorm(activeSeries, range);
+          norm = perTrackNorm(activeSeries, range, mask);
         } else if (topographySource === 'gsr') {
           activeSeries = a.filtered || [];
-          norm = perTrackNorm(activeSeries, range);
+          norm = perTrackNorm(activeSeries, range, mask);
         } else if (topographySource === 'peak_density') {
           activeSeries = a.peakDensity || [];
-          norm = perTrackNorm(activeSeries, range);
+          norm = perTrackNorm(activeSeries, range, mask);
         } else if (topographySource === 'arousal_index') {
           const cfg = GSR_CONST.AROUSAL_INDEX;
           activeSeries =
@@ -507,16 +522,17 @@ export class GSRCollectiveManager {
               : a.triIndex || [];
         } else if (useNormalization && range) {
           activeSeries = a.phasic || [];
-          norm = perTrackNorm(activeSeries, range);
+          norm = perTrackNorm(activeSeries, range, mask);
         } else {
           activeSeries = useNormalization ? a.phasicZ || [] : a.phasic || [];
         }
 
         const smoothVals = doSmoothing
-          ? getSmoothArray(activeSeries, windowSize)
+          ? getSmoothArray(activeSeries, windowSize, mask)
           : null;
 
         for (let i = 0; i < rawData.length; i += step) {
+          if (mask && !mask[i]) continue;
           const coords = t.analyzer.placeOf(i);
           if (coords) {
             let v = doSmoothing
@@ -539,7 +555,7 @@ export class GSRCollectiveManager {
       const phasicStd = !useNormalization
         ? 1
         : range
-          ? perTrackNorm(t.analyzer.phasic || [], range)?.std || 1
+          ? perTrackNorm(t.analyzer.phasic || [], range, mask)?.std || 1
           : t.analyzer.phasicStd || 1;
 
       t.analyzer.peaks.forEach((pk) => {

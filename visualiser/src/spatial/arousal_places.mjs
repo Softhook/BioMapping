@@ -32,8 +32,12 @@ export const GSRArousalPlaces = {
    *   { trackId, time } so cross-track agreement and first-visit time work.
    * @param {Array<object>} tracks - Contributing walks, each:
    *   { id, sampleRate, raw: [{ time, lat, lon, hasGps, osm_road_class?,
-   *     osm_dist_green?, osm_canopy_pct_50m? }], phasic: [{ time, val }] }.
-   *   raw[i] and phasic[i] are assumed sample-aligned.
+   *     osm_dist_green?, osm_canopy_pct_50m? }], phasic: [{ time, val }],
+   *     connected?: Uint8Array|null }.
+   *   raw[i] and phasic[i] are assumed sample-aligned. `connected` marks the
+   *   real readings (GSRAnalyzer.gsrConnectedMask; null = all): a place row
+   *   whose reading was taken with the cuffs off is neither time spent there
+   *   nor energy.
    * @param {{mergeM?: number, footprintPadM?: number, dwellFloorS?: number,
    *   minVisitS?: number, provisionalMaxTracks?: number, minMembers?: number,
    *   minWalks?: number, maxPlaces?: number, walkRankExponent?: number}} [opts]
@@ -134,13 +138,16 @@ export const GSRArousalPlaces = {
       Array.isArray(trk.filteredGps) && trk.filteredGps.length === n
         ? trk.filteredGps
         : null;
+    const connected =
+      trk.connected && trk.connected.length === n ? trk.connected : null;
     let flat = trk._fastCoords;
     if (
       flat &&
       flat.len === n &&
       flat.rawRef === raw &&
       flat.pathRef === path &&
-      flat.delay === delay
+      flat.delay === delay &&
+      flat.connectedRef === connected
     )
       return flat;
 
@@ -182,11 +189,24 @@ export const GSRArousalPlaces = {
     if (phasic) {
       const m = Math.min(n, phasic.length);
       for (let i = 0; i < m; i++) {
+        if (connected && !connected[i]) continue;
         const v = +phasic[i].val;
         if (!(v > 0)) continue;
         const j = placeRowOf ? placeRowOf(i) : i;
         if (j >= 0) phasicVals[j] += v;
       }
+    }
+    // A place row whose readings were all taken with the cuffs off is not
+    // time there: nothing was measured, calm or not. (Bit 1: a real reading
+    // is filed at the row, bit 2: a cuffs-off one. A row with no reading at
+    // all is left as it is in every walk.)
+    if (connected) {
+      const filed = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const j = placeRowOf ? placeRowOf(i) : i;
+        if (j >= 0) filed[j] |= connected[i] ? 1 : 2;
+      }
+      for (let j = 0; j < n; j++) if (filed[j] === 2) flags[j] = 0;
     }
     flat = {
       lats,
@@ -201,6 +221,7 @@ export const GSRArousalPlaces = {
       rawRef: raw,
       pathRef: path,
       delay,
+      connectedRef: connected,
     };
     trk._fastCoords = flat;
     return flat;

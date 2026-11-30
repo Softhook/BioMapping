@@ -233,6 +233,8 @@ export const AnalyzerStats = {
    * @param {number} wPhasic - Weight for phasic AUC component (default: 0.7)
    * @param {{first:number,last:number}|null} [range] - rows the mean/std are
    *   taken from (default: all); every row is still scored.
+   * @param {Uint8Array|null} [mask] - within `range`, only rows marked 1 set
+   *   the mean/std (GSRAnalyzer.gsrConnectedMask; null = all).
    */
   computeCombinedArousalIndex(
     tonic,
@@ -241,6 +243,7 @@ export const AnalyzerStats = {
     wTonic = 0.3,
     wPhasic = 0.7,
     range = null,
+    mask = null,
   ) {
     return AnalyzerStats._weightedZSum(
       phasic,
@@ -249,6 +252,7 @@ export const AnalyzerStats = {
         [auc, wPhasic],
       ],
       range,
+      mask,
     );
   },
 
@@ -269,6 +273,8 @@ export const AnalyzerStats = {
    * @param {number} wDensity - Weight for temporal peak density component (default: 0.45)
    * @param {{first:number,last:number}|null} [range] - rows the mean/std are
    *   taken from (default: all); every row is still scored.
+   * @param {Uint8Array|null} [mask] - within `range`, only rows marked 1 set
+   *   the mean/std (GSRAnalyzer.gsrConnectedMask; null = all).
    * @returns {Array<{time: number, val: number}>}
    */
   computeTriIndex(
@@ -280,6 +286,7 @@ export const AnalyzerStats = {
     wPhasic = 0.45,
     wDensity = 0.45,
     range = null,
+    mask = null,
   ) {
     return AnalyzerStats._weightedZSum(
       phasic,
@@ -289,22 +296,33 @@ export const AnalyzerStats = {
         [density, wDensity],
       ],
       range,
+      mask,
     );
   },
 
   /**
    * Row by row, the sum of weight × z-score over `parts` ([series, weight]
    * pairs, each as long as `phasic`). Each series' mean and std come from
-   * rows range.first..range.last (default: all); every row is scored, and
-   * takes its time from `phasic`.
+   * rows range.first..range.last (default: all) that `mask` marks 1 (all of
+   * them when mask is null, or when it marks none there); every row is
+   * scored, and takes its time from `phasic`.
    * @private
    */
-  _weightedZSum(phasic, parts, range) {
+  _weightedZSum(phasic, parts, range, mask = null) {
     const n = phasic.length;
     if (n === 0) return [];
     const r0 = range ? range.first : 0;
     const r1 = range ? range.last + 1 : n;
-    const m = r1 - r0;
+    let use = mask;
+    let m = r1 - r0;
+    if (use) {
+      m = 0;
+      for (let i = r0; i < r1; i++) if (use[i]) m++;
+      if (m === 0) {
+        use = null;
+        m = r1 - r0;
+      }
+    }
     const k = parts.length;
     const mean = new Array(k);
     const std = new Array(k);
@@ -313,6 +331,7 @@ export const AnalyzerStats = {
       let sum = 0,
         sumSq = 0;
       for (let i = r0; i < r1; i++) {
+        if (use && !use[i]) continue;
         const v = series[i].val;
         sum += v;
         sumSq += v * v;

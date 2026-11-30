@@ -116,7 +116,11 @@ export const AnalyzerDeconv = {
       }
       analyzer.tonic = tonicClean;
       analyzer._seriesRange.tonic = { min: toMn, max: toMx };
-      analyzer.tonicZ = GsrFilter.standardizeSignal(analyzer.tonic, null);
+      analyzer.tonicZ = GsrFilter.standardizeSignal(
+        analyzer.tonic,
+        null,
+        analyzer.gsrConnectedMask,
+      );
 
       analyzer.phasicDriver = new Array(n);
       for (let i = 0; i < n; i++) {
@@ -216,8 +220,12 @@ export const AnalyzerDeconv = {
       analyzer.phasicZ = GsrFilter.standardizeSignal(
         analyzer.phasic,
         analyzer._seriesPool?.phasicZ,
+        analyzer.gsrConnectedMask,
       );
-      analyzer.phasicStd = GsrFilter.calculateStats(cleanVals).std;
+      analyzer.phasicStd = GsrFilter.maskedStats(
+        cleanVals,
+        analyzer.gsrConnectedMask,
+      ).std;
       let phMn = Infinity,
         phMx = -Infinity;
       for (let i = 0; i < n; i++) {
@@ -587,8 +595,12 @@ export const AnalyzerDeconv = {
     analyzer.phasicZ = GsrFilter.standardizeSignal(
       analyzer.phasic,
       analyzer._seriesPool?.phasicZ,
+      analyzer.gsrConnectedMask,
     );
-    analyzer.phasicStd = GsrFilter.calculateStats(cleanVals).std;
+    analyzer.phasicStd = GsrFilter.maskedStats(
+      cleanVals,
+      analyzer.gsrConnectedMask,
+    ).std;
     // analyzer.phasic is now the reconstructed curve, not the pooled pristine one
     // _fillSeries() ranged in analyze() — refresh its cached Y-range so
     // _buildDisplayCache() (and the plot's global-range fast path) match what

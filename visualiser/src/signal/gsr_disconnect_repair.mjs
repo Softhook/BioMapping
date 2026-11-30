@@ -42,6 +42,7 @@ export function detectAndRepairGsrDisconnects(raw, opts = {}) {
     settleFrac = 0.15, // frame-to-frame relative change below this counts as "settled"
     settleHoldSamples = 3, // consecutive settled transitions required before ending the reconnect transient
     maxSettleSeconds = 10.0, // hard cap on how far the settle search may roam past the flat run
+    maxLeadSeconds = 1.0, // hard cap on how far back before the flat run the cuffs-coming-off readings may reach
     minJumpRatio = 3.0, // the boundary transition must look like a real disconnect, not a coincidental flat stretch at a normal signal level
   } = opts;
 
@@ -64,10 +65,23 @@ export function detectAndRepairGsrDisconnects(raw, opts = {}) {
   // otherwise slip through unrepaired between them.
   const merged = mergeCloseRuns(raw, flatRuns, mergeGapSeconds);
 
-  // 3. Extend each merged span forward through the reconnect transient, then
+  // 3. Extend each merged span back over the readings taken while the cuffs
+  // were coming off and forward through the reconnect transient, then
   // confirm + bridge it (or report it unrepaired/unconfirmed).
+  let prevEnd = -1;
   for (let k = 0; k < merged.length; k++) {
-    const [start, flatEnd] = merged[k];
+    const [flatStart, flatEnd] = merged[k];
+
+    // A 100 ms reading that straddles the moment the cuffs come off is a mix
+    // of skin and open circuit (163 → 36 → 17 nS): part of the disconnect,
+    // so neither the jump test nor the repair line may start from it.
+    const start = findLeadIndex(
+      raw,
+      flatStart,
+      prevEnd + 1,
+      maxLeadSeconds,
+      settleFrac,
+    );
 
     // The settle search must never wander into the NEXT span's own flat run
     // and mistake its flatness for a recovered baseline — that produced a
@@ -83,6 +97,7 @@ export function detectAndRepairGsrDisconnects(raw, opts = {}) {
       settleFrac,
       settleHoldSamples,
     );
+    prevEnd = end;
 
     const leftAnchor = start - 1;
     const rightAnchor = end + 1;
@@ -94,7 +109,7 @@ export function detectAndRepairGsrDisconnects(raw, opts = {}) {
 
     const confirmed = isSpanConfirmed(
       raw,
-      start,
+      flatStart,
       leftAnchor,
       rightAnchor,
       hasLeft,
@@ -188,6 +203,60 @@ function findSettleIndex(
   }
 
   return end;
+}
+
+/**
+ * The mirror of findSettleIndex on the other side of the flat run: walks back
+ * from flatStart over the readings still falling into the floor — each one a
+ * relative step of more than settleFrac from the reading before it — and
+ * returns the first index of the disconnect. Stops at the first steady
+ * reading, at `limit` (the previous span's end + 1) and after
+ * maxLeadSeconds. Real skin conductance doesn't move 15 % in 100 ms, so this
+ * only ever takes the one or two mixed readings of the cuffs coming off.
+ */
+function findLeadIndex(raw, flatStart, limit, maxLeadSeconds, settleFrac) {
+  const flatStartTime = raw[flatStart].time;
+  let start = flatStart;
+  while (
+    start - 1 >= limit &&
+    start - 2 >= 0 &&
+    flatStartTime - raw[start - 1].time <= maxLeadSeconds
+  ) {
+    const a = raw[start - 2].val;
+    const b = raw[start - 1].val;
+    const scale = Math.max(Math.abs(a), Math.abs(b), 1e-9);
+    // Written as "not a big step" so a missing (NaN) reading stops it too.
+    if (!(Math.abs(b - a) / scale > settleFrac)) break;
+    start--;
+  }
+  return start;
+}
+
+/**
+ * Row mask for "is this a real reading": 1 outside every span, 0 inside.
+ * null when there are no spans, or when the spans cover every row — then
+ * every row counts, so a flat file still has values to show (the same
+ * fallback AnalyzerStats.getStats uses).
+ *
+ * @param {number} n - Row count.
+ * @param {Array<{startIdx:number,endIdx:number}>} spans
+ * @returns {Uint8Array|null}
+ */
+export function connectedRowMask(n, spans) {
+  if (!spans || spans.length === 0 || n === 0) return null;
+  const mask = new Uint8Array(n).fill(1);
+  let on = n;
+  for (const sp of spans) {
+    const s = Math.max(0, sp.startIdx);
+    const e = Math.min(n - 1, sp.endIdx);
+    for (let i = s; i <= e; i++) {
+      if (mask[i]) {
+        mask[i] = 0;
+        on--;
+      }
+    }
+  }
+  return on > 0 ? mask : null;
 }
 
 /**

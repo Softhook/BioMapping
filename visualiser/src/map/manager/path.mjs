@@ -41,9 +41,10 @@ const BODY_METRICS = new Set([
   'responseDynamics',
 ]);
 
-// Where a place has no reading yet (the last Response-delay seconds of the
-// route: the recording ended before its response could arrive), the path is
-// drawn in this neutral grey rather than a colour from the scale.
+// Where a place has no reading (the last Response-delay seconds of the
+// route, when the recording ended before its response could arrive, or a
+// reading taken with the cuffs off), the path is drawn in this neutral grey
+// rather than a colour from the scale.
 const NO_READING_COLOUR = '#9ca3af';
 
 // How long after a zoom settles the overlap recolour waits (see
@@ -218,9 +219,13 @@ export class GSRMapPath extends GSRMapRfFluid {
       // ended before its response could arrive).
       const readingAt = ResponseDelay.readingLookup(analyzer);
       const series = derivedSeries || analyzer.raw;
+      // A reading taken with the cuffs off is no reading either: grey, and
+      // kept out of the colour scale, so it can't squeeze the real walk into
+      // a few colours.
+      const connected = analyzer.gsrConnectedMask;
       getVal = (p) => {
         const r = readingAt(p.origIdx);
-        if (r < 0) return null;
+        if (r < 0 || (connected && !connected[r])) return null;
         return series[r] ? series[r].val : 0;
       };
     }

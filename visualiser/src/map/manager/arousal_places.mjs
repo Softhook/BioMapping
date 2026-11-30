@@ -207,6 +207,15 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
       mixF(trk.responseDelay || 0);
       mixF(raw.length);
       mixS(trk.pathKey || '-');
+      // Which readings count (cuffs on): fixed per CSV load, so the number
+      // of rows left out identifies it.
+      let off = -1;
+      if (trk.connected) {
+        off = 0;
+        for (let i = 0; i < trk.connected.length; i++)
+          if (!trk.connected[i]) off++;
+      }
+      mixF(off);
       const rn = raw.length;
       for (const k of [0, rn >> 1, rn - 1]) {
         const s = raw[k];
