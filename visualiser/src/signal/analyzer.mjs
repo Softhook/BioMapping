@@ -997,8 +997,12 @@ export class GSRAnalyzer {
    * AFTER the gait filter: on raw, footstep ripple counts as noise and a walk
    * is judged far noisier than it is. Memoised on the raw array plus the
    * prefix key — .filtered is a pooled buffer rewritten in place, so its
-   * identity says nothing about which filter settings produced it. 0 when
-   * unavailable.
+   * identity says nothing about which filter settings produced it (the
+   * cuffs-off mask is fixed per raw array too). 0 when unavailable.
+   *
+   * Only steps between two real readings count: a cuffs-off stretch reads
+   * the same value every tick, and a walk with half its rows cuffs-off would
+   * otherwise measure as noise-free (median step 0).
    * @private
    */
   _noiseSigma() {
@@ -1008,10 +1012,19 @@ export class GSRAnalyzer {
     const key = this._prefixCache?.key;
     const memo = this._noiseSigmaMemo;
     if (key && memo?.raw === this.raw && memo.key === key) return memo.sigma;
-    const dev = new Float64Array(n - 1);
-    for (let i = 1; i < n; i++) dev[i - 1] = Math.abs(x[i].val - x[i - 1].val);
-    dev.sort();
-    const sigma = (1.4826 * dev[(n - 1) >> 1]) / Math.SQRT2;
+    const on = this.gsrConnectedMask;
+    let dev = new Float64Array(n - 1);
+    let m = 0;
+    for (let i = 1; i < n; i++) {
+      if (on && !(on[i] && on[i - 1])) continue;
+      dev[m++] = Math.abs(x[i].val - x[i - 1].val);
+    }
+    // No two real readings side by side: fall back to every step.
+    if (m === 0) {
+      for (let i = 1; i < n; i++) dev[m++] = Math.abs(x[i].val - x[i - 1].val);
+    }
+    dev = dev.subarray(0, m).sort();
+    const sigma = (1.4826 * dev[m >> 1]) / Math.SQRT2;
     this._noiseSigmaMemo = key ? { raw: this.raw, key, sigma } : null;
     return sigma;
   }

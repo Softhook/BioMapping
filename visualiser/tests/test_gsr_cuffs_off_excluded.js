@@ -160,6 +160,27 @@ test("a walk's own scale (z-scores, Arousal Index) comes from real readings only
   assert.ok(Math.abs(ai.mean) < 1e-6, `Arousal Index mean ${ai.mean}`);
 });
 
+test("SparsEDA's noise measure comes from real readings: the same as if the cuffs-off part had never been recorded", () => {
+  const { csv, offRows } = cuffsOffThenOnCsv();
+  const lines = csv.split('\n');
+  const onlyOn = [lines[0], ...lines.slice(1 + offRows)].join('\n');
+  const sigmaOf = (text) => {
+    const a = new GSRAnalyzer();
+    a.parseCSV(text);
+    a.analyze({ ...GSR_CONST.GSR_DEFAULT });
+    return a._noiseSigma();
+  };
+  const withOff = sigmaOf(csv);
+  const ideal = sigmaOf(onlyOn);
+  assert.ok(ideal > 0, `ideal ${ideal}`);
+  // 2 of the 7 minutes are a flat floor; counted in, the measure drops
+  // well below the ideal (the median step moves toward 0).
+  assert.ok(
+    Math.abs(withOff - ideal) / ideal < 0.05,
+    `with cuffs-off part ${withOff} vs never recorded ${ideal}`,
+  );
+});
+
 // ── Collective surface ──────────────────────────────────────────────────
 
 // 20 rows at 1 Hz along a street, every row with a position; the first ten
@@ -271,15 +292,13 @@ test('map path: cuffs-off readings are grey and stay out of the colour scale', (
   );
   const mm = Object.create(GSRMapPath.prototype);
   mm.map = null;
+  mm._unownedLayers = []; // the drawn path pieces land here (no track)
   mm.activeColoringMetric = 'arousalIndex';
   const savedL = global.L;
   global.L = superMock();
   try {
-    try {
-      mm._renderPathSegments(drawPoints, 5, a, null);
-    } catch {
-      // Drawing needs a real map; the values and the scale come first.
-    }
+    mm._renderPathSegments(drawPoints, 5, a, null);
+    assert.ok(mm._unownedLayers.length > 0, 'the path was drawn');
     for (const dp of drawPoints) {
       const v = mm._lastPathGetVal(dp);
       if (dp.origIdx < off) assert.strictEqual(v, null, `row ${dp.origIdx}`);
