@@ -8,8 +8,10 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100%; height: 100%; background: #181a1f; color: #e6e9ef; font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; overflow: hidden; user-select: none; }
   .wrap { display: flex; flex-direction: column; height: 100%; padding: 12px; gap: 10px; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 13px; }
   .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .group.tools { margin-left: auto; }
+  .rowLabel { width: 38px; color: #aab2c0; font-size: 12px; }
   button, label.btn { background: #262a33; color: #e6e9ef; border: 1px solid #3a404d; border-radius: 6px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
   button:hover, label.btn:hover { background: #313744; }
   button.active { background: #2563eb; border-color: #2563eb; color: #fff; }
@@ -28,13 +30,23 @@
   .footer { display: flex; align-items: center; gap: 12px; font-size: 13px; color: #aab2c0; }
   .footer input[type=range] { flex: 1; accent-color: #3b82f6; }
   #explodeVal { font-family: ui-monospace, monospace; width: 40px; text-align: right; color: #e6e9ef; }
-  .hidden { display: none; }
+  .hidden, #legend.hidden { display: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <!-- What is drawn, then where the camera looks from, then the tools. One row when it fits. -->
   <div class="bar">
     <div class="group">
+      <span class="rowLabel">Show</span>
+      <button id="caseOnlyBtn">Case Only</button>
+      <button id="versionBtn">Version: Nylon</button>
+      <button id="caseModeBtn">Case: Solid</button>
+      <button id="frontModeBtn">Cardputer: On</button>
+      <button id="cableBtn">Cable: Off</button>
+    </div>
+    <div class="group">
+      <span class="rowLabel">View</span>
       <button data-view="back" class="preset-btn">Back (Text)</button>
       <button data-view="iso" class="preset-btn active">3/4 Back</button>
       <button data-view="side" class="preset-btn">Side Fit</button>
@@ -43,11 +55,7 @@
       <button data-view="pcb" class="preset-btn">PCB Detail</button>
       <button data-view="front" class="preset-btn">Front</button>
     </div>
-    <div class="group">
-      <button id="versionBtn">Version: Nylon</button>
-      <button id="caseModeBtn">Case: Solid</button>
-      <button id="frontModeBtn">Cardputer: On</button>
-      <button id="cableBtn">Cable: Off</button>
+    <div class="group tools">
       <button id="measureBtn">Measure</button>
       <label class="btn">Load .stl<input id="stlFile" type="file" accept=".stl" class="hidden" /></label>
     </div>
@@ -777,6 +785,8 @@ let yaw = VIEWS.iso.yaw, pitch = VIEWS.iso.pitch, dist = VIEWS.iso.dist;
 let targetYaw = yaw, targetPitch = pitch, targetDist = dist;
 let at = [0, 0, 0], targetAt = [0, 0, 0];   // the point the camera turns round
 let explode = 0, caseMode = 'solid', showFront = true, showCable = false, customSTL = null;
+// Case Only: draw just the printed back, with nothing bought or fitted (board, screws, inserts, Cardputer)
+let caseOnly = false;
 let backBuf = null, pcbBuf = null, frontDecal = null, pcbDecals = [], parts = [];
 // Which version of the back is shown: 'nylon' (print service) or 'fdm' (PC-ABS, with bought spacers)
 let caseVersion = 'nylon', backBufs = {};
@@ -861,7 +871,7 @@ function render() {
     if (backBuf && caseMode === 'solid') {
       drawMesh(backBuf, mvBack, proj, [0.58, 0.62, 0.67], 0.22, 1.0);
     }
-    if (pcbBuf) {
+    if (pcbBuf && !caseOnly) {
       drawMesh(pcbBuf, mvPcb, proj, [0.14, 0.37, 0.63], 0.24, 1.0);
       for (const dec of pcbDecals) drawDecal(dec, mvPcb, proj, 1.0);
     }
@@ -869,7 +879,7 @@ function render() {
       if (!partVisible(p)) continue;
       drawMesh(p.buf, mvFor(p.group), proj, p.color, p.spec, 1.0);
     }
-    if (showFront && frontDecal) drawDecal(frontDecal, mvFront, proj, 1.0);
+    if (showFront && frontDecal && !caseOnly) drawDecal(frontDecal, mvFront, proj, 1.0);
 
     // Pass 2: X-Ray translucent back case (drawn after all opaque interior parts)
     if (backBuf && caseMode === 'xray') {
@@ -903,6 +913,7 @@ const groupOffsetZ = (g) => g === 'back' ? explode * 20 : g === 'longScrews' ? e
 // Which assembly parts are shown with the current buttons (used for drawing and for clicks).
 // The EXT legs show only with the cable, so the plain view stays as it was.
 function partVisible(p) {
+  if (caseOnly) return false;
   if (p.group === 'front' && !showFront) return false;
   if (p.group === 'back' && caseMode === 'off') return false;
   if (p.group === 'longScrews' && caseMode === 'off' && !showFront) return false;
@@ -917,7 +928,7 @@ function pickableMeshes() {
   if (customSTL) return [[customSTL, 0]];
   const list = [];
   if (backBuf && caseMode === 'solid') list.push([backBuf, groupOffsetZ('back')]);
-  if (pcbBuf) list.push([pcbBuf, 0]);
+  if (pcbBuf && !caseOnly) list.push([pcbBuf, 0]);
   for (const p of parts) if (partVisible(p)) list.push([p.buf, groupOffsetZ(p.group)]);
   return list;
 }
@@ -1025,7 +1036,7 @@ canvas.addEventListener('wheel', (e) => {
   targetDist = Math.max(45, Math.min(260, targetDist * (1 + e.deltaY * 0.0012)));
 }, { passive: false });
 canvas.addEventListener('dblclick', () => {
-  customSTL = null; caseMode = 'solid'; showFront = true; explode = 0; measurePts = [];
+  customSTL = null; caseMode = 'solid'; showFront = true; caseOnly = false; explode = 0; measurePts = [];
   expEl.value = 0; document.getElementById('explodeVal').textContent = '0%';
   updateButtons();
   document.getElementById('dims').textContent = '84 × 54 × 31.5 mm';
@@ -1041,13 +1052,26 @@ function updateButtons() {
   cb.textContent = caseMode === 'solid' ? 'Case: Solid' : caseMode === 'xray' ? 'Case: X-Ray' : 'Case: Off';
   cb.classList.toggle('xray', caseMode === 'xray');
   cb.classList.toggle('off', caseMode === 'off');
+  // Case Only hides the Cardputer and cable, so their buttons say Off while it is on
+  const frontShown = showFront && !caseOnly, cableShown = showCable && !caseOnly;
   const fb = document.getElementById('frontModeBtn');
-  fb.textContent = showFront ? 'Cardputer: On' : 'Cardputer: Off';
-  fb.classList.toggle('off', !showFront);
+  fb.textContent = frontShown ? 'Cardputer: On' : 'Cardputer: Off';
+  fb.classList.toggle('off', !frontShown);
   const cbl = document.getElementById('cableBtn');
-  cbl.textContent = showCable ? 'Cable: On' : 'Cable: Off';
-  cbl.classList.toggle('active', showCable);
-  document.getElementById('wireLegend').classList.toggle('hidden', !showCable);
+  cbl.textContent = cableShown ? 'Cable: On' : 'Cable: Off';
+  cbl.classList.toggle('active', cableShown);
+  document.getElementById('wireLegend').classList.toggle('hidden', !cableShown);
+  document.getElementById('caseOnlyBtn').classList.toggle('active', caseOnly);
+  document.getElementById('legend').classList.toggle('hidden', caseOnly);   // it names parts that are hidden
+  if (!customSTL) document.getElementById('dims').textContent = caseOnly && backBuf ? meshSize(backBuf) : '84 × 54 × 31.5 mm';
+}
+
+// Length × width × depth of a mesh, in mm
+function meshSize(buf) {
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < buf.pos.length; i += 3)
+    for (let k = 0; k < 3; k++) { const v = buf.pos[i+k]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+  return `${(hi[0]-lo[0]).toFixed(1)} × ${(hi[1]-lo[1]).toFixed(1)} × ${(hi[2]-lo[2]).toFixed(1)} mm`;
 }
 
 function setView(name) {
@@ -1065,6 +1089,7 @@ function setView(name) {
     if (caseMode === 'off') caseMode = 'solid';
     if (name === 'front') showFront = true;
   }
+  if (caseOnly && caseMode === 'off') caseMode = 'solid';   // the views still turn the case, but never hide it
   updateButtons();
   document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
 }
@@ -1079,18 +1104,27 @@ document.getElementById('versionBtn').addEventListener('click', () => {
 });
 document.getElementById('caseModeBtn').addEventListener('click', () => {
   customSTL = null;
-  caseMode = caseMode === 'solid' ? 'xray' : caseMode === 'xray' ? 'off' : 'solid';
+  // With Case Only on, Off would leave nothing to see, so it goes Solid ↔ X-Ray
+  caseMode = caseMode === 'solid' ? 'xray' : caseMode === 'xray' && !caseOnly ? 'off' : 'solid';
+  updateButtons();
+});
+document.getElementById('caseOnlyBtn').addEventListener('click', () => {
+  customSTL = null;
+  caseOnly = !caseOnly;
+  if (caseOnly && caseMode === 'off') caseMode = 'solid';
   updateButtons();
 });
 document.getElementById('cableBtn').addEventListener('click', () => {
   customSTL = null;
-  showCable = !showCable;
+  showCable = caseOnly ? true : !showCable;   // the button said Off while Case Only was on
+  caseOnly = false;   // the cable is inside: show the rest again
   if (showCable) setView('cable');   // it is all inside: jump to where it can be seen
   else updateButtons();
 });
 document.getElementById('frontModeBtn').addEventListener('click', () => {
   customSTL = null;
-  showFront = !showFront;
+  if (caseOnly) { caseOnly = false; showFront = true; }   // asking for the Cardputer ends Case Only
+  else showFront = !showFront;
   updateButtons();
 });
 
