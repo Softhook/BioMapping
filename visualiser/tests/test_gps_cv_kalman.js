@@ -13,7 +13,7 @@
 
 const assert = require('node:assert');
 const test = require('node:test');
-const { GpsCvKalman } = require('../src/gps/gps_cv_kalman.mjs');
+const { GpsCvKalman, invert4 } = require('../src/gps/gps_cv_kalman.mjs');
 const { GeoUtils } = require('../src/gps/geo_utils.mjs');
 
 const LAT0 = 51.5;
@@ -504,4 +504,62 @@ test('input untouched, same length, other fields kept, short input passed throug
   );
   const one = [fix(0, 0, 0)];
   assert.strictEqual(GpsCvKalman.apply(one), one);
+});
+
+// ── The 4×4 inverse inside the smoother ─────────────────────────────────
+// If it goes wrong the smoother quietly skips that step, and the smoothed
+// path changes too little for the tests above to notice, so it is checked
+// directly: A × inverse(A) must be the identity.
+
+/** A × B for 4×4 matrices stored row by row. */
+function mul4(A, B) {
+  const C = new Float64Array(16);
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++)
+      for (let k = 0; k < 4; k++) C[r * 4 + c] += A[r * 4 + k] * B[k * 4 + c];
+  return C;
+}
+function assertIdentity(M, label) {
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++) {
+      const want = r === c ? 1 : 0;
+      assert.ok(
+        Math.abs(M[r * 4 + c] - want) < 1e-9,
+        `${label}: [${r}][${c}] = ${M[r * 4 + c]}`,
+      );
+    }
+}
+
+test('invert4: A × inverse(A) is the identity, including when rows must be swapped', () => {
+  const cases = {
+    // A covariance-like matrix (what the smoother inverts).
+    covariance: [4, 0, 1, 0, 0, 4, 0, 1, 1, 0, 2, 0, 0, 1, 0, 2],
+    // Zero on the diagonal: cannot be done without swapping rows.
+    'zero diagonal': [0, 2, 0, 1, 3, 0, 1, 0, 0, 1, 0, 4, 1, 0, 5, 0],
+    // Small first pivot: swapping keeps the answer accurate.
+    'tiny first pivot': [1e-12, 1, 2, 3, 1, 0, 1, 2, 2, 1, 0, 1, 3, 2, 1, 0],
+  };
+  for (const [label, vals] of Object.entries(cases)) {
+    const A = Float64Array.from(vals);
+    const inv = new Float64Array(16);
+    assert.strictEqual(invert4(A, 0, inv), true, label);
+    assertIdentity(mul4(A, inv), label);
+  }
+  // It reads the matrix from an offset (the smoother keeps many in one array).
+  const many = new Float64Array(32);
+  many.set(cases['zero diagonal'], 16);
+  const inv = new Float64Array(16);
+  assert.strictEqual(invert4(many, 16, inv), true);
+  assertIdentity(
+    mul4(Float64Array.from(cases['zero diagonal']), inv),
+    'offset',
+  );
+});
+
+test('invert4: an exactly singular matrix is reported, not inverted', () => {
+  // A row of zeros. (Only exact singularity is caught: rounding leaves a
+  // tiny pivot in a merely dependent matrix. The smoother never meets
+  // either, as its matrices always carry added noise.)
+  const A = Float64Array.from([1, 2, 3, 4, 0, 1, 0, 2, 0, 0, 0, 0, 5, 0, 1, 1]);
+  assert.strictEqual(invert4(A, 0, new Float64Array(16)), false);
 });

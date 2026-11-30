@@ -709,3 +709,97 @@ test('compare: below MIN_PAIRED the paired test is skipped and the pooled test i
   assert.ok(Number.isNaN(r.pairedP));
   assert.strictEqual(r.p, r.pooledP);
 });
+
+// ── Exact p-values ──────────────────────────────────────────────────────
+// The permutation tests draw 5000 random relabellings. On data small enough
+// to list EVERY relabelling, the exact p-value is known, and the random
+// estimate must land close to it (its own spread here is about ±0.007).
+
+/** Every way to pick k of the indices 0..n-1. */
+function subsets(n, k) {
+  const out = [];
+  const pick = (start, chosen) => {
+    if (chosen.length === k) return out.push(chosen.slice());
+    for (let i = start; i < n; i++) {
+      chosen.push(i);
+      pick(i + 1, chosen);
+      chosen.pop();
+    }
+  };
+  pick(0, []);
+  return out;
+}
+const meanOf = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+
+test('pooledPermutation: p matches the exact p from listing every relabelling', () => {
+  // Two walks; labels may only move within a walk.
+  const walks = [
+    { a: [5, 6.5], b: [1, 2, 2.5] },
+    { a: [3, 4], b: [2, 3.5] },
+  ];
+  const items = [];
+  walks.forEach((w, g) => {
+    for (const v of w.a) items.push({ v, inA: true, group: g });
+    for (const v of w.b) items.push({ v, inA: false, group: g });
+  });
+  const diff = (aVals, bVals) => meanOf(aVals) - meanOf(bVals);
+  const observed = diff(
+    items.filter((x) => x.inA).map((x) => x.v),
+    items.filter((x) => !x.inA).map((x) => x.v),
+  );
+  // Every combination of per-walk relabellings.
+  const perWalk = walks.map((w) => {
+    const all = [...w.a, ...w.b];
+    return subsets(all.length, w.a.length).map((s) => ({
+      a: s.map((i) => all[i]),
+      b: all.filter((_, i) => !s.includes(i)),
+    }));
+  });
+  let extreme = 0;
+  let total = 0;
+  for (const x of perWalk[0])
+    for (const y of perWalk[1]) {
+      total++;
+      const d = diff([...x.a, ...y.a], [...x.b, ...y.b]);
+      if (Math.abs(d) >= Math.abs(observed) - 1e-12) extreme++;
+    }
+  const exact = extreme / total;
+  const { p } = JunctionResponse._pooledPermutation(items);
+  assert.ok(
+    Math.abs(p - exact) < 0.025,
+    `random ${p.toFixed(4)} vs exact ${exact.toFixed(4)}`,
+  );
+});
+
+test('pairedPermutation: p matches the exact p from listing every relabelling', () => {
+  const groups = [
+    { turn: [4, 5], straight: [1, 2.5] },
+    { turn: [2, 3.5], straight: [3, 1] },
+    { turn: [6, 2], straight: [4, 3] },
+  ];
+  const stat = (gs) =>
+    meanOf(gs.map((g) => meanOf(g.turn) - meanOf(g.straight)));
+  const observed = stat(groups);
+  const perGroup = groups.map((g) => {
+    const all = [...g.turn, ...g.straight];
+    return subsets(all.length, g.turn.length).map((s) => ({
+      turn: s.map((i) => all[i]),
+      straight: all.filter((_, i) => !s.includes(i)),
+    }));
+  });
+  let extreme = 0;
+  let total = 0;
+  for (const x of perGroup[0])
+    for (const y of perGroup[1])
+      for (const z of perGroup[2]) {
+        total++;
+        if (Math.abs(stat([x, y, z])) >= Math.abs(observed) - 1e-12) extreme++;
+      }
+  const exact = extreme / total;
+  const r = JunctionResponse.pairedPermutation(groups);
+  assert.ok(Math.abs(r.meanDiff - observed) < 1e-12);
+  assert.ok(
+    Math.abs(r.p - exact) < 0.025,
+    `random ${r.p.toFixed(4)} vs exact ${exact.toFixed(4)}`,
+  );
+});

@@ -546,9 +546,10 @@ function hasSpeed(pt) {
 
 /**
  * Invert the 4×4 matrix stored at src[off..off+15] into out (Gauss-Jordan
- * with partial pivoting). Returns false if it is singular.
+ * with partial pivoting). Returns false if it is singular. Exported for its
+ * tests only.
  */
-function invert4(src, off, out) {
+export function invert4(src, off, out) {
   const a = _AUG;
   a.fill(0);
   for (let r = 0; r < 4; r++) {

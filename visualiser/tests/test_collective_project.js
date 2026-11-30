@@ -318,6 +318,81 @@ test(
   },
 );
 
+test('exportProject: a walk that was never opened is analysed with its own settings before saving, so it is not saved empty', async () => {
+  let zipFiles = null;
+  global.JSZip = class {
+    constructor() {
+      this.files = {};
+      zipFiles = this.files;
+    }
+    file(name, content) {
+      this.files[name] = content;
+    }
+    async generateAsync() {
+      return 'fake-blob';
+    }
+  };
+  global.GSRTrackManager = setSingletonShape(RealGSRTrackManager, {
+    saveActiveTrackParams() {},
+    saveActiveGpsParams() {},
+  });
+  global.GSRFileSaver = setSingletonShape(RealGSRFileSaver, {
+    saveFile: async () => true,
+  });
+  // An analyser stand-in: exports nothing until analyze() has run.
+  const walk = (name, analysed) => {
+    const calls = [];
+    const analyzer = {
+      filtered: analysed ? [1, 2, 3] : [],
+      analyze(params) {
+        calls.push(params);
+        this.filtered = [1, 2, 3];
+      },
+      exportToCSV() {
+        return this.filtered.length ? `time,gsr\n0,${name}\n` : '';
+      },
+    };
+    return {
+      calls,
+      track: {
+        name,
+        color: '#005bc4',
+        enabled: true,
+        analyzer,
+        filterParams: { tag: name },
+        gpsFilterParams: {},
+      },
+    };
+  };
+  const opened = walk('Opened', true);
+  const unopened = walk('Unopened', false);
+  global.AppState = setSingletonShape(RealAppState, {
+    collectiveManager: { tracks: [opened.track, unopened.track] },
+    activeTrackId: null,
+    viewMode: 'single',
+    sliders: {},
+    contourControls: {},
+  });
+  try {
+    await GSRCollectiveProject.exportProject();
+    assert.deepStrictEqual(unopened.calls, [{ tag: 'Unopened' }]);
+    assert.strictEqual(
+      opened.calls.length,
+      0,
+      'an analysed walk is not redone',
+    );
+    const csvs = Object.entries(zipFiles).filter(([k]) => k.endsWith('.csv'));
+    assert.strictEqual(csvs.length, 2);
+    for (const [name, text] of csvs)
+      assert.ok(text.length > 0, `${name} is not empty`);
+  } finally {
+    delete global.JSZip;
+    delete global.GSRTrackManager;
+    delete global.GSRFileSaver;
+    delete global.AppState;
+  }
+});
+
 // ── importProject ────────────────────────────────────────────────────────
 test('importProject: returns without doing anything when no file is given', async () => {
   // Regression: importProject() checks `typeof JSZip === 'undefined'` BEFORE

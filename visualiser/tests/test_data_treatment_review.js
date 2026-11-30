@@ -338,8 +338,9 @@ test('a stretch with the cuffs off is reported, with or without a device calibra
 test('track averages and peak rate leave out the disconnected stretch', () => {
   const { AnalyzerStats } = require('../src/signal/analyzer_stats.mjs');
   // 100 s at 1 Hz. Rows 0-49 are a disconnected stretch at the floor
-  // (0.017 µS); rows 50-100 read 4 µS. Two peaks: one inside the stretch
-  // (the reconnect jump), one in the connected part.
+  // (0.017 µS); rows 50-100 read 4 µS. Three peaks: one inside the stretch
+  // (the reconnect jump), two in the connected part (two, so a mean can be
+  // told apart from a sum).
   const series = (on, off) =>
     Array.from({ length: 101 }, (_, i) => ({
       time: i,
@@ -349,6 +350,7 @@ test('track averages and peak rate leave out the disconnected stretch', () => {
   const peaks = [
     { index: 49, amplitude: 3, excluded: false },
     { index: 80, amplitude: 0.5, excluded: false },
+    { index: 90, amplitude: 1.5, excluded: false },
   ];
   const auc = series(10, 0);
   const off = [{ startIdx: 0, endIdx: 49 }];
@@ -359,27 +361,34 @@ test('track averages and peak rate leave out the disconnected stretch', () => {
   assert.strictEqual(s.meanSCL, 4, 'floor rows are not averaged in');
   assert.strictEqual(
     s.peakCount,
-    1,
+    2,
     'the peak inside the stretch is not counted',
   );
-  assert.strictEqual(s.meanPeakAmplitude, 0.5);
+  assert.strictEqual(s.meanPeakAmplitude, 1, 'mean of 0.5 and 1.5');
   assert.ok(
-    Math.abs(s.peakFrequency - 60 / 51) < 1e-9,
+    Math.abs(s.peakFrequency - (2 * 60) / 51) < 1e-9,
     'peaks per connected minute',
   );
   assert.strictEqual(s.meanPhasicAUC, 10);
 
   // No stretches: same as before (whole-track means).
   const all = AnalyzerStats.getStats(raw, raw, peaks, auc, []);
-  assert.strictEqual(all.peakCount, 2);
+  assert.strictEqual(all.peakCount, 3);
+  assert.ok(Math.abs(all.meanPeakAmplitude - 5 / 3) < 1e-9);
   assert.ok(Math.abs(all.meanSCL - (50 * 0.017 + 51 * 4) / 101) < 1e-9);
 
   // Everything disconnected: falls back to the whole track, not zeros.
   const flat = AnalyzerStats.getStats(raw, raw, peaks, auc, [
     { startIdx: 0, endIdx: 100 },
   ]);
-  assert.strictEqual(flat.peakCount, 2);
+  assert.strictEqual(flat.peakCount, 3);
   assert.strictEqual(flat.connectedDuration, 100);
+
+  // No peaks at all: zeros, not NaN from 0 / 0.
+  const none = AnalyzerStats.getStats(raw, raw, [], auc, off);
+  assert.strictEqual(none.peakCount, 0);
+  assert.strictEqual(none.meanPeakAmplitude, 0);
+  assert.strictEqual(none.peakFrequency, 0);
 
   // End to end: a walk whose first 30 s are the open-circuit floor. The
   // analyser's average skin conductance must come from the connected part.

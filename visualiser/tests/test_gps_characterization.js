@@ -130,9 +130,9 @@ const trackFiles = fs.existsSync(TRACKS_DIR)
   : [];
 
 if (trackFiles.length === 0) {
-  test('GPS pipeline characterisation: local tracks/ sanity checks (skipped, no tracks/ found)', () => {
-    assert.ok(true);
-  });
+  test('GPS pipeline characterisation: local tracks/ sanity checks', {
+    skip: 'no tracks/ folder here (it is not in git)',
+  }, () => {});
 } else {
   for (const file of trackFiles) {
     test(`GPS pipeline characterisation sanity: ${file}`, (t) => {

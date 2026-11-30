@@ -836,15 +836,17 @@ test('§A sliding-window min: all-equal values', () => {
   assert.deepStrictEqual(dequeWindowMin(arr, 15), bruteForceWindowMin(arr, 15));
 });
 
+// The demo walk shipped with the app: committed, so these run everywhere
+// (tracks/ is not in git).
+const demoWalkCsv = () =>
+  fs.readFileSync(
+    path.join(__dirname, '..', 'fixtures', 'default_processed.csv'),
+    'utf8',
+  );
+
 test('§A sliding-window min: analyze() phasic is non-negative after deque fix', () => {
-  const fs = require('node:fs'),
-    path = require('node:path');
-  const csvPath = path.join(__dirname, '..', '..', 'tracks', 'biomap_048.csv');
-  if (!fs.existsSync(csvPath)) {
-    return;
-  } // skip if tracks dir absent
   const a = new GSRAnalyzer();
-  a.parseCSV(fs.readFileSync(csvPath, 'utf8'));
+  a.parseCSV(demoWalkCsv());
   a.analyze(JSON.parse(JSON.stringify(GSR_CONST.GSR_DEFAULT)), 0);
   assert.strictEqual(a.phasic.length, a.raw.length);
   for (let i = 0; i < a.phasic.length; i++) {
@@ -858,14 +860,8 @@ test('§A sliding-window min: analyze() phasic is non-negative after deque fix',
 // ── computeCombinedArousalIndex with precomputedAUC ──────────────────────────
 
 test('§B computeCombinedArousalIndex: precomputedAUC gives identical values to fresh-computed path', () => {
-  const fs = require('node:fs'),
-    path = require('node:path');
-  const csvPath = path.join(__dirname, '..', '..', 'tracks', 'biomap_048.csv');
-  if (!fs.existsSync(csvPath)) {
-    return;
-  }
   const a = new GSRAnalyzer();
-  a.parseCSV(fs.readFileSync(csvPath, 'utf8'));
+  a.parseCSV(demoWalkCsv());
   a.analyze(JSON.parse(JSON.stringify(GSR_CONST.GSR_DEFAULT)), 0);
 
   const fresh = a.computeCombinedArousalIndex(0.3, 0.7, null); // fresh AUC
@@ -882,14 +878,8 @@ test('§B computeCombinedArousalIndex: precomputedAUC gives identical values to 
 });
 
 test('§B computeCombinedArousalIndex: standalone call (no precomputedAUC) still works', () => {
-  const fs = require('node:fs'),
-    path = require('node:path');
-  const csvPath = path.join(__dirname, '..', '..', 'tracks', 'biomap_048.csv');
-  if (!fs.existsSync(csvPath)) {
-    return;
-  }
   const a = new GSRAnalyzer();
-  a.parseCSV(fs.readFileSync(csvPath, 'utf8'));
+  a.parseCSV(demoWalkCsv());
   a.analyze(JSON.parse(JSON.stringify(GSR_CONST.GSR_DEFAULT)), 0);
   const result = a.computeCombinedArousalIndex(); // no args — must not throw
   assert.strictEqual(result.length, a.phasic.length);
@@ -897,14 +887,8 @@ test('§B computeCombinedArousalIndex: standalone call (no precomputedAUC) still
 });
 
 test('GSRAnalyzer computeTriIndex: precomputed arrays match fresh standalone computation', () => {
-  const fs = require('node:fs'),
-    path = require('node:path');
-  const csvPath = path.join(__dirname, '..', '..', 'tracks', 'biomap_048.csv');
-  if (!fs.existsSync(csvPath)) {
-    return;
-  }
   const a = new GSRAnalyzer();
-  a.parseCSV(fs.readFileSync(csvPath, 'utf8'));
+  a.parseCSV(demoWalkCsv());
   a.analyze(JSON.parse(JSON.stringify(GSR_CONST.GSR_DEFAULT)), 0);
 
   const fresh = a.computeTriIndex(0.1, 0.45, 0.45, null, null);

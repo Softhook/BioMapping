@@ -312,16 +312,13 @@ test('path colour: body data colours the place it came from; place data stays pu
   );
   const mm = Object.create(GSRMapPath.prototype);
   mm.map = null;
+  mm._unownedLayers = []; // the drawn path pieces land here (no track)
   const savedL = global.L;
   global.L = superMock();
   /** The value the path uses for each draw point, for one colour metric. */
   const colourValues = (metric) => {
     mm.activeColoringMetric = metric;
-    try {
-      mm._renderPathSegments(drawPoints, 5, a, null);
-    } catch {
-      // Drawing needs a real map; the value lookup is kept before that.
-    }
+    mm._renderPathSegments(drawPoints, 5, a, null);
     return drawPoints.map((dp) => mm._lastPathGetVal(dp));
   };
   try {

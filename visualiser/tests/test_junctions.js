@@ -844,3 +844,21 @@ test('buildIndex: a parking aisle joining a road does not create a junction, an 
   assert.strictEqual(Junctions.buildIndex([road, aisle]).nodes.size, 0);
   assert.strictEqual(Junctions.buildIndex([road, alley]).nodes.size, 1);
 });
+
+test('_label: the turn bands are as documented (≤25° straight, 40°+ turn, 135°+ reverse, ambiguous between), either way round', () => {
+  const cases = [
+    [0, 'straight'],
+    [25, 'straight'],
+    [30, 'ambiguous'],
+    [39, 'ambiguous'],
+    [40, 'turn'],
+    [90, 'turn'],
+    [134, 'turn'],
+    [135, 'reverse'],
+    [180, 'reverse'],
+  ];
+  for (const [deg, want] of cases) {
+    assert.strictEqual(Junctions._label(deg), want, `${deg}° left`);
+    assert.strictEqual(Junctions._label(-deg), want, `${deg}° right`);
+  }
+});

@@ -367,6 +367,31 @@ test('metaCorrelation: fewer than 3 usable groups reports tau2/i2 as NaN — not
   assert.ok(isNaN(res.i2));
 });
 
+test('metaCorrelation: with only two usable walks it reports their plain mean r and claims nothing (p = 1)', () => {
+  // Two walks of 40 pairs: one strongly positive, one weaker. Scrambled
+  // x order keeps the effective pair count high.
+  const R = lcg(11);
+  const walk = (beta) => {
+    const x = [];
+    const y = [];
+    for (let i = 0; i < 40; i++) {
+      const xi = (i * 17) % 40;
+      x.push(xi);
+      y.push(beta * xi + 10 * (R() - 0.5));
+    }
+    return { x, y };
+  };
+  const a = walk(1);
+  const b = walk(0.2);
+  const ra = StatsMath.calculatePearsonCorrelation(a.x, a.y).r;
+  const rb = StatsMath.calculatePearsonCorrelation(b.x, b.y).r;
+  assert.ok(Math.abs(ra - rb) > 0.2, 'the two walks differ');
+  const res = StatsMath.metaCorrelation([a, b]);
+  assert.strictEqual(res.k, 2);
+  assert.ok(Math.abs(res.r - (ra + rb) / 2) < 1e-12, `r ${res.r}`);
+  assert.strictEqual(res.p, 1);
+});
+
 test('metaCorrelation: groups that disagree in direction report high I2 — a null pooled r is not the same as a consistent null', () => {
   const R = lcg(7);
   const walk = (beta) => {

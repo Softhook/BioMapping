@@ -478,17 +478,17 @@ test('GSRAnalyzer peak detection helpers work correctly', () => {
 });
 
 test('GSRAnalyzer.hasSpatialData correctly identifies tracks with and without GPS', () => {
-  const a27 = new GSRAnalyzer();
-  const track27Path = path.join(__dirname, '../../tracks/biomap_027.csv');
-  if (fs.existsSync(track27Path)) {
-    const csv27 = fs.readFileSync(track27Path, 'utf8');
-    a27.parseCSV(csv27);
-    assert.strictEqual(
-      a27.hasSpatialData,
-      false,
-      'track 27 has no spatial data',
-    );
-  }
+  // A recording with GSR only (no GPS columns), like a bench test.
+  const noGps = new GSRAnalyzer();
+  const rows = ['timestamp,gsr_raw'];
+  for (let i = 0; i < 50; i++)
+    rows.push(`${(i / 10).toFixed(1)},${5 + i * 0.01}`);
+  noGps.parseCSV(rows.join('\n'));
+  assert.strictEqual(
+    noGps.hasSpatialData,
+    false,
+    'a GSR-only recording has no spatial data',
+  );
 
   const aDemo = new GSRAnalyzer();
   const demoCsv = fs.readFileSync(

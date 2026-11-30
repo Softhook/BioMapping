@@ -29,6 +29,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { skipUnlessTrack } = require('./support/local_track.js');
 
 global.window = global;
 global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
@@ -319,7 +320,12 @@ if (track24Available) {
     'Phasic AUC contains non-negative finite numbers',
   );
 } else {
-  console.warn('  Skipping Track 24 tests: file not found at', track24Path);
+  // Shown as skipped rather than passing without checking anything.
+  require('node:test')(
+    'production pipeline on walk 024',
+    { skip: skipUnlessTrack('biomap_024.csv') },
+    () => {},
+  );
 }
 
 console.log('── 4. cvxEDA Integration with LR4 Gait Filter ──');
