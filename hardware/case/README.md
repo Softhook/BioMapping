@@ -2,7 +2,7 @@
 
 A new back for the Cardputer ADV, printed in one piece. It replaces M5Stack's own back and holds two things: the Cardputer's battery, as before, and our GSR + GPS board underneath it. The board is wired to the Cardputer inside the case, so there is no flex tail and nothing sticks out.
 
-**Status (24 November 2026, evening):** drawn, not yet printed or ordered. The circuit board (rev G) is laid out to fit inside the case, and its checks pass (`./pcb check cardputer`: no ERC or DRC problems, all 18 layout limits met). The case's STL files are made from `cardputer_back.scad`. In 3D, the board, every part, both plugs and the screw heads clear the case (`./pcb case`). Both checks were run again after the last changes below.
+**Status (24 November 2026, evening):** drawn, not yet printed or ordered. Since 30 November there are two versions, one for a nylon print service and one for a filament (FDM) printer in PC-ABS: see "Two versions" below. The circuit board (rev G) is laid out to fit inside the case, and its checks pass (`./pcb check cardputer`: no ERC or DRC problems, all 18 layout limits met). The case's STL files are made from `cardputer_back.scad`. In 3D, the board, every part, both plugs and the screw heads clear the case (`./pcb case`). Both checks were run again after the last changes below.
 
 An outside review of the case and board (24 November) was acted on the same day. Its four open questions are now decided:
 
@@ -15,7 +15,32 @@ Since the review, J1 has moved 3.1 mm towards the EXT socket (now centred at x 5
 
 Still to do before printing: measurement 1 (it sets the long screws) and measurement 7 (the cuff plug). Before ordering the board: measurement 2. Test 1 passed on 25 November. See "What is still open".
 
-![The case, seen from the open side: the EXT opening in the near wall, the headphone slot at the left end, the cuff window in the left wall, the two long screw posts with their ledges, and the two posts for the board's screws, and the pocket that thins the floor over the GPS](cardputer_back.png)
+## Two versions: nylon and FDM
+
+The two versions differ only in the posts under and round the board. Everything else is the same, and so is the circuit board. From the outside they look exactly the same (see "How it was checked").
+
+| | Nylon version | FDM version |
+|---|---|---|
+| Files | `cardputer_back_nylon.stl`, `cardputer_back_nylon_rim_test.stl` | `cardputer_back_fdm.stl`, `cardputer_back_fdm_rim_test.stl` |
+| Made by | a print service, in Nylon 12 (SLS or MJF: powder printers) | a filament (FDM) printer, in PC-ABS or ABS |
+| Long screw posts above the board | printed: 4 mm across, up to the rim, like M5Stack's | not printed: a bought M2 nylon spacer, 4 mm across and 10 mm long, stands in a socket in each post's top instead |
+| Posts under the board | long posts 7 mm across, board posts 6 mm | long posts 9 mm, board posts 7.5 mm, each with a rounded foot where it meets the floor. The H1 post is joined to the shelf in its corner |
+
+**Why the FDM version is different.** Above the board, each long post is a thin chimney: 4 mm outside, round a 2.4 mm screw hole, so its wall is only 0.8 mm. Moulded or powder-printed plastic copes with that. A filament printer lays it down as just two lines of plastic, which can split along a layer when the screw is tightened or the device is knocked. A print service offering PC-ABS pointed this out (30 November).
+
+**Why the chimney isn't simply made thicker.** Above our board it sits inside the Cardputer, where M5Stack's own post is also only 4 mm across, and there is no more room. In the first photo, the battery's red and black wires curl round the screw point at x 13. Beside the one at x 54.5 are the EXT legs (5VI is the nearest), our G3 wire and our cable's plug in front of J1. So the FDM version leaves the chimney out, and a bought spacer of the same size takes its place. The spacer is solid moulded nylon. Under the board there is room, so the posts there are thicker: at least 2 mm of wall round every hole. They also have rounded feet, so there is no sharp corner where a post meets the floor.
+
+**The lettering, on both versions.** The lettering and the GPS outline are grooves in the face that lies on the print bed. A filament printer's first layer spreads a little, and fills grooves much narrower than 0.8 mm. In Helvetica Neue Bold at 3.8 mm, the lettering first used, 70 % of each letter's strokes are narrower than that, so the letters would come out blurred. Avenir Next Condensed Bold at 4.6 mm is narrower per letter, so it can be a little larger in the same space, and 91 % of its strokes are 0.8 mm or wider. A heavier weight would widen the strokes further, but it closes up the small holes inside letters such as o, a and p. The GPS outline stays one layer (0.2 mm) deep, because the floor under it must stay at least 1 mm thick, so its line is 1.2 mm wide instead of 0.8 mm. The nylon version uses the same lettering and outline, so the two backs look the same.
+
+**Why a spacer, and not just the screw on its own.** The chimney, or the spacer, is what the screw tightens against. Without it, nothing stops the screw: once the rim has closed, more turns pull the post upwards, which bends the floor and pushes our board into the battery, and you can't feel when to stop. The spacer also covers the screw's bare thread, which would otherwise sit a few millimetres from the battery's wires as they shake about while walking.
+
+The nylon version, seen from the open side: the EXT opening in the near wall, the headphone slot at the left end, the cuff window in the left wall, the two long screw posts with their ledges, the two posts for the board's screws, and the pocket that thins the floor over the GPS.
+
+![The nylon version, seen from the open side, with its thin 4 mm chimneys on the long posts](cardputer_back_nylon.png)
+
+The FDM version, seen the same way: the long posts stop at the board, and every post is thicker, with a rounded foot.
+
+![The FDM version, seen from the open side: thicker posts that stop at the board, with rounded feet](cardputer_back_fdm.png)
 
 ## Why replace the back instead of adding a cover
 
@@ -50,7 +75,7 @@ From the Cardputer outwards (the numbers are the drawing's settings):
 1. **Rim and battery layer (6.5 mm).** Copied from M5Stack's back: the outline, the wall faces, the two screw posts, the EXT opening and the headphone slot. Not copied: the Lego tubes, the add-on screw slots, the magnets, the battery ribs and the wrist-strap corner (closed off as a plain rounded corner). Its walls are nowhere thicker than M5Stack's, so nothing inside the Cardputer can touch them (see "How it was checked"). In its bottom 1.5 mm the EXT wall is thinner, as M5Stack's is beside its Lego tubes. Where it gets thicker again, ours slopes back at 45° instead of stepping, so it prints without an overhang; along the slope it is still thinner than M5Stack's.
 2. **Our board (1.6 mm).** Its inner face sits exactly where the inner face of M5Stack's floor was. The battery keeps the same room it has now, and the board holds it in place, as M5Stack's floor did. A thin insulating sheet (Kapton) goes between the board and the battery. All the parts on the board face outwards, except the cable socket J1, which sits in the battery-free strip.
 3. **Parts and GPS space.** This is the tallest part (the GPS module, 6.8 mm at most) plus a gap of 3 mm over it (3.8 mm right over the GPS, where the floor is thinner: see 4). u-blox asks for at least 5 mm between plastic and the antenna; 3 mm was chosen to keep the case thinner. Test 2 below checks whether that costs any signal; the gap is one setting (`gps_gap`).
-4. **Floor (2 mm).** Plain plastic, with `Bio Mapping 2` debossed 0.4 mm into the outside. Over the GPS the floor is thinned to 1.2 mm by a pocket (18.5 mm square) cut into its inside face: less plastic over the antenna, and 0.8 mm more air, without making the case thicker. The pocket stays inside the shelf the board rests on, and prints without an overhang. A rounded outline round the GPS, one layer (0.2 mm) deep, marks it on the outside, so the thinnest plastic, under that outline, is 1.0 mm. The drawing refuses to build if any plastic over the GPS would be thinner than 1 mm (`gps_floor`, `min_floor`). No screws, labels or paint containing metal over the GPS. Use plain PETG or ASA: carbon-fibre, "silk", glitter or metallic-look filaments can contain particles that block GPS.
+4. **Floor (2 mm).** Plain plastic, with `Bio Mapping 2` debossed 0.4 mm into the outside, in Avenir Next Condensed Bold, 4.6 mm. Over the GPS the floor is thinned to 1.2 mm by a pocket (18.5 mm square) cut into its inside face: less plastic over the antenna, and 0.8 mm more air, without making the case thicker. The pocket stays inside the shelf the board rests on, and prints without an overhang. A rounded outline round the GPS, one layer (0.2 mm) deep, marks it on the outside, so the thinnest plastic, under that outline, is 1.0 mm. The drawing refuses to build if any plastic over the GPS would be thinner than 1 mm (`gps_floor`, `min_floor`). No screws, labels or paint containing metal over the GPS. Use plain plastic (Nylon 12, PC-ABS, ABS, PETG or ASA): carbon-fibre, "silk", glitter or metallic-look filaments can contain particles that block GPS.
 
 Below the battery layer the outside runs straight down, and the floor's edge is rounded as M5Stack's is. At the print bed each rounded edge turns into a 45° chamfer, so the first layers never overhang. The wall beside the board is 1.4 mm thick and stands 0.5 mm clear of the board's edge all round. That leaves room for the board's cutting tolerance (JLCPCB cuts edges to within ±0.2 mm) and for a print that comes out a little small. Below the board the wall is 1.2 mm thicker, which forms a shelf all round; the board's edge rests on 0.7 mm of it.
 
@@ -64,18 +89,19 @@ How thick the Cardputer becomes (19.6 mm today):
 ## Holding the board
 
 - **The two long screw posts** run from the floor up to the rim, where M5Stack's posts are. Above the board they are 4 mm across, like M5Stack's, and pass through the board's 4.8 mm holes (H3, H4). The spare 0.4 mm allows for a print that shrinks a little over the 41.5 mm between the posts. Below the board they are 7 mm across, a ledge the board rests on.
+- **In the FDM version** the long posts stop under the board, 9 mm across, and the board rests on them. A bought nylon spacer (4 mm across, 10 mm long) stands in a socket in each post's top (4.3 mm across, 2 mm deep), up through the board's hole, and ends 0.1 mm short of the rim. It does the chimney's job (see "Two versions"). The socket keeps it upright and centred over the screw hole. Standing loose in the board's 4.8 mm hole, it could sit up to 0.4 mm off-centre, and the screw's tip would catch on its edge where you can't see it.
 - **The shelf** round the wall carries the board's edge everywhere except at the cuff socket.
 - **Two M2 screws, 5 mm long** (H1, H2), go through the board into two posts of the case. They keep the board in when the back is off, and stop it rattling. H1 is near the corner on the GPS side; H2 is below the headphone socket, where the inner face has room for a screw head. The screws go into **M2 heat-set inserts** (two, up to 4 mm long, for a 3.2 mm hole), pressed into the posts with a soldering iron. The case will be opened often during the tests, and an insert's thread doesn't wear. Setting `board_screw_inserts = false` makes 1.7 mm holes instead, for the screws to cut their own thread. Printed, that hole comes out nearer 1.5 mm: an M2 screw forced into it can split the post along its layers, and the thread wears a little each time.
-- The board goes in straight from the rim side, over the two posts.
+- The board goes in straight from the rim side, over the two long posts (in the FDM version, onto them).
 
 ## The long screws
 
 - They go into the same two places as M5Stack's screws.
 - **Length:** measure M5Stack's screws first (measurement 1). Each passes through 6 mm of the old back, so the old screw's length less 6 mm is how far a screw may go into the Cardputer. Set that as `screw_engage`, and the length you buy as `screw_len`. The drawing puts the head's seat at the right height and stops with a message if the screw is too short or too long. The default is M2 × 16 mm going in 3 mm: its head sits 6.9 mm up from the floor, at the bottom of a 4.4 mm hole.
-- **Their holes are 2.4 mm**, against M5Stack's 2.2 mm. Each screw runs through 13 mm of case, and a printed hole comes out about 0.2 mm small. At 2.2 mm the screw would cut its own thread into the case, and that thread would then hold it back, so it couldn't pull the case tight onto the Cardputer.
-- **A thin cover** closes the top of each head hole after printing; push a 2 mm drill or the screw through it (see "Printing").
+- **Their holes are 2.4 mm**, against M5Stack's 2.2 mm. In the nylon version each screw runs through 13 mm of case; in the FDM version, through 2.6 mm of post and then the spacer. A printed hole comes out about 0.2 mm small. At 2.2 mm the screw would cut its own thread into the case, and that thread would then hold it back, so it couldn't pull the case tight onto the Cardputer.
+- **A thin cover** closes the top of each head hole after printing. Open it with a 2.5 mm drill run right through the screw's hole (see "Printing").
 - **Screwdriver:** the heads sit 7 mm deep in a 4.4 mm hole. Use a slim precision screwdriver, not a bit holder.
-- **The GPS side.** The screw's head sits at the same height as the GPS module, 10.2 mm from it: just past u-blox's 10 mm, so an ordinary steel screw is fine. (`./pcb case` measures to the head, which is 2 mm wider than the screw.) The post's plastic ledge under the board comes to about 8.5 mm from the module. Plastic matters far less than metal, but Test 2 will show it if it does.
+- **The GPS side.** The screw's head sits at the same height as the GPS module, 10.2 mm from it: just past u-blox's 10 mm, so an ordinary steel screw is fine. (`./pcb case` measures to the head, which is 2 mm wider than the screw.) The post's plastic ledge under the board comes to about 8.5 mm from the module (7.5 mm in the FDM version, whose posts are thicker). Plastic matters far less than metal, but Test 2 will show it if it does.
 
 ## The electrical connection
 
@@ -168,11 +194,13 @@ Both jobs, J1 onto our board and the wires onto the EXT legs, are done with an o
 ## Putting it together
 
 1. Solder the cable inside the Cardputer (above) and check it with a multimeter.
-2. Press the two M2 heat-set inserts into the case's two short posts with a soldering iron (once, when the case is new).
+2. Press the two M2 heat-set inserts into the case's two short posts with a soldering iron (once, when the case is new). Stop when each sits about 0.2 mm below the post's top. Pressing an insert pushes up a little ring of melted plastic round it: once it has cooled, scrape it off level with the post, or the board will rock on it.
 3. Put the board into the case from the rim side, parts face down, over the two long posts, and screw it down with the two M2 × 5 mm screws.
 4. Cover the board's inner face with Kapton: all of the strip under the EXT legs (about x 32–52, y 5–18), and the area under the battery. The legs are bare metal, bent over the Cardputer's board, and one of them is 5VI, which is live whenever USB is plugged in. The board's inner face is ground copper under a thin coat of solder mask, and a sharp point of solder could push through it.
 5. Plug the cable into J1, lay the wires flat, and plug the battery back in. Check that no wire lies on the edge of the battery: a wire trapped under it would be pressed into it.
 6. Lay the case on the Cardputer, rim to rim. It must sit flat by itself; if it doesn't, find what is in the way. Then put the two long screws in from the floor side, with a slim precision screwdriver. Never force them.
+
+**FDM version:** before step 6, stand the case floor down and drop an M2 nylon spacer through each of the board's two big holes (H3, H4) into the socket in the post below. It should stand upright by itself. If one won't go in, twist a 4.5 mm drill into that socket by hand to open it a little. Then lower the Cardputer onto the case, screen up, instead of laying the case on the Cardputer, so the spacers can't fall out. Hold the two together, turn them over and put the screws in. Tighten until the screw stops against the spacer. If a hairline gap then shows along the seam next to one screw, that spacer is a little too long: the print's layers, its shrinking and the spacer's own size can each add up to 0.1 mm. Take it out and rub its end on fine sandpaper laid flat, a few strokes at a time, until the gap closes.
 
 ## What is still open
 
@@ -226,20 +254,34 @@ Send me the log. I compare the signal strength of the four strongest satellites,
 
 ### Test 3: fit
 
-Print `cardputer_back_rim_test.stl`: the battery layer of the new back (6.5 mm) on a 1 mm plate. The plate stands exactly where M5Stack's floor was, so nothing of the Cardputer can be there, and it joins the walls and both screw posts into one piece. It takes about an hour instead of several. Try it on the Cardputer with the battery in place. Check that the rim sits flat all round, the battery fits, the EXT socket and headphone socket line up with their openings, and the two screw holes sit over the screw inserts (an M2 screw should go in by hand). Also check the closed-off strap corner: M5Stack's back was open there from the rim down 3.5 mm, and ours is solid. It must meet the Cardputer's corner without a gap or a bump. Then print the whole back.
+Print the rim test of the version you will use, in the same plastic and on the same printer as the back: `cardputer_back_nylon_rim_test.stl` or `cardputer_back_fdm_rim_test.stl`. It is the battery layer of the new back (6.5 mm) on a 1 mm plate. The plate stands exactly where M5Stack's floor was, so nothing of the Cardputer can be there, and it joins the walls (and, in the nylon version, both screw posts) into one piece. For the FDM version this test matters most, because PC-ABS and ABS shrink a little as they cool. It takes about an hour instead of several. Try it on the Cardputer with the battery in place. Check that the rim sits flat all round, the battery fits, the EXT socket and headphone socket line up with their openings, and the two screw holes sit over the screw inserts (an M2 screw should go in by hand). Also check the closed-off strap corner: M5Stack's back was open there from the rim down 3.5 mm, and ours is solid. It must meet the Cardputer's corner without a gap or a bump. Then print the whole back.
 
 ## Printing
 
-- **Plastic:** PETG, or ASA. Not PLA: it softens at about 55 °C (a sunny car, or a warm battery in a pocket).
+Both versions:
+
 - **On the printer:** floor on the print bed, open side up. No supports are needed. The rounded bottom edges end in a 45° chamfer at the bed, and the step in the EXT wall and the top of the finger scoop slope at 45°. The only bridges are the top of the cuff window (about 10 mm) and a thin cover (0.3 mm) at the top of each long screw's head hole. Without the cover, the roof of the 4.4 mm head hole would be a ring with nothing under it, printed in mid-air; with it, the printer bridges straight across, and the 2.4 mm hole above stands on that bridge.
-- **After printing,** push a 2 mm drill (or the long screw) through each cover.
+- **After printing,** run a 2.5 mm drill right through each long screw's hole from the floor side, by hand or slowly. It opens the thin cover, and clears the hole if it printed small. An M2 screw needs about 2.4 mm; in a tighter hole it cuts its own thread into the case, and then it can't pull the case tight onto the Cardputer.
 - **The rim test** prints plate down.
-- **Settings:** 0.4 mm nozzle, 0.2 mm layers, at least 4 wall lines so the walls print solid, and solid posts.
-- **For a final version,** a print service (for example JLC3DP, in nylon) gives a stronger and more accurate part.
+- **No metal or carbon in the plastic:** carbon-fibre, "silk", glitter or metallic-look plastics can contain particles that block GPS.
+
+**Nylon version** (`cardputer_back_nylon.stl`), from a print service:
+
+- **Plastic:** Nylon 12, printed by SLS or MJF (for example JLC3DP). This gives the strongest and most accurate part, and copes with the thin chimneys on the long posts.
+- **Settings:** the service's own.
+
+**FDM version** (`cardputer_back_fdm.stl`), on a filament printer:
+
+- **Plastic:** PC-ABS or ABS. PETG or ASA also work. Not PLA: it softens at about 55 °C (a sunny car, or a warm battery in a pocket).
+- **Printer:** PC-ABS and ABS need an enclosed printer, or the corners lift off the bed as they cool. A brim helps.
+- **Shrinking:** they shrink a little as they cool, roughly 0.5 % (about 0.4 mm over the case's 84 mm length). Ask the printer to use their shrinkage setting for the plastic, and print the FDM rim test first (Test 3), because the rim must meet the Cardputer's seam all round.
+- **Check the first whole case:** lay it rim down on something truly flat, such as glass or a mirror, and look for light under the rim. A deep box with thin walls can bow inwards along its long sides as it cools, and the rim test is too shallow to show that. The rim must sit flat all round, as M5Stack's does.
+- **Settings:** 0.4 mm nozzle, 0.2 mm layers, at least 4 wall lines so every wall prints solid, and solid posts (100 % infill). The walls round the battery (1.2–1.9 mm) are copied from M5Stack's and can't be thicker.
+- **Also needed:** two M2 nylon spacers, 10 mm long, unthreaded (a plain hole right through), 4 mm across at most: for example "M2 × 10 nylon round spacer, 4 mm OD". A hex spacer 3.5 mm across its flats also fits (about 4 mm across its corners), but not a 4 mm hex, which is 4.6 mm across its corners, wider than M5Stack's post. Not threaded standoffs.
 
 ## How the files are made
 
-`cardputer_back.scad` is an OpenSCAD drawing (free, text-based). The choices you might change are at its top: `gps_gap`, `floor_t`, `board_gap`, `ledge`, `screw_len`, `screw_engage`, `board_screw_inserts`, `cuff_scoop`, `gps_pocket`, `gps_floor`. It needs an OpenSCAD build from 2025 or later (`brew install --cask openscad@snapshot` on a Mac); the 2021 release is too old and blocked on recent macOS.
+`cardputer_back.scad` is an OpenSCAD drawing (free, text-based). The choices you might change are at its top: `process` (`nylon` or `fdm`), `gps_gap`, `floor_t`, `board_gap`, `ledge`, `screw_len`, `screw_engage`, `board_screw_inserts`, `cuff_scoop`, `gps_pocket`, `gps_floor`. It needs an OpenSCAD build from 2025 or later (`brew install --cask openscad@snapshot` on a Mac); the 2021 release is too old and blocked on recent macOS.
 
 `board.scad` holds what the case needs to know about the circuit board: its edge, its four holes, the cuff socket, and every part as a box of its outline and height. It is written from the board file, so the case and the board can't drift apart. Don't edit it.
 
@@ -249,22 +291,26 @@ In `hardware/`, run:
 ./pcb case
 ```
 
-It writes `board.scad`, builds `cardputer_back.stl` and `cardputer_back_rim_test.stl`, runs the fit check and prints the GPS's distance to the metal in each screw hole (the long screws' heads and the inserts, which sit at the GPS's height). It also draws the picture at the top of this page (`cardputer_back.png`). After changing the board (`./pcb layout cardputer`), run it again.
+It writes `board.scad`, builds both versions' STL files (the back and its rim test, for nylon and for FDM), runs the fit check on each version and prints the GPS's distance to the metal in each screw hole (the long screws' heads and the inserts, which sit at the GPS's height). It also draws the two pictures near the top of this page (`cardputer_back_nylon.png`, `cardputer_back_fdm.png`). After changing the board (`./pcb layout cardputer`), run it again.
 
 ### How it was checked
 
 - **Fit (every run of `./pcb case`).** OpenSCAD works out where the case overlaps any of these, and the overlap must be empty: the board in its place; the board on its way in from the rim; every part, as a box of its outline and height (6.8 mm for the GPS, 6 mm for the cuff socket, 4.25 mm for J1, 2 mm for small parts); the cable plug in front of J1; the cuff plug through its window; and the two screw heads. On 24 November it came out empty, and again that evening after J1 moved and the lettering was added. To prove the check works, it was run on two deliberately wrong cases: no gap over the GPS, and a 3 mm shelf. Both showed an overlap.
 - **Against M5Stack's back (once, 24 November).** Both backs were cut into slices 0.05–6.4 mm below the rim, and drawn on a 0.05 mm grid. In each slice, the space M5Stack's back leaves for the Cardputer's insides was found by filling inwards from the middle. The new back has no material in that space at any of the 16 depths. As a check, a version with walls 1 mm too thick showed up at once (0.95 mm). M5Stack's model isn't kept in this repository, so this check isn't part of `./pcb case`: repeat it if the top 6.5 mm of the drawing changes.
 - **After the review's changes (24 November).** The new top 6.5 mm was compared with the version checked above, in OpenSCAD: it adds no plastic anywhere (a version made 0.2 mm thicker all over showed 690 mm³ at once). The changes there only take plastic away: the slope in the EXT wall and the wider screw holes. Both STL files come out as one piece each.
+- **The FDM version (30 November).** Its fit check comes out empty too, with the two spacers in their sockets included. To prove the check sees its thicker posts, it was run with the long posts made 11 mm across: that overlaps C5 beside H4, and the check showed it. With the sockets made 3.9 mm across, too narrow for the spacers, it showed the overlap too. A socket only 0.5 mm deep is refused: the longest spacer that fits would end 0.6 mm under the rim, too far for the screw to tighten against. Compared with the nylon version in OpenSCAD, all the plastic it adds lies under the board, above the floor and inside the shelf, and the only plastic it takes away is the two chimneys above the board and the two spacer sockets. The outside is identical. The nylon version's STL files came out byte for byte the same as before the FDM version was added (until both versions' lettering was changed, below).
+- **Both versions from outside (30 November, after the lettering was made the same).** In OpenSCAD, every piece of plastic that differs between the two lies inside the case: at least 2.8 mm in from the outer walls, and on the inside face of the 2 mm floor. Both versions were also drawn from outside from nine angles (the four sides, and the back square-on, tilted three ways and from two corners below) and compared pixel by pixel: none differed. The back seen square-on can't show lettering (the bottom of a groove is the same colour as the face round it), so the check was proved with the tilted views: they show the old lettering against the new at once, as 1,000–1,700 differing pixels.
+- **Printing check of the FDM version (30 November).** The STL was cut into slices every 0.2 mm, as a slicer does, and each slice was drawn on a 0.1 mm grid. The check looked for three things: surfaces facing down at more than 45° (which would print in mid-air), plastic thinner than 1 mm, and gaps narrower than 0.6 mm (which the printer would fill). The only downward faces are the planned bridges: the cuff window (9.8 mm), the covers over the two screw-head holes (4.4 mm), and the tops of the lettering and GPS outline grooves. The thinnest plastic is the 1.2 mm strip at the bottom of the EXT wall, copied from M5Stack's back. With the first font, the lettering had strokes narrower than 0.6 mm; with the new font there are none. To prove the check works, it was run on the nylon version too, and it found that version's 0.8 mm chimneys at both posts.
 - **After the strap corner was closed (24 November, evening).** This does add plastic to the top 6.5 mm, but only on the outside of that one corner, where M5Stack's back was open. The check above only looks at the space inside the walls, so it can't see this. Test 3 shows whether any part of the Cardputer's top half comes down into that corner.
 
 ## Files here
 
 - `cardputer_back.scad`: the drawing.
 - `board.scad`: the board's numbers, written by `./pcb case`.
-- `cardputer_back.stl`: the back, ready for the slicer.
-- `cardputer_back_rim_test.stl`: its battery layer on a 1 mm plate, for Test 3.
-- `cardputer_back.png`: the picture at the top of this page, drawn by `./pcb case`.
-- `viewer.html`: the case, board, screws and inserts in 3D. Open it in a browser. It has buttons for set views (back, side, cuff end, inside, board), can show the case see-through, and can load another STL file. The case model is stored inside the page, so it doesn't change when `./pcb case` runs. The Cardputer's top half (shell, keys, screen bezel, Stamp module) is M5Stack's own model (`Cardputer-Adv.stl`, MIT licence, © M5Stack), also stored inside the page; the screen and its picture are added. After changing the drawing, load the new `cardputer_back.stl` with **Load .stl**.
+- `cardputer_back_nylon.stl`: the back for a nylon print service (SLS or MJF), ready to send.
+- `cardputer_back_fdm.stl`: the back for a filament printer in PC-ABS, ready for the slicer.
+- `cardputer_back_nylon_rim_test.stl`, `cardputer_back_fdm_rim_test.stl`: each version's battery layer on a 1 mm plate, for Test 3.
+- `cardputer_back_nylon.png`, `cardputer_back_fdm.png`: the pictures near the top of this page, drawn by `./pcb case`.
+- `viewer.html`: the case, board, screws and inserts in 3D. Open it in a browser. It has buttons for set views (back, side, cuff end, inside, board), can show the case see-through, and can load another STL file. **Version** switches between the nylon and FDM backs; the FDM one is shown with its two nylon spacers. Side Fit (see-through) shows the difference best: the posts under the board, and the chimney or spacer above it. Both case models are stored inside the page, so they don't change when `./pcb case` runs. The Cardputer's top half (shell, keys, screen bezel, Stamp module) is M5Stack's own model (`Cardputer-Adv.stl`, MIT licence, © M5Stack), also stored inside the page; the screen and its picture are added. After changing the drawing, store the new models in the page again (until then, **Load .stl** shows a new STL, but on its own: without the board, the screws or the Cardputer).
 - `IMG_20261123_145254345_HDR.jpg`, `IMG_20261123_145307462_HDR.jpg`: the Cardputer ADV with its back removed, showing the battery, the EXT legs and their labels.
 - `adv3.stl`: see the licence note above. Ignored by git.

@@ -2,13 +2,25 @@
 // M5Stack's back and holds the Cardputer's battery, as before, and our GSR +
 // GPS board under it. See README.md in this folder.
 //
-// Make the STL files with `./pcb case` (in hardware/): it writes board.scad
-// from the circuit board, builds the STLs and checks the fit. Or open this
-// file in OpenSCAD, change a choice below, render (F6) and export.
+// Two versions, chosen by `process` below:
+//   nylon: for a print service in Nylon 12 (SLS or MJF). The long screw posts
+//          copy M5Stack's: 4 mm across, from the floor up to the rim.
+//   fdm:   for a filament printer in PC-ABS (or ABS). Above the board the long
+//          posts stop: a bought M2 nylon spacer, 4 mm across, takes the place
+//          of each 4 mm chimney, whose 0.8 mm wall is too thin to print well
+//          in filament. It stands in a socket in the post's top, which keeps
+//          it upright and centred over the screw hole. Below the board every
+//          post is thicker (at least 2 mm of wall) and has a rounded foot
+//          where it meets the floor.
+// Everything else is the same in both, and from the outside they look the same.
 //
-// Print it floor down, open side up, in PETG or ASA. No supports needed. Then
-// push a 2 mm drill through the thin cover at the top of each long screw's
-// head hole.
+// Make the STL files with `./pcb case` (in hardware/): it writes board.scad
+// from the circuit board, builds both versions' STLs and checks their fit. Or
+// open this file in OpenSCAD, change a choice below, render (F6) and export.
+//
+// Print it floor down, open side up. No supports needed. Then run a 2.5 mm
+// drill right through each long screw's hole from the floor side: it opens the
+// thin cover at the top of the head hole and clears a hole that printed small.
 //
 // The top 6.5 mm (the rim and battery layer) copies M5Stack's own back, as
 // measured from M5Stack's 3D model of the Cardputer ADV (MIT licence,
@@ -26,6 +38,8 @@
 include <board.scad>
 
 /* [Choices] */
+// nylon: Nylon 12 from a print service (SLS or MJF); fdm: PC-ABS on a filament printer (see the top of this file)
+process = "nylon"; // [nylon, fdm]
 // Air between the GPS module's top and the floor. u-blox asks for 5 mm; Test 2 (README) checks whether less costs signal
 gps_gap = 3.0;
 // Floor thickness
@@ -76,22 +90,39 @@ ext_open = [32.7, 51.3, 5.1];      // the EXT socket's opening: x from, x to, de
 phone_slot = [7.75, 13.25, 5.0];   // the headphone socket's slot: y from, y to, depth (round bottom)
 
 // ── our parts ──
-ledge_post_d = 7;                  // the long screw posts under the board: the ledge it rests on
+assert(process == "nylon" || process == "fdm", str("process must be nylon or fdm, not ", process));
+fdm = process == "fdm";
+// the long screw posts under the board: the ledge it rests on. FDM: 9 mm, for 2.3 mm of wall round
+// the head hole (7 mm leaves 1.3). The board's parts limit it: at 9 mm, C5 is 0.85 mm from H4's and R6 1.0 mm
+ledge_post_d = fdm ? 9 : 7;
 head_d = 4.4;                      // room for an M2 screw head (cap head 3.8, pan head 4.0)
 screw_hole = 2.4;                  // their holes: a printed 2.2 mm hole comes out about 2.0, and the screw would thread into it
 cover = 0.3;                       // a thin cover over each head hole, so the hole above it never prints in mid-air: at least one layer
-board_post_d = 6;                  // posts under the board's two M2 screws
+board_post_d = fdm ? 7.5 : 6;      // posts under the board's two M2 screws. FDM: 2.15 mm of wall round the insert's hole
+foot_r = 2;                        // FDM: the rounded foot where each post meets the floor
+near_shelf = 2;                    // FDM: a board post nearer the shelf than this joins it, leaving no narrow slot between
+// FDM: a socket in each long post's top for its spacer, so the spacer stands upright, centred over
+// the screw hole (loose in the board's 4.8 mm hole, the screw's tip could catch its edge). 4.3 mm
+// prints about 4.1, a snug fit for a 4 mm spacer. 2 mm deep, so a 10 mm spacer ends just under the rim
+socket = [4.3, 2.0];               // diameter, depth
+spacer_d = 4.0;                    // the spacer: as wide as M5Stack's post, no wider
 pilot_d = 1.7; pilot_depth = 6;    // for an M2 screw to cut its own thread
 insert_d = 3.2; insert_depth = 4;  // or for an M2 heat-set insert (3.2 mm hole, up to 4 mm long)
 cuff_h = 6.0;                      // window in the end wall for the cuff plug, below the board:
 cuff_w = cuff_socket[2] + 0.6;     // as wide as the socket, and this tall ...
 cuff_up = 0.5;                     // ... plus this much above the board's face, so a sagging top can't rub the plug
 scoop_w = 18; scoop_d = 1.8;       // the finger scoop round it: width along the wall, and depth
-text_size = 3.8; text_depth = 0.4; // back lettering: 2 layers deep on a 0.2 mm print (1.6 mm floor remains)
+// The back lettering and the GPS outline are grooves in the face that lies on the print bed, the same
+// in both versions, so the two look the same from outside. A filament printer's first layer spreads a
+// little and fills grooves much under 0.8 mm, so the font is a narrow one a little larger, whose strokes
+// are nearly all 0.8 mm or more (Helvetica Neue Bold 3.8, used before, had mostly 0.6-0.8), and the
+// outline's line is 1.2 mm. A heavier weight (Heavy) closes up the holes inside the letters instead.
+// The lettering still fits between the GPS outline and the cuff end (36.7 mm wide)
+text_size = 4.6; text_depth = 0.4; // back lettering: 2 layers deep on a 0.2 mm print (1.6 mm floor remains)
 text_x = 60.0;                     // centred between the cuff socket end (~78) and the GPS outline (38.75)
 text_y = gps[1];                   // in line with the centre of the GPS rectangle
-text_font = "Helvetica Neue:style=Bold";
-gps_box = [16.5, 16.5, 2.5, 0.8];  // outline over the 15.5 mm GPS module: width, height, corner radius, line width
+text_font = "Avenir Next Condensed:style=Bold";
+gps_box = [16.5, 16.5, 2.5, 1.2];  // outline over the 15.5 mm GPS module: width, height, corner radius, line width
 gps_mark_depth = 0.2;              // one layer on a 0.2 mm print
 gps_pocket_size = [18.5, 18.5, 3]; // pocket on the inside: width, height, corner radius (covers the outline with 1 mm to spare)
 min_floor = 1.0;                   // thinnest plastic allowed anywhere over the GPS
@@ -102,6 +133,8 @@ z_board_B = floor_t + part_h + gps_gap;          // the board's outer face
 z_board_F = z_board_B + board_t;                 // its inner face, where M5Stack's floor was
 H = z_board_F + batt_d;                          // the rim
 z_seat = H - (screw_len - screw_engage);         // where the long screws' heads sit
+z_socket = z_board_B - socket[1];                // FDM: the bottom of the spacers' sockets
+spacer_len = floor(H - z_socket);                // FDM: the longest whole-mm spacer that stays under the rim
 
 assert(z_seat > 1, str("the long screws are too short: ", screw_len, " mm reaches only ", screw_len - screw_engage,
                          " of the ", H, " mm to the rim"));
@@ -110,6 +143,10 @@ assert(gps_floor_min >= min_floor, str("the floor over the GPS would be only ", 
                                        min_floor, " mm)"));
 assert(!gps_pocket || gps_floor <= floor_t, "gps_floor must not be thicker than floor_t");
 assert(z_seat < z_board_B - 2, "the long screws are too long: their heads would sit above the board's ledge");
+assert(!fdm || H - z_socket - spacer_len <= 0.3, str("the ", spacer_len, " mm spacers would end ",
+       H - z_socket - spacer_len, " mm under the rim: change the socket's depth so a whole-mm spacer ",
+       "ends within 0.3 mm of it, or the screw has nothing firm to tighten against"));
+assert(!fdm || z_socket > z_seat + cover + 1, "the spacer's socket would reach down to the screw head's hole");
 
 // ── shapes ──
 
@@ -163,17 +200,53 @@ module hollow() {
 }
 
 module posts() {
-    for (p = long_posts) translate([p[0], p[1], 0]) {
-        cylinder(d = ledge_post_d, h = z_board_B);
-        cylinder(d = post_d, h = H);
+    if (fdm) fdm_posts();
+    else {
+        for (p = long_posts) translate([p[0], p[1], 0]) {
+            cylinder(d = ledge_post_d, h = z_board_B);
+            cylinder(d = post_d, h = H);
+        }
+        for (p = board_screws) translate([p[0], p[1], 0]) cylinder(d = board_post_d, h = z_board_B);
     }
-    for (p = board_screws) translate([p[0], p[1], 0]) cylinder(d = board_post_d, h = z_board_B);
+}
+
+// FDM posts: all four stop under the board. The long posts' chimneys above it are left out: a
+// bought nylon spacer takes their place (README). Each post has a rounded foot. A board post near
+// the shelf is joined to it (H1, beside the corner on the GPS side), so no narrow slot is left
+// between them. Kept inside the walls' inner faces beside the board, so nothing reaches the outside
+module fdm_posts() {
+    bx = [min([for (q = board_outline) q[0]]), max([for (q = board_outline) q[0]])];
+    by = [min([for (q = board_outline) q[1]]), max([for (q = board_outline) q[1]])];
+    shelf_in = ledge - board_gap;                  // the shelf's edge, in from the board's edge
+    near = function(v, e) abs(v - e) - board_post_d / 2 - shelf_in < near_shelf;
+    intersection() {
+        union() {
+            for (p = long_posts) translate([p[0], p[1], 0]) {
+                cylinder(d = ledge_post_d, h = z_board_B);
+                foot(ledge_post_d);
+            }
+            for (p = board_screws) {
+                xs = [p[0], for (e = bx) if (near(p[0], e)) e];
+                ys = [p[1], for (e = by) if (near(p[1], e)) e];
+                linear_extrude(z_board_B) hull() for (x = xs, y = ys) translate([x, y]) circle(d = board_post_d);
+                translate([p[0], p[1], 0]) foot(board_post_d);
+            }
+        }
+        translate([0, 0, -1]) linear_extrude(z_board_B + 2) offset(delta = board_gap) board_shape();
+    }
+}
+
+// a rounded foot (radius foot_r) round a post of diameter d, where it meets the floor's inside face
+module foot(d) translate([0, 0, floor_t - eps]) rotate_extrude() translate([d / 2 - eps, 0]) difference() {
+    square(foot_r + eps);
+    translate([foot_r + eps, foot_r + eps]) circle(r = foot_r);
 }
 
 module holes() {
     for (p = long_posts) translate([p[0], p[1], 0]) {
         translate([0, 0, z_seat + cover]) cylinder(d = screw_hole, h = H);
         translate([0, 0, -1]) cylinder(d = head_d, h = z_seat + 1);
+        if (fdm) translate([0, 0, z_socket]) cylinder(d = socket[0], h = H);
     }
     for (p = board_screws) translate([p[0], p[1], 0])
         if (board_screw_inserts)
@@ -256,6 +329,8 @@ module plugs3d() {
     translate([cuff_socket[0] - 1, cuff_socket[1] - 3.3, z_board_B - 5.0]) cube([L - cuff_socket[0] + 6, 6.6, 4.8]);
     // the heads of the board's two screws, on the inner face
     for (p = board_screws) translate([p[0], p[1], z_board_F + t]) cylinder(d = 4.0, h = 1.6);
+    // FDM: the spacers in their sockets
+    if (fdm) for (p = long_posts) translate([p[0], p[1], z_socket + t]) cylinder(d = spacer_d, h = spacer_len - 2 * t);
 }
 // the board on its way in: dropped in from above the rim
 module board_path() translate([0, 0, z_board_B + t]) linear_extrude(H - z_board_B + 1) difference() {
@@ -281,8 +356,13 @@ module rim_test() {
 }
 
 // ── output ──
-echo(str("rim to floor ", H, " mm (M5Stack's back: 8 mm); the Cardputer becomes ", round((19.6 - 8 + H) * 10) / 10,
-         " mm thick (19.6 today). Long screws M2 x ", screw_len, ", heads ", z_seat, " mm up from the floor."));
+echo(str(process, ": rim to floor ", H, " mm (M5Stack's back: 8 mm); the Cardputer becomes ",
+         round((19.6 - 8 + H) * 10) / 10, " mm thick (19.6 today). Long screws M2 x ", screw_len, ", heads ", z_seat,
+         " mm up from the floor."));
+if (fdm) echo(str("fdm: the long posts stop under the board; each long screw takes an M2 nylon spacer, 4 mm across ",
+                  "at most, ", spacer_len, " mm long, standing in a ", socket[0], " mm socket ", socket[1],
+                  " mm deep in the post's top. It ends ", round((H - z_socket - spacer_len) * 100) / 100,
+                  " mm under the rim."));
 
 mirror([0, 1, 0]) {
     if (part == "back") back_raw();

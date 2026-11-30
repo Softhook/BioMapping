@@ -181,7 +181,7 @@ Everything is done with one command, `./pcb`, run from this folder. It needs KiC
 | `pcbtools/rules.py` | Track widths, via size and the 0.15 mm clearance, plus the extra DRC rules written to each board's `.kicad_dru` (below). |
 | `pcbtools/limits.py` | Layout limits: how far each decoupling capacitor may be from its chip, how long the GSR wires may be, how many ground vias the GPS needs, how much track may cut the ground plane. |
 | `pcbtools/` (the rest) | The machinery: building the board, the checks, measuring, the ground check, pictures, the case. |
-| `case/` | The Cardputer's printed back case: the OpenSCAD drawing, `board.scad` (written by `./pcb case`) and the STL files. |
+| `case/` | The Cardputer's printed back case: the OpenSCAD drawing, `board.scad` (written by `./pcb case`) and the STL files, in two versions: nylon (for a print service) and FDM (PC-ABS on a filament printer). |
 | `biomap_*/` | The KiCad files the tools write. |
 | `out/` | Pictures and full check reports. Git ignores it. |
 
@@ -209,7 +209,7 @@ Units are mm and y points down, as in KiCad. Write tracks with square corners: o
 | `parts <board> [REF ...]` | Pad positions, nets and keep-out boxes, as the layout places them. | No |
 | `render [board] [--out folder]` | Pictures of the schematic and both faces of each board. | Only `out/` |
 | `print [--out file]` | A full-size PDF of the Cardputer board inside the Cardputer's outline, to print and lay on a real Cardputer (see "Paper fit test"). | Only `out/` |
-| `case [--no-picture]` | The Cardputer's printed back case: writes `case/board.scad` from the saved board, builds the STL files with OpenSCAD, checks in 3D that the board, its parts and both plugs clear the case, and the GPS's distance to each screw (see [case/README.md](case/README.md)). Needs OpenSCAD. | `case/`, and `out/` for the picture |
+| `case [--no-picture]` | The Cardputer's printed back case: writes `case/board.scad` from the saved board, builds both versions' STL files (nylon and FDM) with OpenSCAD, checks in 3D that the board, its parts and both plugs clear each version, and the GPS's distance to each screw (see [case/README.md](case/README.md)). Needs OpenSCAD. | `case/`, and `out/` for the picture |
 | `fab [board]` | The factory files: Gerber and drill zip, JLCPCB parts list and placement file, order notes (see "Factory files"). Runs `check` first and writes nothing if it fails. | Only `out/fab/` |
 | `footprint <library> <name> [F\|B] [pad ...]` | Where a footprint's pads land at each rotation. Also reads our own footprints (`BioMap`). | No |
 | `eagle <file> [--nets REF ...\|--package NAME]` | Reads Eagle files, such as SparkFun's open designs, without Eagle. This is how the MS421R cell and its pads were found. | No |

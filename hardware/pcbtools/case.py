@@ -3,11 +3,13 @@
 1. Writes hardware/case/board.scad: what the case needs to know about the
    saved Cardputer board (its edge, holes, cuff socket, and every part as a
    box of its outline and height).
-2. Builds the STL files with OpenSCAD from hardware/case/cardputer_back.scad.
-3. Checks the fit in 3D: the board in its place and on its way in from the
-   rim, every part, the cable plug, the cuff plug and the board's screw heads
-   must not touch the case anywhere. OpenSCAD works out the overlap; it must
-   come out empty.
+2. Builds the STL files with OpenSCAD from hardware/case/cardputer_back.scad,
+   for both versions: nylon (Nylon 12 from a print service) and fdm (PC-ABS
+   on a filament printer).
+3. Checks each version's fit in 3D: the board in its place and on its way in
+   from the rim, every part, the cable plug, the cuff plug and the board's
+   screw heads must not touch the case anywhere. OpenSCAD works out the
+   overlap; it must come out empty.
 4. Checks the GPS's distance to the metal in each screw hole (u-blox: 10 mm
    from metal): the long screws' heads, and the heat-set inserts in the
    board's two posts. Both sit at the same height as the GPS module.
@@ -29,8 +31,9 @@ from .kicad import HARDWARE, board_file
 CASE = os.path.join(HARDWARE, "case")
 SCAD = os.path.join(CASE, "cardputer_back.scad")
 BOARD_SCAD = os.path.join(CASE, "board.scad")
-STLS = {"cardputer_back.stl": "back", "cardputer_back_rim_test.stl": "rim_test"}
-PICTURE = os.path.join(CASE, "cardputer_back.png")
+PROCESSES = ("nylon", "fdm")
+STLS = {"back": "cardputer_back_{}.stl", "rim_test": "cardputer_back_{}_rim_test.stl"}
+PICTURE = os.path.join(CASE, "cardputer_back_{}.png")
 
 # Tallest point of each part above the board, mm: makers' maxima where known.
 # 2.0 covers every small resistor, capacitor and chip on the board.
@@ -113,10 +116,11 @@ parts_F = {rows(n["parts"]["F"])};
         f.write(text)
 
 
-def run_scad(part, out, extra=()):
+def run_scad(part, process, out, extra=()):
     """One OpenSCAD run; returns (ok, OpenSCAD's messages)."""
     fmt = ["--export-format=binstl"] if out.endswith(".stl") else []
-    cmd = [openscad(), "--backend=manifold", *fmt, "-D", f'part="{part}"', "-o", out, *extra, SCAD]
+    cmd = [openscad(), "--backend=manifold", *fmt, "-D", f'part="{part}"', "-D", f'process="{process}"',
+           "-o", out, *extra, SCAD]
     r = subprocess.run(cmd, capture_output=True, text=True)
     return r.returncode == 0 and os.path.exists(out), r.stderr
 
@@ -135,6 +139,26 @@ def gps_distances(n):
     return out
 
 
+def fit_check(process):
+    """The overlap of one version with the board, its parts and the plugs: must be empty. Returns 0 or 1."""
+    with tempfile.TemporaryDirectory() as tmp:
+        hit = os.path.join(tmp, "overlap.stl")
+        ok, msg = run_scad("fit_check", process, hit)
+        if "top level object is empty" in msg.lower():     # OpenSCAD's own words for "no overlap"
+            print(f"  fit ({process}): board, parts, plugs and screw heads clear of the case, "
+                  "and the board clears it on its way in")
+            return 0
+        if ok:
+            saved = os.path.join(HARDWARE, "out", f"cardputer_back_{process}_overlap.stl")
+            os.makedirs(os.path.dirname(saved), exist_ok=True)
+            shutil.copy(hit, saved)
+            print(f"  FIT ({process}): the board or a part touches the case: the overlap is in "
+                  f"{os.path.relpath(saved)}")
+        else:
+            print(f"  FIT ({process}): OpenSCAD could not run the fit check:\n{msg}")
+        return 1
+
+
 def make(picture=True):
     pcb = board_file("biomap_cardputer", ".kicad_pcb")
     n = board_numbers(pcb)
@@ -142,37 +166,27 @@ def make(picture=True):
     print(f"wrote {os.path.relpath(BOARD_SCAD)}: board edge {len(n['edge'])} points, "
           f"{len(n['parts']['B'])} parts on the outer face, {len(n['parts']['F'])} on the inner")
     problems = 0
-    for name, part in STLS.items():
-        ok, msg = run_scad(part, os.path.join(CASE, name))
-        if not ok:
-            print(msg)
-            sys.exit(f"OpenSCAD could not build {name}")
-        for e in echoes(msg):
-            print("  " + e)
-        print(f"built {os.path.relpath(os.path.join(CASE, name))}")
-    with tempfile.TemporaryDirectory() as tmp:
-        hit = os.path.join(tmp, "overlap.stl")
-        ok, msg = run_scad("fit_check", hit)
-        if "top level object is empty" in msg.lower():     # OpenSCAD's own words for "no overlap"
-            print("  fit: board, parts, plugs and screw heads clear of the case, "
-                  "and the board clears it on its way in")
-        elif ok:
-            problems += 1
-            saved = os.path.join(HARDWARE, "out", "cardputer_back_overlap.stl")
-            os.makedirs(os.path.dirname(saved), exist_ok=True)
-            shutil.copy(hit, saved)
-            print(f"  FIT: the board or a part touches the case: the overlap is in {os.path.relpath(saved)}")
-        else:
-            problems += 1
-            print(f"  FIT: OpenSCAD could not run the fit check:\n{msg}")
+    for process in PROCESSES:
+        for part, pattern in STLS.items():
+            name = pattern.format(process)
+            ok, msg = run_scad(part, process, os.path.join(CASE, name))
+            if not ok:
+                print(msg)
+                sys.exit(f"OpenSCAD could not build {name}")
+            if part == "back":
+                for e in echoes(msg):
+                    print("  " + e)
+            print(f"built {os.path.relpath(os.path.join(CASE, name))}")
+        problems += fit_check(process)
     for ref, d in sorted(gps_distances(n).items()):
         metal = "insert" if ref in ("H1", "H2") else "long screw's head"
         flag = "" if d >= GPS_METAL_MM else f"  <- under {GPS_METAL_MM:g} mm"
         problems += d < GPS_METAL_MM
         print(f"  GPS to the {metal} in {ref}: {d} mm{flag}")
     if picture:
-        os.makedirs(os.path.dirname(PICTURE), exist_ok=True)
-        ok, msg = run_scad("back", PICTURE, ["--render", "--imgsize=1400,1000", "--viewall", "--autocenter",
-                                             "--camera=0,0,0,40,0,200,0", "--colorscheme=Tomorrow"])
-        print(f"  picture: {os.path.relpath(PICTURE)}" if ok else "  (no picture: " + msg.strip()[-200:] + ")")
+        for process in PROCESSES:
+            out = PICTURE.format(process)
+            ok, msg = run_scad("back", process, out, ["--render", "--imgsize=1400,1000", "--viewall", "--autocenter",
+                                                      "--camera=0,0,0,40,0,200,0", "--colorscheme=Tomorrow"])
+            print(f"  picture: {os.path.relpath(out)}" if ok else "  (no picture: " + msg.strip()[-200:] + ")")
     return problems
