@@ -72,6 +72,8 @@ Accuracy zones by the fraction of real-world track data that falls inside them:
 
 > **Note on comparisons:** Most manufacturers don't publish detailed specifications, and the few that do test in different ways, so the numbers above aren't directly comparable. BioMapping's noise floor and accuracy were measured on the bench against precision resistors. ADC resolution is the figure most often published, and it's a rough guide to how carefully a device was built and what it was built for. Where a maker only gives the size of one measurement step (in nS), that is shown in brackets instead.
 
+> **Published head-to-head test:** [Ronca et al. (2023)](https://doi.org/10.3390/s23135847) recorded 12 seated people for 4.5 minutes of rest wearing three devices at once: a Shimmer GSR3+ on the fingers (used as the reference), an Empatica E4 on the wrist, and a Fitbit Sense. They compared only the slow skin-conductance level, not individual responses. The E4 followed the Shimmer well (r = 0.68 across the group; a clear match in 10 of 12 people). The Fitbit did not (r = 0.41; a clear match in only 2 of 12), and it gives one value every 30 seconds with no raw signal. The study is small and seated, so it says nothing about how these devices pick up short responses or cope with walking.
+
 
 ## Components
 
