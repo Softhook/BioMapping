@@ -477,20 +477,23 @@ export const GpsPipeline = {
   /**
    * Fingerprint of road-snap data, so cached paths are rebuilt when OSM
    * enrichment produces different snap results. O(n) rolling hash over every
-   * entry — a first/mid/last sample missed a mid-track re-snap that left
-   * those three positions unchanged.
+   * entry's weight (alpha) and road point (to ~1 cm), the three things
+   * filterFixes() reads, so a re-snap anywhere along the walk is noticed,
+   * even one onto another road at the same distance.
    */
   snapFingerprint(snappedGps) {
     if (!snappedGps) return 'nosnap';
     const keys = Object.keys(snappedGps);
     const n = keys.length;
     if (n === 0) return 'nosnap';
+    const q = (v, scale) => (Number.isFinite(v) ? Math.round(v * scale) : -1);
     let hash = 0;
     for (const key of keys) {
       const sg = snappedGps[key];
-      const alpha = sg && typeof sg.alpha === 'number' ? sg.alpha : -1;
       hash = (Math.imul(hash, 31) + Number(key)) | 0;
-      hash = (Math.imul(hash, 31) + Math.round(alpha * 1e3)) | 0;
+      hash = (Math.imul(hash, 31) + q(sg?.alpha, 1e3)) | 0;
+      hash = (Math.imul(hash, 31) + q(sg?.roadLat, 1e7)) | 0;
+      hash = (Math.imul(hash, 31) + q(sg?.roadLon, 1e7)) | 0;
     }
     return `${n}|${hash}`;
   },

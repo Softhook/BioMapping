@@ -1091,6 +1091,7 @@ export const OSMEnricher = {
     // Wrote osm_* fields onto every raw sample above — bump so callers
     // caching derived data (e.g. GSRUI's environmental dashboard) recompute.
     analyzer._dataVersion = (analyzer._dataVersion || 0) + 1;
+    analyzer._osmVersion = (analyzer._osmVersion || 0) + 1;
     if (onProgress) onProgress('Enrichment complete!');
   },
 

@@ -412,6 +412,7 @@ export class GSRMapPeaks extends GSRMapPath {
       responseDelay: analyzer?.responseDelay ?? 0,
       placeRowOf: analyzer ? ResponseDelay.placeRowLookup(analyzer) : null,
       connected: analyzer?.gsrConnectedMask ?? null,
+      osmVersion: analyzer?._osmVersion ?? 0,
     };
   }
 }

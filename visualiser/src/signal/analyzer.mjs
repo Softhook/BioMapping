@@ -165,6 +165,10 @@ export class GSRAnalyzer {
     // dashboard) key their cache on this instead of relying on being told
     // to invalidate.
     this._dataVersion = 0;
+    // Bumped each time OSM enrichment rewrites the osm_* fields on the rows
+    // (not on label edits, unlike _dataVersion), so the Arousal Places can
+    // tell when the road and green-space details they show are out of date.
+    this._osmVersion = 0;
 
     /** @type {ArrayLike<number>|undefined} Sample times to use when there
      * are no rows (computeResponseDynamics; set by tests). */

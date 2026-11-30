@@ -43,7 +43,7 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
    * pattern (manager/process.mjs).
    *
    * @param {Array<{lat,lon,amplitude,trackId,time}>} peaks
-   * @param {Array<{id,sampleRate,raw,filteredGps,pathKey,phasic}>} scoreTracks - Tracks buildPlaces()
+   * @param {Array<{id,sampleRate,raw,filteredGps,pathKey,phasic,osmVersion}>} scoreTracks - Tracks buildPlaces()
    *   scans for dwell/energy: one entry single-track, N in collective.
    * @param {{collective:boolean, activeTrackCount:number}} view
    */
@@ -196,8 +196,8 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
 
     // Per-track dwell/energy inputs. Positions come from the smoothed path,
     // identified by its pathKey (it changes with the GPS settings and road
-    // snap); raw rows only ADD fields after CSV load, so raw.length + an
-    // osm_road_class sample covers them; phasic is folded in full.
+    // snap); the row fields read after CSV load (osm_*) are written only by
+    // OSM enrichment, which osmVersion counts; phasic is folded in full.
     for (let t = 0; t < scoreTracks.length; t++) {
       const trk = scoreTracks[t] || {};
       const raw = Array.isArray(trk.raw) ? trk.raw : [];
@@ -216,11 +216,7 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
           if (!trk.connected[i]) off++;
       }
       mixF(off);
-      const rn = raw.length;
-      for (const k of [0, rn >> 1, rn - 1]) {
-        const s = raw[k];
-        mixS(s && s.osm_road_class != null ? String(s.osm_road_class) : '-');
-      }
+      mixF(trk.osmVersion || 0);
       mixF(phasic.length);
       for (let i = 0; i < phasic.length; i++) {
         const v = phasic[i];
