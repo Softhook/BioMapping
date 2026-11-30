@@ -836,13 +836,8 @@ test('§A sliding-window min: all-equal values', () => {
   assert.deepStrictEqual(dequeWindowMin(arr, 15), bruteForceWindowMin(arr, 15));
 });
 
-// The demo walk shipped with the app: committed, so these run everywhere
-// (tracks/ is not in git).
-const demoWalkCsv = () =>
-  fs.readFileSync(
-    path.join(__dirname, '..', 'fixtures', 'default_processed.csv'),
-    'utf8',
-  );
+// The demo walk shipped with the app: in git, so these run everywhere.
+const { readDemoWalk: demoWalkCsv } = require('./support/local_track.js');
 
 test('§A sliding-window min: analyze() phasic is non-negative after deque fix', () => {
   const a = new GSRAnalyzer();

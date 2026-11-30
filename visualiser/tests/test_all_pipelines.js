@@ -1,8 +1,8 @@
 /**
- * The data pipeline end to end on a real walk (tracks/biomap_048.csv, not in
- * git, so that test is skipped elsewhere): filters and tonic/phasic split,
+ * The data pipeline end to end on a real walk: filters and tonic/phasic split,
  * peak detection, spatial clustering, the collective map's sources and
- * deconvolution. Two checks on made-up data (filters, clustering speed) run
+ * deconvolution. The walk checks run on the demo walk (in git) and on
+ * walk 048 when tracks/ is here. Two checks on made-up data (filters, clustering speed) run
  * everywhere.
  *
  * Run: node --test tests/test_all_pipelines.js
@@ -10,7 +10,11 @@
 
 const path = require('node:path');
 const test = require('node:test');
-const { readLocalTrack, skipUnlessTrack } = require('./support/local_track.js');
+const {
+  readDemoWalk,
+  readLocalTrack,
+  skipUnlessTrack,
+} = require('./support/local_track.js');
 
 // ── Bootstrap scope ─────────────────────────────────────────────────────────
 global.window = global;
@@ -128,11 +132,15 @@ test('clustering 1,000 peaks takes under a second (catches an accidentally slow 
 });
 
 // ── Load Real CSV track ──
-console.log('Loading track biomap_048.csv...');
-test('all pipelines on walk 048: filters, peaks, clustering, collective map, deconvolution', {
-  skip: skipUnlessTrack('biomap_048.csv'),
-}, () => {
-  const csvText = readLocalTrack('biomap_048.csv');
+/**
+ * Every check below, on one walk. `opts.maxTightRunRate`: the share of
+ * deconvolution peaks allowed in bunches of 3+ within 3 s. Walk 048, one of
+ * the calmest walks, sits at 9.5% (limit 10%); most walks, the demo walk
+ * among them, sit at 12–17%.
+ */
+function checkWalk(walk, csvText, opts = {}) {
+  passed = 0;
+  failed = 0;
   const analyzer = new GSRAnalyzer();
   analyzer.parseCSV(csvText);
 
@@ -954,7 +962,7 @@ test('all pipelines on walk 048: filters, peaks, clustering, collective map, dec
         ? runsOf3Plus / deconvAnalyzer2.peaks.length
         : 0;
     assert(
-      runRate < 0.1,
+      runRate < (opts.maxTightRunRate ?? 0.1),
       `Tight (>=3 peaks within 3s) clusters stay rare: ${runsOf3Plus} runs across ${deconvAnalyzer2.peaks.length} peaks`,
     );
   }
@@ -1307,8 +1315,19 @@ test('all pipelines on walk 048: filters, peaks, clustering, collective map, dec
 
   // ────────────────────────────────────────────────────────────────────────────
   console.log(`\n${'='.repeat(60)}`);
-  console.log(`All Pipelines Verification: ${passed} passed, ${failed} failed`);
+  console.log(
+    `All Pipelines Verification on ${walk}: ${passed} passed, ${failed} failed`,
+  );
   console.log(`${'='.repeat(60)}`);
   if (failed > 0)
     throw new Error(`${failed} check(s) failed: see the log above`);
-});
+}
+
+test('all pipelines on the demo walk (in git, so this runs everywhere)', () =>
+  checkWalk('the demo walk', readDemoWalk(), { maxTightRunRate: 0.2 }));
+
+test(
+  'all pipelines on walk 048: filters, peaks, clustering, collective map, deconvolution',
+  { skip: skipUnlessTrack('biomap_048.csv') },
+  () => checkWalk('walk 048', readLocalTrack('biomap_048.csv')),
+);

@@ -18,12 +18,19 @@
  * track and recording what it actually produces, then setting limits with
  * headroom so a real regression is caught but ordinary noise is not.
  *
+ * Every check runs on the demo walk (in git, so it runs everywhere) and,
+ * when tracks/ is here, on walk 059.
+ *
  * Run: node visualiser/tests/test_deconvolution_059.js
  */
 
 const path = require('node:path');
 const test = require('node:test');
-const { readLocalTrack, skipUnlessTrack } = require('./support/local_track.js');
+const {
+  readDemoWalk,
+  readLocalTrack,
+  skipUnlessTrack,
+} = require('./support/local_track.js');
 
 global.window = global;
 global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
@@ -63,12 +70,10 @@ function assertEq(a, b, msg) {
   }
 }
 // ── Load track ────────────────────────────────────────────────────────────────
-
-console.log('Loading track biomap_059.csv (61-minute walk, ~36k samples)...');
-test('deconvolution on walk 059', {
-  skip: skipUnlessTrack('biomap_059.csv'),
-}, () => {
-  const csvText = readLocalTrack('biomap_059.csv');
+/** Every check below, on one walk. */
+function checkWalk(walk, csvText) {
+  passed = 0;
+  failed = 0;
 
   const BASE_PARAMS = {
     ...global.GSR_CONST.GSR_DEFAULT,
@@ -100,7 +105,7 @@ test('deconvolution on walk 059', {
     `  Peaks:    ${off.peaks.length} (${(off.peaks.length / durationMin).toFixed(1)}/min)`,
   );
 
-  assert(off.peaks.length > 0, 'Non-deconvolution finds peaks on track 059');
+  assert(off.peaks.length > 0, `Non-deconvolution finds peaks on ${walk}`);
   assertEq(
     off.phasicDriver.length,
     0,
@@ -127,7 +132,7 @@ test('deconvolution on walk 059', {
   // silently dropped with no visible sign in the output.
   assert(
     !on.phasicDeconvTruncated,
-    'Matching pursuit converges within maxIter on track 059 (not truncated)',
+    `Matching pursuit converges within maxIter on ${walk} (not truncated)`,
   );
 
   // ── 2. Arrays populated at full track length ──────────────────────────────────
@@ -320,7 +325,7 @@ test('deconvolution on walk 059', {
     assertEq(
       mismatches,
       0,
-      'onsetValue matches cleanVals at onsetIndex for every peak on track 059',
+      `onsetValue matches cleanVals at onsetIndex for every peak on ${walk}`,
     );
   }
 
@@ -390,18 +395,14 @@ test('deconvolution on walk 059', {
     assertEq(
       tog.phasicDriver.length,
       0,
-      'Toggle off clears phasicDriver on track 059',
+      `Toggle off clears phasicDriver on ${walk}`,
     );
     assertEq(
       tog.phasicClean.length,
       0,
-      'Toggle off clears phasicClean on track 059',
+      `Toggle off clears phasicClean on ${walk}`,
     );
-    assertEq(
-      tog._phasicOrig,
-      null,
-      'Toggle off clears _phasicOrig on track 059',
-    );
+    assertEq(tog._phasicOrig, null, `Toggle off clears _phasicOrig on ${walk}`);
     assertEq(
       tog.peaks.length,
       off.peaks.length,
@@ -429,16 +430,25 @@ test('deconvolution on walk 059', {
     assertEq(
       sig1,
       sig2,
-      'Two independent analyze(decon=true) runs on track 059 give identical peak lists',
+      `Two independent analyze(decon=true) runs on ${walk} give identical peak lists`,
     );
   }
 
   // ── Summary ───────────────────────────────────────────────────────────────────
   console.log(`\n${'='.repeat(60)}`);
   console.log(
-    `Track 059 deconvolution regression suite: ${passed} passed, ${failed} failed`,
+    `${walk} deconvolution regression suite: ${passed} passed, ${failed} failed`,
   );
   console.log(`${'='.repeat(60)}`);
   if (failed > 0)
     throw new Error(`${failed} check(s) failed: see the log above`);
-});
+}
+
+test('deconvolution on the demo walk (in git, so this runs everywhere)', () =>
+  checkWalk('the demo walk', readDemoWalk()));
+
+test(
+  'deconvolution on walk 059',
+  { skip: skipUnlessTrack('biomap_059.csv') },
+  () => checkWalk('walk 059', readLocalTrack('biomap_059.csv')),
+);

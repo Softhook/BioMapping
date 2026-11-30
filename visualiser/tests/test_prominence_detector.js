@@ -21,13 +21,20 @@
  *     (threshold-aware onset) — regression for the demo-track "P1"
  *   - hotspot ranking uses prominence in this mode
  *
+ * Every check runs on the demo walk (in git, so it runs everywhere) and,
+ * when tracks/ is here, on walk 053.
+ *
  * Run: node visualiser/tests/test_prominence_detector.js
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { readLocalTrack, skipUnlessTrack } = require('./support/local_track.js');
+const {
+  readDemoWalk,
+  readLocalTrack,
+  skipUnlessTrack,
+} = require('./support/local_track.js');
 
 global.window = global;
 global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
@@ -55,10 +62,10 @@ function assert(cond, msg) {
   }
 }
 
-test('Prominence peak detector on walk 053', {
-  skip: skipUnlessTrack('biomap_053.csv'),
-}, () => {
-  const csvText = readLocalTrack('biomap_053.csv');
+/** Every check below, on one walk. */
+function checkWalk(walk, csvText) {
+  passed = 0;
+  failed = 0;
 
   function analyze(patch) {
     const a = new GSRAnalyzer();
@@ -66,8 +73,6 @@ test('Prominence peak detector on walk 053', {
     a.analyze({ ...D, ...patch }, 0);
     return a;
   }
-
-  console.log('Loading track biomap_053.csv...');
   const trough = analyze({ usePeakProminence: false }); // the default (full-scan) detector
   const prom = analyze({ usePeakProminence: true });
   const durMin = (prom.raw[prom.raw.length - 1].time - prom.raw[0].time) / 60;
@@ -75,7 +80,7 @@ test('Prominence peak detector on walk 053', {
     `\n── LPF ${D.lpfWindow}s   default: ${trough.peaks.length}   prominence: ${prom.peaks.length} (${(prom.peaks.length / durMin).toFixed(1)}/min)`,
   );
 
-  assert(prom.peaks.length > 0, 'prominence detector finds peaks on track 053');
+  assert(prom.peaks.length > 0, `prominence detector finds peaks on ${walk}`);
 
   // It is a re-derivation of the same signal, not a superset of the default
   // trough-to-peak detector: shoulders fold into their summits (fewer overall).
@@ -93,16 +98,35 @@ test('Prominence peak detector on walk 053', {
     `every peak's prominence >= peakThreshold (${THR})`,
   );
 
-  // Every large isolated trough-to-peak SCR (>= 3s from any neighbour, amp >= 0.3)
-  // is still found within one PEAK_MIN_GAP — folding shoulders must not drop
-  // genuine standalone responses.
-  const tT = trough.peaks.map((p) => p.time).sort((a, b) => a - b);
-  const isolatedBig = trough.peaks.filter(
-    (p, k) =>
-      p.amplitude >= 0.3 &&
-      (k === 0 || p.time - tT[k - 1] >= 3) &&
-      (k === tT.length - 1 || tT[k + 1] - p.time >= 3),
-  );
+  // Every large standalone trough-to-peak SCR is still found within one
+  // PEAK_MIN_GAP — folding shoulders must not drop genuine standalone
+  // responses. Standalone: amp >= 0.3, >= 3 s from either neighbour, AND the
+  // signal falls at least halfway back down before each neighbour. Without
+  // the fall, a response that levels off and then climbs on into a bigger
+  // one 3 s later is a shoulder, which this detector folds on purpose (the
+  // demo walk has one at 824.6 s).
+  const byTime = [...trough.peaks].sort((a, b) => a.time - b.time);
+  const tT = byTime.map((p) => p.time);
+  const troughVals = trough.phasic.map((d) => d.val);
+  const fallsBetween = (a, b, top, amp) => {
+    let lo = Infinity;
+    for (let i = a + 1; i < b; i++) lo = Math.min(lo, troughVals[i]);
+    return top - lo >= amp / 2;
+  };
+  const isolatedBig = byTime.filter((p, k) => {
+    if (p.amplitude < 0.3) return false;
+    const prev = byTime[k - 1];
+    const next = byTime[k + 1];
+    const top = troughVals[p.index];
+    return (
+      (!prev ||
+        (p.time - tT[k - 1] >= 3 &&
+          fallsBetween(prev.index, p.index, top, p.amplitude))) &&
+      (!next ||
+        (tT[k + 1] - p.time >= 3 &&
+          fallsBetween(p.index, next.index, top, p.amplitude)))
+    );
+  });
   const pT = prom.peaks.map((p) => p.time);
   const keptBig = isolatedBig.filter((p) =>
     pT.some((t) => Math.abs(t - p.time) <= GAP),
@@ -363,4 +387,13 @@ test('Prominence peak detector on walk 053', {
   console.log('============================================================');
   if (failed > 0)
     throw new Error(`${failed} check(s) failed: see the log above`);
-});
+}
+
+test('Prominence peak detector on the demo walk (in git, so this runs everywhere)', () =>
+  checkWalk('the demo walk', readDemoWalk()));
+
+test(
+  'Prominence peak detector on walk 053',
+  { skip: skipUnlessTrack('biomap_053.csv') },
+  () => checkWalk('walk 053', readLocalTrack('biomap_053.csv')),
+);

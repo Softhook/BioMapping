@@ -13,12 +13,19 @@
  * the exact data that has driven every fix so far, not just synthetic or
  * lighter-weight fixtures.
  *
+ * Every check runs on the demo walk (in git, so it runs everywhere) and,
+ * when tracks/ is here, on walk 053.
+ *
  * Run: node visualiser/tests/test_deconvolution_053.js
  */
 
 const path = require('node:path');
 const test = require('node:test');
-const { readLocalTrack, skipUnlessTrack } = require('./support/local_track.js');
+const {
+  readDemoWalk,
+  readLocalTrack,
+  skipUnlessTrack,
+} = require('./support/local_track.js');
 
 global.window = global;
 global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
@@ -55,12 +62,10 @@ function assertEq(a, b, msg) {
     );
   }
 }
-
-console.log('Loading track biomap_053.csv...');
-test('deconvolution on walk 053', {
-  skip: skipUnlessTrack('biomap_053.csv'),
-}, () => {
-  const csvText = readLocalTrack('biomap_053.csv');
+/** Every check below, on one walk. */
+function checkWalk(walk, csvText) {
+  passed = 0;
+  failed = 0;
 
   function analyzeTrack(decon) {
     const a = new GSRAnalyzer();
@@ -82,7 +87,7 @@ test('deconvolution on walk 053', {
   console.log(
     `  ${off.peaks.length} peaks, duration ${(off.raw[off.raw.length - 1].time - off.raw[0].time).toFixed(0)}s`,
   );
-  assert(off.peaks.length > 0, 'Non-deconvolution finds peaks on track 053');
+  assert(off.peaks.length > 0, `Non-deconvolution finds peaks on ${walk}`);
   assert(
     off.phasicDriver.length === 0 && off.phasicClean.length === 0,
     'Non-deconvolution leaves driver/clean state empty',
@@ -99,7 +104,7 @@ test('deconvolution on walk 053', {
 
   assert(
     !on.phasicDeconvTruncated,
-    'Matching pursuit converges within maxIter on track 053 (not truncated)',
+    `Matching pursuit converges within maxIter on ${walk} (not truncated)`,
   );
   assertEq(
     on.phasicDriver.length,
@@ -252,7 +257,7 @@ test('deconvolution on walk 053', {
     );
     assert(
       isolated.length >= 20,
-      `Enough isolated peaks on track 053 to make the agreement check meaningful (${isolated.length})`,
+      `Enough isolated peaks on ${walk} to make the agreement check meaningful (${isolated.length})`,
     );
     // 75% floor: post-rescaling brings cleanVals peaks below phasicOrig in many
     // places, which shifts some matches just outside the 1.5s window. The floor
@@ -279,11 +284,11 @@ test('deconvolution on walk 053', {
     assertEq(
       badField,
       false,
-      'Every peak on track 053 has a valid salienceScore in [0,1]',
+      `Every peak on ${walk} has a valid salienceScore in [0,1]`,
     );
     assert(
       on.memorableEvents.length > 0,
-      'Track 053 (a busy, eventful real recording) has at least one memorable event',
+      `${walk} (a busy, eventful real recording) has at least one memorable event`,
     );
     const targetCount = Math.max(1, Math.round(on.peaks.length * 0.02));
     // Spacing can push the count below the percentile target, never above it.
@@ -382,9 +387,18 @@ test('deconvolution on walk 053', {
 
   console.log(`\n${'='.repeat(60)}`);
   console.log(
-    `Track 053 deconvolution regression suite: ${passed} passed, ${failed} failed`,
+    `${walk} deconvolution regression suite: ${passed} passed, ${failed} failed`,
   );
   console.log(`${'='.repeat(60)}`);
   if (failed > 0)
     throw new Error(`${failed} check(s) failed: see the log above`);
-});
+}
+
+test('deconvolution on the demo walk (in git, so this runs everywhere)', () =>
+  checkWalk('the demo walk', readDemoWalk()));
+
+test(
+  'deconvolution on walk 053',
+  { skip: skipUnlessTrack('biomap_053.csv') },
+  () => checkWalk('walk 053', readLocalTrack('biomap_053.csv')),
+);

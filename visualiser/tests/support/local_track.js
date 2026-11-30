@@ -33,4 +33,16 @@ function skipUnlessTrack(...names) {
  */
 const readLocalTrack = (name) => fs.readFileSync(trackPath(name), 'utf8');
 
-module.exports = { skipUnlessTrack, readLocalTrack, trackPath };
+/**
+ * The demo walk shipped with the app (fixtures/default_processed.csv, a copy
+ * of walk 113). It is in git, so a test built on it runs everywhere: the
+ * real-walk suites run their checks on it as well as on their own walk.
+ * @returns {string}
+ */
+const readDemoWalk = () =>
+  fs.readFileSync(
+    path.join(__dirname, '..', '..', 'fixtures', 'default_processed.csv'),
+    'utf8',
+  );
+
+module.exports = { skipUnlessTrack, readLocalTrack, readDemoWalk, trackPath };

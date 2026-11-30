@@ -2,12 +2,19 @@
  * End-to-end pipeline test — loads a real BioMapping CSV track and exercises
  * the full data flow: CSV parse → GPS filter pipeline → reconstructed path.
  *
+ * Every check runs on the demo walk (in git, so it runs everywhere) and,
+ * when tracks/ is here, on walk 048.
+ *
  * Run: node tests/test_e2e_pipeline.js
  */
 
 const path = require('node:path');
 const test = require('node:test');
-const { readLocalTrack, skipUnlessTrack } = require('./support/local_track.js');
+const {
+  readDemoWalk,
+  readLocalTrack,
+  skipUnlessTrack,
+} = require('./support/local_track.js');
 
 // ── Load analyser modules into global scope ─────────────────────────────────
 // Same bootstrap as test_refactor.js.
@@ -64,10 +71,10 @@ function _assertClose(a, b, tol, msg) {
 // ────────────────────────────────────────────────────────────────────────────
 console.log('── Loading track ──');
 
-test('end-to-end on walk 048: CSV parse, GPS filters, rebuilt path', {
-  skip: skipUnlessTrack('biomap_048.csv'),
-}, () => {
-  const csvText = readLocalTrack('biomap_048.csv');
+/** Every check below, on one walk. */
+function checkWalk(walk, csvText) {
+  passed = 0;
+  failed = 0;
 
   const analyzer = new GSRAnalyzer();
   analyzer.parseCSV(csvText);
@@ -124,13 +131,24 @@ test('end-to-end on walk 048: CSV parse, GPS filters, rebuilt path', {
     }
   }
 
-  // This fixture track (tracks/biomap_048.csv) predates CSV schema v1.2, so it
-  // has no hacc_m column — confirm the parser degrades to NaN rather than
-  // crashing or defaulting to a value that would look like a valid accuracy.
-  assert(
-    isNaN(firstPoint.hacc),
-    'hacc is NaN when the source CSV predates the hacc_m column (v1.1 fixture)',
-  );
+  // Older recordings (walk 048) have no hacc_m column: the parser must give
+  // NaN there, not a value that would look like a real accuracy. Newer ones
+  // (the demo walk) must carry the reading through.
+  const header = csvText
+    .split('\n')
+    .find((l) => !l.startsWith('#'))
+    .split(',');
+  if (header.includes('hacc_m')) {
+    assert(
+      raw.some((d) => Number.isFinite(d.hacc) && d.hacc > 0),
+      'hacc read from the hacc_m column',
+    );
+  } else {
+    assert(
+      isNaN(firstPoint.hacc),
+      'hacc is NaN when the source CSV predates the hacc_m column',
+    );
+  }
 
   // Count GPS fixes
   const gpsFixes = raw.filter(
@@ -348,8 +366,19 @@ test('end-to-end on walk 048: CSV parse, GPS filters, rebuilt path', {
   //  Summary
   // ────────────────────────────────────────────────────────────────────────────
   console.log(`\n${'='.repeat(60)}`);
-  console.log(`End-to-end pipeline test: ${passed} passed, ${failed} failed`);
+  console.log(
+    `End-to-end pipeline test on ${walk}: ${passed} passed, ${failed} failed`,
+  );
   console.log(`${'='.repeat(60)}`);
   if (failed > 0)
     throw new Error(`${failed} check(s) failed: see the log above`);
-});
+}
+
+test('end-to-end on the demo walk (in git, so this runs everywhere)', () =>
+  checkWalk('the demo walk', readDemoWalk()));
+
+test(
+  'end-to-end on walk 048: CSV parse, GPS filters, rebuilt path',
+  { skip: skipUnlessTrack('biomap_048.csv') },
+  () => checkWalk('walk 048', readLocalTrack('biomap_048.csv')),
+);

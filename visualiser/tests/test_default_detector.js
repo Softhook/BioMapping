@@ -21,13 +21,20 @@
  *   - one _topographicProminence sweep; deconvolution state untouched
  *   - detector precedence: prominence > deconvolution > full-scan (default)
  *
+ * Every check runs on the demo walk (in git, so it runs everywhere) and,
+ * when tracks/ is here, on walk 053.
+ *
  * Run: node visualiser/tests/test_default_detector.js
  */
 
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
-const { readLocalTrack, skipUnlessTrack } = require('./support/local_track.js');
+const {
+  readDemoWalk,
+  readLocalTrack,
+  skipUnlessTrack,
+} = require('./support/local_track.js');
 
 global.window = global;
 global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
@@ -53,18 +60,16 @@ const assert = (c, m) => {
   }
 };
 
-test('default (Full-Scan) peak detector on walk 053', {
-  skip: skipUnlessTrack('biomap_053.csv'),
-}, () => {
-  const csvText = readLocalTrack('biomap_053.csv');
+/** Every check below, on one walk. */
+function checkWalk(walk, csvText) {
+  passed = 0;
+  failed = 0;
   const analyze = (patch) => {
     const a = new GSRAnalyzer();
     a.parseCSV(csvText);
     a.analyze({ ...D, ...patch }, 0);
     return a;
   };
-
-  console.log('Loading track biomap_053.csv...');
   const dflt = analyze({}); // no-flag default = full-scan
   const prom = analyze({ usePeakProminence: true });
   const durMin = (dflt.raw[dflt.raw.length - 1].time - dflt.raw[0].time) / 60;
@@ -72,7 +77,7 @@ test('default (Full-Scan) peak detector on walk 053', {
     `\n── default ${dflt.peaks.length} (${(dflt.peaks.length / durMin).toFixed(1)}/min)   prominence ${prom.peaks.length}`,
   );
 
-  assert(dflt.peaks.length > 0, 'default detector finds peaks on track 053');
+  assert(dflt.peaks.length > 0, `default detector finds peaks on ${walk}`);
 
   // ── The reason full-scan is the default and not prominence: it keeps the
   //    rising-edge SCRs prominence structurally misses (a real >= peakThreshold
@@ -84,7 +89,7 @@ test('default (Full-Scan) peak detector on walk 053', {
     );
     assert(
       risingEdge.length >= 5,
-      `track 053 has rising-edge SCRs in the default output (${risingEdge.length})`,
+      `${walk} has rising-edge SCRs in the default output (${risingEdge.length})`,
     );
     const promT = prom.peaks.map((p) => p.time);
     const missedByProm = risingEdge.filter(
@@ -346,4 +351,13 @@ test('default (Full-Scan) peak detector on walk 053', {
   console.log('============================================================');
   if (failed > 0)
     throw new Error(`${failed} check(s) failed: see the log above`);
-});
+}
+
+test('default (Full-Scan) peak detector on the demo walk (in git, so this runs everywhere)', () =>
+  checkWalk('the demo walk', readDemoWalk()));
+
+test(
+  'default (Full-Scan) peak detector on walk 053',
+  { skip: skipUnlessTrack('biomap_053.csv') },
+  () => checkWalk('walk 053', readLocalTrack('biomap_053.csv')),
+);
