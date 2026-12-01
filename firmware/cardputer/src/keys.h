@@ -12,6 +12,11 @@
 // the six. `st` is M5Cardputer.Keyboard.keysState() after a change.
 bool keys_to_session(const Keyboard_Class::KeysState& st, SessionKey* out);
 
+// Whether a key for button `key` is down in `st` right now (Enter for OK;
+// Del, ` or ~ for Back; the arrow characters for the arrows). For timing
+// a long press (hold_to_stop.h).
+bool keys_session_key_down(const Keyboard_Class::KeysState& st, SessionKey key);
+
 // Call once a loop pass, after M5Cardputer.update(). Restarts the keyboard
 // if it has stopped (keys.cpp says why it can).
 void keys_unstick_poll(void);

@@ -9,3 +9,10 @@
 #include <M5Cardputer.h>
 
 void screen_cardputer_draw_session(M5Canvas& canvas);
+
+// The hold-to-stop strip along the bottom, over the session screen
+// (hold_to_stop.h): a bar filling while a stop key is held, or the "Hold
+// to stop" hint after a tap. `live_stream`: only Esc stops there, so the
+// hint names only Esc. Draws nothing when neither is showing.
+void screen_cardputer_draw_hold(M5Canvas& canvas, bool holding, float progress, bool hint,
+                                bool live_stream);

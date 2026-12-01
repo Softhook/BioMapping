@@ -12,6 +12,7 @@
 //   cardputer/src/splash_anim.c       startup easing, 3D globe & bell audio
 //   cardputer/src/write_queue.c       the bytes waiting for the SD card
 //   cardputer/src/gsr_audio.c         48 kHz GSR audification & soundscapes
+//   cardputer/src/hold_to_stop.c      the long press that stops a recording
 
 #include <assert.h>
 #include <stdio.h>
@@ -29,6 +30,7 @@
 #include "cardputer/src/splash_anim.h"
 #include "cardputer/src/write_queue.h"
 #include "cardputer/src/gsr_audio.h"
+#include "cardputer/src/hold_to_stop.h"
 #include "core/biomap_pipeline.h"
 #include "minmea.h"
 
@@ -1382,6 +1384,120 @@ static void test_gsr_audio_rain_drops_and_bowl_note(void) {
     printf("  RAIN drop rate and pitch spread, BOWLS shows the struck note: ok\n");
 }
 
+// ── Hold to stop ────────────────────────────────────────────────────────
+
+// Held for the whole time: stops, once, with the key that was pressed.
+static void test_hold_to_stop_full_hold(void) {
+    HoldToStop h = {0};
+    assert(hold_to_stop_poll(&h, false, 0) == HoldIdle);
+    hold_to_stop_press(&h, SessionKeyBack, 1000);
+    assert(hold_to_stop_progress(&h, 1000) == 0.0f);
+    assert(hold_to_stop_poll(&h, true, 1000 + HOLD_TO_STOP_MS / 2) == HoldWaiting);
+    assert(hold_to_stop_progress(&h, 1000 + HOLD_TO_STOP_MS / 2) == 0.5f);
+    assert(hold_to_stop_poll(&h, true, 1000 + HOLD_TO_STOP_MS - 1) == HoldWaiting);
+    assert(hold_to_stop_poll(&h, true, 1000 + HOLD_TO_STOP_MS) == HoldDone);
+    assert(h.key == SessionKeyBack);
+    assert(!h.holding && hold_to_stop_progress(&h, 1000 + HOLD_TO_STOP_MS) == 0.0f);
+    // Still held afterwards: nothing more happens, and no hint.
+    assert(hold_to_stop_poll(&h, true, 1000 + 2 * HOLD_TO_STOP_MS) == HoldIdle);
+    assert(!hold_to_stop_hint_shown(&h, 1000 + 2 * HOLD_TO_STOP_MS));
+    printf("  hold to stop: full hold stops once: ok\n");
+}
+
+// A tap, or letting go just before the end: nothing stops, the hint shows
+// for its time and then goes, once.
+static void test_hold_to_stop_let_go_early(void) {
+    HoldToStop h = {0};
+    hold_to_stop_press(&h, SessionKeyOk, 500);
+    assert(hold_to_stop_poll(&h, false, 520) == HoldLetGo);
+    assert(!h.holding);
+    assert(hold_to_stop_hint_shown(&h, 520));
+    assert(hold_to_stop_poll(&h, false, 520 + HOLD_TO_STOP_HINT_MS - 1) == HoldIdle);
+    assert(hold_to_stop_hint_shown(&h, 520 + HOLD_TO_STOP_HINT_MS - 1));
+    assert(hold_to_stop_poll(&h, false, 520 + HOLD_TO_STOP_HINT_MS) == HoldHintEnded);
+    assert(!hold_to_stop_hint_shown(&h, 520 + HOLD_TO_STOP_HINT_MS));
+    assert(hold_to_stop_poll(&h, false, 520 + HOLD_TO_STOP_HINT_MS + 1) == HoldIdle);
+
+    hold_to_stop_press(&h, SessionKeyOk, 10000);
+    assert(hold_to_stop_poll(&h, true, 10000 + HOLD_TO_STOP_MS - 50) == HoldWaiting);
+    assert(hold_to_stop_poll(&h, false, 10000 + HOLD_TO_STOP_MS - 40) == HoldLetGo);
+    // Pressing again starts the time again and takes the hint away.
+    hold_to_stop_press(&h, SessionKeyOk, 10000 + HOLD_TO_STOP_MS);
+    assert(!hold_to_stop_hint_shown(&h, 10000 + HOLD_TO_STOP_MS));
+    assert(hold_to_stop_poll(&h, true, 10000 + 2 * HOLD_TO_STOP_MS - 1) == HoldWaiting);
+    assert(hold_to_stop_poll(&h, true, 10000 + 2 * HOLD_TO_STOP_MS) == HoldDone);
+    printf("  hold to stop: early let-go stops nothing, hint comes and goes: ok\n");
+}
+
+// Cancelled (the recording stopped some other way): no stop, no hint.
+// Times that pass the 49-day millis() wrap still count right.
+static void test_hold_to_stop_cancel_and_wrap(void) {
+    HoldToStop h = {0};
+    hold_to_stop_press(&h, SessionKeyBack, 100);
+    hold_to_stop_cancel(&h);
+    assert(hold_to_stop_poll(&h, true, 100 + HOLD_TO_STOP_MS) == HoldIdle);
+    assert(!hold_to_stop_hint_shown(&h, 100 + HOLD_TO_STOP_MS));
+
+    uint32_t t0 = 0xFFFFFFFFu - 500u;
+    hold_to_stop_press(&h, SessionKeyBack, t0);
+    assert(hold_to_stop_poll(&h, true, t0 + 1000u) == HoldWaiting);
+    assert(hold_to_stop_poll(&h, true, t0 + HOLD_TO_STOP_MS) == HoldDone);
+    printf("  hold to stop: cancel, and across the millis() wrap: ok\n");
+}
+
+// A tap, then a main-loop pause longer than the hold: the let-go is read
+// after the pause, and it must not count as a hold.
+static void test_hold_to_stop_tap_then_pause(void) {
+    HoldToStop h = {0};
+    hold_to_stop_press(&h, SessionKeyOk, 1000);
+    assert(hold_to_stop_poll(&h, false, 1000 + 3 * HOLD_TO_STOP_MS) == HoldLetGo);
+    assert(hold_to_stop_hint_shown(&h, 1000 + 3 * HOLD_TO_STOP_MS));
+    printf("  hold to stop: a tap then a long pause stops nothing: ok\n");
+}
+
+// After a hold has stopped the recording, keys are ignored until every key
+// is up; the same after a cancel mid-hold. A let-go or a tap doesn't block.
+static void test_hold_to_stop_waits_for_keys_up(void) {
+    HoldToStop h = {0};
+    assert(!hold_to_stop_blocks_keys(&h));
+    hold_to_stop_press(&h, SessionKeyOk, 0);
+    assert(hold_to_stop_blocks_keys(&h));
+    assert(hold_to_stop_poll(&h, true, HOLD_TO_STOP_MS) == HoldDone);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, true);   // Enter still down, another key moves
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, false);  // every key up
+    assert(!hold_to_stop_blocks_keys(&h));
+
+    hold_to_stop_press(&h, SessionKeyBack, 5000);
+    hold_to_stop_cancel(&h);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, false);
+    assert(!hold_to_stop_blocks_keys(&h));
+    hold_to_stop_cancel(&h);       // not holding: nothing to wait for
+    assert(!hold_to_stop_blocks_keys(&h));
+
+    hold_to_stop_press(&h, SessionKeyOk, 9000);
+    assert(hold_to_stop_poll(&h, false, 9100) == HoldLetGo);
+    assert(!hold_to_stop_blocks_keys(&h));
+    printf("  hold to stop: keys ignored until all are up after a stop: ok\n");
+}
+
+// Which keys need the hold: OK and Back only while recording; in Live
+// Stream, Back always (connected or not) and OK never.
+static void test_hold_to_stop_needed(void) {
+    assert(hold_to_stop_needed(SessionKeyOk, false, true));
+    assert(hold_to_stop_needed(SessionKeyBack, false, true));
+    assert(!hold_to_stop_needed(SessionKeyUp, false, true));
+    assert(!hold_to_stop_needed(SessionKeyRight, false, true));
+    assert(!hold_to_stop_needed(SessionKeyOk, false, false));
+    assert(!hold_to_stop_needed(SessionKeyBack, false, false));
+    assert(hold_to_stop_needed(SessionKeyBack, true, false));
+    assert(!hold_to_stop_needed(SessionKeyOk, true, false));
+    assert(!hold_to_stop_needed(SessionKeyDown, true, false));
+    printf("  hold to stop: which keys need it (recording, Live Stream): ok\n");
+}
+
 int main(void) {
     setenv("TZ", CLOCK_UK_TZ, 1);
     tzset();
@@ -1434,6 +1550,13 @@ int main(void) {
     test_gsr_audio_arousal_relax_and_gait_filter();
     test_gsr_audio_modes_click_free_render();
     test_gsr_audio_rain_drops_and_bowl_note();
+    printf("Hold to stop:\n");
+    test_hold_to_stop_needed();
+    test_hold_to_stop_full_hold();
+    test_hold_to_stop_let_go_early();
+    test_hold_to_stop_cancel_and_wrap();
+    test_hold_to_stop_tap_then_pause();
+    test_hold_to_stop_waits_for_keys_up();
     printf("All Cardputer rule tests passed.\n");
     return 0;
 }

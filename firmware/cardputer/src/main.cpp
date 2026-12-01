@@ -8,8 +8,12 @@
 //   Enter    → OK (select menu item, toggle option, start/stop recording)
 //   Esc/Del  → Back (leave submenu or end recording session)
 //
+// While a recording runs, Enter and Esc/Del only stop it when held for
+// 2 s, and in Live Stream so does Esc/Del (hold_to_stop.h).
+//
 // The same keys also work when typed into a serial monitor over USB
-// (`pio device monitor`), with Enter as OK and Esc or ` as Back.
+// (`pio device monitor`), with Enter as OK and Esc or ` as Back. Those
+// act at once, recording or not.
 
 #include <M5Cardputer.h>
 #include <driver/gpio.h>
@@ -20,6 +24,7 @@
 #include "cues_cardputer.h"
 #include "gps_cardputer.h"
 #include "gsr_audio_cardputer.h"
+#include "hold_to_stop.h"
 #include "key_map.h"
 #include "keys.h"
 #include "menu_cardputer.h"
@@ -36,10 +41,15 @@ static M5Canvas canvas(&M5Cardputer.Display);
 static uint32_t key_count = 0;     // every key press, for the typing test
 static uint32_t last_log_ms = 0;
 static uint32_t last_anim_ms = 0;
+static HoldToStop g_hold = {};
 
 static void draw_screen(void) {
     if(g_session.open && g_session.core.running) {
         screen_cardputer_draw_session(canvas);
+        uint32_t now = millis();
+        screen_cardputer_draw_hold(canvas, g_hold.holding, hold_to_stop_progress(&g_hold, now),
+                                   hold_to_stop_hint_shown(&g_hold, now),
+                                   g_session.core.mode == BioMapModeLiveStream);
     } else {
         menu_cardputer_draw(canvas);
     }
@@ -119,15 +129,61 @@ static bool dispatch_key(SessionKey key) {
     return g_session.open ? session_cardputer_key(key) : menu_cardputer_key(key, canvas);
 }
 
+// Whether a stop key from the keyboard has to be held (hold_to_stop.h).
+// The session reads `recording` only on this thread, so no lock is needed.
+static bool stop_needs_hold(SessionKey key) {
+    if(!g_session.open || !g_session.core.running) return false;
+    return hold_to_stop_needed(key, g_session.core.mode == BioMapModeLiveStream,
+                               g_session.core.recording.active);
+}
+
+// Times a held stop key each loop pass, and stops the recording once it
+// has been held long enough. Returns true when the screen should be redrawn
+// (the bar itself is redrawn at the animation rate in loop()).
+static bool hold_poll(void) {
+    bool down = false;
+    if(g_hold.holding) {
+        // Stopped some other way (the card failed, say): nothing to stop.
+        if(!stop_needs_hold(g_hold.key)) {
+            hold_to_stop_cancel(&g_hold);
+            return true;
+        }
+        down = keys_session_key_down(M5Cardputer.Keyboard.keysState(), g_hold.key);
+    }
+    switch(hold_to_stop_poll(&g_hold, down, millis())) {
+    case HoldDone:
+        dispatch_key(g_hold.key);
+        return true;
+    case HoldLetGo:
+    case HoldHintEnded:
+        return true;
+    case HoldIdle:
+    case HoldWaiting:
+        break;
+    }
+    return false;
+}
+
 static bool keys_poll(void) {
-    if(!M5Cardputer.Keyboard.isChange() || !M5Cardputer.Keyboard.isPressed()) return false;
+    bool change = M5Cardputer.Keyboard.isChange();
+    bool pressed = M5Cardputer.Keyboard.isPressed() > 0;
+    hold_to_stop_keys(&g_hold, pressed);
+    if(!change || !pressed) return false;
     key_count++;
+    // Ignored while a stop key is held, and after a hold until every key
+    // is up (hold_to_stop.h).
+    if(hold_to_stop_blocks_keys(&g_hold)) return false;
     const auto& st = M5Cardputer.Keyboard.keysState();
     // GSR Audio's extra keys (they do nothing on any other screen).
     if(st.tab && gsr_audio_cardputer_char('\t')) return true;
     if(!st.word.empty() && gsr_audio_cardputer_char(st.word.back())) return true;
     SessionKey key;
     if(!keys_to_session(st, &key)) return false;  // count only
+    if(stop_needs_hold(key)) {
+        hold_to_stop_press(&g_hold, key, millis());
+        session_core_cue(&g_session.core, BioMapCueClick);
+        return true;
+    }
     return dispatch_key(key);
 }
 
@@ -217,6 +273,7 @@ void loop() {
     M5Cardputer.update();
     keys_unstick_poll();
     bool redraw = keys_poll() || serial_keys_poll();
+    if(hold_poll()) redraw = true;
     if(menu_cardputer_poll(canvas)) redraw = true;
     if(session_cardputer_poll()) redraw = true;
     // Back pressed: the session has stopped any recording and finished.
@@ -225,7 +282,7 @@ void loop() {
         redraw = true;
     }
     if(g_session.open && g_session.core.running &&
-       mode_has_graph(g_session.core.mode) &&
+       (mode_has_graph(g_session.core.mode) || g_hold.holding) &&
        millis() - last_anim_ms >= UI_ANIM_MS) {
         redraw = true;
     }

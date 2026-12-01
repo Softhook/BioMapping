@@ -53,6 +53,16 @@ bool keys_to_session(const Keyboard_Class::KeysState& st, SessionKey* out) {
     return key_map_char(st.word.back(), out);
 }
 
+bool keys_session_key_down(const Keyboard_Class::KeysState& st, SessionKey key) {
+    if(key == SessionKeyOk && st.enter) return true;
+    if(key == SessionKeyBack && st.del) return true;
+    for(char c : st.word) {
+        SessionKey k;
+        if(key_map_char(c, &k) && k == key) return true;
+    }
+    return false;
+}
+
 bool keys_serial_read_char(int* out_ch) {
     static int prev_ch = -1;
     while(Serial.available() > 0) {

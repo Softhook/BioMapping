@@ -36,7 +36,7 @@ The Flipper's six buttons are:
 | OK | Enter |
 | Back | Esc (the `` ` `` key) or Del |
 
-The same keys also work typed into a serial monitor on the computer (`pio device monitor`): `;` `.` `,` `/` for the arrows, Enter for OK, and Esc or `` ` `` for Back. One Enter is one OK, whichever line ending the monitor sends.
+The same keys also work typed into a serial monitor on the computer (`pio device monitor`): `;` `.` `,` `/` for the arrows, Enter for OK, and Esc or `` ` `` for Back. One Enter is one OK, whichever line ending the monitor sends. Keys from the serial monitor act at once, even during a recording (see hold to stop below).
 
 ## Using it
 
@@ -46,7 +46,7 @@ The GPS keeps running on the menu and between GPS sessions, so going back into `
 
 - **`GPS + GSR`** — sets up the GPS module (waking it first if it is asleep), opens the live GSR waveform screen, and records 11-column `GPS+GSR` CSV files.
 - **`GSR Only`** — puts the GPS to sleep, opens the live GSR waveform screen, and records 2-column `GSR Only` CSV files.
-- **`Live Stream`** — starts the GPS and GSR sensors and advertises over Bluetooth Low Energy (`Cardputer`) with the visualiser's Live service and notify characteristic UUIDs (52-byte MTU for 49-byte packets every 300 ms). Bluetooth is switched on only while Live Stream is open. Leaving with **Esc** disconnects any phone or browser and switches Bluetooth off completely.
+- **`Live Stream`** — starts the GPS and GSR sensors and advertises over Bluetooth Low Energy (`Cardputer`) with the visualiser's Live service and notify characteristic UUIDs (52-byte MTU for 49-byte packets every 300 ms). Bluetooth is switched on only while Live Stream is open. Leaving with **Esc** disconnects any phone or browser and switches Bluetooth off completely. Esc has to be **held** for 2 seconds here, as when stopping a recording, because the visualiser is recording what the stream sends.
 - **`Wi-Fi Files`** — turns on a Wi-Fi hotspot (`BioMapping-XXXX`, open — no password) and starts a small web server at `http://192.168.4.1` for downloading or deleting `.csv` recordings (one by one or all at once as a streamed `.zip`) from a phone, tablet, or laptop. Shows a **Join Wi-Fi** QR code first and automatically switches to the **Open page** QR code as soon as a device connects (use Left / Right to switch manually). Wi-Fi is switched off completely when you press **Esc**, or by itself after 10 minutes with no device connected (the screen counts down, e.g. `Off in 9 min`).
 - **`GSR Audio`** — puts the GPS to sleep (just like `GSR Only`) and opens a completely separate sound-listening mode (no recording, no Bluetooth, no Wi-Fi) that turns the wearer's skin signal into smooth 48 kHz sound through the built-in speaker or 3.5 mm headphones. Silent until fingers settle on the cuffs:
   - **Left / Right** (`,` / `/`), **Tab**, or the top **G0** button switches between five relaxing soundscapes: **`DRONE`** (warm chordal hum), **`BREATH`** (slow ~6-breaths/min ocean surf and chord tide), **`CHORD`** (steady ambient chord whose upper harmonic layers gently open and close without sliding pitch), **`BOWLS`** (soft felt-mallet singing bowls on steady warm notes), and **`RAIN`** (gentle warm rainfall over a distant pad).
@@ -66,9 +66,9 @@ The GPS keeps running on the menu and between GPS sessions, so going back into `
 
 Inside a session:
 
-- **Enter** starts a recording, and stops it. Files go in `biomapping/` on the card, with the same columns and check lines as the Flipper's. Record on battery: unplug the USB cable before the electrodes go on someone (see [Electrode Safety](../../README.md#electrode-safety)).
+- **Enter** starts a recording. To stop it, **hold** Enter for 2 seconds: a red bar fills along the bottom of the screen, and the recording stops when it is full. Let go early and nothing stops; a short tap just shows `Hold Enter or Esc to stop`. After a hold has stopped it, the keyboard does nothing until every key is let go. The device is carried face down, with the keys against a hand, so one tap must not end a walk. Files go in `biomapping/` on the card, with the same columns and check lines as the Flipper's. Record on battery: unplug the USB cable before the electrodes go on someone (see [Electrode Safety](../../README.md#electrode-safety)).
 - **Up / Down** (`;` / `.`) zoom the GSR graph vertically; **Left / Right** (`,` / `/`) change the time span.
-- **Esc** (or Del) stops any active recording and returns to the main menu. The GPS stays as it was: running after a GPS session, asleep after `GSR Only`.
+- **Esc** (or Del) returns to the main menu. During a recording it has to be held for 2 seconds too, and then stops the recording and returns to the menu. The GPS stays as it was: running after a GPS session, asleep after `GSR Only`.
 - Any other key is counted (`keys` in the USB log), for the typing test.
 
 **The clock.** The Cardputer has no clock chip of its own, so it gets the time from the GPS module. The module keeps time on its backup battery for about 1.5–2 days with the Cardputer off. At power-up the Cardputer reads that clock, so the menu and `GSR Only` have the right date and time straight away, even indoors. If the backup battery has run down, the time comes from the GPS once it hears its first satellite, which is usually well before a position fix. Times are UK time (GMT in winter, BST in summer, switching automatically), and the clock is set again whenever it is 2 s or more out from GPS time. In GPS+GSR mode, Enter won't start a recording before the time is known: it gives the error sound and shows a `Waiting for GPS time...` banner. GSR Only records anyway; with no time yet, the name says `nodate` instead of a date and the header's start time is 0.
@@ -116,6 +116,7 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/cues_cardputer.cpp` | The Flipper's sounds |
 | `src/gsr_audio.c` | Standalone 48 kHz GSR audification: footstep filter, baseline centering, sensitivity scaling, and the `DRONE`, `BREATH`, `CHORD`, `BOWLS`, and `RAIN` soundscapes (plain C, host-tested) |
 | `src/gsr_audio_cardputer.cpp` | Standalone `GSR Audio` screen, dedicated Core 0 48 kHz speaker driver, sensitivity (`10%`–`150%`) and logarithmic `10%` volume controls |
+| `src/hold_to_stop.c` | The 2-second hold that stops a recording from the keyboard (plain C, host-tested) |
 | `src/keys.cpp` | The Cardputer's keys as the Flipper's six buttons, plus the TCA8418 keyboard unstick check |
 | `src/core_fatal.cpp` | What happens when the shared code stops on a broken rule |
 | `tools/hw_test.py` | Automated tests on the real Cardputer over USB (see "Testing on the device") |

@@ -288,3 +288,22 @@ void screen_cardputer_draw_session(M5Canvas& canvas) {
         canvas.drawString("Waiting for GPS time...", 6, 2);
     }
 }
+
+void screen_cardputer_draw_hold(M5Canvas& canvas, bool holding, float progress, bool hint,
+                                bool live_stream) {
+    if(!holding && !hint) return;
+    const int h = 22;
+    const int y = UI_SCREEN_H - h;
+    canvas.fillRect(0, y, UI_SCREEN_W, h, UI_COL_FOOTER_BG);
+    if(holding) {
+        int w = clampi((int)lroundf(progress * (float)UI_SCREEN_W), 0, UI_SCREEN_W);
+        canvas.fillRect(0, y, w, h, TFT_RED);
+    }
+    canvas.drawFastHLine(0, y, UI_SCREEN_W, holding ? TFT_RED : TFT_YELLOW);
+    const char* text = holding       ? "Keep holding to stop"
+                       : live_stream ? "Hold Esc to stop"
+                                     : "Hold Enter or Esc to stop";
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextColor(holding ? TFT_WHITE : TFT_YELLOW);
+    canvas.drawString(text, (UI_SCREEN_W - canvas.textWidth(text)) / 2, y + 3);
+}
