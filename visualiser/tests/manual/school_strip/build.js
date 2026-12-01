@@ -7,7 +7,15 @@
  * the leg there and the leg back. The time spent at the school gate is left
  * out.
  *
- *   node tests/manual/school_strip/build.js
+ *   node tests/manual/school_strip/build.js [folder ...]
+ *
+ * Notes come from the app: notes added to a walk's reactions and saved with
+ * the app's export (biomap_029_processed.csv and so on). The script looks for
+ * those exports in tracks/ and in any folders named on the command line, uses
+ * the newest one that really is the same recording (same start time, same
+ * readings; walk numbers repeat across devices), and places each note on the
+ * route the same way as the readings. This page only shows notes; it never
+ * adds or changes them.
  *
  * Writes out/school_strip.json: one row per leg, one cell per 10 m of route,
  * holding the strongest quick-reaction moment (peak phasic z), the mean tonic
@@ -37,6 +45,7 @@ const { GpsPipeline } = require('../../../src/gps/gps_pipeline.mjs');
 
 const TRACKS = path.join(__dirname, '../../../../tracks');
 const OUT = path.join(__dirname, 'out/school_strip.json');
+const EXPORT_DIRS = [TRACKS, ...process.argv.slice(2)];
 
 // Every walk that goes to the school and back with GPS AND skin readings,
 // found by scanning tracks/, ~/Downloads and the project zips (both file
@@ -191,6 +200,77 @@ function routeSelfGap(route) {
   return min;
 }
 
+/** The app's exports of this walk, newest first. */
+function exportsOf(file) {
+  const base = file.replace(/\.csv$/, '');
+  const found = [];
+  for (const dir of EXPORT_DIRS) {
+    let names;
+    try {
+      names = fs.readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const n of names)
+      if (n.startsWith(`${base}_processed`) && n.endsWith('.csv'))
+        found.push(path.join(dir, n));
+  }
+  return found.sort((p, q) => fs.statSync(q).mtimeMs - fs.statSync(p).mtimeMs);
+}
+
+/** An export holds the same recording: same start, same readings. */
+function sameRecording(a, e) {
+  if (
+    a.recordingStartTime &&
+    e.recordingStartTime &&
+    Math.abs(a.recordingStartTime - e.recordingStartTime) > 2
+  )
+    return false;
+  if (Math.abs(a.raw.length - e.raw.length) > 2) return false;
+  let differ = 0;
+  for (let k = 1; k <= 50; k++) {
+    const i = Math.floor((k * (a.raw.length - 1)) / 51);
+    const x = a.raw[i].val;
+    if (Math.abs(x - e.raw[i].val) > 0.01 + 0.001 * Math.abs(x)) differ++;
+  }
+  return differ <= 2;
+}
+
+/** Notes saved in the newest matching export: [{ time, text }]. */
+function notesOf(w) {
+  for (const p of exportsOf(w.file)) {
+    const e = new GSRAnalyzer();
+    try {
+      e.parseCSV(fs.readFileSync(p, 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!sameRecording(w.a, e)) {
+      console.log(
+        `notes: skipped ${path.basename(p)}, a different recording with the same name`,
+      );
+      continue;
+    }
+    const notes = [];
+    for (const [time, text] of e._userPeakLabels) notes.push({ time, text });
+    return { from: path.basename(p), notes };
+  }
+  return { from: null, notes: [] };
+}
+
+/** Row closest in time (raw rows are in time order). */
+function rowAt(a, time) {
+  let lo = 0;
+  let hi = a.raw.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a.raw[mid].time < time) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0 && time - a.raw[lo - 1].time < a.raw[lo].time - time) lo--;
+  return lo;
+}
+
 function main() {
   const loaded = WALKS.map((file) => {
     const a = load(file);
@@ -204,6 +284,8 @@ function main() {
   const nBins = Math.ceil(routeLen / BIN_M);
 
   const rows = [];
+  const notes = [];
+  const offRouteNotes = [];
   for (const w of loaded) {
     const { a } = w;
     const { outEnd, backStart, n, turn } = splitLegs(a);
@@ -218,6 +300,28 @@ function main() {
       60
     ).toFixed(1);
     w.turnFromRouteEndM = Math.round(dist(turn, route[route.length - 1]));
+    // Notes: placed like the readings (where you were, response delay
+    // allowed for). A note at the gate has no row; one off the route has no
+    // place on it and is listed apart.
+    const found = notesOf(w);
+    w.notesFrom = found.from;
+    for (const nt of found.notes) {
+      const i = rowAt(a, nt.time);
+      const leg = i < outEnd ? 'there' : i >= backStart ? 'back' : 'gate';
+      const p = a.placeOf(i);
+      const pr = p ? project(route, toXY(p)) : null;
+      const base = { file: w.file, leg, text: nt.text };
+      if (!pr || pr.off > OFF_ROUTE_M) {
+        offRouteNotes.push(base);
+        continue;
+      }
+      notes.push({
+        ...base,
+        rowKey: leg === 'gate' ? null : `${w.file}|${leg}`,
+        m: Math.round(pr.s),
+        col: Math.min(nBins - 1, Math.floor(pr.s / BIN_M)),
+      });
+    }
     for (const L of legs) {
       const acc = Array.from({ length: nBins }, () => ({
         pk: -Infinity,
@@ -276,6 +380,13 @@ function main() {
   }
 
   const luck = luckCheck(rows, nBins);
+  for (const nt of notes) {
+    nt.row = nt.rowKey
+      ? rows.findIndex((r) => `${r.file}|${r.leg}` === nt.rowKey)
+      : null;
+    delete nt.rowKey;
+  }
+  notes.sort((x, y) => x.m - y.m);
   const out = {
     note: 'Experiment. Route in metres from home (x east, y north); no lat/lon.',
     settings: {
@@ -301,8 +412,11 @@ function main() {
       kind: w.kind,
       atGateMin: w.atGateMin,
       turnFromRouteEndM: w.turnFromRouteEndM,
+      notesFrom: w.notesFrom,
     })),
     rows,
+    notes,
+    offRouteNotes,
   };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, JSON.stringify(out));
@@ -321,6 +435,10 @@ function main() {
     console.log(
       `gate: ${w.file.padEnd(32)} ${w.atGateMin} min, turning point ${w.turnFromRouteEndM} m from route end`,
     );
+  const withExport = out.walks.filter((w) => w.notesFrom).length;
+  console.log(
+    `notes: ${notes.length} on the route, ${offRouteNotes.length} off it; exports found for ${withExport} of ${out.walks.length} walks (looked in ${EXPORT_DIRS.map((d) => path.relative(process.cwd(), d) || '.').join(', ')})`,
+  );
   console.log(
     `strong reactions past the first ${START_CELLS * BIN_M} m: busiest 10 m has ${luck.busiest} legs; luck alone reaches ${luck.luckTypical} (1 in 20: ${luck.luck95}). First ${START_CELLS * BIN_M} m: ${luck.startLegs} of ${luck.startOf} legs there (luck: ${luck.startLuck})`,
   );

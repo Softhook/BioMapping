@@ -59,6 +59,24 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
 .luck-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--fg); opacity: 0.55; pointer-events: none; }
 .cell.stop { background-image: radial-gradient(circle, var(--fg) 0 2px, transparent 2.5px); }
 .swatch-stop { width: 22px; height: 12px; border-radius: 2px; background: var(--lo) radial-gradient(circle, var(--fg) 0 2px, transparent 2.5px); }
+.cell.noted { position: relative; }
+.cell.noted::after { content: ""; position: absolute; top: 0; right: 0; width: 0; height: 0; border-style: solid; border-width: 0 7px 7px 0; border-color: transparent var(--fg) transparent transparent; }
+.swatch-note { position: relative; width: 22px; height: 12px; border-radius: 2px; background: var(--lo); box-shadow: inset 0 0 0 1px var(--line); }
+.swatch-note::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 7px 7px 0; border-color: transparent var(--fg) transparent transparent; }
+.lane { position: relative; }
+.lane-axis { position: absolute; left: 0; right: 0; top: 11px; border-top: 1px solid var(--line); }
+.pin { position: absolute; top: 2px; transform: translateX(-50%); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--fg); color: var(--surface); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; cursor: pointer; font-variant-numeric: tabular-nums; }
+.pin.on { background: var(--hot); }
+.leader { position: absolute; width: 1px; background: var(--muted); opacity: 0.6; }
+.lane-label { position: absolute; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--fg); cursor: pointer; }
+.lane-label b { font-weight: 600; }
+.lane-label span { color: var(--muted); }
+.note-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.note-list li { font-size: 13px; line-height: 1.4; padding-left: 10px; border-left: 2px solid var(--line); }
+.note-list li.this-row { border-left-color: var(--hot); }
+.note-list li small { display: block; color: var(--muted); font-size: 12px; }
+.note-head { margin-top: 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.lane-empty { font-size: 13px; color: var(--muted); padding-top: 2px; }
 .swatch-luck { width: 22px; border-top: 1.5px dashed var(--fg); opacity: 0.55; }
 .count-cells i { display: block; background: var(--hot); border-radius: 2px 2px 0 0; min-height: 1px; }
 .count-cells i.zero { background: var(--line); }
@@ -122,7 +140,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   </div>
 
   <div class="notes">
-    <div><b>How it was made.</b> Each recording went through the visualiser's own signal steps with default settings and a 2 s response delay. Every reading was placed on the route by its GPS position. Readings more than 35 m off the route, from times the sensor was off the skin, or from time spent at the gate are left out (hatched). Values are measured against each walk's own spread, so a strong reaction means strong for that walk, not the same size on every walk. "Quick reactions" shows the strongest moment in each 10 m (a strong one passes +2). "Slow level" shows the average, with 0 as that walk's usual. Left out: 040 (its GPS stalled for minutes at a time) and four school walks recorded in GPS-only mode with no skin readings (021, 041, 044, 045).</div>
+    <div><b>How it was made.</b> Each recording went through the visualiser's own signal steps with default settings and a 2 s response delay. Every reading was placed on the route by its GPS position. Readings more than 35 m off the route, from times the sensor was off the skin, or from time spent at the gate are left out (hatched). Values are measured against each walk's own spread, so a strong reaction means strong for that walk, not the same size on every walk. "Quick reactions" shows the strongest moment in each 10 m (a strong one passes +2). "Slow level" shows the average, with 0 as that walk's usual. Notes are the ones added to a walk in the app and saved with its export. Each is placed the same way as the readings, and notes less than 30 m apart are grouped. Left out: 040 (its GPS stalled for minutes at a time) and four school walks recorded in GPS-only mode with no skin readings (021, 041, 044, 045).</div>
     <div><b>Limits.</b> Seven walks by one person, on five days. Morning walks are drop-offs (taking the child to school) and afternoon walks are pickups. That's too few to say any single spot is real. Some legs partly took another street, so they have gaps. Drop-offs turn round about 80 m from where pickups do, so they leave the route before its end. Stopping for longer in one 10 m gives more time for a reaction there, so stops (dotted) can look hotter. Each new school run adds two rows, and the numbers above update with it. A real spot would show up as a column that keeps the same colour.</div>
   </div>
 </div>
@@ -138,6 +156,34 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
     { key: 'minuteInWalk', label: 'Minutes into the walk', scale: 'time' }
   ];
   const STOP_S = 30; // longer than this in one 10 m = a stop
+  const GROUP_M = 30; // notes this close along the route are one stretch
+
+  // Notes come from the app's exports (see build.js); this page only shows
+  // them. Each has a place along the route and, unless made at the gate, the
+  // row of the leg it was made on.
+  let notes = [];
+  let groups = [];
+  function buildNotes(json) {
+    notes = (json.notes || []).map(function (n) {
+      return { row: n.row, col: n.col, m: n.m, text: n.text, file: n.file, leg: n.leg };
+    });
+    groups = [];
+    notes.forEach(function (n) {
+      const g = groups[groups.length - 1];
+      if (g && n.m - g.notes[g.notes.length - 1].m <= GROUP_M) g.notes.push(n);
+      else groups.push({ notes: [n] });
+    });
+    groups.forEach(function (g) {
+      g.m = g.notes.reduce(function (s, n) { return s + n.m; }, 0) / g.notes.length;
+      g.col = Math.min(data.nCells - 1, Math.floor(g.m / data.binM));
+      g.short = g.notes.map(function (n) { return n.text; }).sort(function (a, b) { return a.length - b.length; })[0];
+    });
+  }
+  function noteWho(n) {
+    const r = data.rows.find(function (x) { return x.file === n.file; });
+    const leg = n.leg === 'gate' ? 'at the gate' : n.leg;
+    return `${dateFmt.format(new Date(r.start * 1000))} ${r.kind === 'pickup' ? 'pickup' : 'drop-off'}, ${leg}`;
+  }
   const ORDERS = [
     { key: 'date', label: 'By date' },
     { key: 'leg', label: 'There, then back' },
@@ -279,6 +325,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
             cell.tabIndex = -1;
           }
           if (state.col === c) cell.classList.add('col-on');
+          if (notes.some(function (n) { return n.row === data.rows.indexOf(r) && n.col === c; })) cell.classList.add('noted');
           cell.dataset.col = c;
           cell.dataset.row = data.rows.indexOf(r);
           cells.appendChild(cell);
@@ -313,7 +360,94 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
       crow.style.marginTop = '8px';
       strip.appendChild(crow);
     }
+    renderLane(strip);
   }
+
+  // One lane along the same distance axis: a pin per stretch with its count,
+  // the shortest note as its name, stacked so names never overlap.
+  function renderLane(strip) {
+    const lrow = el('div', 'row');
+    lrow.style.marginTop = '10px';
+    lrow.style.alignItems = 'start';
+    const llab = el('div', 'label');
+    llab.appendChild(el('b', null, 'Notes, all walks'));
+    llab.appendChild(el('span', null, 'number = notes in that stretch'));
+    const off = data.offRouteNotes;
+    if (off.length) {
+      const o = el('span', null, `${off.length} more made off this route`);
+      o.title = off.map(function (n) { return `“${n.text}” (${noteWho(n)})`; }).join('\n');
+      llab.appendChild(o);
+    }
+    lrow.appendChild(llab);
+    const lane = el('div', 'lane');
+    lane.id = 'lane';
+    lrow.appendChild(lane);
+    strip.appendChild(lrow);
+    if (!notes.length) {
+      lane.appendChild(el('div', 'lane-empty', 'No notes yet. Add notes to a school walk in the app, export it, and rebuild.'));
+      return;
+    }
+    const W = lane.clientWidth;
+    const total = data.nCells * data.binM;
+    lane.appendChild(el('div', 'lane-axis'));
+    const LINE = 18, TOP = 28;
+    // Names are placed right to left. A leader drops from its pin to its own
+    // name, so a name that spans other pins sits below their names, and two
+    // names on one level never overlap: no line ever crosses a name.
+    const placed = []; // { x, left, right, lv }
+    let maxLv = 0;
+    const centre = state.col == null ? null : (state.col + 0.5) * data.binM;
+    for (let gi = groups.length - 1; gi >= 0; gi--) {
+      const g = groups[gi];
+      const x = g.m / total * W;
+      const label = el('div', 'lane-label');
+      label.dataset.group = gi;
+      label.appendChild(el('b', null, g.short));
+      if (g.notes.length > 1) label.appendChild(el('span', null, ` +${g.notes.length - 1} more`));
+      label.style.visibility = 'hidden';
+      lane.appendChild(label);
+      const w = label.offsetWidth;
+      const left = Math.min(Math.max(0, x - 6), W - w);
+      const right = left + w;
+      let lo = 0; // must sit below the names of pins this name covers
+      let hi = Infinity; // must sit above names covering this pin
+      placed.forEach(function (q) {
+        if (q.x >= left - 4 && q.x <= right + 4) lo = Math.max(lo, q.lv + 1);
+        if (x >= q.left - 4 && x <= q.right + 4) hi = Math.min(hi, q.lv - 1);
+      });
+      let lv = lo;
+      const clash = function (l) {
+        return placed.some(function (q) { return q.lv === l && left < q.right + 10 && right > q.left - 10; });
+      };
+      while (clash(lv) && lv <= hi) lv++;
+      placed.push({ x: x, left: left, right: right, lv: lv });
+      maxLv = Math.max(maxLv, lv);
+      label.style.left = `${left}px`;
+      label.style.top = `${TOP + lv * LINE}px`;
+      label.style.visibility = '';
+      const lead = el('div', 'leader');
+      lead.style.left = `${x}px`;
+      lead.style.top = '20px';
+      lead.style.height = `${TOP + lv * LINE - 20 + 2}px`;
+      lane.appendChild(lead);
+      const pin = el('div', 'pin', String(g.notes.length));
+      pin.style.left = `${x}px`;
+      pin.dataset.group = gi;
+      if (centre != null && Math.abs(g.m - centre) <= GROUP_M) pin.classList.add('on');
+      lane.appendChild(pin);
+    }
+    const levels = { length: maxLv + 1 };
+    lane.style.height = `${TOP + levels.length * LINE + 4}px`;
+    lane.addEventListener('pointermove', function (e) {
+      const t = e.target.closest('[data-group]');
+      if (!t) return;
+      const g = groups[+t.dataset.group];
+      // A note made at the gate has no row of its own: show a leg there.
+      const withRow = g.notes.find(function (n) { return n.row != null; });
+      showCell(withRow ? withRow.row : 0, g.col);
+    });
+  }
+
 
   function renderLegend() {
     const sig = SIGNALS.find(function (s) { return s.key === state.signal; });
@@ -346,6 +480,13 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
     stop.appendChild(el('span', 'swatch-stop'));
     stop.appendChild(document.createTextNode(`Stopped here (over ${STOP_S} s)`));
     lg.appendChild(stop);
+    if (notes.length) {
+      const nt = el('span');
+      nt.style.display = 'flex'; nt.style.alignItems = 'center'; nt.style.gap = '6px';
+      nt.appendChild(el('span', 'swatch-note'));
+      nt.appendChild(document.createTextNode('Has a note'));
+      lg.appendChild(nt);
+    }
     if (sig.scale === 'oneway') {
       const lk = el('span');
       lk.style.display = 'flex'; lk.style.alignItems = 'center'; lk.style.gap = '6px';
@@ -426,6 +567,25 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
     ro.appendChild(el('div', null, who));
     ro.appendChild(el('div', null, where));
     ro.appendChild(el('div', null, what));
+    if (notes.length) {
+      const centre = (col + 0.5) * data.binM;
+      const near = notes.filter(function (n) { return Math.abs(n.m - centre) <= GROUP_M; })
+        .sort(function (a, b) { return Math.abs(a.m - centre) - Math.abs(b.m - centre); });
+      ro.appendChild(el('div', 'note-head', near.length ? `Notes within ${GROUP_M} m, all walks (${near.length})` : `No notes within ${GROUP_M} m`));
+      if (near.length) {
+        const ul = el('ul', 'note-list');
+        near.forEach(function (n) {
+          const li = el('li', n.row === rowIdx ? 'this-row' : null, `“${n.text}”`);
+          li.appendChild(el('small', null, `${noteWho(n)} · ${Math.round(n.m)} m`));
+          ul.appendChild(li);
+        });
+        ro.appendChild(ul);
+      }
+      document.querySelectorAll('.pin').forEach(function (p) {
+        const g = groups[+p.dataset.group];
+        p.classList.toggle('on', Math.abs(g.m - centre) <= GROUP_M);
+      });
+    }
     if (state.col !== col) {
       document.querySelectorAll('.cell.col-on').forEach(function (c) { c.classList.remove('col-on'); });
       document.querySelectorAll(`.cell[data-col="${col}"]`).forEach(function (c) { c.classList.add('col-on'); });
@@ -468,8 +628,11 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
     });
     data = {
       rows: json.rows, route: json.route, binM: json.settings.binM, nCells: n, maxMinute: maxMinute,
-      strongZ: json.settings.strongZ, startM: json.settings.startCells * json.settings.binM, luck: json.luck
+      strongZ: json.settings.strongZ, startM: json.settings.startCells * json.settings.binM, luck: json.luck,
+      offRouteNotes: json.offRouteNotes || []
     };
+    buildNotes(json);
+    window.addEventListener('resize', function () { renderStrip(); });
     const walks = {};
     json.rows.forEach(function (r) { walks[r.file] = r.kind; });
     const kinds = Object.keys(walks).map(function (k) { return walks[k]; });
