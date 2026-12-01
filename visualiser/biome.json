@@ -7,7 +7,7 @@
   },
   "files": {
     "ignoreUnknown": false,
-    "includes": ["**", "!vendor", "!**/.cache"]
+    "includes": ["**", "!vendor", "!**/.cache", "!tests/manual/*/out"]
   },
   "formatter": {
     "enabled": true,

@@ -10,15 +10,20 @@
  *   node tests/manual/school_strip/build.js
  *
  * Writes out/school_strip.json: one row per leg, one cell per 10 m of route,
- * holding the mean phasic z, tonic z, tonic z with each walk's straight-line
- * drift over time removed, and the minute into the walk. The route shape is
+ * holding the strongest quick-reaction moment (peak phasic z), the mean tonic
+ * z, the minute into the walk and the seconds spent there. The peak, not the
+ * mean, is kept because a reaction lasts about 2 s and a cell about 8 s: the
+ * mean hid two in five strong reactions. Phasic z can't fall below "no
+ * reaction", so there is no "calmer than usual" for it. The route shape is
  * stored in metres from home, never as latitude/longitude, so the file
  * doesn't give away where home or the school is. This file holds no
  * coordinates either: home is worked out from the walks.
  *
- * Also prints checks: how much of each leg lies on the route, and how often
- * a reading's place along the route jumps further than walking allows (a
- * sign it snapped to the wrong part of the route).
+ * Also works out how many legs share a strong reaction at the same 10 m by
+ * luck alone (each leg slid along the route by a random amount, many times),
+ * and prints checks: how much of each leg lies on the route, and how often a
+ * reading's place along the route jumps further than walking allows (a sign
+ * it snapped to the wrong part of the route).
  */
 
 const fs = require('node:fs');
@@ -39,14 +44,16 @@ const OUT = path.join(__dirname, 'out/school_strip.json');
 // reading is 0 (GPS-only mode): 044/045, and 021 + 041 in ~/Downloads.
 // Left out because its GPS stalled (position barely moving for minutes, then
 // jumping; half its readings land in 3 cells): 040.
+// Drop-off or pickup comes from the time of day: a morning walk takes the
+// child to school, an afternoon walk fetches them.
 const WALKS = [
-  { file: 'biomap_032.csv', kind: 'dropoff' },
-  { file: 'biomap_038.csv', kind: 'pickup' },
-  { file: 'biomap_029.csv', kind: 'pickup' },
-  { file: 'biomap_032b.csv', kind: 'pickup' },
-  { file: 'biomap_033.csv', kind: 'dropoff' },
-  { file: 'biomap_037.csv', kind: 'dropoff' },
-  { file: 'biomap_2026-11-19_15-21-27.csv', kind: 'pickup' },
+  'biomap_032.csv',
+  'biomap_038.csv',
+  'biomap_029.csv',
+  'biomap_032b.csv',
+  'biomap_033.csv',
+  'biomap_037.csv',
+  'biomap_2026-11-19_15-21-27.csv',
 ];
 const REFERENCE = 'biomap_2026-11-19_15-21-27.csv'; // its leg there is the route
 const GATE_M = 40; // within this of a walk's own turning point = at the gate
@@ -54,6 +61,9 @@ const OFF_ROUTE_M = 35; // further than this from the route = not on it
 const JUMP_M_PER_S = 6; // faster than this along the route = a mis-snap
 const BIN_M = 10;
 const DELAY_S = 2;
+const STRONG_Z = 2; // a cell "has a strong reaction" when its peak passes this
+const START_CELLS = 6; // the first 60 m: the start-of-walk bump, kept apart
+const SHUFFLES = 2000;
 
 let HOME = null;
 const M_PER_DEG_LAT = 111320;
@@ -71,6 +81,21 @@ function load(file) {
   a.analyze(GSR_CONST.GSR_DEFAULT, 0);
   a.setResponseDelay(DELAY_S);
   return a;
+}
+
+/**
+ * Morning (before noon, London time) = drop-off, afternoon = pickup. Flipper
+ * files from British Summer Time read an hour late, which never moves a
+ * school run across noon.
+ */
+function kindOf(a) {
+  if (!a.recordingStartTime) throw new Error('walk has no start time');
+  const hour = +new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    hour: 'numeric',
+    hourCycle: 'h23',
+  }).format(a.recordingStartTime * 1000);
+  return hour < 12 ? 'dropoff' : 'pickup';
 }
 
 /** Home = the average first GPS fix of all the walks. */
@@ -166,35 +191,11 @@ function routeSelfGap(route) {
   return min;
 }
 
-/** tonicZ with the walk's straight-line rise over time taken out, re-scaled. */
-function detrendedTonic(a) {
-  const mask = a.gsrConnectedMask;
-  const xs = [];
-  const ys = [];
-  for (let i = 0; i < a.raw.length; i++) {
-    if (mask && !mask[i]) continue;
-    xs.push(a.raw[i].time);
-    ys.push(a.tonicZ[i].val);
-  }
-  const mx = xs.reduce((s, v) => s + v, 0) / xs.length;
-  const my = ys.reduce((s, v) => s + v, 0) / ys.length;
-  let sxy = 0;
-  let sxx = 0;
-  for (let k = 0; k < xs.length; k++) {
-    sxy += (xs[k] - mx) * (ys[k] - my);
-    sxx += (xs[k] - mx) ** 2;
-  }
-  const slope = sxx ? sxy / sxx : 0;
-  const resid = a.raw.map(
-    (r, i) => a.tonicZ[i].val - (my + slope * (r.time - mx)),
-  );
-  const kept = resid.filter((_, i) => !mask || mask[i]);
-  const sd = Math.sqrt(kept.reduce((s, v) => s + v * v, 0) / kept.length) || 1;
-  return resid.map((v) => v / sd);
-}
-
 function main() {
-  const loaded = WALKS.map((w) => ({ ...w, a: load(w.file) }));
+  const loaded = WALKS.map((file) => {
+    const a = load(file);
+    return { file, kind: kindOf(a), a };
+  });
   findHome(loaded.map((w) => w.a));
   const ref = loaded.find((w) => w.file === REFERENCE);
   const refSplit = splitLegs(ref.a);
@@ -206,7 +207,6 @@ function main() {
   for (const w of loaded) {
     const { a } = w;
     const { outEnd, backStart, n, turn } = splitLegs(a);
-    const tonicD = detrendedTonic(a);
     const mask = a.gsrConnectedMask;
     const t0 = a.raw[0].time;
     const legs = [
@@ -220,9 +220,8 @@ function main() {
     w.turnFromRouteEndM = Math.round(dist(turn, route[route.length - 1]));
     for (const L of legs) {
       const acc = Array.from({ length: nBins }, () => ({
-        ph: 0,
+        pk: -Infinity,
         to: 0,
-        td: 0,
         t: 0,
         c: 0,
       }));
@@ -251,9 +250,8 @@ function main() {
         }
         prev = { s: pr.s, t: a.raw[i].time };
         const c = acc[Math.min(nBins - 1, Math.floor(pr.s / BIN_M))];
-        c.ph += a.phasicZ[i].val;
+        c.pk = Math.max(c.pk, a.phasicZ[i].val);
         c.to += a.tonicZ[i].val;
-        c.td += tonicD[i];
         c.t += (a.raw[i].time - t0) / 60;
         c.c++;
       }
@@ -269,15 +267,15 @@ function main() {
         ).toFixed(1),
         onRoutePct: placed ? Math.round((100 * onRoute) / placed) : 0,
         jumpPct: steps ? +((100 * jumps) / steps).toFixed(2) : 0,
-        readingsPerCell: acc.map((c) => c.c),
-        phasic: acc.map((c) => cell(c, 'ph')),
+        secondsInCell: acc.map((c) => +(c.c / a.sampleRate).toFixed(1)),
+        reactionPeak: acc.map((c) => (c.c ? +c.pk.toFixed(3) : null)),
         tonic: acc.map((c) => cell(c, 'to')),
-        tonicDetrended: acc.map((c) => cell(c, 'td')),
         minuteInWalk: acc.map((c) => cell(c, 't')),
       });
     }
   }
 
+  const luck = luckCheck(rows, nBins);
   const out = {
     note: 'Experiment. Route in metres from home (x east, y north); no lat/lon.',
     settings: {
@@ -286,7 +284,10 @@ function main() {
       gateM: GATE_M,
       offRouteM: OFF_ROUTE_M,
       lpfWindow: GSR_CONST.GSR_DEFAULT.lpfWindow,
+      strongZ: STRONG_Z,
+      startCells: START_CELLS,
     },
+    luck,
     routeLengthM: Math.round(routeLen),
     route: route
       .filter((_, k) => k % 2 === 0 || k === route.length - 1)
@@ -310,8 +311,8 @@ function main() {
     `route ${Math.round(routeLen)} m, ${nBins} cells of ${BIN_M} m; route comes within ${routeSelfGap(route).toFixed(0)} m of itself (parts >100 m apart)`,
   );
   for (const r of rows) {
-    const filled = r.phasic.filter((v) => v !== null).length;
-    const thin = r.readingsPerCell.filter((c) => c > 0 && c < 20).length;
+    const filled = r.reactionPeak.filter((v) => v !== null).length;
+    const thin = r.secondsInCell.filter((c) => c > 0 && c < 2).length;
     console.log(
       `${r.file.padEnd(32)} ${r.kind.padEnd(8)} ${r.leg.padEnd(6)} ${String(r.minutes).padStart(5)} min  on route ${String(r.onRoutePct).padStart(3)}%  jumps ${String(r.jumpPct).padStart(5)}%  cells ${filled}/${nBins} (${thin} with <2 s of readings)`,
     );
@@ -320,6 +321,66 @@ function main() {
     console.log(
       `gate: ${w.file.padEnd(32)} ${w.atGateMin} min, turning point ${w.turnFromRouteEndM} m from route end`,
     );
+  console.log(
+    `strong reactions past the first ${START_CELLS * BIN_M} m: busiest 10 m has ${luck.busiest} legs; luck alone reaches ${luck.luckTypical} (1 in 20: ${luck.luck95}). First ${START_CELLS * BIN_M} m: ${luck.startLegs} of ${luck.startOf} legs there (luck: ${luck.startLuck})`,
+  );
+}
+
+/** Legs with a strong reaction in each cell, past the start. */
+function hitsPerCell(peaks) {
+  const n = peaks[0].length;
+  const hits = new Array(n).fill(0);
+  for (const r of peaks)
+    for (let c = START_CELLS; c < n; c++)
+      if (r[c] !== null && r[c] > STRONG_Z) hits[c]++;
+  return hits;
+}
+
+/**
+ * How busy the busiest cell gets by luck: each leg is slid round the route by
+ * a random number of cells (keeping its own gaps and spacing), many times.
+ */
+function luckCheck(rows, nBins) {
+  const peaks = rows.map((r) => r.reactionPeak);
+  const busiest = Math.max(...hitsPerCell(peaks));
+  const there = rows.filter((r) => r.leg === 'there');
+  let seed = 20261201;
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const maxes = [];
+  for (let t = 0; t < SHUFFLES; t++) {
+    const slid = peaks.map((r) => {
+      const k = Math.floor(rand() * nBins);
+      return r.map((_, i) => r[(i + k) % nBins]);
+    });
+    maxes.push(Math.max(...hitsPerCell(slid)));
+  }
+  maxes.sort((x, y) => x - y);
+  const startHit = (r) =>
+    r.reactionPeak
+      .slice(0, START_CELLS)
+      .some((v) => v !== null && v > STRONG_Z);
+  // Chance that any one 60 m stretch past the start holds a strong reaction,
+  // to compare the start of the legs there with.
+  let windows = 0;
+  let windowHits = 0;
+  for (const r of peaks)
+    for (let c = START_CELLS; c + START_CELLS <= nBins; c++) {
+      const w = r.slice(c, c + START_CELLS).filter((v) => v !== null);
+      if (w.length < START_CELLS - 2) continue;
+      windows++;
+      if (w.some((v) => v > STRONG_Z)) windowHits++;
+    }
+  return {
+    busiest,
+    startLuck: +((there.length * windowHits) / windows).toFixed(1),
+    luckTypical: maxes[Math.floor(SHUFFLES / 2)],
+    luck95: maxes[Math.floor(SHUFFLES * 0.95)],
+    startLegs: there.filter(startHit).length,
+    startOf: there.length,
+  };
 }
 
 main();

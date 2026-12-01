@@ -2,21 +2,22 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
 <style>
-/* Layout: one working page — controls, the strip (rows = legs, columns = 10 m of route), a side column with the route shape and plain findings. */
+/* Colour: every view uses one scale, white (low) to red (high).
+   Layout: one working page — controls, the strip (rows = legs, columns = 10 m of route), a side column with the route shape and plain findings. */
 :root {
   --bg: #F4F5F7; --surface: #FFFFFF; --fg: #15171C; --muted: #59606A; --line: #DCE0E5;
-  --calm: #2A62A8; --mid: #D5D9DF; --hot: #C4501B; --seq-lo: #EEF0F3; --seq-hi: #33415A;
+  --lo: #FFFFFF; --hot: #C62828;
   --empty: #ECEEF1; --hatch: #D9DDE2; --focus: #2A62A8; --chip: #E6E9ED;
   --font-display: 'Space Grotesk', Inter, system-ui, sans-serif;
   --font-body: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #111317; --surface: #1A1D23; --fg: #E8EAEE; --muted: #A2A9B4; --line: #2C3139;
-  --calm: #6E9BE0; --mid: #3A3F48; --hot: #E2804B; --seq-lo: #2A2F37; --seq-hi: #C9D3E3;
+  --lo: #24272D; --hot: #EF5350;
   --empty: #1F2329; --hatch: #2A2F36; --focus: #8FB3EA; --chip: #252A31; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #111317; --surface: #1A1D23; --fg: #E8EAEE; --muted: #A2A9B4; --line: #2C3139;
-  --calm: #6E9BE0; --mid: #3A3F48; --hot: #E2804B; --seq-lo: #2A2F37; --seq-hi: #C9D3E3;
+  --lo: #24272D; --hot: #EF5350;
   --empty: #1F2329; --hatch: #2A2F36; --focus: #8FB3EA; --chip: #252A31; color-scheme: dark }
 
 body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.5; }
@@ -31,7 +32,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
 .controls { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; }
 .control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .control-label { font-size: 13px; font-weight: 600; color: var(--muted); }
-.seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 12px; background: var(--chip); }
+.seg { border: 0; margin: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 12px; background: var(--chip); }
 .seg button { font: inherit; font-size: 14px; font-weight: 600; min-height: 40px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: var(--fg); cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,0.12); }
 .seg button:focus-visible, .cell:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -44,17 +45,21 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
 .label { display: flex; flex-direction: column; line-height: 1.25; }
 .label b { font-size: 13px; font-weight: 600; }
 .label span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.dir-back { color: var(--hot); font-weight: 600; }
+.dir-back { color: var(--fg); font-weight: 600; }
 .cells { display: grid; gap: 1px; height: 24px; }
-.cell { border-radius: 2px; cursor: crosshair; }
-.cell.none { background: repeating-linear-gradient(45deg, var(--empty) 0 3px, var(--hatch) 3px 5px); cursor: default; }
+.cell { border-radius: 2px; cursor: crosshair; box-shadow: inset 0 0 0 1px var(--line); }
+.cell.none { background: repeating-linear-gradient(45deg, var(--empty) 0 3px, var(--hatch) 3px 5px); }
 .cell.col-on { box-shadow: inset 0 0 0 2px var(--fg); }
 .group { margin: 10px 0 2px 180px; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .axis { position: relative; height: 18px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .axis span.first { transform: none; }
 .ends { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
-.count-cells { display: grid; gap: 1px; height: 34px; align-items: end; }
+.count-cells { display: grid; gap: 1px; height: 34px; align-items: end; position: relative; }
+.luck-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--fg); opacity: 0.55; pointer-events: none; }
+.cell.stop { background-image: radial-gradient(circle, var(--fg) 0 2px, transparent 2.5px); }
+.swatch-stop { width: 22px; height: 12px; border-radius: 2px; background: var(--lo) radial-gradient(circle, var(--fg) 0 2px, transparent 2.5px); }
+.swatch-luck { width: 22px; border-top: 1.5px dashed var(--fg); opacity: 0.55; }
 .count-cells i { display: block; background: var(--hot); border-radius: 2px 2px 0 0; min-height: 1px; }
 .count-cells i.zero { background: var(--line); }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; font-size: 13px; color: var(--muted); }
@@ -87,11 +92,11 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   <div class="controls">
     <div class="control">
       <span class="control-label" id="sig-label">Show</span>
-      <div class="seg" role="group" aria-labelledby="sig-label" id="sig"></div>
+      <fieldset class="seg" aria-labelledby="sig-label" id="sig"></fieldset>
     </div>
     <div class="control">
       <span class="control-label" id="ord-label">Order</span>
-      <div class="seg" role="group" aria-labelledby="ord-label" id="ord"></div>
+      <fieldset class="seg" aria-labelledby="ord-label" id="ord"></fieldset>
     </div>
   </div>
 
@@ -117,80 +122,81 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   </div>
 
   <div class="notes">
-    <div><b>How it was made.</b> Each recording went through the visualiser's own signal steps with default settings and a 2 s response delay. Every reading was placed on the route by its GPS position. Readings more than 35 m off the route, from times the sensor was off the skin, or from time spent at the gate are left out (hatched). Values are measured against each walk's own normal level, so 0 is that walk's usual. Left out: 040 (its GPS stalled for minutes at a time) and four school walks recorded in GPS-only mode with no skin readings (021, 041, 044, 045).</div>
-    <div><b>Limits.</b> Seven walks by one person. That's too few to say any single spot is real. Some legs partly took another street, so they have gaps. Drop-offs turn round about 80 m from where pickups do, so they leave the route before its end. Each new school run adds two rows. A real spot would show up as a column that keeps the same colour.</div>
+    <div><b>How it was made.</b> Each recording went through the visualiser's own signal steps with default settings and a 2 s response delay. Every reading was placed on the route by its GPS position. Readings more than 35 m off the route, from times the sensor was off the skin, or from time spent at the gate are left out (hatched). Values are measured against each walk's own spread, so a strong reaction means strong for that walk, not the same size on every walk. "Quick reactions" shows the strongest moment in each 10 m (a strong one passes +2). "Slow level" shows the average, with 0 as that walk's usual. Left out: 040 (its GPS stalled for minutes at a time) and four school walks recorded in GPS-only mode with no skin readings (021, 041, 044, 045).</div>
+    <div><b>Limits.</b> Seven walks by one person, on five days. Morning walks are drop-offs (taking the child to school) and afternoon walks are pickups. That's too few to say any single spot is real. Some legs partly took another street, so they have gaps. Drop-offs turn round about 80 m from where pickups do, so they leave the route before its end. Stopping for longer in one 10 m gives more time for a reaction there, so stops (dotted) can look hotter. Each new school run adds two rows, and the numbers above update with it. A real spot would show up as a column that keeps the same colour.</div>
   </div>
 </div>
 
 <script>
 (function () {
-  var SIGNALS = [
-    { key: 'phasic', label: 'Quick reactions', diverging: true },
-    { key: 'tonic', label: 'Slow level', diverging: true },
-    { key: 'tonicDetrended', label: 'Slow level, drift removed', diverging: true },
-    { key: 'minuteInWalk', label: 'Minutes into the walk', diverging: false }
+  // reactionPeak: strongest quick-reaction moment in the 10 m, one-way scale
+  // (it can't go below "no reaction", so there is no calm side). tonic: this
+  // walk's slow level against its own usual, two-way. minuteInWalk: a check.
+  const SIGNALS = [
+    { key: 'reactionPeak', label: 'Quick reactions', scale: 'oneway' },
+    { key: 'tonic', label: 'Slow level', scale: 'twoway' },
+    { key: 'minuteInWalk', label: 'Minutes into the walk', scale: 'time' }
   ];
-  var ORDERS = [
+  const STOP_S = 30; // longer than this in one 10 m = a stop
+  const ORDERS = [
     { key: 'date', label: 'By date' },
     { key: 'leg', label: 'There, then back' },
     { key: 'kind', label: 'Drop-off, then pickup' }
   ];
-  var FINDINGS = {
-    phasic: [
-      'No spot along the route stands out. Away from the start, at most 4 of the 14 legs react at the same point, and chance alone gives about 2 (bars under the strip).',
-      'The legs there and the legs back don\'t agree on where the reactions are (0.16, where 1 is full agreement and 0 is none). Drop-offs and pickups don\'t agree either (0.18).',
-      'The busiest spot is the first 60 m from home, but only on legs there (4 of 7). That is the start of the recording. The same jump shows in the first minute of about half your other walks, in other towns too, so it comes from starting a walk, not from your street.'
-    ],
+  function reactionFindings() {
+    const L = data.luck;
+    return [
+      'Each cell shows the strongest moment in that 10 m, not the average. A reaction lasts about 2 seconds and a cell about 8, so the average hid two in five strong reactions.',
+      `No spot along the route stands out. Past the first ${data.startM} m, the busiest 10 m has a strong reaction on ${L.busiest} legs. Sliding every leg along the route by a random amount gives a busiest 10 m of about ${L.luckTypical} by luck alone (dashed line).`,
+      `The first ${data.startM} m of the legs there: ${L.startLegs} of ${L.startOf} have a strong reaction, against about ${L.startLuck} by luck. Across all your longer recordings, the first 45 seconds are raised in about 7 of 10, in other towns too. Cutting the start off and re-running doesn't move it, so it is the body starting a walk, not the software and not your street.`,
+      'This test is weak. A spot that set off a clear reaction on half the walks would be found only about 1 time in 5. So "no spot" means "none strong enough to see yet".'
+    ];
+  }
+  const FINDINGS = {
     tonic: [
       'Every leg there sits below your usual level and every leg back sits above it, wherever you are on the route.',
       'That is the slow build-up over a walk (warmth, sweat, the sensor settling), not the streets. It follows the minute into the walk very closely (0.82, where 1 would be a perfect match). Compare it with "Minutes into the walk".',
       'On the way back the level is highest near home, because that is the end of the walk.'
     ],
-    tonicDetrended: [
-      'Each walk\'s straight-line rise over time has been taken out.',
-      'It doesn\'t fully work. The build-up isn\'t a straight line, so some of what is left still follows time rather than place.',
-      'For places, "Quick reactions" is the fairer view.'
-    ],
     minuteInWalk: [
-      'How far into each recording every cell was. Legs there are early (light), legs back are late (dark).',
+      'How far into each recording every cell was. Legs there are early (pale), legs back are late (red).',
       'Any view that looks like this one is showing time, not place.'
     ]
   };
 
-  var state = { signal: 'phasic', order: 'date', col: null };
-  var data = null;
+  const state = { signal: 'reactionPeak', order: 'date', col: null };
+  let data = null;
 
   function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
   function hexToRgb(h) {
     h = h.replace('#', '');
     if (h.length === 3) h = h.split('').map(function (c) { return c + c; }).join('');
-    var n = parseInt(h, 16);
+    const n = parseInt(h, 16);
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
   function mix(a, b, t) {
-    return 'rgb(' + a.map(function (v, i) { return Math.round(v + (b[i] - v) * t); }).join(',') + ')';
+    return `rgb(${a.map(function (v, i) { return Math.round(v + (b[i] - v) * t); }).join(',')})`;
   }
-  var pal = {};
+  const pal = {};
   function readPalette() {
-    pal.calm = hexToRgb(css('--calm')); pal.mid = hexToRgb(css('--mid')); pal.hot = hexToRgb(css('--hot'));
-    pal.lo = hexToRgb(css('--seq-lo')); pal.hi = hexToRgb(css('--seq-hi'));
+    pal.lo = hexToRgb(css('--lo')); pal.hot = hexToRgb(css('--hot'));
   }
+  // White (low) to red (high) for every view; only the range differs.
   function colour(v, sig) {
-    if (!sig.diverging) {
-      var t = Math.max(0, Math.min(1, v / data.maxMinute));
-      return mix(pal.lo, pal.hi, t);
-    }
-    var x = Math.max(-2, Math.min(2, v)) / 2;
-    return x < 0 ? mix(pal.mid, pal.calm, -x) : mix(pal.mid, pal.hot, x);
+    let t;
+    if (sig.scale === 'time') t = v / data.maxMinute;
+    else if (sig.scale === 'oneway') t = (v - 0.5) / 2.5; // +0.5 or less = white, +3 = full red
+    else t = (v + 2) / 4; // -2 = white, 0 = this walk's usual, +2 = full red
+    return mix(pal.lo, pal.hot, Math.max(0, Math.min(1, t)));
   }
   function fmtZ(v) { return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1); }
 
-  var dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' });
+  const dateFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' });
 
   function sortedRows() {
-    var rows = data.rows.slice();
-    var byDate = function (a, b) { return a.start - b.start || (a.leg === 'there' ? -1 : 1); };
-    var groups;
+    const rows = data.rows.slice();
+    const byDate = function (a, b) { return a.start - b.start || (a.leg === 'there' ? -1 : 1); };
+    let groups;
     if (state.order === 'date') return [{ title: null, rows: rows.sort(byDate) }];
     if (state.order === 'leg') {
       groups = [{ title: 'Legs there (home → school)', test: function (r) { return r.leg === 'there'; } },
@@ -203,7 +209,7 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   }
 
   function el(tag, cls, text) {
-    var e = document.createElement(tag);
+    const e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text != null) e.textContent = text;
     return e;
@@ -211,10 +217,10 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
 
   function renderControls() {
     [['sig', SIGNALS, 'signal'], ['ord', ORDERS, 'order']].forEach(function (c) {
-      var box = document.getElementById(c[0]);
+      const box = document.getElementById(c[0]);
       box.textContent = '';
       c[1].forEach(function (o) {
-        var b = el('button', null, o.label);
+        const b = el('button', null, o.label);
         b.type = 'button';
         b.setAttribute('aria-pressed', String(state[c[2]] === o.key));
         b.addEventListener('click', function () { state[c[2]] = o.key; render(); });
@@ -224,17 +230,17 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   }
 
   function axisRow() {
-    var row = el('div', 'row');
+    const row = el('div', 'row');
     row.appendChild(el('div'));
-    var right = el('div');
-    var ends = el('div', 'ends');
+    const right = el('div');
+    const ends = el('div', 'ends');
     ends.appendChild(el('span', null, 'Home'));
     ends.appendChild(el('span', null, 'School gate'));
     right.appendChild(ends);
-    var axis = el('div', 'axis');
-    for (var m = 0; m <= data.nCells * data.binM; m += 100) {
-      var s = el('span', m === 0 ? 'first' : null, m + ' m');
-      s.style.left = (m / (data.nCells * data.binM) * 100) + '%';
+    const axis = el('div', 'axis');
+    for (let m = 0; m <= data.nCells * data.binM; m += 100) {
+      const s = el('span', m === 0 ? 'first' : null, `${m} m`);
+      s.style.left = `${m / (data.nCells * data.binM) * 100}%`;
       axis.appendChild(s);
     }
     right.appendChild(axis);
@@ -243,32 +249,33 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   }
 
   function renderStrip() {
-    var sig = SIGNALS.find(function (s) { return s.key === state.signal; });
-    var strip = document.getElementById('strip');
+    const sig = SIGNALS.find(function (s) { return s.key === state.signal; });
+    const strip = document.getElementById('strip');
     strip.textContent = '';
     strip.appendChild(axisRow());
-    var cols = 'repeat(' + data.nCells + ', minmax(0, 1fr))';
+    const cols = `repeat(${data.nCells}, minmax(0, 1fr))`;
     sortedRows().forEach(function (g) {
       if (g.title) strip.appendChild(el('div', 'group', g.title));
       g.rows.forEach(function (r) {
-        var row = el('div', 'row');
-        var lab = el('div', 'label');
-        var d = new Date(r.start * 1000);
-        lab.appendChild(el('b', null, dateFmt.format(d) + ' · ' + (r.kind === 'pickup' ? 'Pickup' : 'Drop-off')));
-        var sub = el('span');
-        var dir = el('span', r.leg === 'back' ? 'dir-back' : null, r.leg === 'there' ? '→ there' : '← back');
+        const row = el('div', 'row');
+        const lab = el('div', 'label');
+        const d = new Date(r.start * 1000);
+        lab.appendChild(el('b', null, `${dateFmt.format(d)} · ${r.kind === 'pickup' ? 'Pickup' : 'Drop-off'}`));
+        const sub = el('span');
+        const dir = el('span', r.leg === 'back' ? 'dir-back' : null, r.leg === 'there' ? '→ there' : '← back');
         sub.appendChild(dir);
-        sub.appendChild(document.createTextNode(' · ' + Math.round(r.minutes) + ' min'));
+        sub.appendChild(document.createTextNode(` · ${Math.round(r.minutes)} min`));
         lab.appendChild(sub);
         row.appendChild(lab);
-        var cells = el('div', 'cells');
+        const cells = el('div', 'cells');
         cells.style.gridTemplateColumns = cols;
-        for (var c = 0; c < data.nCells; c++) {
-          var v = r[sig.key][c];
-          var cell = el('div', 'cell');
+        for (let c = 0; c < data.nCells; c++) {
+          const v = r[sig.key][c];
+          const cell = el('div', 'cell');
           if (v === null || v === undefined) cell.classList.add('none');
           else {
-            cell.style.background = colour(v, sig);
+            cell.style.backgroundColor = colour(v, sig);
+            if (r.secondsInCell[c] > STOP_S) cell.classList.add('stop');
             cell.tabIndex = -1;
           }
           if (state.col === c) cell.classList.add('col-on');
@@ -281,22 +288,27 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
       });
     });
 
-    if (sig.diverging) {
-      var crow = el('div', 'row');
-      var clab = el('div', 'label');
-      clab.appendChild(el('b', null, 'Legs above +0.5'));
-      clab.appendChild(el('span', null, 'taller = more of the ' + data.rows.length));
+    if (sig.scale === 'oneway') {
+      const strong = data.strongZ;
+      const crow = el('div', 'row');
+      const clab = el('div', 'label');
+      clab.appendChild(el('b', null, 'Legs with a strong reaction'));
+      clab.appendChild(el('span', null, `taller = more of the ${data.rows.length}`));
       crow.appendChild(clab);
-      var cc = el('div', 'count-cells');
+      const cc = el('div', 'count-cells');
       cc.style.gridTemplateColumns = cols;
-      for (var k = 0; k < data.nCells; k++) {
-        var n = 0, hit = 0;
-        data.rows.forEach(function (r) { var v = r[sig.key][k]; if (v !== null) { n++; if (v > 0.5) hit++; } });
-        var bar = el('i', hit ? null : 'zero');
-        bar.style.height = (hit ? (hit / data.rows.length * 100) : 3) + '%';
-        bar.title = hit + ' of ' + n + ' legs';
+      for (let k = 0; k < data.nCells; k++) {
+        let n = 0, hit = 0;
+        data.rows.forEach(function (r) { const v = r[sig.key][k]; if (v !== null) { n++; if (v > strong) hit++; } });
+        const bar = el('i', hit ? null : 'zero');
+        bar.style.height = `${hit ? (hit / data.rows.length * 100) : 3}%`;
+        bar.title = `${hit} of ${n} legs`;
         cc.appendChild(bar);
       }
+      const luck = el('span', 'luck-line');
+      luck.style.bottom = `${data.luck.luckTypical / data.rows.length * 100}%`;
+      luck.title = `Busiest 10 m by luck alone: about ${data.luck.luckTypical} legs`;
+      cc.appendChild(luck);
       crow.appendChild(cc);
       crow.style.marginTop = '8px';
       strip.appendChild(crow);
@@ -304,72 +316,89 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   }
 
   function renderLegend() {
-    var sig = SIGNALS.find(function (s) { return s.key === state.signal; });
-    var lg = document.getElementById('legend');
+    const sig = SIGNALS.find(function (s) { return s.key === state.signal; });
+    const lg = document.getElementById('legend');
     lg.textContent = '';
-    var ramp = el('span', 'ramp');
-    if (sig.diverging) {
-      ramp.style.background = 'linear-gradient(to right, ' + colour(-2, sig) + ', ' + colour(0, sig) + ', ' + colour(2, sig) + ')';
-      lg.appendChild(el('span', null, 'Calmer than usual'));
+    const ramp = el('span', 'ramp');
+    if (sig.scale === 'oneway') {
+      ramp.style.background = `linear-gradient(to right, ${colour(0.5, sig)}, ${colour(3, sig)})`;
+      lg.appendChild(el('span', null, 'No reaction'));
       lg.appendChild(ramp);
-      lg.appendChild(el('span', null, 'More aroused than usual'));
+      lg.appendChild(el('span', null, 'Strong reaction (for this walk)'));
+    } else if (sig.scale === 'twoway') {
+      ramp.style.background = `linear-gradient(to right, ${colour(-2, sig)}, ${colour(2, sig)})`;
+      lg.appendChild(el('span', null, 'Below this walk\'s usual'));
+      lg.appendChild(ramp);
+      lg.appendChild(el('span', null, 'Above this walk\'s usual'));
     } else {
-      ramp.style.background = 'linear-gradient(to right, ' + colour(0, sig) + ', ' + colour(data.maxMinute, sig) + ')';
+      ramp.style.background = `linear-gradient(to right, ${colour(0, sig)}, ${colour(data.maxMinute, sig)})`;
       lg.appendChild(el('span', null, 'Start of walk'));
       lg.appendChild(ramp);
-      lg.appendChild(el('span', null, Math.round(data.maxMinute) + ' min in'));
+      lg.appendChild(el('span', null, `${Math.round(data.maxMinute)} min in`));
     }
-    var none = el('span');
+    const none = el('span');
     none.style.display = 'flex'; none.style.alignItems = 'center'; none.style.gap = '6px';
     none.appendChild(el('span', 'swatch-none'));
     none.appendChild(document.createTextNode('Not on this route / no reading'));
     lg.appendChild(none);
+    const stop = el('span');
+    stop.style.display = 'flex'; stop.style.alignItems = 'center'; stop.style.gap = '6px';
+    stop.appendChild(el('span', 'swatch-stop'));
+    stop.appendChild(document.createTextNode(`Stopped here (over ${STOP_S} s)`));
+    lg.appendChild(stop);
+    if (sig.scale === 'oneway') {
+      const lk = el('span');
+      lk.style.display = 'flex'; lk.style.alignItems = 'center'; lk.style.gap = '6px';
+      lk.appendChild(el('span', 'swatch-luck'));
+      lk.appendChild(document.createTextNode('Luck alone'));
+      lg.appendChild(lk);
+    }
   }
 
   function renderFindings() {
-    var ul = document.getElementById('findings');
+    const ul = document.getElementById('findings');
     ul.textContent = '';
-    FINDINGS[state.signal].forEach(function (t) { ul.appendChild(el('li', null, t)); });
+    (state.signal === 'reactionPeak' ? reactionFindings() : FINDINGS[state.signal]).forEach(function (t) { ul.appendChild(el('li', null, t)); });
   }
 
   // Route shape in metres from home, north up.
-  var routeGeom = null;
+  let routeGeom = null;
   function renderRoute() {
-    var pts = data.route;
-    var xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; });
-    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
-    var minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
-    var W = 300, H = 300, pad = 40;
-    var sc = Math.min((W - 2 * pad) / (maxX - minX || 1), (H - 2 * pad) / (maxY - minY || 1));
-    var ox = (W - (maxX - minX) * sc) / 2, oy = (H - (maxY - minY) * sc) / 2;
-    var P = function (p) { return [ox + (p.x - minX) * sc, H - (oy + (p.y - minY) * sc)]; };
+    const pts = data.route;
+    const xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; });
+    const minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs);
+    const minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys);
+    const W = 300, H = 300, pad = 40;
+    const sc = Math.min((W - 2 * pad) / (maxX - minX || 1), (H - 2 * pad) / (maxY - minY || 1));
+    const ox = (W - (maxX - minX) * sc) / 2, oy = (H - (maxY - minY) * sc) / 2;
+    const P = function (p) { return [ox + (p.x - minX) * sc, H - (oy + (p.y - minY) * sc)]; };
     routeGeom = { P: P, pts: pts };
-    var fg = css('--fg'), muted = css('--muted'), line = css('--line');
-    var d = pts.map(function (p, i) { var q = P(p); return (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join('');
-    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Shape of the route from home to the school gate, north up">';
-    svg += '<path d="' + d + '" fill="none" stroke="' + line + '" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>';
-    svg += '<path d="' + d + '" fill="none" stroke="' + muted + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>';
-    var maxS = data.nCells * data.binM;
-    for (var m = 100; m < maxS; m += 100) {
-      var q = P(pointAt(m));
-      svg += '<circle cx="' + q[0].toFixed(1) + '" cy="' + q[1].toFixed(1) + '" r="3" fill="' + muted + '"/>';
-      svg += '<text x="' + (q[0] + 7).toFixed(1) + '" y="' + (q[1] + 4).toFixed(1) + '" font-size="11" fill="' + muted + '" font-family="Inter, sans-serif">' + m + ' m</text>';
+    const fg = css('--fg'), muted = css('--muted'), line = css('--line');
+    const d = pts.map(function (p, i) { const q = P(p); return `${(i ? 'L' : 'M') + q[0].toFixed(1)} ${q[1].toFixed(1)}`; }).join('');
+    let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Shape of the route from home to the school gate, north up">`;
+    svg += `<path d="${d}" fill="none" stroke="${line}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>`;
+    svg += `<path d="${d}" fill="none" stroke="${muted}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const maxS = data.nCells * data.binM;
+    for (let m = 100; m < maxS; m += 100) {
+      const q = P(pointAt(m));
+      svg += `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="3" fill="${muted}"/>`;
+      svg += `<text x="${(q[0] + 7).toFixed(1)}" y="${(q[1] + 4).toFixed(1)}" font-size="11" fill="${muted}" font-family="Inter, sans-serif">${m} m</text>`;
     }
-    var h = P(pts[0]), s = P(pointAt(maxS));
-    svg += '<circle cx="' + h[0] + '" cy="' + h[1] + '" r="6" fill="' + fg + '"/>';
-    svg += '<text x="' + (h[0] + 10) + '" y="' + (h[1] + 4) + '" font-size="12" font-weight="600" fill="' + fg + '" font-family="Inter, sans-serif">Home</text>';
-    svg += '<rect x="' + (s[0] - 6) + '" y="' + (s[1] - 6) + '" width="12" height="12" fill="' + fg + '"/>';
-    svg += '<text x="' + (s[0] + 10) + '" y="' + (s[1] + 4) + '" font-size="12" font-weight="600" fill="' + fg + '" font-family="Inter, sans-serif">School gate</text>';
-    svg += '<text x="' + (W - 14) + '" y="20" text-anchor="end" font-size="11" font-weight="600" fill="' + muted + '" font-family="Inter, sans-serif">N ↑</text>';
-    svg += '<circle id="here" r="7" fill="' + css('--hot') + '" stroke="' + css('--surface') + '" stroke-width="2.5" cx="-20" cy="-20"/>';
+    const h = P(pts[0]), s = P(pointAt(maxS));
+    svg += `<circle cx="${h[0]}" cy="${h[1]}" r="6" fill="${fg}"/>`;
+    svg += `<text x="${h[0] + 10}" y="${h[1] + 4}" font-size="12" font-weight="600" fill="${fg}" font-family="Inter, sans-serif">Home</text>`;
+    svg += `<rect x="${s[0] - 6}" y="${s[1] - 6}" width="12" height="12" fill="${fg}"/>`;
+    svg += `<text x="${s[0] + 10}" y="${s[1] + 4}" font-size="12" font-weight="600" fill="${fg}" font-family="Inter, sans-serif">School gate</text>`;
+    svg += `<text x="${W - 14}" y="20" text-anchor="end" font-size="11" font-weight="600" fill="${muted}" font-family="Inter, sans-serif">N ↑</text>`;
+    svg += `<circle id="here" r="7" fill="${css('--hot')}" stroke="${css('--surface')}" stroke-width="2.5" cx="-20" cy="-20"/>`;
     svg += '</svg>';
     document.getElementById('route').innerHTML = svg;
   }
   function pointAt(s) {
-    var pts = data.route;
-    for (var i = 1; i < pts.length; i++) {
+    const pts = data.route;
+    for (let i = 1; i < pts.length; i++) {
       if (pts[i].s >= s) {
-        var a = pts[i - 1], b = pts[i], t = (s - a.s) / ((b.s - a.s) || 1);
+        const a = pts[i - 1], b = pts[i], t = (s - a.s) / ((b.s - a.s) || 1);
         return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
       }
     }
@@ -377,27 +406,29 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
   }
 
   function showCell(rowIdx, col) {
-    var sig = SIGNALS.find(function (s) { return s.key === state.signal; });
-    var r = data.rows[rowIdx];
-    var v = r[sig.key][col];
-    var dot = document.getElementById('here');
-    var q = routeGeom.P(pointAt((col + 0.5) * data.binM));
+    const sig = SIGNALS.find(function (s) { return s.key === state.signal; });
+    const r = data.rows[rowIdx];
+    const v = r[sig.key][col];
+    const dot = document.getElementById('here');
+    const q = routeGeom.P(pointAt((col + 0.5) * data.binM));
     dot.setAttribute('cx', q[0].toFixed(1));
     dot.setAttribute('cy', q[1].toFixed(1));
-    var ro = document.getElementById('readout');
-    var where = (col * data.binM) + '–' + ((col + 1) * data.binM) + ' m from home';
-    var who = dateFmt.format(new Date(r.start * 1000)) + ' ' + (r.kind === 'pickup' ? 'pickup' : 'drop-off') + ', ' + (r.leg === 'there' ? 'leg there' : 'leg back');
-    var what;
+    const ro = document.getElementById('readout');
+    const where = `${col * data.binM}–${(col + 1) * data.binM} m from home`;
+    const who = `${dateFmt.format(new Date(r.start * 1000))} ${r.kind === 'pickup' ? 'pickup' : 'drop-off'}, ${r.leg === 'there' ? 'leg there' : 'leg back'}`;
+    let what;
+    const secs = r.secondsInCell[col];
     if (v === null || v === undefined) what = 'No reading on this route here.';
-    else if (sig.diverging) what = sig.label + ': ' + fmtZ(v) + ' (0 = usual) · minute ' + Math.round(r.minuteInWalk[col]) + ' of the walk';
-    else what = 'Minute ' + v.toFixed(1) + ' of the walk';
+    else if (sig.scale === 'oneway') what = `Strongest moment: ${fmtZ(v)}${v > data.strongZ ? ' (strong reaction)' : ''} · ${Math.round(secs)} s here · minute ${Math.round(r.minuteInWalk[col])} of the walk`;
+    else if (sig.scale === 'twoway') what = `${sig.label}: ${fmtZ(v)} (0 = this walk's usual) · minute ${Math.round(r.minuteInWalk[col])} of the walk`;
+    else what = `Minute ${v.toFixed(1)} of the walk`;
     ro.textContent = '';
     ro.appendChild(el('div', null, who));
     ro.appendChild(el('div', null, where));
     ro.appendChild(el('div', null, what));
     if (state.col !== col) {
       document.querySelectorAll('.cell.col-on').forEach(function (c) { c.classList.remove('col-on'); });
-      document.querySelectorAll('.cell[data-col="' + col + '"]').forEach(function (c) { c.classList.add('col-on'); });
+      document.querySelectorAll(`.cell[data-col="${col}"]`).forEach(function (c) { c.classList.add('col-on'); });
       state.col = col;
     }
   }
@@ -411,37 +442,52 @@ h1 { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 4.2vw, 
     renderRoute();
   }
 
+  // Works from the pointer's position, not the element under it, so the
+  // gaps between boxes and between rows pick the nearest box too.
   function onPoint(e) {
-    var t = e.target.closest ? e.target.closest('.cell') : null;
-    if (!t || t.classList.contains('none') && e.type !== 'click') return;
-    showCell(+t.dataset.row, +t.dataset.col);
+    const grids = document.querySelectorAll('#strip .cells');
+    if (!grids.length) return;
+    const gr = grids[0].getBoundingClientRect();
+    if (e.clientX < gr.left || e.clientX > gr.right) return;
+    const col = Math.min(data.nCells - 1, Math.max(0, Math.floor((e.clientX - gr.left) / gr.width * data.nCells)));
+    let best = null, bestD = Infinity;
+    grids.forEach(function (g) {
+      const r = g.getBoundingClientRect();
+      const d = e.clientY < r.top ? r.top - e.clientY : e.clientY > r.bottom ? e.clientY - r.bottom : 0;
+      if (d < bestD) { bestD = d; best = g; }
+    });
+    if (bestD > 16) return; // well clear of every row (axis, bars)
+    showCell(+best.firstChild.dataset.row, col);
   }
 
   function boot(json) {
-    var n = 0, maxMinute = 0;
+    let n = 0, maxMinute = 0;
     json.rows.forEach(function (r) {
-      for (var i = r.phasic.length - 1; i >= 0; i--) if (r.phasic[i] !== null) { n = Math.max(n, i + 1); break; }
+      for (let i = r.reactionPeak.length - 1; i >= 0; i--) if (r.reactionPeak[i] !== null) { n = Math.max(n, i + 1); break; }
       r.minuteInWalk.forEach(function (m) { if (m !== null) maxMinute = Math.max(maxMinute, m); });
     });
-    data = { rows: json.rows, route: json.route, binM: json.settings.binM, nCells: n, maxMinute: maxMinute };
-    var walks = {};
+    data = {
+      rows: json.rows, route: json.route, binM: json.settings.binM, nCells: n, maxMinute: maxMinute,
+      strongZ: json.settings.strongZ, startM: json.settings.startCells * json.settings.binM, luck: json.luck
+    };
+    const walks = {};
     json.rows.forEach(function (r) { walks[r.file] = r.kind; });
-    var kinds = Object.keys(walks).map(function (k) { return walks[k]; });
-    var facts = [
-      kinds.length + ' walks',
-      kinds.filter(function (k) { return k === 'pickup'; }).length + ' pickups, ' + kinds.filter(function (k) { return k === 'dropoff'; }).length + ' drop-offs',
-      json.rows.length + ' legs',
-      'Route ' + n * data.binM + ' m',
-      data.binM + ' m per cell'
+    const kinds = Object.keys(walks).map(function (k) { return walks[k]; });
+    const facts = [
+      `${kinds.length} walks`,
+      `${kinds.filter(function (k) { return k === 'pickup'; }).length} pickups, ${kinds.filter(function (k) { return k === 'dropoff'; }).length} drop-offs`,
+      `${json.rows.length} legs`,
+      `Route ${n * data.binM} m`,
+      `${data.binM} m per cell`
     ];
-    var f = document.getElementById('facts');
+    const f = document.getElementById('facts');
     facts.forEach(function (t) { f.appendChild(el('span', 'fact', t)); });
-    var strip = document.getElementById('strip');
-    strip.addEventListener('mouseover', onPoint);
+    const strip = document.getElementById('strip');
+    strip.addEventListener('pointermove', onPoint);
     strip.addEventListener('click', onPoint);
     render();
-    var mq = window.matchMedia('(prefers-color-scheme: dark)');
-    var rerender = function () { render(); };
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const rerender = function () { render(); };
     if (mq.addEventListener) mq.addEventListener('change', rerender);
     new MutationObserver(rerender).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
