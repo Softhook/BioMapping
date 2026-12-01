@@ -143,7 +143,9 @@ export class GSRMapPath extends GSRMapRfFluid {
   _refreshPathOnZoom() {
     try {
       if (!this.map || typeof AppState.analyzer === 'undefined') return;
-      if (AppState.viewMode === 'collective') return;
+      // Only Single view draws one walk's path (Collective and Street draw
+      // their own layers).
+      if (AppState.viewMode !== 'single') return;
       if (this._pathHasRetrace === false) return;
       if (!this._lastDrawPoints || this._lastDrawPoints.length === 0) return;
       if (this._lastPathIsCategorical) return;

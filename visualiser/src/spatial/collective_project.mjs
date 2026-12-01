@@ -128,6 +128,8 @@ export const GSRCollectiveProject = {
         responseDelay: AppState.responseDelay,
       },
       viewToggles,
+      // Street view's streets: { streets: [{ name, mode, points: [[lat, lon]] }], activeIndex }
+      streets: Controllers.street?.exportStreets() ?? null,
     };
   },
 
@@ -360,15 +362,26 @@ export const GSRCollectiveProject = {
         Controllers.events?.initializeLabels?.();
       }
 
+      // A project without streets clears the last one's.
+      Controllers.street?.importStreets(manifest.streets);
+
+      // Street view stays in Street view (the project's streets replace the
+      // last ones), and a project saved in Street view opens in it.
       const targetMode =
-        manifest.tracks && manifest.tracks.length > 1
-          ? 'collective'
-          : manifest.viewMode === 'collective'
+        AppState.viewMode === 'street' || manifest.viewMode === 'street'
+          ? 'street'
+          : manifest.tracks && manifest.tracks.length > 1
             ? 'collective'
-            : 'single';
+            : manifest.viewMode === 'collective'
+              ? 'collective'
+              : 'single';
       if (AppState.viewMode !== targetMode) {
         const toggleBtn = document.getElementById(
-          targetMode === 'collective' ? 'btnCollectiveView' : 'btnSingleView',
+          {
+            street: 'btnStreetView',
+            collective: 'btnCollectiveView',
+            single: 'btnSingleView',
+          }[targetMode],
         );
         if (toggleBtn) toggleBtn.click();
       }

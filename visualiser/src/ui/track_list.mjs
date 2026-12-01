@@ -97,10 +97,11 @@ export const TrackList = {
 
     listElement.innerHTML = '';
 
-    // Collective view has no selected track: every walk keeps its own
-    // settings, and clicking one only zooms the map to it. activeTrackId
-    // still records the walk Single view shows.
-    const collective = AppState.viewMode === 'collective';
+    // Collective and Street views have no selected track: every walk keeps
+    // its own settings, and clicking one only zooms the map to it.
+    // activeTrackId still records the walk Single view shows.
+    const collective =
+      AppState.viewMode === 'collective' || AppState.viewMode === 'street';
 
     AppState.collectiveManager.tracks.forEach((track) => {
       const isEditing = !collective && track.id === AppState.activeTrackId;
@@ -128,7 +129,7 @@ export const TrackList = {
         ? 'Click to zoom the map to this walk'
         : 'Click to analyse and tweak';
       details.addEventListener('click', () => {
-        if (AppState.viewMode === 'collective') {
+        if (collective) {
           TM.zoomToTrack(track.id);
         } else {
           TM.switchActiveTrack(track.id);

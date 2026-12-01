@@ -7,6 +7,7 @@
  * stat cards.
  */
 import { AppState } from '../core/app_state.mjs';
+import { Controllers } from '../core/controllers.mjs';
 import { AnalyzerTimeFormat } from '../signal/analyzer_time_format.mjs';
 import { GSRStorage } from './storage.mjs';
 import { StatsPanelUI } from './ui_stats_panel.mjs';
@@ -18,6 +19,12 @@ export const CollectiveMapUI = {
    */
   updateCollectiveMap() {
     if (!AppState.mapManager) return;
+    // Street view shares Collective's walks but draws its own map: the same
+    // triggers (walks re-analysed, added or removed) refresh it instead.
+    if (AppState.viewMode === 'street') {
+      Controllers.street?.refresh();
+      return;
+    }
 
     // Debounce: coalesce rapid calls (slider drag, multiple track toggles)
     if (this._collectiveDebounceId) {
@@ -37,7 +44,7 @@ export const CollectiveMapUI = {
   },
 
   _updateCollectiveMapNow() {
-    if (!AppState.mapManager) return;
+    if (!AppState.mapManager || AppState.viewMode === 'street') return;
 
     if (
       !AppState.collectiveManager ||

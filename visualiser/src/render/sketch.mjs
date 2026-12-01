@@ -205,6 +205,7 @@ export function setup() {
   AppState.on('trackRemoved', () => {
     if (AppState.viewMode === 'collective')
       Controllers.ui.updateCollectiveMap();
+    else if (AppState.viewMode === 'street') Controllers.street?.refresh();
   });
 
   const container = document.getElementById('canvasContainer');

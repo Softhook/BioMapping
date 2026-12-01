@@ -301,7 +301,9 @@ export const StatsPanelUI = {
     if (!mapPanel) return;
 
     let hasSpatial = false;
-    const isCollective = AppState.viewMode === 'collective';
+    // Street view, like Collective, draws every walk.
+    const isCollective =
+      AppState.viewMode === 'collective' || AppState.viewMode === 'street';
     if (isCollective) {
       const activeTracks = AppState.collectiveManager?.getActiveTracks() ?? [];
       hasSpatial = activeTracks.some(

@@ -41,8 +41,10 @@ export const EnrichmentUI = {
   getSpatialTracks(options = {}) {
     const silent = Boolean(options.silent);
     const featureLabel = options.featureLabel || 'spatial data retrieval';
+    // Street view uses every walk, like Collective.
     const isCollective =
       AppState.viewMode === 'collective' ||
+      AppState.viewMode === 'street' ||
       Boolean(
         options.allTracks || options.allLoaded || options.scope === 'all',
       );

@@ -120,7 +120,12 @@ export const OsmOverlayUI = {
       }
 
       if (!mm) return;
-      const geoms = on ? this.getCombinedOsmGeoms() : null;
+      // Street view hides the overlay (its OSM button is hidden there too);
+      // the intent is kept, so it comes back on leaving.
+      const geoms =
+        on && AppState.viewMode !== 'street'
+          ? this.getCombinedOsmGeoms()
+          : null;
       if (geoms)
         mm.drawOsmShapes(geoms); // drawOsmShapes clears first — safe to repeat
       else mm.clearOsmShapes();

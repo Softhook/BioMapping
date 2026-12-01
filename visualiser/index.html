@@ -60,6 +60,9 @@
           <button class="view-tab" id="btnCollectiveView" type="button">
             <i class="fa-solid fa-layer-group"></i> Collective
           </button>
+          <button class="view-tab" id="btnStreetView" type="button" title="Line every walk up along one street">
+            <i class="fa-solid fa-road"></i> Street
+          </button>
           <button class="view-tab" id="btnLiveView" type="button">
             <i class="fa-solid fa-satellite-dish"></i> Live
           </button>
@@ -115,6 +118,24 @@
                 </button>
               </div>
             </div>
+          </div>
+        </section>
+
+        <!-- Street view: the saved streets and how a new one is drawn -->
+        <section class="control-card" id="streetCard">
+          <h2><i class="fa-solid fa-road"></i> Streets</h2>
+          <div class="card-content">
+            <ul class="street-list" id="streetList"></ul>
+            <p class="help-text street-empty" id="streetListEmpty">No streets yet. Press <b>New street</b> above the map, click where the street starts, click on each bend, then double-click where it ends.</p>
+            <div class="street-mode-group">
+              <span class="street-mode-title" id="streetModeTitle">Between your clicks</span>
+              <div class="btn-group street-mode-switch" role="group" aria-labelledby="streetModeTitle">
+                <button class="btn btn-outline active" id="streetModeRoad" type="button" aria-pressed="true">Follow the roads</button>
+                <button class="btn btn-outline" id="streetModeStraight" type="button" aria-pressed="false">Straight lines</button>
+              </div>
+              <p class="help-text" id="streetModeHelp"></p>
+            </div>
+            <p class="help-text">Every loaded walk counts. A walk is on the street when it is within 20 m of the line, which takes in both pavements.</p>
           </div>
         </section>
 
@@ -862,7 +883,10 @@
                 <button class="icon-btn" id="g3dBtnNorth" style="display: none;" title="Reset North" type="button"><i class="fa-regular fa-compass"></i></button>
               </div>
               <span class="control-divider"></span>
-              <div class="btn-group">
+              <button class="btn btn-primary street-new-btn" id="btnStreetNew" type="button">
+                <i class="fa-solid fa-plus"></i> New street
+              </button>
+              <div class="btn-group" id="mapLayerToggles">
                 <button class="btn btn-outline" id="btnToggleRFFluid" title="Toggle static ray-casted 3-frequency RF fluid background" type="button">RF</button>
                 <button class="btn btn-outline active" id="btnToggleMapPeaks" type="button">Peaks</button>
                 <button class="btn btn-outline active" id="btnToggleMapHotspots" type="button">Hotspots</button>
@@ -936,6 +960,8 @@
           <!-- Two render engines, one panel. GSREvents.setSurface toggles which
                is shown; the header above drives whichever is mounted. -->
           <div id="map"></div>
+          <!-- Street view: steps while a street is being drawn -->
+          <div class="street-hint" id="streetHint" hidden></div>
           <div id="globe3dContainer" style="display: none;">
             <div id="globe3dStatus" class="globe3d-status" style="display: none;"></div>
             <!-- Filled by globe3d_view.mjs with GSRMapManager.buildLegendHtml() so it
@@ -1175,6 +1201,26 @@
               </div>
             </details>
           </div>
+        </section>
+
+        <!-- Street view: every walk along the chosen street, 10 m at a time -->
+        <section class="street-panel" id="streetPanel">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <h3><i class="fa-solid fa-road"></i> <span id="streetTitle">Street</span></h3>
+              <span class="street-facts" id="streetFacts"></span>
+            </div>
+            <div class="canvas-controls">
+              <select id="streetColourBy" class="select-control" title="What the squares show" aria-label="What the squares show">
+                <option value="peak" selected>Colour by reaction</option>
+                <option value="time">Colour by time spent</option>
+              </select>
+              <button class="btn btn-outline" id="btnStreetSwap" type="button" title="Turn the street round, so B becomes the start"><i class="fa-solid fa-right-left"></i> Swap ends</button>
+              <span class="control-divider"></span>
+              <button class="icon-btn fullscreen-btn" id="btnStreetFullscreen" title="Full screen" type="button"><i class="fa-solid fa-expand"></i></button>
+            </div>
+          </div>
+          <div class="street-body" id="streetBody"></div>
         </section>
 
         <!-- Live Stream (BLE) receiver. The whole UI is built into this

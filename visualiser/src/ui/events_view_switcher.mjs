@@ -14,15 +14,17 @@ import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { GSRRenderer } from '../render/renderer.mjs';
 import { windowResized } from '../render/sketch.mjs';
 import { GSRStorage } from './storage.mjs';
+import { GSRStreetView } from './ui_street_view.mjs';
 
 export const ViewSwitcherEvents = {
   /**
-   * View switcher (Single Track ↔ Collective Map Surface).
+   * View switcher: Single Track, Collective, Street and Live.
    */
   bindViewSwitcher() {
     const btnSingleView = document.getElementById('btnSingleView');
     const btnCollectiveView = document.getElementById('btnCollectiveView');
     const btnLiveView = document.getElementById('btnLiveView');
+    const btnStreetView = document.getElementById('btnStreetView');
     const livePanel = document.getElementById('livePanel');
     const appMainLayout = document.querySelector('.main-layout');
     const contourSettingsCard = document.getElementById('contourSettingsCard');
@@ -47,6 +49,15 @@ export const ViewSwitcherEvents = {
       if (GSRLiveView?._mounted) {
         GSRLiveView.deactivate(true);
       }
+    };
+
+    // Leaving the Street view: its map layers and drawing go, and the layout
+    // class with them.
+    const exitStreetView = () => {
+      if (!appMainLayout.classList.contains('street-mode')) return;
+      GSRStreetView.leave();
+      appMainLayout.classList.remove('street-mode');
+      if (btnStreetView) btnStreetView.classList.remove('active');
     };
 
     // Collective-only map toggle buttons (multi-track contour surface) —
@@ -75,6 +86,7 @@ export const ViewSwitcherEvents = {
       const fromLive = AppState.viewMode === 'live';
       AppState.viewMode = 'single';
       exitLiveView();
+      exitStreetView();
       btnSingleView.classList.add('active');
       btnCollectiveView.classList.remove('active');
 
@@ -138,6 +150,7 @@ export const ViewSwitcherEvents = {
       const fromLive = AppState.viewMode === 'live';
       AppState.viewMode = 'collective';
       exitLiveView();
+      exitStreetView();
       btnCollectiveView.classList.add('active');
       btnSingleView.classList.remove('active');
 
@@ -198,10 +211,55 @@ export const ViewSwitcherEvents = {
       }
     });
 
+    if (btnStreetView) {
+      btnStreetView.addEventListener('click', () => {
+        if (AppState.viewMode === 'street') return;
+        const fromLive = AppState.viewMode === 'live';
+        AppState.viewMode = 'street';
+        exitLiveView();
+        btnStreetView.classList.add('active');
+        btnSingleView.classList.remove('active');
+        btnCollectiveView.classList.remove('active');
+
+        // Street view draws on the 2D map only.
+        if (typeof Controllers.events?.setSurface === 'function') {
+          Controllers.events.setSurface('map');
+        }
+        appMainLayout.classList.remove('collective-mode');
+        appMainLayout.classList.add('street-mode');
+        Controllers.trackManager?.renderTrackList(); // no selected walk here
+        contourSettingsCard.style.display = 'none';
+        collectiveOnlyMapBtns.forEach((btn) => {
+          btn.style.display = 'none';
+        });
+        document.getElementById('gsrPanel').style.display = 'none';
+        document.getElementById('eventsPanel').style.display = 'none';
+        noLoop();
+        AppState.mouseOverCanvas = false;
+        AppState.hoveredIndex = -1;
+        AppState.scrubSource = null;
+        AppState.emit('scrub', { clear: true });
+
+        if (
+          AppState.mapManager?.map &&
+          typeof AppState.mapManager.map.invalidateSize === 'function'
+        ) {
+          AppState.mapManager.map.invalidateSize({
+            pan: fromLive,
+            debounceMoveend: true,
+          });
+        }
+        windowResized();
+        Controllers.ui?.cancelCollectiveMapUpdate?.();
+        GSRStreetView.enter();
+      });
+    }
+
     if (btnLiveView) {
       const enterLiveView = () => {
         if (AppState.viewMode === 'live') return;
         AppState.viewMode = 'live';
+        exitStreetView();
         btnLiveView.classList.add('active');
         btnSingleView.classList.remove('active');
         btnCollectiveView.classList.remove('active');

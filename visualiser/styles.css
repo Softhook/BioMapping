@@ -2938,6 +2938,541 @@ input[type="range"]:focus-visible,
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
+   Street view: one street drawn on the map, every walk along it lined up in
+   the strip under the map (GSRStreetView, src/ui/ui_street_view.mjs). It uses
+   the same walks as Collective view; per-walk settings, the graph and the
+   collective map controls are hidden, as are exports that don't show it.
+   ───────────────────────────────────────────────────────────────────────────── */
+.main-layout:not(.street-mode) #streetPanel,
+.main-layout:not(.street-mode) #streetCard,
+.main-layout.street-mode .stats-row,
+.main-layout.street-mode #gsrPanel,
+.main-layout.street-mode #eventsPanel,
+.main-layout.street-mode #environmentalPanel,
+.main-layout.street-mode
+  .sidebar
+  > .control-card:not(#importCard):not(#streetCard):not(#exportCard),
+.main-layout.street-mode #btnExportPreset,
+.main-layout.street-mode #btnApplyPreset,
+.main-layout.street-mode #btnApplyActiveToAll,
+.main-layout.street-mode .export-buttons > .btn:not(#exportProjectBtn),
+.main-layout.street-mode #mapLayerToggles,
+.main-layout.street-mode #rfFluidMode,
+.main-layout.street-mode #mapColoringMetric,
+.main-layout.street-mode #topoSource,
+.main-layout.street-mode #mapPanel .map-legend,
+.main-layout.street-mode .surface-switcher,
+#mapPanel.street-fullscreen #mapLayerToggles,
+#mapPanel.street-fullscreen #rfFluidMode,
+#mapPanel.street-fullscreen #mapColoringMetric,
+#mapPanel.street-fullscreen #topoSource,
+#mapPanel.street-fullscreen .map-legend {
+  display: none !important;
+}
+
+.main-layout.street-mode .collective-map-title {
+  display: flex !important;
+}
+
+/* The New street buttons show only in Street view (#mapPanel is lifted out of
+   .main-layout while full screen, hence the second selector). */
+.street-new-btn {
+  display: none !important;
+}
+
+.main-layout.street-mode .street-new-btn,
+#mapPanel.street-fullscreen .street-new-btn {
+  display: inline-flex !important;
+}
+
+/* Map on top at its protected minimum, strip below taking the rest. */
+.main-layout.street-mode .map-panel:not(.collapsed) {
+  flex: 0 0 auto !important;
+  height: 50%;
+  min-height: 400px;
+}
+
+.street-panel {
+  background: var(--bg-card);
+  border: 1px solid var(--border-glass);
+  border-radius: 4px;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 260px;
+  overflow: auto;
+}
+
+#streetColourBy {
+  max-width: none;
+}
+
+.street-facts {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.street-body {
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.85rem;
+}
+
+.street-summary {
+  margin: 0;
+  max-width: 80ch;
+}
+
+.street-summary.warn {
+  border-left: 3px solid var(--text-muted);
+  padding-left: 10px;
+  color: var(--text-secondary);
+}
+
+.street-grid {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+}
+
+.street-labels {
+  position: relative;
+  font-size: 0.75rem;
+}
+
+.street-labels .lab {
+  position: absolute;
+  left: 0;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  line-height: 1;
+}
+
+.street-labels .lab.row {
+  color: var(--text-secondary);
+}
+
+.street-labels .lab.row.hl {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.street-labels .lab .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.street-labels .lab .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.street-labels .lab .part {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  flex: none;
+}
+
+.street-labels .lab.grp {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.street-labels .lab.grp .n {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.street-labels .lab.bars {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  white-space: normal;
+  line-height: 1.25;
+  color: var(--text-secondary);
+}
+
+.street-labels .lab.bars small {
+  color: var(--text-muted);
+}
+
+.street-end {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  color: var(--bg-card);
+  font-size: 10px;
+  font-weight: 700;
+  flex: none;
+}
+
+.street-scroller {
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+#streetCanvas {
+  display: block;
+  cursor: pointer;
+}
+
+.street-axis {
+  position: relative;
+  height: 22px;
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.street-axis span {
+  position: absolute;
+  top: 4px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* The 0 at the left edge would be half cut off if centred on its tick. */
+.street-axis span:first-child {
+  transform: none;
+}
+
+.street-axis span:first-child::before {
+  left: 0;
+}
+
+.street-axis span::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  height: 4px;
+  border-left: 1px solid var(--text-muted);
+}
+
+.street-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  align-items: center;
+}
+
+.street-legend .key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.street-legend .grad {
+  width: 90px;
+  height: 10px;
+  border: 1px solid var(--border-glass);
+  background: linear-gradient(90deg, #ffffff, #f3a27c, #b3122a);
+}
+
+.street-legend .sw {
+  width: 12px;
+  height: 10px;
+  border: 1px solid var(--border-glass);
+  display: inline-block;
+}
+
+.street-legend .sw.empty {
+  background: #efeee9;
+}
+
+.street-legend .sw.start {
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(17, 17, 17, 0.35) 0 1px,
+    transparent 1px 4px
+  );
+}
+
+.street-legend .sw.stop {
+  background:
+    radial-gradient(circle, var(--text-primary) 1.2px, transparent 1.6px) 0 0 /
+    5px 5px;
+}
+
+.street-legend .sw.note {
+  background: linear-gradient(
+    225deg,
+    var(--text-primary) 0 30%,
+    transparent 30%
+  );
+}
+
+.street-legend .luck {
+  width: 22px;
+  border-top: 1.5px dashed var(--text-primary);
+  opacity: 0.6;
+  display: inline-block;
+}
+
+.street-info {
+  border-top: 1px solid var(--border-glass);
+  padding-top: 10px;
+  min-height: 64px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px 24px;
+}
+
+.street-info .main-line {
+  font-weight: 600;
+}
+
+.street-info .sub {
+  color: var(--text-secondary);
+}
+
+.street-info .muted {
+  color: var(--text-muted);
+}
+
+.street-info h4 {
+  margin: 0 0 2px;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.street-info ul {
+  margin: 4px 0 0;
+  padding-left: 16px;
+}
+
+.street-empty-state {
+  padding: 18px 0;
+  color: var(--text-secondary);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+/* Sidebar card */
+.street-list {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.street-list .street-item {
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  background: none;
+  border: 1px solid var(--border-glass);
+  border-left: 3px solid transparent;
+  border-radius: 4px;
+  padding: 6px 8px 6px 10px;
+  cursor: pointer;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  font: inherit;
+  color: inherit;
+}
+
+.street-list .street-item:hover {
+  background: var(--bg-card-hover);
+}
+
+.street-list .street-item.active {
+  border-left-color: var(--text-primary);
+  background: var(--bg-card-hover);
+  cursor: default;
+}
+
+.street-list .street-item .nm {
+  grid-column: 1;
+  font-weight: 600;
+  font-size: 0.85rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.street-list .street-item .meta {
+  grid-column: 1;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The chosen street's name is typed over in place. */
+.street-list .street-item input.nm {
+  font-family: inherit;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 1px 4px;
+  margin: -2px 0 0 -5px;
+  cursor: text;
+}
+
+.street-list .street-item input.nm:hover {
+  border-color: var(--border-glass);
+}
+
+.street-list .street-item input.nm:focus {
+  background: #ffffff;
+  border-color: var(--border-focus);
+  outline: none;
+}
+
+.street-list .street-delete {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.street-list .street-delete.armed {
+  width: auto;
+  padding: 0 8px;
+  background: var(--color-peak);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.street-mode-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.street-mode-title {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.street-mode-switch {
+  display: flex;
+}
+
+.street-mode-switch .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+/* Drawing on the map */
+.street-hint {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1001;
+  background: var(--primary-color);
+  color: #ffffff;
+  border-radius: 4px;
+  padding: 6px 8px 6px 12px;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
+  width: max-content;
+  max-width: calc(100% - 24px);
+}
+
+.street-hint[hidden] {
+  display: none !important;
+}
+
+.street-hint .btn {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  padding: 2px 8px;
+  font-size: 0.8rem;
+}
+
+.street-hint .btn.fill {
+  background: #ffffff;
+  color: var(--primary-color);
+  font-weight: 600;
+}
+
+.street-drawing.leaflet-container,
+.street-drawing .leaflet-interactive {
+  cursor: crosshair !important;
+}
+
+.street-handle {
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #111111;
+  cursor: grab;
+}
+
+.street-handle.end {
+  background: #111111;
+  border-color: #ffffff;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-sans);
+}
+
+.street-note-pin {
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid #111111;
+  color: #111111;
+  font-size: 10px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-sans);
+}
+
+@media (max-width: 768px) {
+  .street-grid {
+    grid-template-columns: 104px minmax(0, 1fr);
+  }
+  .street-labels .lab .part {
+    display: none;
+  }
+  .street-info {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
    Live Stream (BLE) view
    GSRLiveView.mount() builds its UI into a container and tags it .live-view —
    #livePanel here, or #liveRoot in standalone live.html, which <link>s this

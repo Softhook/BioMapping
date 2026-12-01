@@ -60,7 +60,13 @@ export const GSRLayoutManager = {
       // `.main-layout.collective-mode` ancestor, which the panel loses once it
       // is lifted into the fullscreen overlay, so reproduce them inline here.
       // On exit, clear the inline styles so the stylesheet resumes control.
-      const collective = on && AppState.viewMode === 'collective';
+      // Street view hides the same way, plus its own map controls (see the
+      // #mapPanel.street-fullscreen rules in styles.css).
+      const street = on && AppState.viewMode === 'street';
+      const collective = (on && AppState.viewMode === 'collective') || street;
+      document
+        .getElementById('mapPanel')
+        ?.classList.toggle('street-fullscreen', street);
       const switcher = document.getElementById('surfaceSwitcher');
       const mapTitle = document.getElementById('collectiveMapTitle');
       if (switcher) switcher.style.display = collective ? 'none' : '';
@@ -73,6 +79,9 @@ export const GSRLayoutManager = {
     });
     this.setupPanelFullscreen('btnEventsFullscreen', 'eventsPanel');
     this.setupPanelFullscreen('btnEnvFullscreen', 'environmentalPanel');
+    // The street strip re-lays itself when its panel changes size (the
+    // ResizeObserver in ui_street_view.mjs), rows growing to fill the screen.
+    this.setupPanelFullscreen('btnStreetFullscreen', 'streetPanel');
   },
 
   /**

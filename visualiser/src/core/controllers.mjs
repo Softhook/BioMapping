@@ -24,4 +24,5 @@ export const Controllers = {
   collectiveProject: undefined,
   liveView: undefined,
   layoutManager: undefined,
+  street: undefined,
 };
