@@ -124,8 +124,8 @@ export const GSREvents = {
 
   /**
    * Bind a collapse button to toggle the `.collapsed` class on its card.
-   * Replaces 7+ copy-pasted addEventListener blocks. Optional onToggle(collapsed)
-   * lets a caller react to the new state (see the gsrPanel binding below).
+   * Optional onToggle(collapsed) lets a caller react to the new state (see the
+   * gsrPanel binding in events_map_panel.mjs).
    */
   bindCollapseButton(btnId, cardId, onToggle) {
     const btn = GSREvents._id(btnId);

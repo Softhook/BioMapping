@@ -15,7 +15,7 @@ export const AppState = {
 
   // ── Track library ───────────────────────────────────────────────────────────
   activeTrackId: null,
-  viewMode: 'single', // 'single' | 'collective' | 'live'  (data scope; 'live' = GSRLiveView mounted directly into #livePanel, not an iframe)
+  viewMode: 'single', // 'single' | 'collective' | 'street' | 'live' — set only by GSREvents.showView()
   // Collective view's own Arousal Places settings — separate from each walk's
   // (track.gpsFilterParams), which Single view shows. Saved in project files.
   collectivePlaces: {

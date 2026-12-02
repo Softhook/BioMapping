@@ -48,7 +48,7 @@ export const SurfaceSwitcherEvents = {
 
     const setSurface = (target) => {
       if (AppState.surfaceView === target) return;
-      if (target === 'globe' && AppState.viewMode === 'collective') return;
+      if (target === 'globe' && AppState.viewMode !== 'single') return;
       const toGlobe = target === 'globe';
 
       AppState.surfaceView = target;
@@ -77,12 +77,7 @@ export const SurfaceSwitcherEvents = {
       // once its manager is built (its manager isn't ready yet here).
       Controllers.ui?.syncOsmOverlay?.();
 
-      if (
-        !toGlobe &&
-        AppState.mapManager &&
-        AppState.mapManager.map &&
-        typeof AppState.mapManager.map.invalidateSize === 'function'
-      ) {
+      if (!toGlobe && AppState.mapManager?.map) {
         // pan: true keeps the view centred if the window was resized while the
         // globe was up (the hidden map still holds its last on-screen size —
         // GSRLayoutManager.resizeMap skips it while hidden).

@@ -12,7 +12,8 @@
  * (and from the same cache); "Straight lines" joins them directly. The path
  * is kept with the street, so a saved street shows without loading roads.
  * The walks are Collective view's: every loaded walk, each analysed with its
- * own settings, placed with the project's Response delay.
+ * own settings, on its own smoothed GPS path (snapped to the roads when Snap
+ * to Roads is on), placed with the project's Response delay.
  *
  * On the map the street is coloured like the bars in the strip: grey, darker
  * where more passes reacted strongly, red where more than luck alone gets.
@@ -31,6 +32,7 @@ import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import { GpsPipeline } from '../gps/gps_pipeline.mjs';
 import { RoadNetwork } from '../spatial/road_network.mjs';
 import { StreetStrip } from '../spatial/street_strip.mjs';
 import { StreetLook, StreetPanel } from './street_panel.mjs';
@@ -129,6 +131,11 @@ export const GSRStreetView = {
       }
       // The OSM buildings overlay hides in Street view.
       Controllers.ui?.syncOsmOverlay?.();
+      // The map shuts by itself when the Single view walk has no GPS. Street
+      // view draws every walk, so it opens again if any of them has GPS (one
+      // shut by hand stays shut). A shut map keeps its size underneath, so
+      // fitting the walks straight away is right.
+      Controllers.ui?.syncMapPanelForSpatialData();
       this._refreshNow(true);
     } catch (err) {
       GSRNotices.report(err, CONTEXT);
@@ -193,6 +200,10 @@ export const GSRStreetView = {
       const a = t.analyzer;
       if (a.raw.length && a.phasicZ?.length !== a.raw.length)
         a.analyze(t.filterParams || GSR_CONST.GSR_DEFAULT);
+      // The walk's path as Collective's map draws it (its own GPS settings,
+      // on the roads after Snap to Roads). Built here too: nothing else
+      // rebuilds it in Street view after the walks are snapped or unsnapped.
+      GpsPipeline.ensureFilteredGps(a, t.gpsFilterParams || {});
     }
     let o = origin || this._active()?.points[0] || null;
     if (!o)
@@ -1078,7 +1089,7 @@ export const GSRStreetView = {
 
   /** Single Track view on that walk, the graph centred on that reading. */
   _openMoment(track, row) {
-    document.getElementById('btnSingleView')?.click();
+    Controllers.events?.showView('single');
     if (AppState.activeTrackId !== track.id)
       Controllers.trackManager?.switchActiveTrack(track.id);
     const a = track.analyzer;

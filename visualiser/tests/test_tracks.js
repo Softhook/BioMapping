@@ -943,6 +943,31 @@ test('saveActiveGpsParams: reads GPS slider values via GSRStorage and stores the
   delete global.AppState;
 });
 
+// Outside Single view the sliders aren't the walk's: Collective view puts
+// its own Places settings in them, and Street view keeps whatever was there.
+// Saving them would copy Collective's Places settings onto the open walk
+// whenever a walk is deleted or the project saved in Street view.
+test('saveActiveGpsParams: leaves the walk alone outside Single view', () => {
+  for (const viewMode of ['collective', 'street', 'live']) {
+    resetSpies();
+    global.AppState = freshAppState({ viewMode });
+    const t1 = makeTrack('t1');
+    const own = { maxHdop: 3, maxSpeed: 3, placeMergeDistance: 35 };
+    t1.gpsFilterParams = own;
+    global.AppState.collectiveManager.addTrack(t1);
+    global.AppState.activeTrackId = 't1';
+    global.GSRStorage = setSingletonShape(RealGSRStorage, {
+      readGpsSliderValues: () => ({ placeMergeDistance: 100 }),
+    });
+
+    GSRTrackManager.saveActiveGpsParams();
+
+    assert.strictEqual(t1.gpsFilterParams, own, viewMode);
+    global.GSRStorage = setSingletonShape(RealGSRStorage, defaultGSRStorage);
+    delete global.AppState;
+  }
+});
+
 test('saveActiveGpsParams: no-op when there is no active track', () => {
   resetSpies();
   global.AppState = freshAppState();

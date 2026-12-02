@@ -102,6 +102,22 @@ export const GSRCollectiveProject = {
     return out;
   },
 
+  /**
+   * The view a project opens in. Street view stays in Street view (the
+   * project's streets replace the last ones), and a project saved in Street
+   * view opens in it; otherwise several walks open in Collective view, and
+   * one walk in the view it was saved in.
+   * @param {string} current - the view on screen now
+   * @param {{viewMode?: string, tracks?: object[]}} manifest
+   * @returns {'single'|'collective'|'street'}
+   */
+  openingView(current, manifest) {
+    if (current === 'street' || manifest.viewMode === 'street') return 'street';
+    if (manifest.tracks?.length > 1 || manifest.viewMode === 'collective')
+      return 'collective';
+    return 'single';
+  },
+
   _buildManifest(manifestTracks) {
     const activeIndex = AppState.collectiveManager.tracks.findIndex(
       (t) => t.id === AppState.activeTrackId,
@@ -365,26 +381,9 @@ export const GSRCollectiveProject = {
       // A project without streets clears the last one's.
       Controllers.street?.importStreets(manifest.streets);
 
-      // Street view stays in Street view (the project's streets replace the
-      // last ones), and a project saved in Street view opens in it.
-      const targetMode =
-        AppState.viewMode === 'street' || manifest.viewMode === 'street'
-          ? 'street'
-          : manifest.tracks && manifest.tracks.length > 1
-            ? 'collective'
-            : manifest.viewMode === 'collective'
-              ? 'collective'
-              : 'single';
-      if (AppState.viewMode !== targetMode) {
-        const toggleBtn = document.getElementById(
-          {
-            street: 'btnStreetView',
-            collective: 'btnCollectiveView',
-            single: 'btnSingleView',
-          }[targetMode],
-        );
-        if (toggleBtn) toggleBtn.click();
-      }
+      Controllers.events?.showView(
+        this.openingView(AppState.viewMode, manifest),
+      );
 
       if (manifest.viewToggles && AppState.mapManager) {
         Object.entries(manifest.viewToggles).forEach(([btnId, active]) => {

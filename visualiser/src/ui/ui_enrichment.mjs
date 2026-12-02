@@ -323,10 +323,9 @@ export const EnrichmentUI = {
             // The combined bbox fitting under the area cap doesn't mean the
             // query is cheap — many walks clustered in one dense city area
             // can still time out fetching every building/amenity/tree in
-            // the whole union rectangle at once. Previously this aborted
-            // enrichment for all N tracks even though each one's own bbox
-            // (below) is far smaller and fetches fine individually — fall
-            // back to that instead of throwing the batch away.
+            // the whole union rectangle at once. Each walk's own bbox (below)
+            // is far smaller and usually fetches fine, so fall back to that
+            // rather than give up on every walk.
             console.warn(
               'Shared OSM fetch failed, falling back to per-track fetches:',
               sharedErr,

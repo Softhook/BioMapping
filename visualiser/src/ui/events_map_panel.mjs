@@ -11,7 +11,6 @@ import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { JunctionDebug } from '../map/junction_debug.mjs';
-import { windowResized } from '../render/sketch.mjs';
 import { CONTOUR_SLIDER_DEFS } from './events_slider_defs.mjs';
 import { GSRStorage } from './storage.mjs';
 import { GSRTrackManager } from './tracks.mjs';
@@ -146,12 +145,10 @@ export const MapPanelEvents = {
         if (AppState.mapManager) {
           AppState.mapManager.activeColoringMetric =
             /** @type {HTMLSelectElement} */ (e.target).value;
-          // Only the path's colour changes here — a full rerenderMap() also
-          // destroys/rebuilds peak+hotspot markers for no reason (perf-routes
-          // doc §2.2). Single-track view has a scoped path-only refresh;
-          // collective mode still does the full rebuild (out of scope for
-          // this pass — renderCollectiveData()'s per-track loop needs its own
-          // investigation before a partial-render path is worth the risk).
+          // Only the path's colour changes, so Single view refreshes just the
+          // path: a full rerenderMap() would also rebuild the peak and hotspot
+          // markers for nothing. Other views do the full rebuild
+          // (renderCollectiveData() has no path-only refresh).
           if (
             AppState.viewMode === 'single' &&
             AppState.analyzer &&
@@ -175,31 +172,12 @@ export const MapPanelEvents = {
         );
       });
 
-    // ── Panel Collapse Toggles (DRY via bindCollapseButton) ──────────────────
-    // The map panel's height now also tracks whether the GSR graph and events
-    // table are collapsed: with the graph gone the map flex-grows to fill the
-    // freed vertical space (see `#gsrPanel.collapsed ~ #mapPanel` in styles.css).
-    // Collapsing a panel fires no resize event, so nudge Leaflet and the p5
-    // canvas once the CSS max-height transition has settled.
-    const refreshMapAfterPanelResize = () => {
-      if (
-        AppState.mapManager?.map &&
-        typeof AppState.mapManager.map.invalidateSize === 'function'
-      ) {
-        AppState.mapManager.map.invalidateSize({
-          pan: false,
-          debounceMoveend: true,
-        });
-      }
-      requestAnimationFrame(() => windowResized());
-      setTimeout(() => windowResized(), 320);
-    };
-
-    this.bindCollapseButton(
-      'btnEventsCollapse',
-      'eventsPanel',
-      refreshMapAfterPanelResize,
-    );
+    // ── Panel Collapse Toggles ───────────────────────────────────────────────
+    // Shutting a panel resizes its neighbours (with the graph shut the map
+    // grows to fill the column: `#gsrPanel.collapsed ~ #mapPanel` in
+    // styles.css). The map and graph follow by themselves: GSRLayoutManager
+    // watches their boxes and re-measures them as they change.
+    this.bindCollapseButton('btnEventsCollapse', 'eventsPanel');
     this.bindCollapseButton('btnGsrFilteringCollapse', 'gsrFilteringCard');
     this.bindCollapseButton('btnPeakDetectionCollapse', 'peakDetectionCard');
     this.bindCollapseButton('btnGpsFilteringCollapse', 'gpsFilteringCard');
@@ -219,13 +197,11 @@ export const MapPanelEvents = {
         if (AppState.scrubSource === 'graph') AppState.scrubSource = null;
         AppState.emit('scrub', { clear: true, source: 'graph' });
       }
-      // Collapsing/expanding the graph resizes the map (see the CSS rule above).
-      refreshMapAfterPanelResize();
     });
+    // Shut or opened by hand: a walk with GPS won't reopen a map shut this
+    // way (GSRUI.syncMapPanelForSpatialData).
     this.bindCollapseButton('btnMapCollapse', 'mapPanel', () => {
-      const mapPanel = document.getElementById('mapPanel');
-      if (mapPanel) delete mapPanel.dataset.autoCollapsedNoSpatial;
-      refreshMapAfterPanelResize();
+      delete document.getElementById('mapPanel').dataset.autoCollapsedNoSpatial;
     });
     this.bindCollapseButton('btnOsmEnrichmentCollapse', 'osmEnrichmentCard');
     this.bindCollapseButton('btnEnvCollapse', 'environmentalPanel');

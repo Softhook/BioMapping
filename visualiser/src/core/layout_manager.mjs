@@ -53,29 +53,13 @@ export const GSRLayoutManager = {
     this.setupPanelFullscreen('btnGsrFullscreen', 'gsrPanel');
     // #mapPanel hosts both render engines (Leaflet + Cesium). Cesium sizes its
     // canvas to the container box, so after the panel moves into / out of the
-    // fullscreen overlay the globe must be told to re-measure.
+    // fullscreen overlay the globe must be told to re-measure. (The header's
+    // per-view controls need nothing here: they key on the panel's own
+    // data-view, which goes with it.)
     this.setupPanelFullscreen('btnMapFullscreen', 'mapPanel', (on) => {
-      // In collective mode the surface switcher is replaced by a plain "Map"
-      // title — there is no collective 3D globe view. Both swaps key off the
-      // `.main-layout.collective-mode` ancestor, which the panel loses once it
-      // is lifted into the fullscreen overlay, so reproduce them inline here.
-      // On exit, clear the inline styles so the stylesheet resumes control.
-      // Street view hides the same way, plus its own map controls (see the
-      // #mapPanel.street-fullscreen rules in styles.css).
-      const street = on && AppState.viewMode === 'street';
-      const collective = (on && AppState.viewMode === 'collective') || street;
-      document
-        .getElementById('mapPanel')
-        ?.classList.toggle('street-fullscreen', street);
-      const switcher = document.getElementById('surfaceSwitcher');
-      const mapTitle = document.getElementById('collectiveMapTitle');
-      if (switcher) switcher.style.display = collective ? 'none' : '';
-      if (mapTitle) mapTitle.style.display = collective ? 'flex' : 'none';
-
-      if (GSRGlobe3DView.onResize) GSRGlobe3DView.onResize();
+      GSRGlobe3DView.onResize();
       // Fullscreen hides the GSR graph — stop the globe's reverse-hover scrub.
-      if (GSRGlobe3DView.onPanelFullscreenChange)
-        GSRGlobe3DView.onPanelFullscreenChange(on);
+      GSRGlobe3DView.onPanelFullscreenChange(on);
     });
     this.setupPanelFullscreen('btnEventsFullscreen', 'eventsPanel');
     this.setupPanelFullscreen('btnEnvFullscreen', 'environmentalPanel');
@@ -219,9 +203,7 @@ export const GSRLayoutManager = {
       if (map && map.getContainer?.().clientWidth > 0) {
         map.invalidateSize();
       }
-      if (GSRGlobe3DView?.onResize) {
-        GSRGlobe3DView.onResize();
-      }
+      GSRGlobe3DView.onResize();
     }
   },
 

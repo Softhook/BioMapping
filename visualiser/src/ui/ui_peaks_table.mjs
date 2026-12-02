@@ -179,8 +179,8 @@ export const PeaksTableUI = {
     // renderData()'s full path+peaks+hotspots rebuild. Unlike a label edit,
     // this does NOT pass skipClustering — excluding a peak changes the Arousal
     // Places clusterer's input set (activePeaks filters on ap.peak.excluded),
-    // so the places must be recomputed here (see §2.4 and
-    // refreshPeakMarkers()'s own doc comment).
+    // so the places must be recomputed here (see refreshPeakMarkers()'s
+    // doc comment).
     if (AppState.viewMode === 'single') {
       this.updatePeaksTable();
       redraw();

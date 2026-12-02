@@ -74,8 +74,8 @@ export const TrackList = {
         GSRGlobe3DView.manager.clearAll();
         if (GSRGlobe3DView.els.legend) GSRGlobe3DView.els.legend.innerHTML = '';
       }
-      // Nothing is loaded — clearMap() no longer drops the OSM overlay, so
-      // reset the toggle and clear it explicitly.
+      // Nothing is loaded: the OSM overlay outlives clearMap(), so switch it
+      // off and clear it too.
       if (Controllers.ui?.syncOsmOverlay) {
         Controllers.ui._osmOverlayOn = false;
         Controllers.ui.syncOsmOverlay();

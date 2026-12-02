@@ -122,7 +122,7 @@
         </section>
 
         <!-- Street view: the saved streets and how a new one is drawn. Shown
-             first in the sidebar while in Street view (styles.css). -->
+             only in Street view, under the Track Library (styles.css). -->
         <section class="control-card" id="streetCard">
           <h2><i class="fa-solid fa-road"></i> Streets</h2>
           <div class="card-content">
@@ -408,6 +408,7 @@
               <p class="help-text">Max distance to snap toward roads. <strong>10–15&thinsp;m</strong> = tight (only near curbs). <strong>25&thinsp;m</strong> = moderate (default). <strong>40–60&thinsp;m</strong> = aggressive (urban canyons).</p>
             </div>
 
+            <div id="ndviGroup">
             <div class="control-subgroup-title">Satellite NDVI</div>
 
             <p class="help-text" style="margin-top: 0; margin-bottom: 12px;">NDVI is a greenness score (−1 to 1) measured from Sentinel-2 satellite images: bare ground and buildings score near 0, dense healthy vegetation near 1. Each GPS point gets its own value and the average within 50&nbsp;m. Needs a Copernicus account (see settings below).</p>
@@ -445,6 +446,7 @@
                 </div>
               </div>
             </details>
+            </div>
 
             <div id="graphOverlayGroup">
             <div class="control-subgroup-title">Show Behind the GSR Graph</div>
@@ -507,6 +509,7 @@
               <p class="help-text">Moves the skin data back along the route by this many seconds, to help find what caused a response. One value for the whole project.</p>
             </div>
 
+            <div id="arousalPlacesGroup">
             <div class="control-subgroup-title" id="arousalPlacesTitle">Arousal Places</div>
 
             <div class="slider-group">
@@ -534,6 +537,7 @@
               </div>
               <input type="range" id="minPlaceWalks" min="1" max="10" step="1" value="2">
               <p class="help-text">A place only appears when at least this many different walks had an arousal peak there, so one walk's reaction can't make a place on its own. 1 = off. If fewer walks are loaded than this, all of them must agree.</p>
+            </div>
             </div>
 
             <!-- 3D-only parameters — shown only while the 3D Globe surface is
@@ -588,7 +592,7 @@
         </section>
 
         <!-- Collective Contour Settings -->
-        <section class="control-card" id="contourSettingsCard" style="display: none;">
+        <section class="control-card" id="contourSettingsCard">
           <h2>
             <i class="fa-solid fa-mountain-sun"></i> Contour Surface
             <button class="icon-btn collapse-btn" id="btnContourCollapse" title="Collapse" style="margin-left: auto;" type="button">
@@ -853,7 +857,7 @@
         </section>
 
         <!-- Leaflet Map Panel -->
-        <section class="map-panel" id="mapPanel">
+        <section class="map-panel" id="mapPanel" data-view="single">
           <div class="panel-header">
             <div class="panel-title-group">
               <button class="icon-btn collapse-btn" id="btnMapCollapse" title="Collapse Panel" type="button">
@@ -870,7 +874,7 @@
                   <i class="fa-solid fa-globe"></i> 3D
                 </button>
               </div>
-              <h3 class="panel-title collective-map-title" id="collectiveMapTitle" style="display: none;"><i class="fa-solid fa-map-location-dot"></i> Map</h3>
+              <h3 class="panel-title collective-map-title" id="collectiveMapTitle"><i class="fa-solid fa-map-location-dot"></i> Map</h3>
             </div>
             <div class="canvas-controls">
               <div class="btn-group">
@@ -896,10 +900,10 @@
                 <button class="btn btn-outline" id="btnToggleJunctionDebug" title="Debug: ring every detected junction passage (ring = decision: orange turn, blue straight, purple reverse, grey ambiguous, green control; dot = why flagged: orange choice, blue tag-change only, purple both). Needs OSM-enriched tracks." type="button">Junctions</button>
                 <button class="btn btn-outline" id="btnToggleOsmShapes" title="Toggle OpenStreetMap layers (2D building/park/water shapes, 3D buildings on the globe). Retrieves the data on demand — from the shared local cache, or the Overpass API — the first time it is switched on." type="button">OSM</button>
                 <button class="btn btn-outline" id="btnToggleNdviLayer" title="Toggle Sentinel-2 NDVI satellite tile layer" type="button">NDVI</button>
-                <!-- Collective-only -->
-                <button class="btn btn-outline active" id="btnToggleMapIsolines" style="display: none;" title="Toggle Isolines" type="button">Iso</button>
-                <button class="btn btn-outline active" id="btnToggleMapSurface" style="display: none;" title="Toggle Surface Grid" type="button">Surf</button>
-                <button class="btn btn-outline active" id="btnToggleMapTracks" style="display: none;" title="Toggle Track Paths" type="button">Tracks</button>
+                <!-- Collective view only (styles.css) -->
+                <button class="btn btn-outline active" id="btnToggleMapIsolines" title="Toggle Isolines" type="button">Iso</button>
+                <button class="btn btn-outline active" id="btnToggleMapSurface" title="Toggle Surface Grid" type="button">Surf</button>
+                <button class="btn btn-outline active" id="btnToggleMapTracks" title="Toggle Track Paths" type="button">Tracks</button>
               </div>
               <span class="control-divider"></span>
               <select id="rfFluidMode" class="select-control" title="Select RF Fluid visualisation mode">
@@ -909,10 +913,9 @@
                 <option value="915">915 MHz (ISM)</option>
                 <option value="fog">EM Fog</option>
               </select>
-              <!-- Collective view has no per-track path colouring, so in that mode
+              <!-- Collective view has no per-track path colouring, so in that view
                    this control is hidden and #topoSource (below) drives the
-                   contour surface's Topography Source instead. GSREvents.bindViewSwitcher
-                   swaps which of the two is visible. -->
+                   contour surface's Topography Source instead (styles.css). -->
               <select id="mapColoringMetric" class="select-control" title="Select Map Metric">
                 <option value="gsr" selected>GSR Signal</option>
                 <option value="tonic">Tonic (SCL)</option>
@@ -942,7 +945,7 @@
                    from. Shown in place of #mapColoringMetric while in collective
                    view. Kept id/options so contourControls, collective_project
                    persistence and _updateCollectiveMapNow read it unchanged. -->
-              <select id="topoSource" class="select-control" title="Topography Source — the metric the collective contour surface is built from" style="display: none;">
+              <select id="topoSource" class="select-control" title="Topography Source — the metric the collective contour surface is built from">
                 <!-- Order mirrors #mapColoringMetric (the single-track map dropdown);
                      'peaks' has no single-track equivalent and sits next to Peak Density. -->
                 <option value="gsr">GSR Signal</option>

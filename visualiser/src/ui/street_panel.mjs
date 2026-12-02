@@ -262,9 +262,7 @@ export const StreetPanel = {
     };
     const withYear =
       new Set(
-        d.rows.map(
-          (r) => r.walk.track.analyzer.formatDateUK?.(0).split(' ')[2],
-        ),
+        d.rows.map((r) => r.walk.track.analyzer.formatDateUK(0).split(' ')[2]),
       ).size > 1;
 
     // The rows, grouped by direction.

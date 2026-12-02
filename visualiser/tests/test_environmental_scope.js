@@ -183,55 +183,39 @@ test('EnvironmentalDashboardUI: evaluates all tracks in collective mode and only
   }
 });
 
-test('GSRCollectiveProject: multi-track bundle targets collective view even if manifest says single', () => {
-  const originalViewMode = AppState.viewMode;
-  const originalManager = AppState.collectiveManager;
-
-  let clickedBtn = null;
-  const originalDoc = global.document;
-  global.document = {
-    getElementById: (id) => {
-      if (id === 'btnCollectiveView' || id === 'btnSingleView') {
-        return {
-          click: () => {
-            clickedBtn = id;
-          },
-        };
-      }
-      return null;
-    },
-  };
-
-  try {
-    AppState.viewMode = 'single';
-    const manifest = {
-      viewMode: 'single',
-      tracks: [
-        { file: '01.csv', name: 'Track 1' },
-        { file: '02.csv', name: 'Track 2' },
-      ],
-    };
-
-    const targetMode =
-      manifest.tracks && manifest.tracks.length > 1
-        ? 'collective'
-        : manifest.viewMode === 'collective'
-          ? 'collective'
-          : 'single';
-
-    assert.strictEqual(targetMode, 'collective');
-    if (AppState.viewMode !== targetMode) {
-      const toggleBtn = global.document.getElementById(
-        targetMode === 'collective' ? 'btnCollectiveView' : 'btnSingleView',
-      );
-      if (toggleBtn) toggleBtn.click();
-    }
-    assert.strictEqual(clickedBtn, 'btnCollectiveView');
-  } finally {
-    global.document = originalDoc;
-    AppState.viewMode = originalViewMode;
-    AppState.collectiveManager = originalManager;
-  }
+test('GSRCollectiveProject.openingView: the view a project opens in', () => {
+  const {
+    GSRCollectiveProject,
+  } = require('../src/spatial/collective_project.mjs');
+  const open = (current, manifest) =>
+    GSRCollectiveProject.openingView(current, manifest);
+  const two = [{ file: '01.csv' }, { file: '02.csv' }];
+  const one = [{ file: '01.csv' }];
+  // Several walks open in Collective view, even if saved in Single view.
+  assert.strictEqual(
+    open('single', { viewMode: 'single', tracks: two }),
+    'collective',
+  );
+  // One walk opens in the view it was saved in.
+  assert.strictEqual(
+    open('single', { viewMode: 'single', tracks: one }),
+    'single',
+  );
+  assert.strictEqual(
+    open('single', { viewMode: 'collective', tracks: one }),
+    'collective',
+  );
+  // Street view stays in Street view, and a project saved there opens there.
+  assert.strictEqual(
+    open('street', { viewMode: 'collective', tracks: two }),
+    'street',
+  );
+  assert.strictEqual(
+    open('collective', { viewMode: 'street', tracks: two }),
+    'street',
+  );
+  // No saved view and one walk: Single view.
+  assert.strictEqual(open('collective', { tracks: one }), 'single');
 });
 
 test('EnvironmentalDashboardUI._junctionStatsFor: no work while the Junction tab is hidden; cached once shown, recomputed when the Response delay changes', () => {

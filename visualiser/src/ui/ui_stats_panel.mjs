@@ -18,9 +18,8 @@ export const StatsPanelUI = {
    * #deconvTruncationWarning). phasicDeconvTruncated is set by
    * AnalyzerDeconv.runDeconvolutionPipeline() (analyzer_deconv.mjs) whenever matching pursuit hits
    * maxIter before the residual actually converges — a real, possible
-   * failure mode (some genuine SCRs left unmodelled with no other visible
-   * sign) that previously had no indication anywhere in the UI; the flag
-   * existed but only tests ever read it.
+   * failure mode: some genuine SCRs left unmodelled, with no other visible
+   * sign.
    */
   updateDeconvTruncationWarning() {
     const el = document.getElementById('deconvTruncationWarning');
@@ -288,74 +287,40 @@ export const StatsPanelUI = {
   },
 
   /**
-   * Automatically manage the map window (#mapPanel) collapsed state based on
-   * whether the active track (or collective tracks) have spatial data.
-   * Tracks with no spatial data (like track 27) collapse the map window to free
-   * vertical layout space. Switching to a track with spatial data restores it
-   * if it was auto-collapsed.
+   * Shut the map panel by itself when there is nothing to put on it (no GPS
+   * in the open walk, or in any walk in Collective and Street views), and
+   * open it again once there is, unless the person shut it by hand
+   * (the map's collapse button clears the flag). The map and graph re-measure
+   * themselves as the panel changes size (GSRLayoutManager).
    *
-   * @param {object} [track] - Optional track object.
+   * @param {object} [track] - the walk to judge in Single view (default: the
+   *   open one)
    */
   syncMapPanelForSpatialData(track) {
     const mapPanel = document.getElementById('mapPanel');
     if (!mapPanel) return;
 
-    let hasSpatial = false;
-    // Street view, like Collective, draws every walk.
-    const isCollective =
+    const hasGps = (a) =>
+      !!a && (a.hasSpatialData || a.raw?.some((d) => d.hasGps));
+    const allWalks =
       AppState.viewMode === 'collective' || AppState.viewMode === 'street';
-    if (isCollective) {
-      const activeTracks = AppState.collectiveManager?.getActiveTracks() ?? [];
-      hasSpatial = activeTracks.some(
-        (t) =>
-          t.analyzer &&
-          (t.analyzer.hasSpatialData || t.analyzer.raw?.some((d) => d.hasGps)),
-      );
-    } else {
-      const targetTrack =
-        track ||
-        (AppState.collectiveManager && AppState.activeTrackId
-          ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-          : null);
-      const analyzer = targetTrack ? targetTrack.analyzer : AppState.analyzer;
-      hasSpatial = !!(
-        analyzer &&
-        (analyzer.hasSpatialData || analyzer.raw?.some((d) => d.hasGps))
-      );
-    }
-
-    const scheduleResize = () => {
-      const fn =
-        typeof windowResized === 'function'
-          ? windowResized
-          : typeof window !== 'undefined'
-            ? window.windowResized
-            : null;
-      if (typeof fn === 'function') {
-        requestAnimationFrame(() => fn());
-        setTimeout(() => fn(), 220);
-      }
-    };
+    const hasSpatial = allWalks
+      ? (AppState.collectiveManager?.getActiveTracks() ?? []).some((t) =>
+          hasGps(t.analyzer),
+        )
+      : hasGps(
+          (
+            track ||
+            AppState.collectiveManager?.getTrack(AppState.activeTrackId)
+          )?.analyzer ?? AppState.analyzer,
+        );
 
     if (!hasSpatial) {
       mapPanel.dataset.autoCollapsedNoSpatial = 'true';
-      if (!mapPanel.classList.contains('collapsed')) {
-        mapPanel.classList.add('collapsed');
-        scheduleResize();
-      }
+      mapPanel.classList.add('collapsed');
     } else if (mapPanel.dataset.autoCollapsedNoSpatial === 'true') {
       mapPanel.classList.remove('collapsed');
       delete mapPanel.dataset.autoCollapsedNoSpatial;
-      if (
-        AppState.mapManager?.map &&
-        typeof AppState.mapManager.map.invalidateSize === 'function'
-      ) {
-        AppState.mapManager.map.invalidateSize({
-          pan: false,
-          debounceMoveend: true,
-        });
-      }
-      scheduleResize();
     }
   },
 };

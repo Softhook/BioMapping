@@ -1805,6 +1805,19 @@ input[type="range"]:focus-visible,
     min-height var(--transition-standard);
 }
 
+/* Where a view sets the map panel's height itself instead of letting it fit
+   its contents (Single with the graph shut, Collective, Street), the panel is
+   never shorter than what it holds: its header (taller when it wraps on a
+   narrow screen) and the map at its own 380px minimum. Any shorter and the
+   map spills out of the panel: the panel then scrolls itself when Leaflet
+   focuses the map on a click, pushing the header out of sight, and it can't
+   be scrolled back by hand (overflow is hidden). */
+#gsrPanel.collapsed ~ #mapPanel:not(.collapsed),
+.main-layout.collective-mode .map-panel:not(.collapsed),
+.main-layout.street-mode .map-panel:not(.collapsed) {
+  min-height: min-content;
+}
+
 #map {
   width: 100%;
   height: 100%;
@@ -2885,14 +2898,15 @@ input[type="range"]:focus-visible,
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4) !important;
 }
 
-/* View Mode Toggles (Layout switches). Collective view shows only
-   collective settings and actions; per-track ones (filtering, peak
-   detection, the single-track path width, presets taken
-   from one walk, single-walk exports) are hidden — there is no selected
-   walk here. */
+/* Collective view shows only collective settings and actions; per-walk ones
+   (filtering, peak detection, the single-track path width, presets taken
+   from one walk, single-walk exports) are hidden: there is no selected walk
+   here. The view switcher (events_view_switcher.mjs) sets the view classes;
+   the map panel's header has its own block below. */
 .main-layout.collective-mode #gsrPanel,
 .main-layout.collective-mode #eventsPanel,
 .main-layout.collective-mode #gsrFilteringCard,
+.main-layout.collective-mode #peakDetectionCard,
 .main-layout.collective-mode #gpsFilteringCard,
 .main-layout.collective-mode #gpsTrackWeightGroup,
 .main-layout.collective-mode #btnExportPreset,
@@ -2903,13 +2917,14 @@ input[type="range"]:focus-visible,
 .main-layout.collective-mode #exportCzmlBtn,
 .main-layout.collective-mode #exportKmlBtn,
 .main-layout.collective-mode #mapDisplay3DGroup,
-.main-layout.collective-mode #graphOverlayGroup,
-.main-layout.collective-mode .surface-switcher {
+.main-layout.collective-mode #graphOverlayGroup {
   display: none !important;
 }
 
-/* Min Walks per Place only means something across several walks. */
-.main-layout:not(.collective-mode) #minPlaceWalksGroup {
+/* Min Walks per Place only means something across several walks, and the
+   contour surface is Collective view's alone. */
+.main-layout:not(.collective-mode) #minPlaceWalksGroup,
+.main-layout:not(.collective-mode) #contourSettingsCard {
   display: none;
 }
 
@@ -2919,15 +2934,42 @@ input[type="range"]:focus-visible,
   margin-top: 0;
 }
 
-.main-layout.collective-mode .collective-map-title {
-  display: flex !important;
+/* ─────────────────────────────────────────────────────────────────────────────
+   The map panel's header in each view. Keyed on #mapPanel's own data-view
+   (set by the view switcher) rather than on .main-layout's view class, as the
+   panel leaves .main-layout while it is full screen.
+   ───────────────────────────────────────────────────────────────────────────── */
+
+/* The 2D / 3D switcher is Single view's; the other views show a "Map" title. */
+#mapPanel[data-view="single"] .collective-map-title,
+#mapPanel:not([data-view="single"]) .surface-switcher {
+  display: none !important;
+}
+
+/* Collective view's own controls: Iso, Surf, Tracks, and the Topography
+   Source dropdown in place of the map colour dropdown. */
+#mapPanel:not([data-view="collective"]) #btnToggleMapIsolines,
+#mapPanel:not([data-view="collective"]) #btnToggleMapSurface,
+#mapPanel:not([data-view="collective"]) #btnToggleMapTracks,
+#mapPanel:not([data-view="collective"]) #topoSource,
+#mapPanel[data-view="collective"] #mapColoringMetric {
+  display: none !important;
+}
+
+/* Street view keeps zoom, New street and full screen; New street is its own. */
+#mapPanel[data-view="street"] #mapLayerToggles,
+#mapPanel[data-view="street"] #rfFluidMode,
+#mapPanel[data-view="street"] #mapColoringMetric,
+#mapPanel[data-view="street"] .map-legend,
+#mapPanel:not([data-view="street"]) .street-new-btn {
+  display: none !important;
 }
 
 /* Collective view's map toolbar carries three extra toggles (Iso, Surf,
    Tracks). Let its two dropdowns narrow (their text ellipsises) before the
    toolbar wraps: a 70px basis decides the line breaks, then each grows back
    towards its usual 145px cap when there's room. */
-.main-layout.collective-mode #mapPanel .canvas-controls .select-control {
+#mapPanel[data-view="collective"] .canvas-controls .select-control {
   flex: 1 1 70px !important;
   min-width: 70px;
 }
@@ -2947,7 +2989,10 @@ input[type="range"]:focus-visible,
    the strip under the map (GSRStreetView, src/ui/ui_street_view.mjs and
    src/ui/street_panel.mjs). It uses the same walks as Collective view;
    per-walk settings, the graph and the collective map controls are hidden,
-   as are exports that don't show it. Every rule here is scoped to Street
+   as are exports that don't show it (the map header: see the block above).
+   The sidebar keeps what changes the
+   street: Track Library, Streets, Spatial Data (load the roads, snap the
+   walks to them) and the Response delay. Every rule here is scoped to Street
    view's own elements or to .street-mode, so nothing reaches other views.
    ───────────────────────────────────────────────────────────────────────────── */
 .main-layout:not(.street-mode) #streetPanel,
@@ -2958,50 +3003,25 @@ input[type="range"]:focus-visible,
 .main-layout.street-mode #environmentalPanel,
 .main-layout.street-mode
   .sidebar
-  > .control-card:not(#importCard):not(#streetCard):not(#exportCard),
+  > .control-card:not(#importCard):not(#streetCard):not(#osmEnrichmentCard):not(
+    #mapDisplayCard
+  ):not(#exportCard),
+.main-layout.street-mode #ndviGroup,
+.main-layout.street-mode #graphOverlayGroup,
+.main-layout.street-mode #gpsTrackWeightGroup,
+.main-layout.street-mode #arousalPlacesGroup,
+.main-layout.street-mode #mapDisplay3DGroup,
 .main-layout.street-mode #btnExportPreset,
 .main-layout.street-mode #btnApplyPreset,
 .main-layout.street-mode #btnApplyActiveToAll,
-.main-layout.street-mode .export-buttons > .btn:not(#exportProjectBtn),
-.main-layout.street-mode #mapLayerToggles,
-.main-layout.street-mode #rfFluidMode,
-.main-layout.street-mode #mapColoringMetric,
-.main-layout.street-mode #topoSource,
-.main-layout.street-mode #mapPanel .map-legend,
-.main-layout.street-mode .surface-switcher,
-#mapPanel.street-fullscreen #mapLayerToggles,
-#mapPanel.street-fullscreen #rfFluidMode,
-#mapPanel.street-fullscreen #mapColoringMetric,
-#mapPanel.street-fullscreen #topoSource,
-#mapPanel.street-fullscreen .map-legend {
+.main-layout.street-mode .export-buttons > .btn:not(#exportProjectBtn) {
   display: none !important;
 }
 
-.main-layout.street-mode .collective-map-title {
-  display: flex !important;
-}
-
-/* The streets come first in the sidebar, above the walks. */
-.main-layout.street-mode .sidebar > #streetCard {
-  order: -1;
-}
-
-/* The New street button shows only in Street view (#mapPanel is lifted out
-   of .main-layout while full screen, hence the second selector). */
-.street-new-btn {
-  display: none !important;
-}
-
-.main-layout.street-mode .street-new-btn,
-#mapPanel.street-fullscreen .street-new-btn {
-  display: inline-flex !important;
-}
-
-/* Map on top at its protected minimum, strip below taking the rest. */
+/* Map on top, strip below taking the rest (its minimum: see .map-panel). */
 .main-layout.street-mode .map-panel:not(.collapsed) {
   flex: 0 0 auto !important;
   height: 50%;
-  min-height: 400px;
 }
 
 /* ── Strip panel ─────────────────────────────────────────────────────────── */

@@ -150,7 +150,7 @@ export const GSRTrackManager = {
     if (AppState.mapManager) {
       AppState.mapManager.clearAll();
     }
-    // clearMap() no longer drops the OSM overlay — reset + clear it here.
+    // The OSM overlay outlives clearAll(): switch it off and clear it too.
     if (Controllers.ui?.syncOsmOverlay) {
       Controllers.ui._osmOverlayOn = false;
       Controllers.ui.syncOsmOverlay();
@@ -166,10 +166,9 @@ export const GSRTrackManager = {
       // Save current GPS params before switching away
       GSRTrackManager.saveActiveGpsParams();
 
-      // Removal = map.removeLayer(track.layerGroup). Do this
-      // before removing the track from the manager so the switch-active-track /
-      // clearAll paths below never leave an orphaned group behind. Slice 2: also
-      // forget the group from the map manager's rendered-set.
+      // Take the walk's layer group off the map, and out of the map manager's
+      // rendered set, before removing the walk from the manager, so the
+      // switch-active-track / clearAll paths below never leave it behind.
       if (AppState.mapManager?.map && track.layerGroup) {
         if (AppState.mapManager.map.hasLayer(track.layerGroup)) {
           AppState.mapManager.map.removeLayer(track.layerGroup);
@@ -227,10 +226,11 @@ export const GSRTrackManager = {
   },
 
   saveActiveGpsParams() {
-    // Collective view hides the per-track GPS controls, so there is nothing
-    // of the active track's to save — and its Places sliders show Collective
-    // view's own settings (GSRStorage.saveCollectivePlaces), not the track's.
-    if (AppState.viewMode === 'collective') return;
+    // Only Single view shows a walk's own GPS controls. Elsewhere the sliders
+    // may hold other values: Collective view puts its own Places settings in
+    // them (GSRStorage.saveCollectivePlaces), and Street view leaves whatever
+    // the last view put there.
+    if (AppState.viewMode !== 'single') return;
     if (!AppState.activeTrackId) return;
     const track = AppState.collectiveManager.getTrack(AppState.activeTrackId);
     if (!track) return;
@@ -241,11 +241,11 @@ export const GSRTrackManager = {
   loadActiveGpsParams(track) {
     if (!track?.gpsFilterParams) return;
     // Slider-key mapping lives once in GSRStorage.writeGpsSliderValues (its
-    // mirror of saveActiveGpsParams' readGpsSliderValues). In Collective view
-    // the Places sliders show Collective view's own settings, not the
-    // track's; in Single view a walk saved before it had Places settings
-    // gets the defaults rather than the previous slider value.
-    if (AppState.viewMode === 'collective') {
+    // mirror of saveActiveGpsParams' readGpsSliderValues). Outside Single view
+    // the Places sliders are not the walk's (Collective view shows its own
+    // settings there); in Single view a walk saved before it had Places
+    // settings gets the defaults rather than the previous slider value.
+    if (AppState.viewMode !== 'single') {
       GSRStorage.writeGpsSliderValues(track.gpsFilterParams, {
         skipKeys: GSRStorage.PLACE_KEYS,
       });
