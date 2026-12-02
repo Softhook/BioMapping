@@ -1847,10 +1847,10 @@ input[type="range"]:focus-visible,
 /* Where a view sets the map panel's height itself instead of letting it fit
    its contents (Single with the graph shut, Collective, Street), the panel is
    never shorter than what it holds: its header (taller when it wraps on a
-   narrow screen) and the map at its own 380px minimum. Any shorter and the
-   map spills out of the panel: the panel then scrolls itself when Leaflet
-   focuses the map on a click, pushing the header out of sight, and it can't
-   be scrolled back by hand (overflow is hidden). */
+   narrow screen) and the map at its own minimum (380px, 260px in Street).
+   Any shorter and the map spills out of the panel: the panel then scrolls
+   itself when Leaflet focuses the map on a click, pushing the header out of
+   sight, and it can't be scrolled back by hand (overflow is hidden). */
 #gsrPanel.collapsed ~ #mapPanel:not(.collapsed),
 .main-layout.collective-mode .map-panel:not(.collapsed),
 .main-layout.street-mode .map-panel:not(.collapsed) {
@@ -2908,12 +2908,20 @@ input[type="range"]:focus-visible,
   display: none !important;
 }
 
-/* Street view keeps zoom, New street and full screen; New street is its own. */
+/* Street view keeps zoom, New street, its Tracks / Background switches and full
+   screen; New street and the switches are its own. */
 #mapPanel[data-view="street"] #mapLayerToggles,
 #mapPanel[data-view="street"] .map-selects,
 #mapPanel[data-view="street"] .map-legend,
-#mapPanel:not([data-view="street"]) .street-new-btn {
+#mapPanel:not([data-view="street"]) .street-new-btn,
+#mapPanel:not([data-view="street"]) .street-map-toggles {
   display: none !important;
+}
+
+/* Street view's Background switch off: no map tiles, just the street and
+   walks. */
+#map.street-no-basemap .leaflet-tile-pane {
+  display: none;
 }
 
 /* Collective view's map toolbar carries three extra toggles (Iso, Surf,
@@ -2981,10 +2989,17 @@ input[type="range"]:focus-visible,
   display: none !important;
 }
 
-/* Map on top, strip below taking the rest (its minimum: see .map-panel). */
+/* Map on top, strip below taking the rest (its minimum: see .map-panel).
+   The map here may go lower than its usual 380px, so it stays a band above
+   the strip on a short window. Only while open: a shut map keeps its 380px,
+   or the map would shrink to nothing and a fit would zoom right in. */
 .main-layout.street-mode .map-panel:not(.collapsed) {
   flex: 0 0 auto !important;
-  height: 50%;
+  height: 40%;
+}
+
+.main-layout.street-mode .map-panel:not(.collapsed) #map {
+  min-height: 260px;
 }
 
 /* ── Strip panel ─────────────────────────────────────────────────────────── */

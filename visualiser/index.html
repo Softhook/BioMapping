@@ -888,6 +888,11 @@
               <button class="btn btn-primary street-new-btn" id="btnStreetNew" type="button">
                 <i class="fa-solid fa-plus"></i> New street
               </button>
+              <!-- Street view only (styles.css): show or hide the walks and the background map. -->
+              <div class="btn-group street-map-toggles">
+                <button class="btn btn-outline active" id="btnStreetTracks" title="Show or hide the walks" type="button" aria-pressed="true">Tracks</button>
+                <button class="btn btn-outline active" id="btnStreetBasemap" title="Show or hide the background map" type="button" aria-pressed="true">Background</button>
+              </div>
               <div class="btn-group" id="mapLayerToggles">
                 <button class="btn btn-outline" id="btnToggleRFFluid" title="Toggle static ray-casted 3-frequency RF fluid background" type="button">RF</button>
                 <button class="btn btn-outline active" id="btnToggleMapPeaks" type="button">Peaks</button>

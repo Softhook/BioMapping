@@ -61,6 +61,9 @@ export const GSRStreetView = {
   colourBy: 'peak',
   /** "Between your clicks": 'road' or 'straight'. */
   _drawMode: 'road',
+  /** The map header's Tracks and Background switches (walks; map tiles). */
+  showWalks: true,
+  showBasemap: true,
   _nextId: 1,
   _frame: null,
   _walks: [],
@@ -131,6 +134,7 @@ export const GSRStreetView = {
       }
       // The OSM buildings overlay hides in Street view.
       Controllers.ui?.syncOsmOverlay?.();
+      this._syncMapSwitches();
       this._refreshNow(true);
     } catch (err) {
       GSRNotices.report(err, CONTEXT);
@@ -158,7 +162,9 @@ export const GSRStreetView = {
         map.off('zoomend', this._drawNotes, this);
         map.getContainer().removeEventListener('mouseleave', this._mapLeave);
         map.doubleClickZoom.enable();
-        map.getContainer().classList.remove('street-drawing');
+        map
+          .getContainer()
+          .classList.remove('street-drawing', 'street-no-basemap');
       }
       this._layers = null;
       this._key = null;
@@ -442,6 +448,7 @@ export const GSRStreetView = {
     const g = this._layers.walks;
     g.clearLayers();
     this._walkLines.clear();
+    if (!this.showWalks) return;
     for (const w of this._walks) {
       const stride = Math.max(1, Math.ceil(w.n / 1500));
       const parts = [];
@@ -850,6 +857,11 @@ export const GSRStreetView = {
     if (this._drawMode === 'road' && !(await this._waitForRoads()))
       this._syncModeButtons('straight');
     if (!this.isActive() || !this._layers || this._drawing) return;
+    // A street is drawn along the roads the walks took, so show both again
+    // if either switch was off (the buttons turn on to match).
+    this.showWalks = true;
+    this.showBasemap = true;
+    this._syncMapSwitches();
     this._drawing = { points: [], cursor: null };
     this._setHover(null);
     const map = AppState.mapManager.map;
@@ -1178,12 +1190,40 @@ export const GSRStreetView = {
     }
   },
 
+  /**
+   * The map header's Tracks and Background switches: their buttons, the
+   * walks on the map and the map tiles under them (hidden by a class on the
+   * map, which leave() takes off, so the other views always get their map).
+   */
+  _syncMapSwitches() {
+    for (const [id, on] of /** @type {[string, boolean][]} */ ([
+      ['btnStreetTracks', this.showWalks],
+      ['btnStreetBasemap', this.showBasemap],
+    ])) {
+      const b = document.getElementById(id);
+      b?.classList.toggle('active', on);
+      b?.setAttribute('aria-pressed', String(on));
+    }
+    AppState.mapManager?.map
+      ?.getContainer()
+      .classList.toggle('street-no-basemap', !this.showBasemap);
+  },
+
   _bindOnce() {
     if (this._bound) return;
     this._bound = true;
     const on = (id, ev, fn) =>
       document.getElementById(id)?.addEventListener(ev, fn);
     on('btnStreetNew', 'click', () => this._startDraw());
+    on('btnStreetTracks', 'click', () => {
+      this.showWalks = !this.showWalks;
+      this._syncMapSwitches();
+      if (this._layers) this._drawWalks();
+    });
+    on('btnStreetBasemap', 'click', () => {
+      this.showBasemap = !this.showBasemap;
+      this._syncMapSwitches();
+    });
     this._syncModeButtons(this._drawMode);
     this._syncColourButtons();
     on('streetBody', 'click', (e) => {
