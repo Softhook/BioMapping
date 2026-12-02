@@ -1,8 +1,8 @@
 # GPS Filter Review — Known Problems
 
 **Written:** 2026-09-25 · **Scope:** the visualiser's GPS filter
-([`gps_cv_kalman.mjs`](../visualiser/src/gps/gps_cv_kalman.mjs)) and the
-stages around it ([`gps_pipeline.mjs`](../visualiser/src/gps/gps_pipeline.mjs)),
+([`gps_cv_kalman.mjs`](../../visualiser/src/gps/gps_cv_kalman.mjs)) and the
+stages around it ([`gps_pipeline.mjs`](../../visualiser/src/gps/gps_pipeline.mjs)),
 checked against the real u-blox M10Q walks in `tracks/`.
 **Status (2026-09-25, same day):** worked through. §1, §6 and the hAcc-rate
 comment in §7 are **fixed**; §5 is **changed, with no measurable effect**;
@@ -11,7 +11,7 @@ are **left as they are**, for the reasons given. Each section ends with its
 outcome. A critical review of the first pass found a bug in the §1 fix (a
 lone bad fix before a signal gap became a spike) and an overstated §5 claim;
 both are corrected below. For how the pipeline
-works see [`gps_filtering_pipeline.md`](gps_filtering_pipeline.md).
+works see [`gps_filtering_pipeline.md`](../gps_filtering_pipeline.md).
 
 Before and after, from the harness (`tests/manual/gps_filter_harness.js`):
 
@@ -261,7 +261,7 @@ measured against was the same filter run the smoothed speed came from.)
 ## 6. Live Stream walks never have hAcc
 
 **What happens.** The Bluetooth live packet
-([`csv_schema.md`](csv_schema.md) "Live Stream BLE Binary Packet Format")
+([`csv_schema.md`](../csv_schema.md) "Live Stream BLE Binary Packet Format")
 has no hAcc field, so walks saved from the Live view always have an empty
 `hacc_m` column. The filter then falls back to guessing accuracy from
 satellite geometry (DOP), which misses reflections. Now that L76K is gone,

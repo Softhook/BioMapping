@@ -9,7 +9,7 @@
  *
  * --check lists every part that changed. Hotspot changes are listed
  * separately: the build is allowed to change those. Everything else must be
- * unchanged at 0 s. See docs/time_offsets_review.md (Solution design, step 1).
+ * unchanged at 0 s. See docs/findings/time_offsets_review.md (Solution design, step 1).
  */
 
 const fs = require('node:fs');

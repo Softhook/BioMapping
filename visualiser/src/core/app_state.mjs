@@ -100,7 +100,7 @@ export const AppState = {
 
   totalDuration: 120.0,
 
-  // The graph's time axis is place time (docs/time_offsets_review.md, "One
+  // The graph's time axis is place time (docs/findings/time_offsets_review.md, "One
   // clock on screen"): the time the walker was at each place. The skin data
   // is drawn the Response delay earlier, so the axis starts that far before
   // 0 — the first seconds of readings, which have no place, are shown greyed

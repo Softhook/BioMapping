@@ -36,7 +36,7 @@ GPS and motion recorded together.
   [A different GPS chip: the DAN-F10N](#a-different-gps-chip-the-dan-f10n)).
 
 The evidence is in the walk report,
-[motion_walk_2026_11_29.md](motion_walk_2026_11_29.md).
+[motion_walk_2026_11_29.md](findings/motion_walk_2026_11_29.md).
 
 ## What we've done
 
@@ -45,7 +45,7 @@ The evidence is in the walk report,
   raw motion sensor 200 times a second to the SD card. Its README covers
   flashing, the file format and getting logs off.
 - **One 22-minute walk**, carried screen down, no GPS, analysed in the
-  [walk report](motion_walk_2026_11_29.md).
+  [walk report](findings/motion_walk_2026_11_29.md).
 - **Three scripts** in
   [`firmware/cardputer_motion/tools/`](../firmware/cardputer_motion/tools/):
 
@@ -90,7 +90,7 @@ Why these and not something simpler:
   unreliable next to buildings, cars and railings.
 
 The full checks, with numbers, are in the walk report under
-[What the main firmware should save](motion_walk_2026_11_29.md#what-the-main-firmware-should-save).
+[What the main firmware should save](findings/motion_walk_2026_11_29.md#what-the-main-firmware-should-save).
 
 ## What the visualiser could do with it
 
@@ -111,7 +111,7 @@ backwards over the walk, as the GPS filter does now:
 This targets the GPS problems we keep meeting: wandering while standing,
 cutting corners, poor direction at walking speed, spikes when snapping to
 roads, and losing the fix between tall buildings or indoors. It would also
-give the junction analysis ([junction_turn_analysis.md](junction_turn_analysis.md))
+give the junction analysis ([junction_turn_analysis.md](findings/junction_turn_analysis.md))
 the exact moment of each turn.
 
 **Walking as a second signal next to GSR.** Stops, slow-downs and uneven
@@ -237,7 +237,7 @@ positions from the satellite data, could also help (see
 **What matters most for biomapping** is probably timing, not metres. With
 the gyro we'd know whether a GSR rise came just before or just after a
 corner. Today the GPS blurs that by several seconds, so the junction
-analysis ([junction_turn_analysis.md](junction_turn_analysis.md)) would
+analysis ([junction_turn_analysis.md](findings/junction_turn_analysis.md)) would
 gain directly.
 
 **How to check it.** With walks that have GPS and motion together, rebuild

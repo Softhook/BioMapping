@@ -1,6 +1,6 @@
 /**
  * GPS filter harness — scores filter variants on the real u-blox walks
- * (docs/gps_filter_review.md "How to test changes").
+ * (docs/findings/gps_filter_review.md "How to test changes").
  *
  *   node tests/manual/gps_filter_harness.js [variant ...]
  *
@@ -66,7 +66,7 @@ const STEP_CASES = [15, 30, 100];
 const VARIANTS = {
   base: {},
   // What §1 replaced (restart after 0.5 s, on the current fix) is no longer
-  // expressible as an override; its results are in docs/gps_filter_review.md.
+  // expressible as an override; its results are in docs/findings/gps_filter_review.md.
   restart5s: { RESET_AFTER_S: 5 },
   restart20s: { RESET_AFTER_S: 20 },
 };

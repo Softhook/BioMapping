@@ -97,7 +97,7 @@ High-level review of the GPS filter chain (`src/gps/gps_pipeline.mjs`,
 correctness / structure concerns. Promote to its own doc if picked up.
 
 What was fixed, tested and rejected, or left alone is in
-[`gps_filter_review.md`](gps_filter_review.md).
+[`gps_filter_review.md`](findings/gps_filter_review.md).
 
 ### Open items
 

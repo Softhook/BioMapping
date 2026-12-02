@@ -807,7 +807,7 @@ export class GSRCollectiveManager {
    * walker then can't look as extreme as one where many agree. On the London
    * walks this kept the split-half agreement (0.55 vs 0.53) while removing the
    * correlation with foot traffic that scrambled data showed — see
-   * docs/collective_map_comparison.md.
+   * docs/findings/collective_map_comparison.md.
    */
   _computeValueGrid(
     params,

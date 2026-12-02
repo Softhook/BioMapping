@@ -26,7 +26,7 @@ Cardputer.
 
 The Cardputer is always carried face down while recording. The GPS sits on
 the back and needs to face the sky. On the test walk of 29 November
-([motion_walk_2026_11_29.md](motion_walk_2026_11_29.md)) it stayed within
+([motion_walk_2026_11_29.md](findings/motion_walk_2026_11_29.md)) it stayed within
 about 10° of flat the whole way. It only turned over when Enter was pressed.
 
 So turning it face up is already what you do when you want to look at it

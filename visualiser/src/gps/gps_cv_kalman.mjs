@@ -36,7 +36,7 @@
  * starts a new stretch of rejected fixes, so a lone bad fix before a gap is
  * never where the track restarts. The wait is in seconds, not fixes: a
  * multipath burst off buildings lasts seconds, and restarting after a few
- * fixes drew the whole burst (docs/gps_filter_review.md §1). A stretch still
+ * fixes drew the whole burst (docs/findings/gps_filter_review.md §1). A stretch still
  * running when the walk ends cannot be waited out, so there RESET_AT_END_S
  * of rejected fixes is enough: a jump in the walk's last seconds is followed
  * to the end, while a moment of bad signal as it ends is still skipped. The

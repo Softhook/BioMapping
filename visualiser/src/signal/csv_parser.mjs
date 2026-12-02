@@ -41,7 +41,7 @@ function withDefaults(parsed, defaults) {
 }
 
 export const GSRCSVParser = {
-  // A lasting offset (docs/time_offsets_review.md, finding 12) smaller than
+  // A lasting offset (docs/findings/time_offsets_review.md, finding 12) smaller than
   // this is left alone.
   OFF_TIME_S: 0.5,
   // How far either side of a row (s) its "settled" clock offset is judged

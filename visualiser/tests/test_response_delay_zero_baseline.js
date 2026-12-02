@@ -1,6 +1,6 @@
 /**
  * At a response delay of 0 s, the app must produce exactly what it produced
- * before the Response delay build (docs/time_offsets_review.md, Solution
+ * before the Response delay build (docs/findings/time_offsets_review.md, Solution
  * design, step 1: "Proof at 0 s"). The record was saved from the code before
  * the build by tests/support/gen_response_delay_baseline.js; hotspots are
  * left out because the build is allowed to change them.

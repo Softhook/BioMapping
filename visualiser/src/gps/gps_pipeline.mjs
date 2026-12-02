@@ -365,7 +365,7 @@ export const GpsPipeline = {
         // rather than the chip's raw Doppler so the fill-in follows the same
         // motion as the drawn fixes, and so fixes without a Doppler reading
         // still get one; on the u-blox walks the two were indistinguishable
-        // (docs/gps_filter_review.md §5). Plain lerp when either anchor has
+        // (docs/findings/gps_filter_review.md §5). Plain lerp when either anchor has
         // none.
         const scale = GeoUtils.getGeodesicScale((cA.lat + cB.lat) / 2);
         const v0 = GpsPipeline._velocityDegPerSec(cA.velE, cA.velN, scale);

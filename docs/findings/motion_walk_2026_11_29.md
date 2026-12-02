@@ -2,13 +2,13 @@
 
 This is the evidence from the first motion test walk. What it means for the
 firmware, the visualiser and the GPS is in the overview,
-[motion_sensing.md](motion_sensing.md).
+[motion_sensing.md](../motion_sensing.md).
 
 ## What the walk showed
 
 - **The test:** a 22-minute walk with a bare Cardputer ADV carried screen
   down, the way it will be carried once the GPS board faces the sky. The
-  motion logger ([`firmware/cardputer_motion/`](../firmware/cardputer_motion/))
+  motion logger ([`firmware/cardputer_motion/`](../../firmware/cardputer_motion/))
   saved its motion sensor 200 times a second.
 - **The log is clean.** Nothing was lost, there were no empty fields, and
   every problem count in the `# End` line is 0.
@@ -25,7 +25,7 @@ firmware, the visualiser and the GPS is in the overview,
   doing it end the walk 60–130° apart, and we can't tell which is right
   without GPS.
 
-![Timeline: movement, steps per minute and tilt over the walk](motion_walk_2026_11_29_timeline.svg)
+![Timeline: movement, steps per minute and tilt over the walk](../images/motion_walk_2026_11_29_timeline.svg)
 
 *Top: how much the Cardputer was moving. Middle: steps per minute.
 Bottom: tilt away from screen down. The pale blue bands are the stops.*
@@ -45,7 +45,7 @@ The three scripts that produce the numbers and pictures below:
 
 ```
 python3 firmware/cardputer_motion/tools/analyze_motion.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --svg out.svg
-python3 firmware/cardputer_motion/tools/draw_route.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --out docs/motion_walk_2026_11_29
+python3 firmware/cardputer_motion/tools/draw_route.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --out docs/images/motion_walk_2026_11_29
 python3 firmware/cardputer_motion/tools/check_columns.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv
 ```
 
@@ -171,7 +171,7 @@ the way, or something else).
 - At every step, move one step length in that direction. Here the step
   length is a guess, 0.72 m, because this log has no GPS.
 
-![The walk drawn from the motion sensor alone, coloured by steps a minute](motion_walk_2026_11_29_route.png)
+![The walk drawn from the motion sensor alone, coloured by steps a minute](../images/motion_walk_2026_11_29_route.png)
 
 *The walk drawn from the motion sensor alone. Colour is steps a minute
 (red is slower). Squares are stops, bigger for longer stops. Triangles are
@@ -247,7 +247,7 @@ checking each result against the full data:
 - **The route:** almost the same as from all 200 readings a second. After
   22 minutes the direction is only 2° different.
 
-![The route from 200 readings a second next to the route from 10 rows a second](motion_walk_2026_11_29_route_10hz.png)
+![The route from 200 readings a second next to the route from 10 rows a second](../images/motion_walk_2026_11_29_route_10hz.png)
 
 *Left: from all 200 readings a second. Right: from one row every 100 ms.
 The numbers along the line are minutes into the walk.*
@@ -309,4 +309,4 @@ Saved to 0.01 °/s, by 0.02° at most.
 - A phone step count to compare against.
 
 The wider list, including the GPS work, is in
-[motion_sensing.md](motion_sensing.md#still-open).
+[motion_sensing.md](../motion_sensing.md#still-open).

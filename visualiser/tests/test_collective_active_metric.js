@@ -413,7 +413,7 @@ test('generateContourSurface: peaks mode produces identical surface when continu
   }
 });
 
-// One vote per walk + shrink towards 0 (docs/collective_map_comparison.md).
+// One vote per walk + shrink towards 0 (docs/findings/collective_map_comparison.md).
 function makeStillTrack(id, n, zVal) {
   const series = Array.from({ length: n }, (_, i) => ({ time: i, val: zVal }));
   return {

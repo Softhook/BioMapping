@@ -1,5 +1,5 @@
 /**
- * Response delay screenshots in real Chrome (docs/time_offsets_review.md,
+ * Response delay screenshots in real Chrome (docs/findings/time_offsets_review.md,
  * Solution design, step 2): one walk at 0, 2 and 3 s, in Single view (graph
  * and map), 3D and the group map, so everything can be seen moving together.
  *

@@ -10,7 +10,7 @@ Status as of 2026-09-21. Landed and refactored. Checked against the code 2026-09
 > change if re-run. The live constants are at the top of `visualiser/src/gps/junctions.mjs`.
 >
 > **2026-10-01 road-snapping review** (details in
-> [`gps_filtering_pipeline.md`](gps_filtering_pipeline.md) §6): the map matcher's side-road
+> [`gps_filtering_pipeline.md`](../gps_filtering_pipeline.md) §6): the map matcher's side-road
 > excursion filter described in sections 1–2 is **removed** — path-network routing over
 > shared nodes (which also covers weakness 3 in section 4) and a step-direction term replaced
 > it. The snapped track this analysis measures along used to zig-zag to about 2× the real

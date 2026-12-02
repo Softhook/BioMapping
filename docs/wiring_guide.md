@@ -1,6 +1,6 @@
 # GSR TransImpedance Circuit — Wiring Guide
 
-![BioMapping 2 TIA GSR circuit schematic — power-supply bypass, 0.5 V reference buffer (op-amp B), transimpedance amplifier (op-amp A), and differential connection to the ADS1115 over the Flipper I²C bus.](gsr_circuit.png)
+![BioMapping 2 TIA GSR circuit schematic — power-supply bypass, 0.5 V reference buffer (op-amp B), transimpedance amplifier (op-amp A), and differential connection to the ADS1115 over the Flipper I²C bus.](images/gsr_circuit.png)
 
 ## Phase 1: The I2C Bus
 

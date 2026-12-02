@@ -6,7 +6,7 @@
  * tonic, phasic, peaks, hotspots, the indices) back along the route by the
  * same number of seconds; place data (position, speed, OSM context, NDVI,
  * EM fog) stays where it was measured. It changes where body data appears,
- * never what it is. See docs/time_offsets_review.md (Solution design).
+ * never what it is. See docs/findings/time_offsets_review.md (Solution design).
  *
  * Every view that pairs a reading with a place goes through the functions
  * here (via the GSRAnalyzer methods of the same names), so they all move

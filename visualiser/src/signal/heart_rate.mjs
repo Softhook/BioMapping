@@ -4,7 +4,7 @@
  *
  * With fingers in the cuffs each heartbeat nudges the reading by about
  * 1–3 nS (on a reading of thousands of nS), at the pulse rate plus an exact
- * double of it. See docs/gsr_pulse_observation_2026_11_21.md. When walking,
+ * double of it. See docs/findings/gsr_pulse_observation_2026_11_21.md. When walking,
  * the footsteps make a much bigger ripple at about the same rate (95–115 a
  * minute), so the two are read as opposites: where the GPS says the walker
  * is moving, the rhythm is read as steps; everywhere else (indoors with no

@@ -1,7 +1,7 @@
 /**
  * What the app produces for one walk at a response delay of 0 s: the record
  * behind "at 0 s everything is exactly where it is today"
- * (docs/time_offsets_review.md, Solution design, step 1).
+ * (docs/findings/time_offsets_review.md, Solution design, step 1).
  *
  * Each part is reduced to a count and a hash of its values (rounded to 9
  * significant figures, so harmless float noise doesn't count as a change).

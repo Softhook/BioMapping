@@ -1,5 +1,5 @@
 /**
- * Response delay sync check in real Chrome (docs/time_offsets_review.md,
+ * Response delay sync check in real Chrome (docs/findings/time_offsets_review.md,
  * Solution design, step 1: "Sync test"). Opens tracks/Stokey.zip, sets the
  * Response delay slider, and for a spread of peaks on one walk hovers the
  * graph at the peak's top, then checks that

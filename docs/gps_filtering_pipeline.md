@@ -11,7 +11,7 @@
 >
 > A review of the filter — what was fixed, what was tested and left, and the
 > harness used to test changes — is in
-> [`gps_filter_review.md`](gps_filter_review.md).
+> [`gps_filter_review.md`](findings/gps_filter_review.md).
 
 ---
 

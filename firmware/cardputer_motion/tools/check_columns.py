@@ -23,7 +23,7 @@ and prints how well they keep:
   6. whether the gyro and the pull sensor agree on which way each
      direction points (if not, the drawn route would be a mirror image)
 
-The numbers are the ones quoted in docs/motion_walk_2026_11_29.md. The
+The numbers are the ones quoted in docs/findings/motion_walk_2026_11_29.md. The
 complementary-filter part loops over every reading in Python, so a 22-minute
 log takes a minute or two.
 """

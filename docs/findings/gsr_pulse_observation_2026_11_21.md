@@ -45,7 +45,7 @@ move about so much that lining them up on each second is only good to
 about ±9 nS.
 
 It is probably not the USB status line either (`log_second()` in
-[main.cpp](../firmware/cardputer/src/main.cpp)). On battery no computer
+[main.cpp](../../firmware/cardputer/src/main.cpp)). On battery no computer
 is listening, and the USB code returns before sending anything.
 
 It isn't the Flipper's supply either. With the board on a bench supply

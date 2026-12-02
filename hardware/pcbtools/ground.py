@@ -44,7 +44,7 @@ R_CONTACT = 0.020           # the plug's contact in the JST GH socket (JST: 20 m
 R_PIN = 0.004               # the EXT header's ground leg, both wires soldered to it: about 10 mm of
                             # 0.64 mm square brass pin, and its joint to the Cardputer's board
 GPS_A = 0.010               # SAM-M10Q datasheet table 14: 10 mA tracking, 13 mA searching
-ADC_NOISE_UV = 7.0          # the ADC's noise per reading, docs/cardputer_gsr_noise_investigation.md
+ADC_NOISE_UV = 7.0          # the ADC's noise per reading, docs/findings/cardputer_gsr_noise_investigation.md
 BIAS_V = 0.5                # across skin + R3 + R4
 
 # Per board: the cable socket's ground pins, each the start of one cable

@@ -26,7 +26,7 @@ For each file it prints:
 
 If the sensor was lost (an I2C failure or a zero reading), only the part
 before it is used. Rows must be the firmware's 10 a second. Needs numpy.
-Written up in docs/cardputer_gsr_noise_investigation.md.
+Written up in docs/findings/cardputer_gsr_noise_investigation.md.
 """
 import sys
 

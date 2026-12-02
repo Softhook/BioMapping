@@ -109,7 +109,7 @@ a minute or two for a 20-minute log.
    `az` reads about +1000 each time. This tells us which way the sensor
    faces, for the main firmware later. The first walk log already shows
    that `az` reads about +1000 screen up and −1000 screen down
-   ([docs/motion_walk_2026_11_29.md](../../docs/motion_walk_2026_11_29.md));
+   ([docs/findings/motion_walk_2026_11_29.md](../../docs/findings/motion_walk_2026_11_29.md));
    the edges are still to do.
 4. **A 10-minute log** with a walk in it: the four problem counts stay 0.
 

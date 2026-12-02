@@ -33,7 +33,7 @@ Bio Mapping 2 is a high-fidelity successor that takes you much deeper into the b
 
 The device is a Flipper Zero running the Bio Mapping app, wired to a custom skin-response sensor circuit and a GPS module. It records to the Flipper's SD card as CSV.
 
-![BioMapping 2 with the prototyping shield and the GSR circuit on the left and the GPS on the right.](docs/biomapping2.jpg)
+![BioMapping 2 with the prototyping shield and the GSR circuit on the left and the GPS on the right.](docs/images/biomapping2.jpg)
 
 ## What It Records
 
@@ -49,7 +49,7 @@ Everything is logged to `/ext/biomapping/*.csv` at 10 Hz. A Live Stream mode sen
 
 The GSR front-end is built to research-grade specification and measured against a precision metal-film resistor grid (10 kΩ – 9 MΩ), full sweep in [`docs/gsr_sweeps/reference_test_results5.csv`](docs/gsr_sweeps/reference_test_results5.csv).
 
-![BioMapping 2 GSR Error Curve](docs/error.svg)
+![BioMapping 2 GSR Error Curve](docs/images/error.svg)
 
 Accuracy zones by the fraction of real-world track data that falls inside them:
 
@@ -102,7 +102,7 @@ Only put the electrodes on someone while the device runs on its own battery. Unp
 
 ## GSR TransImpedance Circuit
 
-![BioMapping 2 TIA GSR circuit schematic — power-supply bypass, 0.5 V reference buffer (op-amp B), transimpedance amplifier (op-amp A), and differential connection to the ADS1115 over the Flipper I²C bus.](docs/gsr_circuit.png)
+![BioMapping 2 TIA GSR circuit schematic — power-supply bypass, 0.5 V reference buffer (op-amp B), transimpedance amplifier (op-amp A), and differential connection to the ADS1115 over the Flipper I²C bus.](docs/images/gsr_circuit.png)
 
 The circuit uses both channels of a rail-to-rail dual op-amp: one as a buffered 0.5 V virtual-ground reference (V_ref), and one as a transimpedance amplifier (TIA) that converts skin current to a voltage read differentially by the ADS1115. Two 4.7 kΩ safety resistors protect the electrodes, and a 100 nF feedback capacitor acts as a hardware low-pass filter against 50/60 Hz mains hum.
 
@@ -136,7 +136,7 @@ Run the host unit tests with `./run_tests.sh` from `firmware/`.
 
 # The Visualiser
 
-![BioMapping 2 Visualiser with the demo track loaded.](docs/screenshot.png)
+![BioMapping 2 Visualiser with the demo track loaded.](docs/images/screenshot.png)
 
 The visualiser runs client-side in any modern browser with no server, installation, or build step required. You can launch it directly online:
 

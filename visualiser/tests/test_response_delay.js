@@ -1,6 +1,6 @@
 /**
  * Response delay: the tests written before the build. Each one states a rule
- * from the Solution design in docs/time_offsets_review.md. Tests for a step
+ * from the Solution design in docs/findings/time_offsets_review.md. Tests for a step
  * not built yet are marked `todo`, so they run and report but don't fail the
  * suite; each step removed the marks for what it delivered.
  *

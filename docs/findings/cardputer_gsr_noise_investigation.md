@@ -240,7 +240,7 @@ This is the row-to-row wobble.
   a slightly lower bias. 0009 had the highest bias yet and still has the
   dip.
 - **Probably not the USB status line** (`log_second()` in
-  [main.cpp](../firmware/cardputer/src/main.cpp)) or the debug `heartbeat`
+  [main.cpp](../../firmware/cardputer/src/main.cpp)) or the debug `heartbeat`
   line. With no computer listening, the USB write returns before sending
   anything. This was checked in `USBCDC::write` in the installed ESP32
   Arduino core (the firmware uses USB mode 0). A test build with both lines
@@ -261,7 +261,7 @@ This is the row-to-row wobble.
 
 - **What:** one row reads low every 10 s. It is the first row after the
   firmware writes the saved rows to the card (`FLUSH_INTERVAL` in
-  [biomap_types.h](../firmware/core/biomap_types.h)). The rows in between
+  [biomap_types.h](../../firmware/core/biomap_types.h)). The rows in between
   show nothing. In the script's tenth-of-a-second line-up it looks like a
   once-a-second dip of about 1 nS in slot .0. The 10-second line-up shows
   it is only in the tenth second.
@@ -326,7 +326,7 @@ seconds, then jumps again.
   still a candidate. An idle Flipper turns its screen light off after its
   backlight time, and wakes on a button press. The Cardputer has no
   15-second timer: its screen brightness is a fixed ON or DIM setting
-  ([settings_cardputer.cpp](../firmware/cardputer/src/settings_cardputer.cpp)),
+  ([settings_cardputer.cpp](../../firmware/cardputer/src/settings_cardputer.cpp)),
   with no timeout.
 - **What two-device set-ups share:** the reading device and the supply are
   joined only through the board's wires. Current from the I2C lines
@@ -376,7 +376,7 @@ seconds, then jumps again.
 - **Cause:** the main loop stalls for 0.5–0.8 s at the first card write.
   The missed rows are then written back to back, all averaging nearly the
   same latest 100 ms window (see the `COUNTED_WINDOW_GAP_MS` note in
-  [gsr_sensor.c](../firmware/core/gsr_sensor.c)).
+  [gsr_sensor.c](../../firmware/core/gsr_sensor.c)).
 - **Only the first write:** the writes at 20 s, 30 s and so on are fine,
   and 0009 and 0012 had no freeze.
 - **Measured and fixed (23 Nov).** Over USB, the log's slowest card write
@@ -385,7 +385,7 @@ seconds, then jumps again.
   now and then slow on the first write into fresh space; saving the
   reserved 8 MB before the start (21 Nov) didn't stop it. The Cardputer
   now writes to the card from a task of its own, on the other core
-  ([sd_cardputer.cpp](../firmware/cardputer/src/sd_cardputer.cpp)), so a
+  ([sd_cardputer.cpp](../../firmware/cardputer/src/sd_cardputer.cpp)), so a
   slow card no longer holds up the GSR rows. Checked with a test build
   that held the first flush for 900 ms: the once-a-second status lines
   stayed 1.00–1.02 s apart. The Flipper is unchanged.
@@ -416,7 +416,7 @@ seconds, then jumps again.
   and for live noise checks over USB. On battery it costs almost nothing.
 - **Smoothing the 0.5 V bias:** about 10 µF across the bias divider's
   10 kΩ (op-amp B's input, pin 5). Written up in
-  [cardputer_port.md](cardputer_port.md), "Making the bias voltage stop
+  [cardputer_port.md](../cardputer_port.md), "Making the bias voltage stop
   mattering". Not tried yet. It would soften the SD-write dip. The
   15-second drops are far too slow for it: only a steady supply, or a
   voltage reference for the bias, would stop those.
@@ -445,7 +445,7 @@ seconds, then jumps again.
   the spread column from the 220 kΩ set on.
 - **Not committed:** `firmware/tests/benchmarks/gsr_hum_sim.c`, and the
   matching edits in `docs/cardputer_port.md` and
-  `docs/gsr_pulse_observation_2026_11_21.md`.
+  `docs/findings/gsr_pulse_observation_2026_11_21.md`.
 
 ## How to repeat the analysis
 

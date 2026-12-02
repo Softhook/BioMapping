@@ -1,4 +1,4 @@
-"""Draw docs/error.svg (the README's GSR error graph) from a reference sweep.
+"""Draw docs/images/error.svg (the README's GSR error graph) from a reference sweep.
 
 Usage, from the repo root:
     python3 scripts/make_error_svg.py [docs/gsr_sweeps/reference_test_resultsN.csv]
@@ -75,5 +75,6 @@ o.append('    </g>')
 o.append('    <line x1="0" y1="325" x2="760" y2="325" stroke="#64748b" stroke-width="1.5" />')
 o.append('  </g>')
 o.append('</svg>')
-open(D+"error.svg","w",encoding="utf-8").write("\n".join(o)+"\n")
-print("wrote", D+"error.svg", "from", os.path.relpath(SRC,ROOT))
+OUT=os.path.join(D,"images","error.svg")
+open(OUT,"w",encoding="utf-8").write("\n".join(o)+"\n")
+print("wrote", OUT, "from", os.path.relpath(SRC,ROOT))
