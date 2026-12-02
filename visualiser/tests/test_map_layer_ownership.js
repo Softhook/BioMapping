@@ -446,6 +446,22 @@ function addTrack(window, id, name, csvText) {
   return track;
 }
 
+/**
+ * Change one of the open walk's Arousal Places settings, as moving its slider
+ * does (the slider saves into the walk; the map reads the walk).
+ */
+function setPlacesSetting(track, key, value) {
+  track.gpsFilterParams = { ...track.gpsFilterParams, [key]: value };
+}
+
+/** The open walk's current merge distance (m). */
+function mergeDistance(window, track) {
+  return (
+    track.gpsFilterParams.placeMergeDistance ??
+    window.GSR_CONST.AROUSAL_PLACES.mergeM
+  );
+}
+
 test('slice1: single-track render owns path/peak/hotspot layers in track.layerGroup', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
@@ -1905,9 +1921,11 @@ test('refreshArousalPlaces(): a changed merge distance re-runs clustering (cache
   window.AppState.viewMode = 'single';
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
 
-  const slider = window.AppState.sliders.placeMergeDistance;
-  assert.ok(slider, 'merge-distance slider is cached in AppState.sliders');
-  slider.value = String(parseFloat(slider.value) + 20);
+  setPlacesSetting(
+    track,
+    'placeMergeDistance',
+    mergeDistance(window, track) + 20,
+  );
 
   mapManager._arousalLastRenderTs = 0; // settled value, not a mid-drag frame
   const spy = spyOnArousalCompute(window);
@@ -1929,9 +1947,7 @@ test('refreshArousalPlaces(): a changed max places slider re-slices places and r
   window.AppState.viewMode = 'single';
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
 
-  const slider = window.AppState.sliders.maxArousalPlaces;
-  assert.ok(slider, 'max-places slider is cached in AppState.sliders');
-  slider.value = '1';
+  setPlacesSetting(track, 'maxArousalPlaces', 1);
 
   mapManager._arousalLastRenderTs = 0; // settled value, not a mid-drag frame
   const spy = spyOnArousalCompute(window);
@@ -1958,12 +1974,15 @@ test('_renderArousalPlacesFor: a rapid drag defers recompute, then the settle ti
   window.AppState.viewMode = 'single';
   mapManager.renderData(track.analyzer, track.gpsFilterParams); // primes the cache
 
-  const slider = window.AppState.sliders.placeMergeDistance;
   const spy = spyOnArousalCompute(window);
   try {
     // three back-to-back frames (mid-drag): each changes mergeM, none may recompute
     for (let i = 0; i < 3; i++) {
-      slider.value = String(parseFloat(slider.value) + 5);
+      setPlacesSetting(
+        track,
+        'placeMergeDistance',
+        mergeDistance(window, track) + 5,
+      );
       mapManager.refreshArousalPlaces();
     }
     assert.strictEqual(

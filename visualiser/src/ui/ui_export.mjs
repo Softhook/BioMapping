@@ -23,10 +23,7 @@ export const ExportUI = {
    * Get a sanitised filename base from the active track name.
    */
   _exportFilenameBase() {
-    const track = AppState.activeTrackId
-      ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-      : null;
-    return this._sanitizeTrackName(track?.name);
+    return this._sanitizeTrackName(AppState.activeTrack?.name);
   },
 
   /**

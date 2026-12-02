@@ -16,8 +16,19 @@ export const AppState = {
   // ── Track library ───────────────────────────────────────────────────────────
   activeTrackId: null,
   viewMode: 'single', // 'single' | 'collective' | 'street' | 'live' — set only by GSREvents.showView()
-  // Collective view's own Arousal Places settings — separate from each walk's
-  // (track.gpsFilterParams), which Single view shows. Saved in project files.
+
+  /** The walk open in Single view, or null when none is. */
+  get activeTrack() {
+    if (!this.activeTrackId) return null;
+    return this.collectiveManager?.getTrack(this.activeTrackId) ?? null;
+  },
+
+  // Settings live in one place each: a walk's own in track.filterParams and
+  // track.gpsFilterParams, and Collective view's Arousal Places settings here
+  // (saved in project files). The sliders only show them: moving one saves
+  // it straight into the open walk (or here), and everything else reads the
+  // saved settings, never the sliders. See ui/tracks.mjs (save / load) and
+  // ui/storage.mjs.
   collectivePlaces: {
     placeMergeDistance: GSR_CONST.AROUSAL_PLACES.mergeM,
     maxArousalPlaces: GSR_CONST.AROUSAL_PLACES.maxPlaces,

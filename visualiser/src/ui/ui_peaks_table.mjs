@@ -10,7 +10,6 @@ import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { getQualityColor, getQualityLabel } from '../render/renderer.mjs';
 import { GSRCSVParser } from '../signal/csv_parser.mjs';
-import { GSRStorage } from './storage.mjs';
 import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
 
 export const PeaksTableUI = {
@@ -41,7 +40,7 @@ export const PeaksTableUI = {
         // refreshPeakMarkers()'s own doc comment).
         AppState.mapManager.refreshPeakMarkers(
           AppState.analyzer,
-          GSRStorage.buildGpsParams(),
+          AppState.activeTrack?.gpsFilterParams,
           { skipClustering: true },
         );
       }
@@ -190,7 +189,7 @@ export const PeaksTableUI = {
         // (see refreshPeakMarkers()'s doc comment).
         AppState.mapManager.refreshPeakMarkers(
           AppState.analyzer,
-          GSRStorage.buildGpsParams(),
+          AppState.activeTrack?.gpsFilterParams,
           { refreshHotspots: true },
         );
       }

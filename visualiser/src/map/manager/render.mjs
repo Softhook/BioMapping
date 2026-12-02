@@ -22,9 +22,7 @@ export class GSRMapRender extends GSRMapToggles {
    * @private
    */
   _getActiveTrack() {
-    return AppState.collectiveManager
-      ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-      : null;
+    return AppState.activeTrack;
   }
 
   /**

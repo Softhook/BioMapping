@@ -25,12 +25,13 @@ async function boot() {
 }
 
 for (const id of ['gpsMaxSpeed', 'gpsMaxHdop']) {
-  test(`${id}: releasing the slider saves the value, then re-enriches from loaded OSM data`, async () => {
+  test(`${id}: moving the slider saves the value; letting go re-enriches from loaded OSM data`, async () => {
     const { window, C, calls } = await boot();
     C.ui.hasOsmData = () => true;
-    window.document
-      .getElementById(id)
-      .dispatchEvent(new window.Event('change'));
+    // A browser fires 'input' as the slider moves and 'change' when it is let go.
+    const slider = window.document.getElementById(id);
+    slider.dispatchEvent(new window.Event('input'));
+    slider.dispatchEvent(new window.Event('change'));
     assert.deepStrictEqual(calls, ['save', 'enrich:false']);
   });
 }

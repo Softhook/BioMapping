@@ -163,9 +163,6 @@ export const GSRTrackManager = {
     if (!track) return;
 
     const performDelete = () => {
-      // Save current GPS params before switching away
-      GSRTrackManager.saveActiveGpsParams();
-
       // Take the walk's layer group off the map, and out of the map manager's
       // rendered set, before removing the walk from the manager, so the
       // switch-active-track / clearAll paths below never leave it behind.
@@ -207,35 +204,35 @@ export const GSRTrackManager = {
     }
   },
 
+  /**
+   * Show a walk's GSR settings on the sliders. Keys the walk's settings lack
+   * show the shipped defaults, so no slider keeps the last walk's value.
+   */
   loadActiveTrackParams(track) {
     if (!track?.filterParams) return;
-    // Fill any key the track's params lack from the shipped defaults — a
-    // missing key would otherwise leave the previously open track's slider
-    // value in place, and runAnalysis() would then analyse this track with it.
     writeGsrSlidersToDom(track.filterParams, AppState.sliders, {
       withDefaults: true,
     });
   },
 
+  /**
+   * The open walk takes the GSR sliders' values. Called only when the person
+   * changes a GSR control; everything else reads track.filterParams.
+   */
   saveActiveTrackParams() {
-    if (!AppState.activeTrackId) return;
-    const track = AppState.collectiveManager.getTrack(AppState.activeTrackId);
-    if (!track) return;
-
-    track.filterParams = GSRStorage.readGsrSliderValues();
+    const track = AppState.activeTrack;
+    if (track) track.filterParams = GSRStorage.readGsrSliderValues();
   },
 
+  /**
+   * The open walk takes the GPS and Places sliders' values. Called only when
+   * the person moves one of them. Single view only: Collective view's Places
+   * settings are its own (GSRStorage.saveCollectivePlaces).
+   */
   saveActiveGpsParams() {
-    // Only Single view shows a walk's own GPS controls. Elsewhere the sliders
-    // may hold other values: Collective view puts its own Places settings in
-    // them (GSRStorage.saveCollectivePlaces), and Street view leaves whatever
-    // the last view put there.
     if (AppState.viewMode !== 'single') return;
-    if (!AppState.activeTrackId) return;
-    const track = AppState.collectiveManager.getTrack(AppState.activeTrackId);
-    if (!track) return;
-
-    track.gpsFilterParams = GSRStorage.readGpsSliderValues();
+    const track = AppState.activeTrack;
+    if (track) track.gpsFilterParams = GSRStorage.readGpsSliderValues();
   },
 
   loadActiveGpsParams(track) {

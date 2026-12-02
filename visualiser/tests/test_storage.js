@@ -74,9 +74,17 @@ function el(value) {
   return { value: String(value) };
 }
 
+// AppState.activeTrack (the open walk) is a getter over activeTrackId and
+// collectiveManager: kept from the real AppState across resetGlobals().
+const ACTIVE_TRACK = Object.getOwnPropertyDescriptor(
+  RealAppState,
+  'activeTrack',
+);
+
 function resetGlobals() {
   alertCalls = [];
   global.AppState = setSingletonShape(RealAppState, {});
+  Object.defineProperty(RealAppState, 'activeTrack', ACTIVE_TRACK);
   global.GSR_CONST = setSingletonShape(
     RealGSRConst,
     JSON.parse(JSON.stringify(GSR_CONST_DEFAULTS)),
@@ -281,34 +289,6 @@ test('readContourSliderValues: parses all contour surface sliders', () => {
     surfaceOpacity: 0.4,
     hillshadeStrength: 0.3,
   });
-});
-
-// ── GSRStorage.buildGpsParams() ──────────────────────────────────────────
-
-test('buildGpsParams: builds the renderer-facing subset and converts downsample to boolean', () => {
-  resetGlobals();
-  global.AppState.sliders = {
-    gpsMaxHdop: el(5),
-    gpsMaxSpeed: el(4),
-    gpsRDP: el(1.5),
-    gpsDownsample: el(1),
-  };
-  const params = GSRStorage.buildGpsParams();
-  assert.strictEqual(params.downsample, true);
-  assert.strictEqual(params.maxHdop, 5);
-  assert.strictEqual(params.maxSpeed, 4);
-  assert.strictEqual(params.rdpTolerance, 1.5);
-  assert.ok(!('peakLatency' in params));
-  assert.strictEqual(
-    params.trackWeight,
-    GSR_CONST_DEFAULTS.GPS_DEFAULT.trackWeight,
-  );
-});
-
-test('buildGpsParams: downsample=0 maps to false', () => {
-  resetGlobals();
-  global.AppState.sliders = { gpsDownsample: el(0) };
-  assert.strictEqual(GSRStorage.buildGpsParams().downsample, false);
 });
 
 // ── GSRStorage.exportPreset() / downloadPresetJson() ────────────────────

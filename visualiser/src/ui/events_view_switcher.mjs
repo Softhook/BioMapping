@@ -99,12 +99,9 @@ export const ViewSwitcherEvents = {
       single(from) {
         AppState.mapManager?.clearCollectiveLayers();
         remeasureMap(from);
-        // The sliders may still show Collective's values or another walk's:
-        // put the open walk's own settings back before Single view analyses
-        // and saves from them.
-        const track = AppState.collectiveManager?.getTrack(
-          AppState.activeTrackId,
-        );
+        // The sliders may still show Collective's Places settings: show the
+        // open walk's own again.
+        const track = AppState.activeTrack;
         if (track && Controllers.trackManager) {
           Controllers.trackManager.loadActiveTrackParams(track);
           Controllers.trackManager.loadActiveGpsParams(track);

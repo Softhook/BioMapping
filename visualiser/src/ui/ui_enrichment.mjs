@@ -53,10 +53,7 @@ export const EnrichmentUI = {
     if (isCollective && AppState.collectiveManager) {
       allTracks = AppState.collectiveManager.getActiveTracks() || [];
     } else if (AppState.analyzer?.raw && AppState.analyzer.raw.length > 0) {
-      const trackObj =
-        AppState.collectiveManager && AppState.activeTrackId
-          ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-          : null;
+      const trackObj = AppState.activeTrack;
       allTracks = [
         {
           id: AppState.activeTrackId,

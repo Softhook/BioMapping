@@ -3,6 +3,11 @@
  * and exports/imports them as .json preset files. Nothing here persists to
  * browser storage — settings travel with presets, processed CSVs and
  * project zips.
+ *
+ * The sliders are not where settings live (see AppState): the read*
+ * functions here are only for saving a control the person just changed into
+ * the open walk (GSRTrackManager.saveActive*Params) or into Collective
+ * view's settings (saveCollectivePlaces).
  */
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
@@ -142,8 +147,8 @@ export const GSRStorage = {
   PLACE_KEYS: ['placeMergeDistance', 'maxArousalPlaces', 'minPlaceWalks'],
 
   /**
-   * Read current GSR slider values into a clean param object.
-   * This is the canonical source — always add new GSR sliders here first.
+   * The GSR sliders' values as a settings object, in the shape a walk
+   * stores. A new GSR slider is added here first.
    */
   readGsrSliderValues() {
     const S = AppState.sliders;
@@ -176,8 +181,8 @@ export const GSRStorage = {
   },
 
   /**
-   * Read current GPS slider values into a clean param object.
-   * This is the canonical source — always add new GPS sliders here first.
+   * The GPS sliders' values as a settings object, in the shape a walk
+   * stores. A new GPS slider is added here first.
    */
   readGpsSliderValues() {
     const S = AppState.sliders;
@@ -337,22 +342,6 @@ export const GSRStorage = {
   },
 
   /**
-   * Build GPS filter params for the map renderer, post-processing raw slider values.
-   * Uses readGpsSliderValues() as the canonical source.
-   * Call this when passing params to GSRMapManager.renderData().
-   */
-  buildGpsParams() {
-    const raw = this.readGpsSliderValues();
-    return {
-      maxHdop: raw.maxHdop,
-      maxSpeed: raw.maxSpeed,
-      rdpTolerance: raw.rdpTolerance,
-      downsample: raw.downsample === 1,
-      trackWeight: raw.trackWeight,
-    };
-  },
-
-  /**
    * Export current slider parameters to a downloadable .json preset file on disk.
    * Prompts the native OS Save File picker or pops up the Export Preset Save Menu modal.
    */
@@ -364,9 +353,7 @@ export const GSRStorage = {
       return;
     }
 
-    const activeTrack = AppState.activeTrackId
-      ? AppState.collectiveManager.getTrack(AppState.activeTrackId)
-      : null;
+    const activeTrack = AppState.activeTrack;
     const baseName =
       filenameBase ||
       (activeTrack
@@ -484,9 +471,7 @@ export const GSRStorage = {
 
     // Commit to the open walk. Presets are per-walk settings, so Load Preset
     // is Single-view only (hidden in Collective view, like Save Preset).
-    const track = AppState.activeTrackId
-      ? AppState.collectiveManager?.getTrack(AppState.activeTrackId)
-      : null;
+    const track = AppState.activeTrack;
     if (track) {
       track.filterParams = this.readGsrSliderValues();
       track.gpsFilterParams = this.readGpsSliderValues();

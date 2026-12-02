@@ -9,7 +9,6 @@ import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
-import { GSRStorage } from './storage.mjs';
 import { CollectiveMapUI } from './ui_collective_map.mjs';
 import { CorrelationTableUI } from './ui_correlation_table.mjs';
 import { EnrichmentUI } from './ui_enrichment.mjs';
@@ -52,43 +51,30 @@ export const GSRUI = {
   },
 
   _resolveTrackAndAnalyzer(trackId) {
-    let track = null;
-    let analyzer = null;
     if (trackId) {
-      track = AppState.collectiveManager.getTrack(trackId);
-      if (track) analyzer = track.analyzer;
-    } else {
-      analyzer = AppState.analyzer;
-      if (AppState.activeTrackId) {
-        track = AppState.collectiveManager.getTrack(AppState.activeTrackId);
-      }
+      const track = AppState.collectiveManager.getTrack(trackId);
+      return { track, analyzer: track ? track.analyzer : null };
     }
-    return { track, analyzer };
+    return { track: AppState.activeTrack, analyzer: AppState.analyzer };
   },
 
   _markUnsavedLabels(track) {
-    if (track) {
-      track.hasUnsavedLabels = true;
-    } else if (AppState.activeTrackId) {
-      const activeTrack = AppState.collectiveManager.getTrack(
-        AppState.activeTrackId,
-      );
-      if (activeTrack) activeTrack.hasUnsavedLabels = true;
-    }
+    const walk = track || AppState.activeTrack;
+    if (walk) walk.hasUnsavedLabels = true;
   },
 
   /**
-   * Re-render the Leaflet map with current GPS filter parameters.
+   * Re-draw the map with the GPS settings saved on the open walk (Single
+   * view), or every walk's own (other views).
    */
   rerenderMap() {
     if (!AppState.mapManager) return;
 
     if (AppState.viewMode === 'single') {
       if (!AppState.analyzer || AppState.analyzer.raw.length === 0) return;
-      Controllers.trackManager.saveActiveGpsParams();
       AppState.mapManager.renderData(
         AppState.analyzer,
-        GSRStorage.buildGpsParams(),
+        AppState.activeTrack?.gpsFilterParams,
       );
     } else {
       GSRUI.updateCollectiveMap();
@@ -96,27 +82,26 @@ export const GSRUI = {
   },
 
   /**
-   * Run the full analysis pipeline: GSR filtering + peak detection + map update.
+   * Run the full analysis pipeline: GSR filtering + peak detection + map
+   * update. Every walk is analysed with its own saved settings; the controls
+   * have already saved any change into the open walk.
    */
   runAnalysis() {
     if (!AppState.analyzer || AppState.analyzer.raw.length === 0) return;
 
     try {
-      const params = GSRStorage.readGsrSliderValues();
-
       if (AppState.viewMode === 'single') {
-        Controllers.trackManager.saveActiveTrackParams();
-        AppState.analyzer.analyze(params);
+        const track = AppState.activeTrack;
+        AppState.analyzer.analyze(track?.filterParams || GSR_CONST.GSR_DEFAULT);
         if (AppState.mapManager) {
           AppState.mapManager.renderData(
             AppState.analyzer,
-            GSRStorage.buildGpsParams(),
+            track?.gpsFilterParams,
           );
         }
       } else {
         // Collective view: every track keeps its own GSR settings — the
-        // per-track controls are hidden here, and the sliders only hold the
-        // Single-view walk's values.
+        // per-track controls are hidden here.
         if (AppState.collectiveManager) {
           const activeTracks = AppState.collectiveManager.getActiveTracks();
           activeTracks.forEach((track) => {

@@ -14,7 +14,6 @@ import { GSR_CONST } from '../../core/constants.mjs';
 import { GeoUtils } from '../../gps/geo_utils.mjs';
 import { GpsPipeline } from '../../gps/gps_pipeline.mjs';
 import { ResponseDelay } from '../../signal/response_delay.mjs';
-import { GSRStorage } from '../../ui/storage.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { PathOverlap } from '../path_overlap.mjs';
 import { isUserMovingMap } from '../smooth_wheel_zoom.mjs';
@@ -176,7 +175,7 @@ export class GSRMapPath extends GSRMapRfFluid {
       }
 
       this._lastPathZoom = z;
-      const params = GSRStorage.buildGpsParams();
+      const params = AppState.activeTrack?.gpsFilterParams;
       // Hand the overlap pooling just computed to the re-render, which would
       // otherwise redo it for the same points, metric and radius — the
       // costliest step of the redraw that ends every zoom.

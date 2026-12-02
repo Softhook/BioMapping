@@ -238,9 +238,9 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
   }
 
   /**
-   * Read the "Place Merge Distance" slider (#placeMergeDistance),
-   * "Max Places" slider (#maxArousalPlaces) and "Min Walks per Place" slider
-   * (#minPlaceWalks) plus the fixed AROUSAL_PLACES constants.
+   * The Arousal Places settings for this draw: Collective view's own
+   * (AppState.collectivePlaces) or the open walk's (its gpsFilterParams), plus
+   * the fixed AROUSAL_PLACES constants. A missing setting uses the default.
    * mergeM is the compactClusters() leader radius;
    * maxPlaces caps the top-ranked places rendered;
    * minWalks is the walk requirement actually applied: Collective view only
@@ -252,21 +252,18 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
    */
   _arousalPlaceParams(view) {
     const C = GSR_CONST.AROUSAL_PLACES;
-    const parse = (el, fallback, fn = parseFloat) => {
-      const v = el ? fn(el.value) : fallback;
-      return typeof v === 'number' && !isNaN(v) ? v : fallback;
-    };
-    const S = AppState.sliders;
-    const mergeM = parse(S.placeMergeDistance, C.mergeM);
-    const maxPlaces = Math.max(
-      1,
-      parse(S.maxArousalPlaces, C.maxPlaces, parseInt),
-    );
+    const saved = view.collective
+      ? AppState.collectivePlaces
+      : AppState.activeTrack?.gpsFilterParams || {};
+    const num = (v, fallback) =>
+      typeof v === 'number' && !isNaN(v) ? v : fallback;
+    const mergeM = num(saved.placeMergeDistance, C.mergeM);
+    const maxPlaces = Math.max(1, num(saved.maxArousalPlaces, C.maxPlaces));
     const minWalks = view.collective
       ? Math.max(
           1,
           Math.min(
-            parse(S.minPlaceWalks, C.minWalks, parseInt),
+            num(saved.minPlaceWalks, C.minWalks),
             view.activeTrackCount || 1,
           ),
         )

@@ -404,6 +404,14 @@ function _signalRange(frame) {
   return { yMin: Math.max(0, yMin - padding), yMax: yMax + padding };
 }
 
+/** The open walk's peak threshold (µS), for the graph's threshold line. */
+function openWalkPeakThreshold() {
+  return (
+    AppState.activeTrack?.filterParams?.peakThreshold ??
+    GSR_CONST.GSR_DEFAULT.peakThreshold
+  );
+}
+
 /**
  * What the single-metric view plots: the series, its display config and
  * (for the driver) the unit config of whichever detector produced it.
@@ -461,7 +469,7 @@ function _metricRange(frame, metric) {
   } else {
     if (yMax === -Infinity || yMax <= 0) {
       if (mode === 'phasic' || mode === 'responseDynamics')
-        yMax = parseFloat(AppState.sliders.peakThreshold.value) * 2;
+        yMax = openWalkPeakThreshold() * 2;
       else if (mode === 'phasicDriver') yMax = driverCfg.gridDefaultStep * 2;
       else yMax = 100;
     }
@@ -758,7 +766,7 @@ function _drawMetricView(frame) {
   }
 
   if (cfg.showPeakOverlay) {
-    const threshold = parseFloat(AppState.sliders.peakThreshold.value);
+    const threshold = openWalkPeakThreshold();
     GSRRenderer.drawRefLine(yOf(threshold), [5, 5], colorPeak, '78');
     // Phasic view: peak amplitudes ARE on this axis, so draw the full SCR
     // treatment (shaded region + onset dot).

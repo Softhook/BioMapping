@@ -12,8 +12,6 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { JunctionDebug } from '../map/junction_debug.mjs';
 import { CONTOUR_SLIDER_DEFS } from './events_slider_defs.mjs';
-import { GSRStorage } from './storage.mjs';
-import { GSRTrackManager } from './tracks.mjs';
 
 export const MapPanelEvents = {
   /**
@@ -154,10 +152,9 @@ export const MapPanelEvents = {
             AppState.analyzer &&
             AppState.analyzer.raw.length > 0
           ) {
-            GSRTrackManager.saveActiveGpsParams();
             AppState.mapManager.refreshPath(
               AppState.analyzer,
-              GSRStorage.buildGpsParams(),
+              AppState.activeTrack?.gpsFilterParams,
             );
           } else {
             Controllers.ui?.rerenderMap();

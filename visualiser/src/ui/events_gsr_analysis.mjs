@@ -8,7 +8,6 @@
  */
 import { AppState } from '../core/app_state.mjs';
 import { BusyOverlay } from '../core/busy_overlay.mjs';
-import { Controllers } from '../core/controllers.mjs';
 import { GSR_SLIDER_DEFS } from './events_slider_defs.mjs';
 
 export const GsrAnalysisEvents = {
@@ -24,8 +23,8 @@ export const GsrAnalysisEvents = {
     });
 
     S.tonicMethod.addEventListener('change', () => {
-      this.updateTonicMethodLayout(false);
-      Controllers.ui?.runAnalysis();
+      this.updateTonicMethodLayout(false); // may reset the window slider
+      this.gsrSettingChanged();
     });
 
     // ── Alternative-detector toggles (Prominence / Deconv / SparsEDA / cvxEDA) ──
@@ -48,7 +47,7 @@ export const GsrAnalysisEvents = {
           });
         }
         this.syncDetectorDependentControls();
-        BusyOverlay.run('Re-analysing…', () => Controllers.ui?.runAnalysis());
+        BusyOverlay.run('Re-analysing…', () => this.gsrSettingChanged());
       });
     });
 
@@ -65,7 +64,7 @@ export const GsrAnalysisEvents = {
           if (S[id]) S[id].checked = false;
         });
         this.syncDetectorDependentControls();
-        BusyOverlay.run('Re-analysing…', () => Controllers.ui?.runAnalysis());
+        BusyOverlay.run('Re-analysing…', () => this.gsrSettingChanged());
       });
     }
     this.syncDetectorDependentControls(); // initial state
@@ -73,14 +72,14 @@ export const GsrAnalysisEvents = {
     // ── Gait filter toggle (Linkwitz-Riley LR4 gait filter) ──
     if (S.useGaitFilter) {
       S.useGaitFilter.addEventListener('change', () =>
-        Controllers.ui?.runAnalysis(),
+        this.gsrSettingChanged(),
       );
     }
 
     // ── Disconnect repair toggle (straight-line bridge over cuff dropouts) ──
     if (S.repairGsrDisconnects) {
       S.repairGsrDisconnects.addEventListener('change', () =>
-        Controllers.ui?.runAnalysis(),
+        this.gsrSettingChanged(),
       );
     }
 

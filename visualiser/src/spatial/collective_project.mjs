@@ -171,14 +171,6 @@ export const GSRCollectiveProject = {
     }
 
     try {
-      // Flush the currently active track's live slider values into its track
-      // object first, so the export reflects any unsaved tweaks — mirrors
-      // what switchActiveTrack()/view-mode toggling already do before
-      // re-analyzing. Inside the try so a failure here still restores the
-      // button instead of leaving it stuck on "Zipping...".
-      Controllers.trackManager.saveActiveTrackParams();
-      Controllers.trackManager.saveActiveGpsParams();
-
       const zip = new JSZip();
       const manifestTracks = [];
 

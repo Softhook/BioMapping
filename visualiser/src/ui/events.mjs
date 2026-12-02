@@ -236,10 +236,12 @@ export const GSREvents = {
   },
 
   /**
-   * Shared range-slider binder: updates the value label and filter-off dim
-   * state immediately on `input`, then runs `onCommit` once per animation frame.
+   * Shared range-slider binder. On every `input` it updates the value label
+   * and the filter-off dim state and calls `save`, so the saved setting is
+   * never a frame behind the slider; the heavier `onCommit` (re-analyse,
+   * redraw) then runs once per animation frame.
    */
-  bindRangeSlider(id, labelId, formatSlider, onCommit) {
+  bindRangeSlider(id, labelId, formatSlider, save, onCommit) {
     const slider = /** @type {HTMLInputElement} */ (
       document.getElementById(id)
     );
@@ -251,12 +253,22 @@ export const GSREvents = {
     slider.addEventListener('input', () => {
       if (label) label.innerText = formatSlider(slider);
       updateDim();
+      save();
       runHeavyWork();
     });
   },
 
   /**
-   * Bind a GSR slider: update label immediately, re-run analysis, save settings.
+   * A GSR control other than a slider changed (a dropdown or tick box): the
+   * open walk takes the new setting and is analysed again.
+   */
+  gsrSettingChanged() {
+    Controllers.trackManager?.saveActiveTrackParams();
+    Controllers.ui?.runAnalysis();
+  },
+
+  /**
+   * Bind a GSR slider: saved into the open walk, which is then analysed again.
    * Shows "off" when value is 0 and dims the slider group.
    */
   bindGsrSlider(id, labelId, suffix) {
@@ -264,18 +276,16 @@ export const GSREvents = {
       id,
       labelId,
       (slider) => GSREvents._gsrLabelText(slider, suffix),
+      () => Controllers.trackManager?.saveActiveTrackParams(),
       () => {
-        if (Controllers.trackManager) {
-          Controllers.trackManager.saveActiveTrackParams();
-          Controllers.trackManager.renderTrackList();
-        }
+        Controllers.trackManager?.renderTrackList();
         Controllers.ui.runAnalysis();
       },
     );
   },
 
   /**
-   * Bind a GPS slider: update label, re-render map, save settings.
+   * Bind a GPS slider: saved into the open walk, whose map is then redrawn.
    * Dims the slider group when value is 0 (off).
    */
   bindGpsSlider(id, labelId, fmt) {
@@ -283,22 +293,20 @@ export const GSREvents = {
       id,
       labelId,
       (slider) => fmt(parseFloat(slider.value)),
+      () => Controllers.trackManager?.saveActiveGpsParams(),
       () => {
-        if (Controllers.trackManager) {
-          Controllers.trackManager.saveActiveGpsParams();
-          Controllers.trackManager.renderTrackList();
-        }
+        Controllers.trackManager?.renderTrackList();
         Controllers.ui.rerenderMap();
       },
     );
   },
 
   /**
-   * Persist a moved Arousal Places slider. In Collective view the value is
+   * Save a moved Arousal Places slider. In Collective view the value is
    * Collective view's own setting and no walk's is touched; in Single view it
    * belongs to the open walk only.
    */
-  commitMapDisplaySetting() {
+  saveArousalPlacesSetting() {
     if (AppState.viewMode === 'collective') {
       GSRStorage.saveCollectivePlaces();
     } else {
@@ -315,11 +323,9 @@ export const GSREvents = {
       id,
       labelId,
       (slider) => fmt(parseFloat(slider.value)),
+      () => GSREvents.saveArousalPlacesSetting(),
       () => {
-        GSREvents.commitMapDisplaySetting();
-        if (Controllers.trackManager) {
-          Controllers.trackManager.renderTrackList();
-        }
+        Controllers.trackManager?.renderTrackList();
         const mm = AppState.mapManager;
         if (mm) {
           mm.refreshArousalPlaces();

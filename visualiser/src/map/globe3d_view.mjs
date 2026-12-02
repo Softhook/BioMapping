@@ -1196,7 +1196,7 @@ export const GSRGlobe3DView = {
 
     const metric = mm.activeColoringMetric || 'gsr';
     const colorRange = { min: mm._legendMinVal, max: mm._legendMaxVal };
-    const gpsParams = GSRStorage.buildGpsParams();
+    const gpsParams = AppState.activeTrack?.gpsFilterParams;
 
     // Single-track scope: reuse the 2D view's exact drawPoints.
     const drawPoints = mm._lastDrawPoints || [];

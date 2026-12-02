@@ -1435,8 +1435,8 @@ export class GSRGlobeBase {
   /**
    * Render a BioMapping track in 3D.
    * @param {GSRAnalyzer} analyzer  Analysed track instance.
-   * @param {GSRGpsParams} [gpsParams] The host's GPS params object (from
-   *                                GSRStorage.buildGpsParams). This class never
+   * @param {GSRGpsParams} [gpsParams] The open walk's GPS settings
+   *                                (track.gpsFilterParams). This class never
    *                                runs the GPS chain — the host supplies
    *                                `opts.drawPoints` — but `trackWeight`
    *                                (ground-path width, px) is read so the 3D
@@ -1489,7 +1489,7 @@ export class GSRGlobeBase {
         ? colorRange
         : null;
 
-    // Track the 2D sidebar sliders the host forwards in gpsParams.
+    // The open walk's line width, the same as on the 2D map.
     if (gpsParams) {
       const tw = +gpsParams.trackWeight;
       if (isFinite(tw) && tw > 0) this.trackWidth = tw;

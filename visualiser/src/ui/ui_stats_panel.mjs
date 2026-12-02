@@ -309,12 +309,7 @@ export const StatsPanelUI = {
       ? (AppState.collectiveManager?.getActiveTracks() ?? []).some((t) =>
           hasGps(t.analyzer),
         )
-      : hasGps(
-          (
-            track ||
-            AppState.collectiveManager?.getTrack(AppState.activeTrackId)
-          )?.analyzer ?? AppState.analyzer,
-        );
+      : hasGps((track || AppState.activeTrack)?.analyzer ?? AppState.analyzer);
 
     if (!hasSpatial) {
       mapPanel.dataset.autoCollapsedNoSpatial = 'true';

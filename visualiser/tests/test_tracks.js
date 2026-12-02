@@ -220,8 +220,16 @@ GSRTrackManager.renderTrackList = () => {
 // same object back — callers still assign the result to `global.AppState`
 // for their own bookkeeping/assertions, which keeps working unchanged since
 // it's the exact object tracks.mjs reads too.
+// AppState.activeTrack (the open walk) is a getter over activeTrackId and
+// collectiveManager: kept from the real AppState across the reset below.
+const ACTIVE_TRACK = Object.getOwnPropertyDescriptor(
+  RealAppState,
+  'activeTrack',
+);
+
 function freshAppState(overrides) {
   for (const k of Object.keys(RealAppState)) delete RealAppState[k];
+  Object.defineProperty(RealAppState, 'activeTrack', ACTIVE_TRACK);
   const base = {
     collectiveManager: new GSRCollectiveManager(),
     activeTrackId: null,

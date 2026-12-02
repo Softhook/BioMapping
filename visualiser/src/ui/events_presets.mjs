@@ -47,17 +47,15 @@ export const PresetEvents = {
     if (btnApplyActiveToAll) {
       btnApplyActiveToAll.addEventListener('click', () => {
         const tracks = AppState.collectiveManager.tracks;
-        if (!tracks || tracks.length === 0) {
+        const source = AppState.activeTrack;
+        if (!tracks || tracks.length === 0 || !source) {
           GSRNotices.warn('No tracks loaded to apply preset to.');
           return;
         }
 
-        // Flush live UI sliders into active track params first
-        GSRTrackManager.saveActiveTrackParams();
-        GSRTrackManager.saveActiveGpsParams();
-
-        const activeGsr = GSRStorage.readGsrSliderValues();
-        const activeGps = GSRStorage.readGpsSliderValues();
+        // Every walk takes a copy of the open walk's settings.
+        const activeGsr = source.filterParams;
+        const activeGps = source.gpsFilterParams;
 
         BusyOverlay.run('Applying settings to all tracks…', () => {
           tracks.forEach((track) => {

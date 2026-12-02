@@ -29,11 +29,7 @@ export const GpsEvents = {
     // re-run it (from the already-loaded OSM data) when the slider is let go.
     GPS_SLIDER_DEFS.filter((d) => d.reenrich).forEach((d) => {
       document.getElementById(d.id)?.addEventListener('change', () => {
-        if (!Controllers.ui?.hasOsmData?.()) return;
-        // bindGpsSlider saves the new value on the next frame; save it now so
-        // enrichment builds the path with it.
-        Controllers.trackManager?.saveActiveGpsParams();
-        Controllers.ui.enrichTrack(false);
+        if (Controllers.ui?.hasOsmData?.()) Controllers.ui.enrichTrack(false);
       });
     });
 
