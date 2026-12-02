@@ -248,7 +248,7 @@ Use the prototype as it is now: ADC board on flywires, fixed 600 kΩ resistor in
 ### Test 2: how much gap the GPS needs (decides the thickness)
 
 1. Print small test plates in the plastic the case will use, with legs that hold them above the GPS module: 2 mm thick at 0.5, 2, 3 and 5 mm, and one 1.2 mm thick at 3.8 mm (what the case does over the GPS). I'll draw them to fit the prototype's GPS board.
-2. Go outdoors under open sky. Lay the Cardputer flat on something that isn't metal, GPS facing up, running the bench program and logging to a laptop on battery.
+2. Go outdoors under open sky. Lay the Cardputer flat on something that isn't metal, GPS facing up, running the device test's live readings screen ([firmware/cardputer_test](../../firmware/cardputer_test/README.md), **L** at its start menu) and logging to a laptop on battery.
 3. Three minutes each: no plate, then the 5 mm, 3 mm, 1.2 mm-at-3.8 mm, 2 mm and 0.5 mm plates. Then do the whole round twice more. The satellites move, so taking turns keeps the comparison fair.
 
 Send me the log. I compare the signal strength of the four strongest satellites, and the number of satellites used. The case is drawn like the 1.2 mm-at-3.8 mm plate. If that costs real signal against the 5 mm plate, set `gps_gap` back to 5 (2 mm thicker); if 2 mm costs nothing, the case can be 1 mm thinner.
