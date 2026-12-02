@@ -52,12 +52,18 @@ export const ViewSwitcherEvents = {
     };
 
     // Leaving the Street view: its map layers and drawing go, and the layout
-    // class with them.
+    // class with them. The layout is put back even if Street view itself
+    // fails to leave, so the next view always opens normally.
     const exitStreetView = () => {
       if (!appMainLayout.classList.contains('street-mode')) return;
-      GSRStreetView.leave();
-      appMainLayout.classList.remove('street-mode');
-      if (btnStreetView) btnStreetView.classList.remove('active');
+      try {
+        GSRStreetView.leave();
+      } catch (err) {
+        console.warn('Street view: leaving failed', err);
+      } finally {
+        appMainLayout.classList.remove('street-mode');
+        if (btnStreetView) btnStreetView.classList.remove('active');
+      }
     };
 
     // Collective-only map toggle buttons (multi-track contour surface) —

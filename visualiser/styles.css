@@ -621,6 +621,11 @@ input[type="range"]:focus-visible,
   background: #f5f4f0;
 }
 
+/* A chosen button stays black under the pointer (its text is white). */
+.btn-outline.active:hover {
+  background: var(--text-primary);
+}
+
 .export-buttons {
   display: flex;
   flex-direction: column;
@@ -2939,9 +2944,11 @@ input[type="range"]:focus-visible,
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Street view: one street drawn on the map, every walk along it lined up in
-   the strip under the map (GSRStreetView, src/ui/ui_street_view.mjs). It uses
-   the same walks as Collective view; per-walk settings, the graph and the
-   collective map controls are hidden, as are exports that don't show it.
+   the strip under the map (GSRStreetView, src/ui/ui_street_view.mjs and
+   src/ui/street_panel.mjs). It uses the same walks as Collective view;
+   per-walk settings, the graph and the collective map controls are hidden,
+   as are exports that don't show it. Every rule here is scoped to Street
+   view's own elements or to .street-mode, so nothing reaches other views.
    ───────────────────────────────────────────────────────────────────────────── */
 .main-layout:not(.street-mode) #streetPanel,
 .main-layout:not(.street-mode) #streetCard,
@@ -2974,8 +2981,13 @@ input[type="range"]:focus-visible,
   display: flex !important;
 }
 
-/* The New street buttons show only in Street view (#mapPanel is lifted out of
-   .main-layout while full screen, hence the second selector). */
+/* The streets come first in the sidebar, above the walks. */
+.main-layout.street-mode .sidebar > #streetCard {
+  order: -1;
+}
+
+/* The New street button shows only in Street view (#mapPanel is lifted out
+   of .main-layout while full screen, hence the second selector). */
 .street-new-btn {
   display: none !important;
 }
@@ -2992,7 +3004,10 @@ input[type="range"]:focus-visible,
   min-height: 400px;
 }
 
+/* ── Strip panel ─────────────────────────────────────────────────────────── */
+
 .street-panel {
+  position: relative;
   background: var(--bg-card);
   border: 1px solid var(--border-glass);
   border-radius: 4px;
@@ -3000,56 +3015,148 @@ input[type="range"]:focus-visible,
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 260px;
-  overflow: auto;
-}
-
-#streetColourBy {
-  max-width: none;
+  overflow: hidden;
 }
 
 .street-facts {
   font-size: 0.8rem;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
+}
+
+.street-colour-switch .btn {
+  padding-left: 10px;
+  padding-right: 10px;
 }
 
 .street-body {
-  padding: 10px 12px 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
   font-size: 0.85rem;
 }
 
-.street-summary {
+.street-headline {
   margin: 0;
-  max-width: 80ch;
-}
-
-.street-summary.warn {
-  border-left: 3px solid var(--text-muted);
-  padding-left: 10px;
+  max-width: 95ch;
+  line-height: 1.45;
   color: var(--text-secondary);
 }
 
-.street-grid {
-  display: grid;
-  grid-template-columns: 170px minmax(0, 1fr);
+.street-headline b {
+  color: var(--text-primary);
 }
 
-.street-labels {
+.street-aside {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.street-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  align-items: center;
+}
+
+.street-legend .key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.street-legend .grad {
+  width: 72px;
+  height: 10px;
+  background: linear-gradient(90deg, #f2eee8, #f0a07a, #b3122a);
+}
+
+.street-legend .sw {
+  width: 12px;
+  height: 10px;
+  display: inline-block;
+  box-sizing: border-box;
+}
+
+.street-legend .sw.gone {
+  background: linear-gradient(
+    transparent 45%,
+    #d6d5ce 45% 60%,
+    transparent 60%
+  );
+}
+
+.street-legend .sw.faded {
+  background: rgba(240, 160, 122, 0.3);
+}
+
+.street-legend .sw.stop {
+  background: linear-gradient(to top, #111111 0 2px, #f0a07a 2px);
+}
+
+.street-legend .sw.note {
+  background:
+    radial-gradient(circle, #111111 0 3px, #ffffff 3px 4.5px, transparent 4.5px),
+    #f0a07a;
+}
+
+.street-legend .sw.red {
+  background: #b3122a;
+}
+
+.street-chart {
+  --street-lab: 150px;
+}
+
+.street-top,
+.street-rows {
+  display: grid;
+  grid-template-columns: var(--street-lab) minmax(0, 1fr);
+}
+
+/* Bars, notes and distance stay in view while the rows scroll under them. */
+.street-top {
+  position: sticky;
+  top: -12px;
+  z-index: 2;
+  background: var(--bg-card);
+  padding-top: 12px;
+  margin-top: -12px;
+}
+
+.street-plot {
+  position: relative;
+  min-width: 0;
+}
+
+#streetCanvas,
+#streetProfile {
+  display: block;
+}
+
+#streetCanvas {
+  cursor: pointer;
+}
+
+.street-lab {
   position: relative;
   font-size: 0.75rem;
 }
 
-.street-labels .lab {
+.street-lab .lab {
   position: absolute;
   left: 0;
-  right: 8px;
+  right: 10px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -3058,55 +3165,62 @@ input[type="range"]:focus-visible,
   line-height: 1;
 }
 
-.street-labels .lab.row {
+.street-lab .lab.row {
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
-.street-labels .lab.row.hl {
+.street-lab .lab.row.hl {
   color: var(--text-primary);
   font-weight: 600;
 }
 
-.street-labels .lab .dot {
+.street-lab .lab .dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   flex: none;
 }
 
-.street-labels .lab .nm {
+.street-lab .lab .nm {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.street-labels .lab .part {
-  color: var(--text-muted);
-  font-size: 0.7rem;
-  flex: none;
-}
-
-.street-labels .lab.grp {
+.street-lab .lab.grp {
+  gap: 4px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
-.street-labels .lab.grp .n {
+.street-lab .lab.grp i {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.street-lab .lab.grp .n {
+  margin-left: 4px;
   color: var(--text-muted);
   font-weight: 400;
 }
 
-.street-labels .lab.bars {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  white-space: normal;
-  line-height: 1.25;
+.street-lab .lab.top {
   color: var(--text-secondary);
 }
 
-.street-labels .lab.bars small {
+.street-lab .lab.top.bars {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 3px;
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.street-lab .lab.top.bars small {
   color: var(--text-muted);
+  font-size: 0.68rem;
 }
 
 .street-end {
@@ -3122,22 +3236,13 @@ input[type="range"]:focus-visible,
   flex: none;
 }
 
-.street-scroller {
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-#streetCanvas {
-  display: block;
-  cursor: pointer;
-}
-
 .street-axis {
   position: relative;
-  height: 22px;
+  height: 20px;
   font-size: 10px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--border-glass);
 }
 
 .street-axis span {
@@ -3145,6 +3250,15 @@ input[type="range"]:focus-visible,
   top: 4px;
   white-space: nowrap;
   transform: translateX(-50%);
+}
+
+.street-axis span::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -4px;
+  height: 3px;
+  border-left: 1px solid var(--text-muted);
 }
 
 /* The 0 at the left edge would be half cut off if centred on its tick. */
@@ -3156,112 +3270,6 @@ input[type="range"]:focus-visible,
   left: 0;
 }
 
-.street-axis span::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: -4px;
-  height: 4px;
-  border-left: 1px solid var(--text-muted);
-}
-
-.street-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  align-items: center;
-}
-
-.street-legend .key {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.street-legend .grad {
-  width: 90px;
-  height: 10px;
-  border: 1px solid var(--border-glass);
-  background: linear-gradient(90deg, #ffffff, #f3a27c, #b3122a);
-}
-
-.street-legend .sw {
-  width: 12px;
-  height: 10px;
-  border: 1px solid var(--border-glass);
-  display: inline-block;
-}
-
-.street-legend .sw.empty {
-  background: #efeee9;
-}
-
-.street-legend .sw.start {
-  background: repeating-linear-gradient(
-    135deg,
-    rgba(17, 17, 17, 0.35) 0 1px,
-    transparent 1px 4px
-  );
-}
-
-.street-legend .sw.stop {
-  background:
-    radial-gradient(circle, var(--text-primary) 1.2px, transparent 1.6px) 0 0 /
-    5px 5px;
-}
-
-.street-legend .sw.note {
-  background: linear-gradient(
-    225deg,
-    var(--text-primary) 0 30%,
-    transparent 30%
-  );
-}
-
-.street-legend .luck {
-  width: 22px;
-  border-top: 1.5px dashed var(--text-primary);
-  opacity: 0.6;
-  display: inline-block;
-}
-
-.street-info {
-  border-top: 1px solid var(--border-glass);
-  padding-top: 10px;
-  min-height: 64px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 12px 24px;
-}
-
-.street-info .main-line {
-  font-weight: 600;
-}
-
-.street-info .sub {
-  color: var(--text-secondary);
-}
-
-.street-info .muted {
-  color: var(--text-muted);
-}
-
-.street-info h4 {
-  margin: 0 0 2px;
-  font-size: 0.7rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  font-weight: 600;
-}
-
-.street-info ul {
-  margin: 4px 0 0;
-  padding-left: 16px;
-}
-
 .street-empty-state {
   padding: 18px 0;
   color: var(--text-secondary);
@@ -3271,7 +3279,82 @@ input[type="range"]:focus-visible,
   flex-wrap: wrap;
 }
 
-/* Sidebar card */
+/* The card beside the pointer. */
+.street-tip {
+  position: absolute;
+  z-index: 30;
+  max-width: 300px;
+  padding: 8px 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-glass);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.street-tip[hidden] {
+  display: none;
+}
+
+.street-tip b,
+.street-tip .tip-head {
+  color: var(--text-primary);
+}
+
+.street-tip .tip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.street-tip .tip-head .muted {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.street-tip .muted {
+  color: var(--text-muted);
+}
+
+.street-tip .dot,
+.street-note-list .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.street-tip .tip-notes {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-primary);
+}
+
+.street-tip .tip-notes li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.street-tip .tip-foot {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-glass);
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+/* ── Sidebar card ────────────────────────────────────────────────────────── */
+
 .street-list {
   list-style: none;
   margin: 0 0 12px;
@@ -3365,7 +3448,7 @@ input[type="range"]:focus-visible,
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .street-mode-title {
@@ -3381,45 +3464,80 @@ input[type="range"]:focus-visible,
 .street-mode-switch .btn {
   flex: 1;
   justify-content: center;
+  gap: 6px;
 }
 
-/* Drawing on the map */
+.street-mode-switch .btn i {
+  font-size: 0.75em;
+}
+
+.street-mode-group .help-text,
+#streetCard .street-rule {
+  margin: 0;
+}
+
+#streetListEmpty {
+  margin: 0 0 12px;
+}
+
+/* ── On the map ──────────────────────────────────────────────────────────── */
+
+/* The step bar while drawing a street. */
 .street-hint {
   position: absolute;
   top: 56px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 1001;
-  background: var(--primary-color);
-  color: #ffffff;
-  border-radius: 4px;
-  padding: 6px 8px 6px 12px;
-  font-size: 0.85rem;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
   justify-content: center;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15);
   width: max-content;
   max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 12px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-glass);
+  border-left: 3px solid var(--primary-color);
+  border-radius: 4px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  font-size: 0.85rem;
 }
 
 .street-hint[hidden] {
   display: none !important;
 }
 
+.street-hint .street-hint-text {
+  margin-right: 6px;
+}
+
+.street-hint .muted {
+  color: var(--text-muted);
+}
+
+.street-hint .fa-spinner {
+  color: var(--primary-color);
+}
+
 .street-hint .btn {
   background: transparent;
-  color: inherit;
-  border: 1px solid currentColor;
-  padding: 2px 8px;
+  color: var(--text-primary);
+  border: 1px solid var(--border-glass);
+  padding: 3px 10px;
   font-size: 0.8rem;
 }
 
+.street-hint .btn:hover {
+  border-color: var(--text-primary);
+}
+
 .street-hint .btn.fill {
-  background: #ffffff;
-  color: var(--primary-color);
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: #ffffff;
   font-weight: 600;
 }
 
@@ -3433,6 +3551,7 @@ input[type="range"]:focus-visible,
   border-radius: 50%;
   background: #ffffff;
   border: 2px solid #111111;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
   cursor: grab;
 }
 
@@ -3440,35 +3559,173 @@ input[type="range"]:focus-visible,
   background: #111111;
   border-color: #ffffff;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   display: grid;
   place-items: center;
   font-family: var(--font-sans);
 }
 
-.street-note-pin {
-  box-sizing: border-box;
+/* A note: a small label standing on the street, its stem down to the spot.
+   The marker itself is 0 × 0 at the spot; the parts hang off it. */
+.street-note {
+  overflow: visible;
+}
+
+.street-note > span {
+  position: absolute;
+}
+
+.street-note-dot {
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
+  background: #111111;
+  box-shadow: 0 0 0 2px #ffffff;
+}
+
+.street-note-stem {
+  left: -0.5px;
+  bottom: 3px;
+  width: 1px;
+  height: 16px;
+  background: #111111;
+}
+
+.street-note-chip {
+  bottom: 19px;
+  left: 0;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 170px;
+  padding: 3px 7px;
+  white-space: nowrap;
   background: #ffffff;
-  border: 1.5px solid #111111;
+  border: 1px solid #111111;
+  border-radius: 3px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  font: 600 11px / 1.25 var(--font-sans);
   color: #111111;
-  font-size: 10px;
-  font-weight: 700;
-  display: grid;
-  place-items: center;
-  font-family: var(--font-sans);
+  cursor: pointer;
+}
+
+.street-note-chip i {
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.street-note-chip .tx {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.street-note-chip b {
+  color: var(--text-muted);
+}
+
+.street-note:hover .street-note-chip,
+.street-note:hover .street-note-chip i,
+.street-note:hover .street-note-chip b {
+  background: #111111;
+  color: #ffffff;
+}
+
+.leaflet-tooltip.street-note-tip,
+.leaflet-tooltip.street-map-tip {
+  padding: 6px 9px;
+  border: 1px solid var(--border-glass);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  font: 12px / 1.4 var(--font-sans);
+  color: var(--text-secondary);
+}
+
+.leaflet-tooltip.street-map-tip b {
+  color: var(--text-primary);
+}
+
+.leaflet-tooltip.street-note-tip {
+  white-space: normal;
+  width: max-content;
+  max-width: 260px;
+}
+
+.street-note-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-primary);
+}
+
+.street-note-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.street-note-list b {
+  font-weight: 600;
+}
+
+.street-note-foot {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-glass);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+/* What the street's colours mean (bottom left of the map). */
+.street-map-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--border-glass);
+  border-radius: 4px;
+  font: 11px / 1.2 var(--font-sans);
+  color: var(--text-secondary);
+}
+
+.street-map-key[hidden] {
+  display: none;
+}
+
+.street-map-key .ramp {
+  width: 36px;
+  height: 6px;
+  border: 1.5px solid #111111;
+  background: linear-gradient(90deg, rgb(226, 225, 219), rgb(96, 95, 89));
+}
+
+.street-map-key .sw {
+  width: 14px;
+  height: 6px;
+  margin-left: 8px;
+  border: 1.5px solid #111111;
+  background: #b3122a;
 }
 
 @media (max-width: 768px) {
-  .street-grid {
-    grid-template-columns: 104px minmax(0, 1fr);
+  .street-chart {
+    --street-lab: 96px;
   }
-  .street-labels .lab .part {
+  .street-colour-switch .btn,
+  #btnStreetSwap {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .street-lab .lab.top.bars small {
     display: none;
-  }
-  .street-info {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

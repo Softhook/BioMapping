@@ -1,8 +1,9 @@
 /**
  * Street view: draw a street on the map with as many points as its bends
  * need, then see every walk along it lined up 10 m at a time in the strip
- * under the map. The maths is in spatial/street_strip.mjs; this file is the
- * map drawing, the sidebar list of streets and the strip panel.
+ * under the map. The maths is in spatial/street_strip.mjs; the strip panel
+ * is street_panel.mjs (mixed in below); this file is the map, the drawing,
+ * the sidebar list of streets and the project file.
  *
  * A street is its clicked points plus the path between them (both lat/lon),
  * saved in the project file (collective_project.mjs). "Follow the roads"
@@ -13,10 +14,18 @@
  * The walks are Collective view's: every loaded walk, each analysed with its
  * own settings, placed with the project's Response delay.
  *
+ * On the map the street is coloured like the bars in the strip: grey, darker
+ * where more passes reacted strongly, red where more than luck alone gets.
+ * Notes sit on the street as small labels with a stem to their spot.
+ *
  * Drawing: New street, click where it starts, click on each bend, then
  * double-click, press Enter or Finish. Backspace takes the last point back,
  * Esc stops. Following the roads, a click lands on the nearest road within
  * 40 m. After that the points can be dragged.
+ *
+ * Nothing here may break the rest of the app: entering, leaving, saving and
+ * loading are each guarded, so a fault in Street view shows as a notice and
+ * the other views carry on.
  */
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
@@ -24,43 +33,26 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { RoadNetwork } from '../spatial/road_network.mjs';
 import { StreetStrip } from '../spatial/street_strip.mjs';
+import { StreetLook, StreetPanel } from './street_panel.mjs';
 
-const esc = (s) => GSRNotices.escapeHtml(String(s));
+const { esc, fmtM, plural, INK, DRAFT } = StreetLook;
+const CONTEXT = 'Street view';
 
-// One white → red scale for the squares and the map line.
-const LO = [255, 255, 255];
-const MID = [243, 162, 124];
-const HI = [179, 18, 42];
-const INK = '#111111';
-const EMPTY = '#efeee9';
-const BAR = '#c9c7bf';
-const RULE = '#dcdbd3';
-const HATCH = 'rgba(17, 17, 17, 0.35)';
-const QUIET = '#ffffff';
-const DRAFT = '#005bc4';
-
-function scale(t) {
-  const u0 = Math.max(0, Math.min(1, t));
-  const [a, b, u] =
-    u0 < 0.5 ? [LO, MID, u0 / 0.5] : [MID, HI, (u0 - 0.5) / 0.5];
-  return `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * u)).join(',')})`;
+/** Rough length (m) of a lat/lon path, for the sidebar list. */
+function pathLength(path) {
+  let L = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1];
+    const b = path[i];
+    const k = Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
+    L += Math.hypot((b.lat - a.lat) * 111320, (b.lon - a.lon) * 111320 * k);
+  }
+  return L;
 }
-/** Phasic z → 0–1 on the scale: below 0.3 is "no reaction", 4 is the top. */
-const peakT = (z) => (z - 0.3) / (4 - 0.3);
-const fmtM = (m) => `${Math.round(m).toLocaleString('en-GB')} m`;
-const fmtMin = (min) => {
-  const s = Math.round(min * 60);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-
-// Strip layout (px): group heading, row, count bars, gap above the bars.
-const GROUP_H = 24;
-const ROW_H = 14;
-const BARS_H = 64;
-const BARS_GAP = 12;
 
 export const GSRStreetView = {
+  // The strip panel's drawing (street_panel.mjs) works on the same state.
+  ...StreetPanel,
   /** @type {{ id: number, name: string, mode: string, points: { lat: number, lon: number }[], path: { lat: number, lon: number }[] }[]} */
   streets: [],
   activeId: null,
@@ -71,6 +63,8 @@ export const GSRStreetView = {
   _frame: null,
   _walks: [],
   _results: new Map(),
+  /** Passes per street id, from the last time it was worked out. */
+  _passCount: new Map(),
   _street: null,
   _data: null,
   _drawing: null,
@@ -78,9 +72,13 @@ export const GSRStreetView = {
   _dragging: false,
   _hover: null,
   _layers: null,
+  _key: null,
+  _mapLeave: null,
   _walkLines: new Map(),
   _lay: [],
+  _top: null,
   _cw: 6,
+  _W: 0,
   _refreshTimer: null,
   _bound: false,
   _deleteArmed: null,
@@ -103,53 +101,83 @@ export const GSRStreetView = {
   // ── Entering and leaving ────────────────────────────────────────────────
 
   enter() {
-    this._bindOnce();
-    const mm = AppState.mapManager;
-    mm?.clearAll();
-    const map = mm?.map;
-    if (map && !this._layers) {
-      this._layers = {
-        walks: L.layerGroup().addTo(map),
-        street: L.layerGroup().addTo(map),
-        hl: L.layerGroup().addTo(map),
-        draft: L.layerGroup().addTo(map),
-      };
-      map.on('click', this._onMapClick, this);
-      map.on('dblclick', this._onMapDblClick, this);
-      map.on('mousemove', this._onMapMove, this);
-      map.on('mouseout', this._onMapOut, this);
+    try {
+      this._bindOnce();
+      const mm = AppState.mapManager;
+      mm?.clearAll();
+      const map = mm?.map;
+      if (map && !this._layers) {
+        this._layers = {
+          walks: L.layerGroup().addTo(map),
+          street: L.layerGroup().addTo(map),
+          hl: L.layerGroup().addTo(map),
+          notes: L.layerGroup().addTo(map),
+          draft: L.layerGroup().addTo(map),
+        };
+        this._key = this._makeKey().addTo(map);
+        map.on('click', this._onMapClick, this);
+        map.on('dblclick', this._onMapDblClick, this);
+        map.on('mousemove', this._onMapMove, this);
+        map.on('mouseout', this._onMapOut, this);
+        map.on('zoomend', this._drawNotes, this);
+        // Leaflet's own mouseout can miss a quick exit over a label, so the
+        // map's hover also clears when the pointer leaves the map itself.
+        this._mapLeave = () => {
+          if (this._hover?.fromMap) this._setHover(null);
+        };
+        map.getContainer().addEventListener('mouseleave', this._mapLeave);
+      }
+      // The OSM buildings overlay hides in Street view.
+      Controllers.ui?.syncOsmOverlay?.();
+      this._refreshNow(true);
+    } catch (err) {
+      GSRNotices.report(err, CONTEXT);
     }
-    // The OSM buildings overlay hides in Street view.
-    Controllers.ui?.syncOsmOverlay?.();
-    this._refreshNow(true);
   },
 
   leave() {
-    this._cancelDraw();
-    clearTimeout(this._refreshTimer);
-    cancelAnimationFrame(this._draftFrame);
-    this._draftFrame = null;
-    this._renderHint();
-    const map = AppState.mapManager?.map;
-    if (map && this._layers) {
-      for (const g of Object.values(this._layers)) map.removeLayer(g);
-      map.off('click', this._onMapClick, this);
-      map.off('dblclick', this._onMapDblClick, this);
-      map.off('mousemove', this._onMapMove, this);
-      map.off('mouseout', this._onMapOut, this);
+    try {
+      this._cancelDraw();
+      clearTimeout(this._refreshTimer);
+      cancelAnimationFrame(this._draftFrame);
+      this._draftFrame = null;
+      this._hideTip();
+      this._renderHint();
+    } finally {
+      // The map is shared with the other views: always hand it back clean.
+      const map = AppState.mapManager?.map;
+      if (map && this._layers) {
+        for (const g of Object.values(this._layers)) map.removeLayer(g);
+        this._key?.remove();
+        map.off('click', this._onMapClick, this);
+        map.off('dblclick', this._onMapDblClick, this);
+        map.off('mousemove', this._onMapMove, this);
+        map.off('mouseout', this._onMapOut, this);
+        map.off('zoomend', this._drawNotes, this);
+        map.getContainer().removeEventListener('mouseleave', this._mapLeave);
+        map.doubleClickZoom.enable();
+        map.getContainer().classList.remove('street-drawing');
+      }
+      this._layers = null;
+      this._key = null;
+      this._walkLines.clear();
+      this._hover = null;
+      // viewMode is already the next view's, so the OSM overlay returns if on.
+      Controllers.ui?.syncOsmOverlay?.();
     }
-    this._layers = null;
-    this._walkLines.clear();
-    this._hover = null;
-    // viewMode is already the next view's, so the OSM overlay returns if on.
-    Controllers.ui?.syncOsmOverlay?.();
   },
 
   /** Walks or their settings changed: work everything out again, shortly. */
   refresh() {
     if (!this.isActive()) return;
     clearTimeout(this._refreshTimer);
-    this._refreshTimer = setTimeout(() => this._refreshNow(false), 150);
+    this._refreshTimer = setTimeout(() => {
+      try {
+        this._refreshNow(false);
+      } catch (err) {
+        GSRNotices.report(err, CONTEXT);
+      }
+    }, 150);
   },
 
   _refreshNow(fit) {
@@ -204,11 +232,10 @@ export const GSRStreetView = {
     };
     // No warning once the person chose straight lines or left Street view.
     const warn = (msg) => {
-      if (!this._roadsSkipped && this.isActive())
-        GSRNotices.warn(msg, 'Street view');
+      if (!this._roadsSkipped && this.isActive()) GSRNotices.warn(msg, CONTEXT);
     };
     this._roadsLoading = (async () => {
-      say('Loading streets from OpenStreetMap…');
+      say('Loading roads from OpenStreetMap…');
       try {
         const res = await Controllers.ui?.ensureOsmGeoms?.(say);
         const tracks = AppState.collectiveManager?.getActiveTracks() || [];
@@ -220,14 +247,14 @@ export const GSRStreetView = {
         if (RoadNetwork.size(this._net) > 0) return true;
         warn(
           res?.tooBig
-            ? 'The walks cover too large an area to load its streets. Drawing with straight lines instead.'
-            : "Couldn't load the streets from OpenStreetMap (no connection?). Drawing with straight lines instead.",
+            ? 'The walks cover too large an area to load its roads. Drawing with straight lines instead.'
+            : "Couldn't load the roads from OpenStreetMap (no connection?). Drawing with straight lines instead.",
         );
         return false;
       } catch (err) {
         console.warn('Street view: loading roads failed', err);
         warn(
-          "Couldn't load the streets from OpenStreetMap. Drawing with straight lines instead.",
+          "Couldn't load the roads from OpenStreetMap. Drawing with straight lines instead.",
         );
         return false;
       } finally {
@@ -289,6 +316,7 @@ export const GSRStreetView = {
       s.mode = 'straight';
       this._syncModeButtons(s.mode);
     }
+    if (!this.isActive() || !this._frame) return;
     const pts = s.points.map((p) => this._xy(p));
     const snapped = pts.map((q) => this._snapClick(q, s.mode));
     s.points = snapped.map((q) => this._frame.toLatLon(q.x, q.y));
@@ -314,7 +342,7 @@ export const GSRStreetView = {
     if (help)
       help.textContent =
         this._drawMode === 'road'
-          ? 'The line follows the roads on the map (OpenStreetMap), so a bend needs no extra click. The roads load the first time.'
+          ? 'Each click lands on the nearest road, and the line follows the roads in between.'
           : 'The line goes straight from click to click, so click on every bend.';
   },
 
@@ -326,6 +354,10 @@ export const GSRStreetView = {
   _ll(q) {
     const p = this._frame.toLatLon(q.x, q.y);
     return [p.lat, p.lon];
+  },
+
+  _llToXY(ll) {
+    return this._frame.toXY(ll.lat, ll.lng);
   },
 
   /** The line and strip for one street (kept until the walks change). */
@@ -358,6 +390,7 @@ export const GSRStreetView = {
     const r = s ? this._result(s) : null;
     this._street = r?.street || null;
     this._data = r?.data || null;
+    if (s && this._data) this._passCount.set(s.id, this._data.rows.length);
     if (s) this._syncModeButtons(s.mode);
     this._drawMap();
     this._renderList();
@@ -378,12 +411,23 @@ export const GSRStreetView = {
     if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [30, 30] });
   },
 
+  /** One hover state for map and strip: { col, row, fromMap, top, lane }. */
+  _setHover(h) {
+    this._hover = h;
+    if (!this._data?.rows.length) return;
+    this._drawStrip();
+    this._styleWalks();
+    this._drawHighlight();
+    this._renderTip();
+  },
+
   // ── Map ─────────────────────────────────────────────────────────────────
 
   _drawMap() {
     if (!this._layers) return;
     this._drawWalks();
     this._drawStreet();
+    this._drawNotes();
     this._drawHighlight();
     this._drawDraft();
   },
@@ -417,40 +461,51 @@ export const GSRStreetView = {
     this._styleWalks();
   },
 
+  /**
+   * With a street chosen the walks step back (faint, thin), and pointing at
+   * a row brings that one walk forward.
+   */
   _styleWalks() {
+    const s = this._active();
     const inStrip =
-      this._data && !this._drawing
+      s && this._data && !this._drawing
         ? new Set(this._data.rows.map((r) => r.walk))
         : null;
     const lit = this._hover?.row?.walk || null;
     for (const [w, line] of this._walkLines) {
-      let opacity = 0.55;
+      let opacity = 0.6;
       let weight = 2;
-      if (inStrip && !inStrip.has(w)) opacity = 0.15;
+      if (inStrip) {
+        opacity = inStrip.has(w) ? 0.35 : 0.12;
+        weight = 1.5;
+      }
       if (lit) {
-        opacity = w === lit ? 1 : 0.1;
-        weight = w === lit ? 3 : 2;
+        opacity = w === lit ? 1 : 0.08;
+        weight = w === lit ? 3 : 1.5;
       }
       line.setStyle({ opacity, weight });
+      if (w === lit) line.bringToFront();
     }
+  },
+
+  /** The point `s` metres along the street (metre grid). */
+  _at(s) {
+    const line = this._street.line;
+    for (let k = 1; k < line.length; k++)
+      if (line[k].s >= s) {
+        const A = line[k - 1];
+        const B = line[k];
+        const u = (s - A.s) / (B.s - A.s || 1);
+        return { x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u };
+      }
+    return line[line.length - 1];
   },
 
   /** The street's line between s0 and s1 (m along it), as map points. */
   _between(s0, s1) {
-    const line = this._street.line;
-    const at = (s) => {
-      for (let k = 1; k < line.length; k++)
-        if (line[k].s >= s) {
-          const A = line[k - 1];
-          const B = line[k];
-          const u = (s - A.s) / (B.s - A.s || 1);
-          return { x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u };
-        }
-      return line[line.length - 1];
-    };
-    const pts = [at(s0)];
-    for (const q of line) if (q.s > s0 && q.s < s1) pts.push(q);
-    pts.push(at(s1));
+    const pts = [this._at(s0)];
+    for (const q of this._street.line) if (q.s > s0 && q.s < s1) pts.push(q);
+    pts.push(this._at(s1));
     return pts.map((q) => this._ll(q));
   },
 
@@ -459,57 +514,53 @@ export const GSRStreetView = {
     return this._between(s0, Math.min(this._street.L, s0 + StreetStrip.CELL_M));
   },
 
+  /** Colour of one 10 m on the map (matches the strip's bars). */
+  _cellColour(c) {
+    const d = this._data;
+    if (!d || d.rows.length < StreetStrip.FEW_PASSES) return StreetLook.PLAIN;
+    return StreetLook.countColour(d.counts[c], d.luck);
+  },
+
   _drawStreet() {
     const g = this._layers.street;
     g.clearLayers();
     const s = this._active();
+    this._syncKey();
     if (!s || this._drawing) return;
     const st = this._street;
-    const d = this._data;
     if (st) {
+      // A dark edge, then the street in runs of one colour.
       L.polyline(
         st.line.map((q) => this._ll(q)),
-        { color: INK, weight: 11, opacity: 0.85, interactive: false },
-      ).addTo(g);
-      const few = d.rows.length < StreetStrip.FEW_PASSES;
-      for (let c = 0; c < st.nCells; c++) {
-        let color = QUIET;
-        if (few) color = DRAFT;
-        else if (d.counts[c] > d.luck)
-          color = scale(
-            0.55 +
-              0.45 *
-                Math.min(
-                  1,
-                  (d.counts[c] - d.luck) / Math.max(1, d.rows.length * 0.4),
-                ),
-          );
-        L.polyline(this._cellLine(c), {
-          color,
-          weight: 7,
-          opacity: 1,
-          lineCap: 'butt',
+        {
+          color: INK,
+          weight: 9,
+          opacity: 0.9,
+          lineCap: 'round',
+          lineJoin: 'round',
           interactive: false,
-        }).addTo(g);
+        },
+      ).addTo(g);
+      let c0 = 0;
+      for (let c = 1; c <= st.nCells; c++) {
+        if (c < st.nCells && this._cellColour(c) === this._cellColour(c0))
+          continue;
+        L.polyline(
+          this._between(
+            c0 * StreetStrip.CELL_M,
+            Math.min(st.L, c * StreetStrip.CELL_M),
+          ),
+          {
+            color: this._cellColour(c0),
+            weight: 5,
+            opacity: 1,
+            lineCap: 'butt',
+            lineJoin: 'round',
+            interactive: false,
+          },
+        ).addTo(g);
+        c0 = c;
       }
-      const seen = new Set();
-      for (const r of d.rows)
-        for (const n of r.notes) {
-          if (seen.has(n.cell)) continue;
-          seen.add(n.cell);
-          const mid = this._cellLine(n.cell);
-          L.marker(mid[Math.floor(mid.length / 2)], {
-            icon: L.divIcon({
-              className: 'street-note-pin',
-              html: 'N',
-              iconSize: [16, 16],
-              iconAnchor: [-6, 22],
-            }),
-            keyboard: false,
-          })
-            .bindTooltip(esc(n.text))
-            .addTo(g);
-        }
     }
     for (let i = 0; i < s.points.length; i++)
       this._addHandle(g, s, s.points[i], i);
@@ -517,7 +568,7 @@ export const GSRStreetView = {
 
   _addHandle(g, s, p, i) {
     const end = i === 0 || i === s.points.length - 1;
-    const size = end ? 22 : 14;
+    const size = end ? 20 : 12;
     const m = L.marker([p.lat, p.lon], {
       draggable: true,
       keyboard: false,
@@ -532,6 +583,7 @@ export const GSRStreetView = {
     m.on('dragstart', () => {
       this._dragging = true;
       this._setHover(null);
+      this._layers?.notes.clearLayers();
       if (s.mode === 'road') this._ensureRoads();
     });
     m.on('drag', () => {
@@ -545,7 +597,7 @@ export const GSRStreetView = {
         const piece = this._piece(here, this._xy(s.points[k]), s.mode);
         L.polyline(
           piece.map((q) => this._ll(q)),
-          { color: DRAFT, weight: 7, opacity: 0.9, interactive: false },
+          { color: DRAFT, weight: 6, opacity: 0.9, interactive: false },
         ).addTo(hl);
       }
     });
@@ -557,27 +609,99 @@ export const GSRStreetView = {
     });
   },
 
-  _llToXY(ll) {
-    return this._frame.toXY(ll.lat, ll.lng);
+  /**
+   * Notes as small labels standing on the street, a stem down to the spot.
+   * Labels that would overlap at this zoom join into one ("Busy crossing
+   * +2"); pointing at a label lists every note in it.
+   */
+  _drawNotes() {
+    const g = this._layers?.notes;
+    if (!g) return;
+    g.clearLayers();
+    const d = this._data;
+    if (!this._street || !d || this._drawing || this._dragging) return;
+    const map = AppState.mapManager.map;
+    const items = [];
+    for (const r of d.rows)
+      for (const nt of r.notes) {
+        const ll = this._ll(this._at(nt.m));
+        items.push({ r, nt, ll, px: map.latLngToContainerPoint(ll) });
+      }
+    if (!items.length) return;
+    items.sort((p, q) => p.nt.m - q.nt.m);
+    const chipW = (text) => Math.min(170, 30 + text.length * 6.2);
+    const groups = [];
+    for (const it of items) {
+      const gr = groups.find(
+        (x) =>
+          Math.abs(x.items[0].px.x - it.px.x) <
+            (chipW(x.items[0].nt.text) + chipW(it.nt.text)) / 2 + 6 &&
+          Math.abs(x.items[0].px.y - it.px.y) < 26,
+      );
+      if (gr) gr.items.push(it);
+      else groups.push({ items: [it] });
+    }
+    for (const gr of groups) {
+      const first = gr.items[0];
+      const more = gr.items.length - 1;
+      const marker = L.marker(first.ll, {
+        keyboard: false,
+        zIndexOffset: 500,
+        icon: L.divIcon({
+          className: 'street-note',
+          html: `<span class="street-note-chip"><i class="fa-solid fa-comment"></i><span class="tx">${esc(first.nt.text)}</span>${more ? `<b>+${more}</b>` : ''}</span><span class="street-note-stem"></span><span class="street-note-dot"></span>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+          tooltipAnchor: [0, -46],
+        }),
+      }).addTo(g);
+      marker.bindTooltip(
+        `<ul class="street-note-list">${gr.items
+          .map(
+            (x) =>
+              `<li><span class="dot" style="background:${esc(x.r.walk.track.color)}"></span><span><b>${esc(StreetLook.walkLabel(x.r.walk.track, true))}</b> · ${x.nt.m} m<br>“${esc(x.nt.text)}”</span></li>`,
+          )
+          .join(
+            '',
+          )}</ul><div class="street-note-foot">Click to open ${more ? 'the first one' : 'it'} in Single Track view</div>`,
+        { direction: 'top', className: 'street-note-tip', opacity: 1 },
+      );
+      marker.on('mouseover', () =>
+        this._setHover({
+          col: first.nt.cell,
+          row: null,
+          fromMap: true,
+          note: true,
+        }),
+      );
+      marker.on('mouseout', () => {
+        if (this._hover?.note) this._setHover(null);
+      });
+      marker.on('click', () =>
+        this._openMoment(first.r.walk.track, first.nt.i),
+      );
+    }
   },
 
+  /** The spot being pointed at: a ring on the street, plus that pass's readings. */
   _drawHighlight() {
     const g = this._layers?.hl;
     if (!g || this._dragging) return;
     g.clearLayers();
     const h = this._hover;
     if (!h || !this._street || this._drawing) return;
-    const seg = this._cellLine(h.col);
-    L.polyline(seg, {
+    const mid = this._ll(this._at((h.col + 0.5) * StreetStrip.CELL_M));
+    L.polyline(this._cellLine(h.col), {
       color: INK,
-      weight: 20,
-      opacity: 0.28,
+      weight: 5,
+      opacity: 1,
+      lineCap: 'butt',
       interactive: false,
     }).addTo(g);
-    L.circleMarker(seg[Math.floor(seg.length / 2)], {
-      radius: 16,
+    L.circleMarker(mid, {
+      radius: 10,
       color: INK,
-      weight: 2,
+      weight: 2.5,
       fill: false,
       interactive: false,
     }).addTo(g);
@@ -597,6 +721,48 @@ export const GSRStreetView = {
         }).addTo(g);
       }
     }
+    if (h.fromMap && !h.note)
+      L.tooltip({
+        permanent: true,
+        direction: 'top',
+        offset: [0, -12],
+        className: 'street-map-tip',
+        interactive: false,
+      })
+        .setLatLng(mid)
+        .setContent(
+          `<b>${StreetLook.cellRange(h.col, this._street.L)}</b><br>${this._columnLine(h.col)}`,
+        )
+        .addTo(g);
+  },
+
+  /** The map's small key: what the street's colours mean. */
+  _makeKey() {
+    const Key = L.Control.extend({
+      options: { position: 'bottomleft' },
+      onAdd: () => {
+        const div = L.DomUtil.create('div', 'street-map-key');
+        div.hidden = true;
+        L.DomEvent.disableClickPropagation(div);
+        return div;
+      },
+    });
+    return new Key();
+  },
+
+  _syncKey() {
+    const div = this._key?.getContainer?.();
+    if (!div) return;
+    const d = this._data;
+    if (!this._street || !d?.rows.length || this._drawing) {
+      div.hidden = true;
+      return;
+    }
+    div.hidden = false;
+    div.innerHTML =
+      d.rows.length < StreetStrip.FEW_PASSES
+        ? '<span>Too few passes to count reactions along this street.</span>'
+        : `<span class="ramp"></span><span>More passes reacted strongly</span><span class="sw"></span><span>More than luck</span>`;
   },
 
   _onMapClick(e) {
@@ -614,7 +780,7 @@ export const GSRStreetView = {
       this._finishDraw();
       return;
     }
-    d.push(this._snapClick(this._llToXY(e.latlng), this._mode()));
+    d.push(this._snapClick(this._llToXY(e.latlng), this._drawMode));
     this._drawDraft();
     this._renderHint();
   },
@@ -627,7 +793,7 @@ export const GSRStreetView = {
     if (this._drawing) {
       this._drawing.cursor = this._snapClick(
         this._llToXY(e.latlng),
-        this._mode(),
+        this._drawMode,
       );
       if (!this._draftFrame)
         this._draftFrame = requestAnimationFrame(() => {
@@ -637,6 +803,8 @@ export const GSRStreetView = {
       return;
     }
     if (!this._street || !this._data?.rows.length || this._dragging) return;
+    // Over a note's label the note's own card shows, not the street's.
+    if (e.originalEvent?.target?.closest?.('.street-note')) return;
     const map = AppState.mapManager.map;
     const q = this._llToXY(e.latlng);
     const p = StreetStrip.project(this._street, q.x, q.y);
@@ -645,12 +813,12 @@ export const GSRStreetView = {
         map.containerPointToLatLng([0, 0]),
         map.containerPointToLatLng([10, 0]),
       ) / 10;
-    if (p.off < Math.max(20, 12 * metresPerPx)) {
+    if (p.off < Math.max(15, 10 * metresPerPx)) {
       const col = Math.min(
         this._street.nCells - 1,
         Math.floor(p.s / StreetStrip.CELL_M),
       );
-      if (this._hover?.col !== col || this._hover?.row)
+      if (this._hover?.col !== col || !this._hover?.fromMap)
         this._setHover({ col, row: null, fromMap: true });
     } else if (this._hover?.fromMap) this._setHover(null);
   },
@@ -664,20 +832,16 @@ export const GSRStreetView = {
 
   // ── Drawing a new street ────────────────────────────────────────────────
 
-  _mode() {
-    return this._drawMode;
-  },
-
   async _startDraw() {
     if (!this.isActive() || !this._layers || this._drawing) return;
     if (!this._walks.length) {
       GSRNotices.warn(
         'Load walks with GPS first: a street is drawn where they went.',
-        'Street view',
+        CONTEXT,
       );
       return;
     }
-    if (this._mode() === 'road' && !(await this._waitForRoads()))
+    if (this._drawMode === 'road' && !(await this._waitForRoads()))
       this._syncModeButtons('straight');
     if (!this.isActive() || !this._layers || this._drawing) return;
     this._drawing = { points: [], cursor: null };
@@ -687,6 +851,7 @@ export const GSRStreetView = {
     map.getContainer().classList.add('street-drawing');
     this._setNewButtonsDisabled(true);
     this._drawMap();
+    this._styleWalks();
     this._renderHint();
   },
 
@@ -720,16 +885,16 @@ export const GSRStreetView = {
     if (d.points.length < 2) {
       GSRNotices.warn(
         'Click at least two points: where the street starts and where it ends.',
-        'Street view',
+        CONTEXT,
       );
       return;
     }
-    const mode = this._mode();
+    const mode = this._drawMode;
     const path = this._pathOf(d.points, mode);
     if (!StreetStrip.buildLine(path)) {
       GSRNotices.warn(
         'That street is shorter than 30 m. Add a point further along.',
-        'Street view',
+        CONTEXT,
       );
       return;
     }
@@ -751,7 +916,10 @@ export const GSRStreetView = {
   _draftLength() {
     const d = this._drawing;
     if (!d || d.points.length < 2) return 0;
-    const line = StreetStrip.resample(this._pathOf(d.points, this._mode()), 5);
+    const line = StreetStrip.resample(
+      this._pathOf(d.points, this._drawMode),
+      5,
+    );
     return line[line.length - 1].s;
   },
 
@@ -761,11 +929,11 @@ export const GSRStreetView = {
     g.clearLayers();
     const d = this._drawing;
     if (!d) return;
-    const mode = this._mode();
+    const mode = this._drawMode;
     if (d.points.length > 1)
       L.polyline(
         this._pathOf(d.points, mode).map((q) => this._ll(q)),
-        { color: DRAFT, weight: 6, opacity: 0.9, interactive: false },
+        { color: DRAFT, weight: 5, opacity: 0.9, interactive: false },
       ).addTo(g);
     const last = d.points[d.points.length - 1];
     if (last && d.cursor) {
@@ -774,16 +942,16 @@ export const GSRStreetView = {
         next.map((q) => this._ll(q)),
         {
           color: DRAFT,
-          weight: 4,
+          weight: 3,
           opacity: 0.8,
-          dashArray: '8 6',
+          dashArray: '6 6',
           interactive: false,
         },
       ).addTo(g);
     }
     d.points.forEach((q, i) => {
       L.circleMarker(this._ll(q), {
-        radius: i === 0 ? 7 : 5,
+        radius: i === 0 ? 6 : 4.5,
         color: DRAFT,
         weight: 2.5,
         fillColor: i === 0 ? DRAFT : '#ffffff',
@@ -796,7 +964,7 @@ export const GSRStreetView = {
         radius: 4,
         color: DRAFT,
         weight: 6,
-        opacity: 0.35,
+        opacity: 0.3,
         fillColor: DRAFT,
         fillOpacity: 1,
         interactive: false,
@@ -825,7 +993,7 @@ export const GSRStreetView = {
         words.textContent = busy;
         return;
       }
-      hint.innerHTML = `<span class="street-hint-busy">${esc(busy)}</span>${
+      hint.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i><span class="street-hint-busy">${esc(busy)}</span>${
         this._stopWaiting
           ? '<button class="btn" type="button" data-act="straight">Use straight lines</button>'
           : ''
@@ -836,15 +1004,23 @@ export const GSRStreetView = {
     hint.hidden = !d;
     if (!d) return;
     const n = d.points.length;
+    const cancel =
+      '<button class="btn" type="button" data-act="cancel">Cancel</button>';
+    const undo =
+      '<button class="btn" type="button" data-act="undo" title="Backspace">Undo</button>';
     if (!n) {
-      hint.innerHTML =
-        '<span><b>Start:</b> click where the street starts</span><button class="btn" type="button" data-act="cancel">Cancel</button>';
+      hint.innerHTML = `<span class="street-hint-text"><b>Click where the street starts</b></span>${cancel}`;
       return;
     }
-    hint.innerHTML = `<span><b>${plural(n, 'point', 'points')}${n > 1 ? ` · ${fmtM(this._draftLength())}` : ''}</b> Click on each bend. Double-click or Enter to finish.</span>
-      <button class="btn" type="button" data-act="undo">Undo point</button>
-      <button class="btn fill" type="button" data-act="finish"${n < 2 ? ' disabled' : ''}>Finish</button>
-      <button class="btn" type="button" data-act="cancel">Cancel</button>`;
+    if (n === 1) {
+      const how =
+        this._drawMode === 'road'
+          ? ' (the line follows the roads)'
+          : ', and on each bend on the way';
+      hint.innerHTML = `<span class="street-hint-text"><b>Now click where it ends</b><span class="muted">${how}</span></span>${undo}${cancel}`;
+      return;
+    }
+    hint.innerHTML = `<span class="street-hint-text"><b>${fmtM(this._draftLength())}</b><span class="muted"> · keep clicking, or double-click to finish</span></span>${undo}<button class="btn fill" type="button" data-act="finish" title="Enter">Finish</button>${cancel}`;
   },
 
   _setNewButtonsDisabled(on) {
@@ -863,15 +1039,16 @@ export const GSRStreetView = {
     if (empty) empty.hidden = this.streets.length > 0;
     ul.innerHTML = this.streets
       .map((s) => {
-        if (s.id !== this.activeId) {
-          const meta = plural(s.points.length, 'point', 'points');
+        const len =
+          s.id === this.activeId && this._street
+            ? this._street.L
+            : pathLength(s.path);
+        const passes = this._passCount.get(s.id);
+        const meta = `${fmtM(len)}${passes != null ? ` · ${plural(passes, 'pass', 'passes')}` : ''}`;
+        if (s.id !== this.activeId)
           return `<li><button type="button" class="street-item" data-id="${s.id}"><span class="nm">${esc(s.name)}</span><span class="meta">${meta}</span></button></li>`;
-        }
         // The chosen street: its name can be typed over, and it can go.
-        const meta = this._street
-          ? `${fmtM(this._street.L)} · ${plural(this._data.rows.length, 'pass', 'passes')}`
-          : 'Not along any loaded walk';
-        return `<li><div class="street-item active" data-id="${s.id}"><input id="streetNameInput" class="nm" type="text" aria-label="Street name" title="Click to rename" value="${esc(s.name)}"><span class="meta">${meta}</span><button class="track-action-btn street-delete" type="button" id="btnStreetDelete" title="Delete this street"><i class="fa-solid fa-trash"></i></button></div></li>`;
+        return `<li><div class="street-item active" data-id="${s.id}"><input id="streetNameInput" class="nm" type="text" aria-label="Street name" title="Click to rename" value="${esc(s.name)}"><span class="meta">${this._street ? meta : 'Not along any loaded walk'}</span><button class="track-action-btn street-delete" type="button" id="btnStreetDelete" title="Delete this street"><i class="fa-solid fa-trash-can"></i></button></div></li>`;
       })
       .join('');
   },
@@ -894,416 +1071,9 @@ export const GSRStreetView = {
     }
     const i = this.streets.indexOf(s);
     this.streets.splice(i, 1);
+    this._passCount.delete(s.id);
     const next = this.streets[Math.max(0, i - 1)];
     this._select(next ? next.id : null, false);
-  },
-
-  // ── Strip panel ─────────────────────────────────────────────────────────
-
-  _renderPanel() {
-    const body = document.getElementById('streetBody');
-    if (!body) return;
-    const s = this._active();
-    const st = this._street;
-    const d = this._data;
-    document.getElementById('streetTitle').textContent = s ? s.name : 'Street';
-    const facts = document.getElementById('streetFacts');
-    for (const id of ['btnStreetSwap', 'streetColourBy']) {
-      const control = /** @type {HTMLButtonElement} */ (
-        document.getElementById(id)
-      );
-      control.disabled = !st;
-    }
-    if (!this._walks.length) {
-      facts.textContent = '';
-      body.innerHTML =
-        '<div class="street-empty-state">Load walks with GPS to use Street view. Every loaded walk counts.</div>';
-      return;
-    }
-    if (!s) {
-      facts.textContent = '';
-      body.innerHTML =
-        '<div class="street-empty-state"><span>Draw a street on the map to line up every walk along it, 10 m at a time.</span><button class="btn btn-primary" type="button" id="btnStreetNewEmpty">New street</button></div>';
-      return;
-    }
-    if (!st) {
-      facts.textContent = '';
-      body.innerHTML =
-        '<div class="street-empty-state">This street is shorter than 30 m. Drag its points further apart, or draw it again.</div>';
-      return;
-    }
-    facts.innerHTML = `<span class="street-end">A</span>→<span class="street-end">B</span> ${fmtM(st.L)} · ${plural(s.points.length, 'point', 'points')} · ${plural(d.rows.length, 'pass', 'passes')} from ${plural(d.walksOn, 'walk', 'walks')}`;
-
-    const n = d.rows.length;
-    let summary;
-    if (!n)
-      summary =
-        '<p class="street-summary warn">No walk goes along more than a quarter of this street. Draw a stretch your walks share.</p>';
-    else if (n < StreetStrip.FEW_PASSES)
-      summary = `<p class="street-summary warn">Only ${plural(n, 'pass', 'passes')} along this street. That is too few to tell a real spot from luck, so the counts are hidden. Each row still shows what happened on that walk.</p>`;
-    else if (!d.spots.length)
-      summary = `<p class="street-summary">No 10 m of this street stands out. The busiest spot has ${Math.max(...d.counts)} passes with a strong reaction; luck alone gets up to ${d.luck}, 1 time in 20.</p>`;
-    else
-      summary = `<p class="street-summary">${d.spots
-        .map(
-          (sp) =>
-            `<b>${fmtM(sp.from * StreetStrip.CELL_M)}–${fmtM(Math.min(st.L, (sp.to + 1) * StreetStrip.CELL_M))}</b>: ${sp.best} of ${n} passes had a strong reaction (luck alone gets up to ${d.luck}, 1 time in 20)`,
-        )
-        .join('. ')}.</p>`;
-    const tn = d.touched.length;
-    if (tn)
-      summary += `<p class="street-facts">${
-        tn > 3
-          ? `${tn} other walks`
-          : d.touched.map((w) => esc(w.track.name)).join(', ')
-      } only ${tn > 1 ? 'touch' : 'touches'} this street for a short way, so ${tn > 1 ? 'they are' : 'it is'} left out.</p>`;
-
-    body.innerHTML = `${summary}${
-      n
-        ? `<div class="street-grid">
-        <div class="street-labels" id="streetLabels"></div>
-        <div class="street-scroller" id="streetScroller"><canvas id="streetCanvas"></canvas><div class="street-axis" id="streetAxis"></div></div>
-      </div>
-      <div class="street-legend">
-        <span class="key"><span class="grad"></span>${this.colourBy === 'peak' ? 'No reaction → strong' : '0 → 30 s or more'}</span>
-        <span class="key"><span class="sw empty"></span>Not on the street</span>
-        <span class="key"><span class="sw start"></span>First 45 s of a recording (left out of the counts)</span>
-        <span class="key"><span class="sw stop"></span>Stopped over 30 s</span>
-        <span class="key"><span class="sw note"></span>Note</span>
-        ${n >= StreetStrip.FEW_PASSES ? '<span class="key"><span class="luck"></span>Luck alone, 1 time in 20</span>' : ''}
-      </div>
-      <div class="street-info" id="streetInfo"></div>`
-        : ''
-    }`;
-    if (!n) return;
-    this._layoutStrip();
-    this._drawStrip();
-    this._renderInfo();
-    const cv = document.getElementById('streetCanvas');
-    cv.addEventListener('mousemove', (e) => {
-      const h = this._hit(e);
-      if (
-        !this._hover ||
-        h.col !== this._hover.col ||
-        h.row !== this._hover.row
-      )
-        this._setHover(h);
-    });
-    cv.addEventListener('mouseleave', () => this._setHover(null));
-    cv.addEventListener('click', (e) => this._onStripClick(e));
-  },
-
-  _layoutStrip() {
-    const d = this._data;
-    const st = this._street;
-    const scroller = document.getElementById('streetScroller');
-    if (!scroller) return;
-    this._cw = Math.max(5, scroller.clientWidth / st.nCells);
-    const { rowH, barsH } = this._rowSizes();
-    const lay = [];
-    let y = 0;
-    for (const dir of [1, -1]) {
-      const rows = d.rows.filter((r) => r.dir === dir);
-      if (!rows.length) continue;
-      lay.push({ type: 'group', y, h: GROUP_H, dir, n: rows.length });
-      y += GROUP_H;
-      for (const r of rows) {
-        lay.push({ type: 'row', y, h: rowH, row: r });
-        y += rowH;
-      }
-      y += 4;
-    }
-    if (barsH) {
-      y += BARS_GAP;
-      lay.push({ type: 'bars', y, h: barsH });
-      y += barsH;
-    }
-    this._lay = lay;
-    const W = Math.ceil(this._cw * st.nCells);
-    const dpr = window.devicePixelRatio || 1;
-    const cv = /** @type {HTMLCanvasElement} */ (
-      document.getElementById('streetCanvas')
-    );
-    cv.width = W * dpr;
-    cv.height = y * dpr;
-    cv.style.width = `${W}px`;
-    cv.style.height = `${y}px`;
-
-    const labels = document.getElementById('streetLabels');
-    labels.style.height = `${y + 22}px`;
-    labels.innerHTML = lay
-      .map((it) => {
-        const pos = `top:${it.y}px;height:${it.h}px`;
-        if (it.type === 'group') {
-          const [a, b] = it.dir > 0 ? ['A', 'B'] : ['B', 'A'];
-          return `<div class="lab grp" style="${pos}"><span class="street-end">${a}</span>→<span class="street-end">${b}</span><span class="n">${plural(it.n, 'pass', 'passes')}</span></div>`;
-        }
-        if (it.type === 'row') {
-          const r = it.row;
-          const part =
-            r.share < 0.9
-              ? ` <span class="part" title="This pass covers ${Math.round(r.share * 100)}% of the street">${Math.round(r.share * 100)}%</span>`
-              : '';
-          return `<div class="lab row" data-id="${esc(r.walk.track.id)}" style="${pos}" title="${esc(r.walk.track.name)}"><span class="dot" style="background:${esc(r.walk.track.color)}"></span><span class="nm">${esc(r.walk.track.name)}</span>${part}</div>`;
-        }
-        return `<div class="lab bars" style="${pos}">Strong reactions<small>Red bars: more than luck</small></div>`;
-      })
-      .join('');
-
-    const axis = document.getElementById('streetAxis');
-    axis.style.width = `${W}px`;
-    const every = this._cw * 10 < 7 ? 200 : 100;
-    let ax = '';
-    for (let m = 0; m <= st.L; m += every)
-      ax += `<span style="left:${(m / StreetStrip.CELL_M) * this._cw}px">${m}</span>`;
-    axis.innerHTML = ax;
-  },
-
-  /**
-   * Row and bar heights. Full screen, the rows grow to fill the height left
-   * over (up to 3× the usual); otherwise they stay small and the panel
-   * scrolls.
-   */
-  _rowSizes() {
-    const d = this._data;
-    const showBars = d.rows.length >= StreetStrip.FEW_PASSES;
-    const small = { rowH: ROW_H, barsH: showBars ? BARS_H : 0 };
-    const panel = document.getElementById('streetPanel');
-    const body = document.getElementById('streetBody');
-    const grid = body?.querySelector('.street-grid');
-    if (!panel?.closest('.panel-fullscreen-overlay') || !grid) return small;
-    const header = /** @type {HTMLElement} */ (
-      panel.querySelector('.panel-header')
-    );
-    const bodyStyle = getComputedStyle(body);
-    const gap = parseFloat(bodyStyle.rowGap) || 0;
-    let other =
-      parseFloat(bodyStyle.paddingTop) + parseFloat(bodyStyle.paddingBottom);
-    for (const el of body.children)
-      if (el !== grid) other += /** @type {HTMLElement} */ (el).offsetHeight;
-    other += gap * (body.children.length - 1);
-    // Room for the grid, less its axis (22 px) and a scrollbar's worth.
-    const room =
-      panel.clientHeight - (header?.offsetHeight || 0) - other - 22 - 16;
-    const groups = new Set(d.rows.map((r) => r.dir)).size;
-    let fixed = groups * (GROUP_H + 4);
-    if (showBars) fixed += BARS_GAP + BARS_H;
-    const fit = Math.floor((room - fixed) / d.rows.length);
-    return { ...small, rowH: Math.max(ROW_H, Math.min(ROW_H * 3, fit)) };
-  },
-
-  _drawStrip() {
-    const cv = /** @type {HTMLCanvasElement} */ (
-      document.getElementById('streetCanvas')
-    );
-    if (!cv || !this._data) return;
-    const ctx = cv.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, cv.width, cv.height);
-    const d = this._data;
-    const n = this._street.nCells;
-    const cw = this._cw;
-    const gap = cw >= 6 ? 1 : 0.5;
-    for (const it of this._lay) {
-      if (it.type === 'row') {
-        const r = it.row;
-        const y = it.y + 1;
-        const h = it.h - 2;
-        for (let c = 0; c < n; c++) {
-          const x = c * cw;
-          const w = cw - gap;
-          const cell = r.cells[c];
-          if (!cell) {
-            ctx.fillStyle = EMPTY;
-            ctx.fillRect(x, y, w, h);
-            continue;
-          }
-          ctx.fillStyle =
-            this.colourBy === 'peak'
-              ? scale(peakT(cell.peak))
-              : scale(cell.secs / StreetStrip.STOP_S);
-          ctx.fillRect(x, y, w, h);
-          if (cell.start) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.rect(x, y, w, h);
-            ctx.clip();
-            ctx.strokeStyle = HATCH;
-            ctx.lineWidth = 1;
-            for (let k = -h; k < w; k += 3) {
-              ctx.beginPath();
-              ctx.moveTo(x + k, y + h);
-              ctx.lineTo(x + k + h, y);
-              ctx.stroke();
-            }
-            ctx.restore();
-          }
-          if (cell.secs > StreetStrip.STOP_S) {
-            ctx.fillStyle = INK;
-            for (const dy of [h * 0.3, h * 0.7]) {
-              ctx.beginPath();
-              ctx.arc(x + w / 2, y + dy, 1.1, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-        }
-        for (const nt of r.notes) {
-          const x = nt.cell * cw + cw - gap;
-          ctx.fillStyle = INK;
-          ctx.beginPath();
-          ctx.moveTo(x, it.y + 1);
-          ctx.lineTo(x - 5, it.y + 1);
-          ctx.lineTo(x, it.y + 6);
-          ctx.closePath();
-          ctx.fill();
-        }
-      } else if (it.type === 'bars') {
-        const total = d.rows.length;
-        for (let c = 0; c < n; c++) {
-          const v = d.counts[c];
-          if (!v) continue;
-          const h = (v / total) * it.h;
-          ctx.fillStyle = v > d.luck ? `rgb(${HI.join(',')})` : BAR;
-          ctx.fillRect(c * cw, it.y + it.h - h, cw - gap, h);
-        }
-        const ly = it.y + it.h - (d.luck / total) * it.h;
-        ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = INK;
-        ctx.globalAlpha = 0.6;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(0, ly);
-        ctx.lineTo(n * cw, ly);
-        ctx.stroke();
-        ctx.restore();
-        ctx.strokeStyle = RULE;
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, it.y + it.h + 0.5);
-        ctx.lineTo(n * cw, it.y + it.h + 0.5);
-        ctx.stroke();
-      }
-    }
-    const h = this._hover;
-    if (h) {
-      const first = this._lay.find((it) => it.type === 'row');
-      const last = this._lay[this._lay.length - 1];
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(
-        h.col * cw - 0.75,
-        first.y - 0.25,
-        cw + 0.5,
-        last.y + last.h - first.y + 0.5,
-      );
-      if (h.row) {
-        const it = this._lay.find((l) => l.row === h.row);
-        ctx.lineWidth = 2;
-        ctx.strokeRect(h.col * cw - 1, it.y, cw + 1, it.h);
-      }
-    }
-    document.querySelectorAll('#streetLabels .lab.row').forEach((el) => {
-      el.classList.toggle(
-        'hl',
-        !!h?.row &&
-          /** @type {HTMLElement} */ (el).dataset.id ===
-            String(h.row.walk.track.id),
-      );
-    });
-  },
-
-  _hit(e) {
-    const r = document.getElementById('streetCanvas').getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
-    const col = Math.max(
-      0,
-      Math.min(this._street.nCells - 1, Math.floor(x / this._cw)),
-    );
-    const it = this._lay.find((l) => y >= l.y && y < l.y + l.h);
-    return { col, row: it?.type === 'row' ? it.row : null };
-  },
-
-  _setHover(h) {
-    this._hover = h;
-    if (!this._data?.rows.length) return;
-    this._drawStrip();
-    this._styleWalks();
-    this._drawHighlight();
-    this._renderInfo();
-    if (h?.fromMap) {
-      const sc = document.getElementById('streetScroller');
-      if (sc) {
-        const x = h.col * this._cw;
-        if (x < sc.scrollLeft + 20 || x > sc.scrollLeft + sc.clientWidth - 20)
-          sc.scrollLeft = x - sc.clientWidth / 2;
-      }
-    }
-  },
-
-  _renderInfo() {
-    const box = document.getElementById('streetInfo');
-    if (!box) return;
-    const d = this._data;
-    const st = this._street;
-    const h = this._hover;
-    const notesNear = (col) => {
-      const items = [];
-      for (const r of d.rows)
-        for (const nt of r.notes)
-          if (Math.abs(nt.cell - col) <= 3)
-            items.push(
-              `<li>${esc(r.walk.track.name)}: “${esc(nt.text)}” <span class="muted">${nt.m} m</span></li>`,
-            );
-      return `<h4>Notes within 30 m</h4>${items.length ? `<ul>${items.join('')}</ul>` : '<span class="muted">None</span>'}`;
-    };
-    if (!h) {
-      const all = d.rows.reduce((k, r) => k + r.notes.length, 0);
-      box.innerHTML = `<div><div class="main-line">Point at a square</div><div class="sub">to see that moment and where it was on the map. Click it to open that walk there in Single Track view.</div><div class="muted">On the map the street turns red where more passes reacted than luck alone gets 1 time in 20.</div></div><div><h4>Notes on this street</h4><span class="sub">${
-        all
-          ? `${all}, marked with a corner on the strip and N on the map.`
-          : 'None yet. Notes are added to reactions in Single Track view.'
-      }</span></div>`;
-      return;
-    }
-    const s0 = h.col * StreetStrip.CELL_M;
-    const where = `${fmtM(s0)}–${fmtM(Math.min(st.L, s0 + StreetStrip.CELL_M))}`;
-    const colLine =
-      d.rows.length >= StreetStrip.FEW_PASSES
-        ? `${d.counts[h.col]} of ${d.rows.length} passes had a strong reaction here (luck alone gets up to ${d.luck} at the busiest spot, 1 time in 20).`
-        : `${plural(d.rows.filter((r) => r.cells[h.col]).length, 'pass', 'passes')} went through here.`;
-    const cell = h.row?.cells[h.col];
-    let left;
-    if (h.row && cell) {
-      const z = cell.peak;
-      const strength = !Number.isFinite(z)
-        ? 'no reading'
-        : z >= 3
-          ? 'very strong'
-          : z >= StreetStrip.STRONG_Z
-            ? 'strong'
-            : z >= 1
-              ? 'small'
-              : 'none';
-      left = `<div class="main-line"><span style="color:${esc(h.row.walk.track.color)}">●</span> ${esc(h.row.walk.track.name)}, ${h.row.dir > 0 ? 'A → B' : 'B → A'}</div>
-        <div class="sub">${where}</div>
-        <div class="sub">Quick reaction: ${strength}${Number.isFinite(z) ? ` <span class="muted">(z ${z.toFixed(1)})</span>` : ''} · ${Math.round(cell.secs)} s here${cell.secs > StreetStrip.STOP_S ? ' (stopped)' : ''} · ${fmtMin(cell.minute)} into the walk</div>
-        ${cell.start ? '<div class="muted">In the first 45 s of the recording, when most walks show a jump. Left out of the counts.</div>' : ''}
-        <div class="muted">${colLine}</div>`;
-    } else if (h.row)
-      left = `<div class="main-line">${esc(h.row.walk.track.name)} wasn't on this street here</div><div class="sub">${where}</div><div class="muted">${colLine}</div>`;
-    else
-      left = `<div class="main-line">${where}</div><div class="sub">${colLine}</div>`;
-    box.innerHTML = `<div>${left}</div><div>${notesNear(h.col)}</div>`;
-  },
-
-  _onStripClick(e) {
-    const h = this._hit(e);
-    const cell = h.row?.cells[h.col];
-    if (!cell) return;
-    this._openMoment(h.row.walk.track, cell.peakRow);
   },
 
   /** Single Track view on that walk, the graph centred on that reading. */
@@ -1334,50 +1104,73 @@ export const GSRStreetView = {
 
   // ── Project file ────────────────────────────────────────────────────────
 
-  /** Streets for the project file. */
+  /** Streets for the project file (null if they can't be written). */
   exportStreets() {
-    return {
-      streets: this.streets.map((s) => ({
-        name: s.name,
-        mode: s.mode,
-        points: s.points.map((p) => [+p.lat.toFixed(7), +p.lon.toFixed(7)]),
-        path: s.path.map((p) => [+p.lat.toFixed(7), +p.lon.toFixed(7)]),
-      })),
-      activeIndex: this.streets.findIndex((s) => s.id === this.activeId),
-    };
+    try {
+      return {
+        streets: this.streets.map((s) => ({
+          name: s.name,
+          mode: s.mode,
+          points: s.points.map((p) => [+p.lat.toFixed(7), +p.lon.toFixed(7)]),
+          path: s.path.map((p) => [+p.lat.toFixed(7), +p.lon.toFixed(7)]),
+        })),
+        activeIndex: this.streets.findIndex((s) => s.id === this.activeId),
+      };
+    } catch (err) {
+      // A bad street must never stop the project being saved.
+      GSRNotices.report(err, `${CONTEXT}: streets left out of the project`);
+      return null;
+    }
   },
 
   /** Replace the streets with a project file's (none if it has none). */
   importStreets(saved) {
-    this._cancelDraw();
-    this.streets = [];
-    this.activeId = null;
-    const latLons = (list) =>
-      (list || [])
-        .filter(
-          (p) =>
-            Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]),
-        )
-        .map(([lat, lon]) => ({ lat, lon }));
-    for (const s of saved?.streets || []) {
-      const points = latLons(s.points);
-      if (points.length < 2) continue;
-      const path = latLons(s.path);
-      this.streets.push({
-        id: this._nextId++,
-        name: String(s.name || `Street ${this.streets.length + 1}`),
-        mode: s.mode === 'straight' ? 'straight' : 'road',
-        points,
-        path: path.length >= 2 ? path : points.slice(),
-      });
+    try {
+      this._cancelDraw();
+      this.streets = [];
+      this.activeId = null;
+      this._passCount.clear();
+      const latLons = (list) =>
+        (Array.isArray(list) ? list : [])
+          .filter(
+            (p) =>
+              Array.isArray(p) &&
+              Number.isFinite(p[0]) &&
+              Number.isFinite(p[1]),
+          )
+          .map(([lat, lon]) => ({ lat, lon }));
+      for (const s of Array.isArray(saved?.streets) ? saved.streets : []) {
+        const points = latLons(s?.points);
+        if (points.length < 2) continue;
+        const path = latLons(s.path);
+        this.streets.push({
+          id: this._nextId++,
+          name: String(s.name || `Street ${this.streets.length + 1}`),
+          mode: s.mode === 'straight' ? 'straight' : 'road',
+          points,
+          path: path.length >= 2 ? path : points.slice(),
+        });
+      }
+      const active = this.streets[saved?.activeIndex] || this.streets[0];
+      this.activeId = active ? active.id : null;
+      if (this.isActive()) this._refreshNow(true);
+      else this._renderList();
+    } catch (err) {
+      // A bad street must never stop the rest of the project loading.
+      GSRNotices.report(err, `${CONTEXT}: streets in the project skipped`);
     }
-    const active = this.streets[saved?.activeIndex] || this.streets[0];
-    this.activeId = active ? active.id : null;
-    if (this.isActive()) this._refreshNow(true);
-    else this._renderList();
   },
 
   // ── Controls ────────────────────────────────────────────────────────────
+
+  _syncColourButtons() {
+    for (const b of document.querySelectorAll('[data-street-colour]')) {
+      const on =
+        /** @type {HTMLElement} */ (b).dataset.streetColour === this.colourBy;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+  },
 
   _bindOnce() {
     if (this._bound) return;
@@ -1386,6 +1179,7 @@ export const GSRStreetView = {
       document.getElementById(id)?.addEventListener(ev, fn);
     on('btnStreetNew', 'click', () => this._startDraw());
     this._syncModeButtons(this._drawMode);
+    this._syncColourButtons();
     on('streetBody', 'click', (e) => {
       if (/** @type {HTMLElement} */ (e.target).closest('#btnStreetNewEmpty'))
         this._startDraw();
@@ -1417,6 +1211,10 @@ export const GSRStreetView = {
       s.name = t.value.trim() || 'Untitled street';
       document.getElementById('streetTitle').textContent = s.name;
     });
+    on('streetList', 'keydown', (e) => {
+      const t = /** @type {HTMLInputElement} */ (e.target);
+      if (t.id === 'streetNameInput' && e.key === 'Enter') t.blur();
+    });
     for (const [id, mode] of [
       ['streetModeRoad', 'road'],
       ['streetModeStraight', 'straight'],
@@ -1425,7 +1223,7 @@ export const GSRStreetView = {
         if (mode === this._drawMode) return;
         this._syncModeButtons(mode);
         if (this._drawing) {
-          if (this._mode() === 'road' && !(await this._waitForRoads()))
+          if (this._drawMode === 'road' && !(await this._waitForRoads()))
             this._syncModeButtons('straight');
           this._drawDraft();
           this._renderHint();
@@ -1433,7 +1231,7 @@ export const GSRStreetView = {
         }
         const s = this._active();
         if (s) {
-          s.mode = this._mode();
+          s.mode = this._drawMode;
           this._rebuildPath(s);
         }
       });
@@ -1444,10 +1242,14 @@ export const GSRStreetView = {
       s.path.reverse();
       this._select(s.id, false);
     });
-    on('streetColourBy', 'change', (e) => {
-      this.colourBy = /** @type {HTMLSelectElement} */ (e.target).value;
-      this._renderPanel();
-    });
+    for (const b of document.querySelectorAll('[data-street-colour]'))
+      b.addEventListener('click', () => {
+        const v = /** @type {HTMLElement} */ (b).dataset.streetColour;
+        if (v === this.colourBy) return;
+        this.colourBy = v;
+        this._syncColourButtons();
+        this._renderPanel();
+      });
     document.addEventListener('keydown', (e) => {
       if (!this._drawing || !this.isActive()) return;
       const typing = /** @type {HTMLElement} */ (e.target)?.closest?.(
@@ -1467,6 +1269,7 @@ export const GSRStreetView = {
         if (frame || !this.isActive() || !this._data?.rows.length) return;
         frame = requestAnimationFrame(() => {
           frame = 0;
+          this._hideTip();
           this._layoutStrip();
           this._drawStrip();
         });

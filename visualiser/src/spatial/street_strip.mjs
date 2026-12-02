@@ -382,6 +382,7 @@ export const StreetStrip = {
           notes.push({
             cell: Math.min(n - 1, Math.floor(pr.s / this.CELL_M)),
             m: Math.round(pr.s),
+            i: nt.i,
             text: nt.text,
           });
         }
