@@ -292,7 +292,7 @@ test("sorted table: clicks and typing on a row act on that row's own peak", asyn
   };
 
   // Clicking into the label box doesn't jump to the peak.
-  let box = row(1).querySelector('.peak-label-input');
+  const box = row(1).querySelector('.peak-label-input');
   assert.strictEqual(box.value.trim(), 'Barking dog');
   box.click();
   assert.strictEqual(focusCalls.length, 0);
@@ -308,9 +308,7 @@ test("sorted table: clicks and typing on a row act on that row's own peak", asyn
   box.dispatchEvent(new window.Event('change', { bubbles: true }));
   assert.strictEqual(analyzer.peaks[1].label, 'Dog at gate');
 
-  // Enter saves too, without adding a new line. The save rebuilt the rows,
-  // so find the box again.
-  box = row(1).querySelector('.peak-label-input');
+  // Enter saves too, without adding a new line.
   box.value = 'Dog by gate';
   const enter = new window.KeyboardEvent('keydown', {
     key: 'Enter',
@@ -348,4 +346,120 @@ test("sorted table: clicks and typing on a row act on that row's own peak", asyn
   assert.strictEqual(window.AppState.activePeakIndex, 0);
 
   window.GSRUI.focusOnPeak = realFocus;
+});
+
+// What a browser does when you click somewhere else after typing in a label
+// box: mouse button down on the new spot, the box is left so it saves
+// ('change'), then the button comes up and the click arrives.
+function clickAfterEditing(window, box, target) {
+  target.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+  box.dispatchEvent(new window.Event('change', { bubbles: true }));
+  target.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));
+  target.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+}
+
+function countFocusCalls(window) {
+  const calls = [];
+  const real = window.GSRUI.focusOnPeak;
+  window.GSRUI.focusOnPeak = function (...args) {
+    calls.push(args);
+    return real.apply(this, args);
+  };
+  return calls;
+}
+
+test('after typing a label, the first click on another row is not lost', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const analyzer = createSampleAnalyzer();
+  window.AppState.analyzer = analyzer;
+  window.GSRUI.updatePeaksTable();
+  const doc = window.document;
+  const focusCalls = countFocusCalls(window);
+
+  const box = doc.querySelector('#peakRow-0 .peak-label-input');
+  box.value = '  Busy\njunction ';
+  box.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const cell = doc.querySelector('#peakRow-2 td:nth-child(3)');
+  clickAfterEditing(window, box, cell);
+
+  // The label is saved and shown tidied in the same box.
+  assert.strictEqual(analyzer.peaks[0].label, 'Busy junction');
+  assert.ok(box.isConnected, 'the edited row was replaced');
+  assert.strictEqual(box.value, 'Busy junction');
+  // The row that was clicked is still there, and the click reached it.
+  assert.ok(cell.isConnected, 'the clicked row was replaced mid-click');
+  assert.deepStrictEqual(focusCalls, [[2, 'table']]);
+  assert.strictEqual(window.AppState.activePeakIndex, 2);
+});
+
+test('after typing a label, clicking straight into another label box keeps that box', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const analyzer = createSampleAnalyzer();
+  window.AppState.analyzer = analyzer;
+  window.GSRUI.updatePeaksTable();
+  const doc = window.document;
+
+  const first = doc.querySelector('#peakRow-0 .peak-label-input');
+  const second = doc.querySelector('#peakRow-1 .peak-label-input');
+  first.value = 'Gate';
+  first.dispatchEvent(new window.Event('input', { bubbles: true }));
+  clickAfterEditing(window, first, second);
+
+  assert.strictEqual(analyzer.peaks[0].label, 'Gate');
+  assert.ok(second.isConnected, 'the box clicked into was replaced');
+  assert.strictEqual(doc.querySelector('#peakRow-1 .peak-label-input'), second);
+});
+
+test('sorted by label: an edited row moves to its new place only after the click', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const analyzer = createSampleAnalyzer();
+  window.AppState.analyzer = analyzer;
+  window.GSRUI.sortPeaksTable('label');
+  const doc = window.document;
+  const ids = () =>
+    [...doc.querySelectorAll('#peaksTable tbody tr')].map((r) => r.id);
+  // Acoustic siren, Barking dog, Traffic shock.
+  assert.deepStrictEqual(ids(), ['peakRow-2', 'peakRow-1', 'peakRow-0']);
+  const focusCalls = countFocusCalls(window);
+
+  // Rename the first row so it sorts last, then click the middle row.
+  const box = doc.querySelector('#peakRow-2 .peak-label-input');
+  box.value = 'Zebra crossing';
+  box.dispatchEvent(new window.Event('input', { bubbles: true }));
+  const cell = doc.querySelector('#peakRow-1 td:nth-child(3)');
+  cell.dispatchEvent(new window.MouseEvent('mousedown', { bubbles: true }));
+  box.dispatchEvent(new window.Event('change', { bubbles: true }));
+  // Nothing moves while the button is down.
+  assert.deepStrictEqual(ids(), ['peakRow-2', 'peakRow-1', 'peakRow-0']);
+  cell.dispatchEvent(new window.MouseEvent('mouseup', { bubbles: true }));
+  cell.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.deepStrictEqual(focusCalls, [[1, 'table']]);
+
+  // Then the renamed row moves to the end, as a fresh sort would put it.
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepStrictEqual(ids(), ['peakRow-1', 'peakRow-0', 'peakRow-2']);
+  assert.ok(box.isConnected && cell.isConnected);
+  window.GSRUI.updatePeaksTable();
+  assert.deepStrictEqual(ids(), ['peakRow-1', 'peakRow-0', 'peakRow-2']);
+});
+
+test('sorted by label: a label saved from the map moves its row straight away', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const analyzer = createSampleAnalyzer();
+  window.AppState.analyzer = analyzer;
+  window.GSRUI.sortPeaksTable('label');
+  const doc = window.document;
+  const ids = () =>
+    [...doc.querySelectorAll('#peaksTable tbody tr')].map((r) => r.id);
+
+  window.GSRUI.updatePeakLabel(0, 'Alley');
+  assert.deepStrictEqual(ids(), ['peakRow-2', 'peakRow-0', 'peakRow-1']);
+  assert.strictEqual(
+    doc.querySelector('#peakRow-0 .peak-label-input').value,
+    'Alley',
+  );
 });

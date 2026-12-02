@@ -235,6 +235,17 @@ export const MapPanelEvents = {
         : null;
     };
 
+    // Leaving a label box saves it, and a click elsewhere in the table
+    // leaves it as the mouse button goes down: no row may move until that
+    // press is released (PeaksTableUI._showSavedPeakLabel). Mouse events,
+    // not pointer ones: a tap's focus change comes with its mouse events.
+    tbody.addEventListener('mousedown', () =>
+      Controllers.ui?.setPeaksTablePressed(true),
+    );
+    window.addEventListener('mouseup', () =>
+      Controllers.ui?.setPeaksTablePressed(false),
+    );
+
     tbody.addEventListener('click', (e) => {
       const el = /** @type {HTMLElement} */ (e.target);
       const idx = peakIdx(el);

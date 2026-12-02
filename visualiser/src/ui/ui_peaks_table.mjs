@@ -12,7 +12,20 @@ import { getQualityColor, getQualityLabel } from '../render/renderer.mjs';
 import { GSRCSVParser } from '../signal/csv_parser.mjs';
 import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
 
+/** Grow or shrink a label box to fit its text. */
+function fitToText(box) {
+  box.style.height = 'auto';
+  box.style.height = `${box.scrollHeight}px`;
+}
+
+const riseTime = (p) => p.riseTime ?? p.time - p.onsetTime;
+
 export const PeaksTableUI = {
+  /** Whether a mouse press that began in the events table is still down. */
+  _peakTablePressed: false,
+  /** A job waiting for that press to be released (_afterPeakTablePress). */
+  _peakTableJob: null,
+
   /**
    * Update a peak's label from table or map popup input, then refresh the UI.
    * If trackId is provided, the peak belongs to that track (collective mode).
@@ -44,11 +57,69 @@ export const PeaksTableUI = {
           { skipClustering: true },
         );
       }
-      this.updatePeaksTable();
+      this._showSavedPeakLabel(idx);
       redraw();
     } else if (AppState.mapManager) {
       AppState.mapManager.refreshCollectivePeakMarkers(track);
     }
+  },
+
+  /**
+   * Show a peak's saved label in its table row without rebuilding the table.
+   * A label box saves when you leave it, and clicking elsewhere leaves it as
+   * the mouse button goes down. Rebuilding the rows then would replace the
+   * row under the pointer, and the browser would drop the click (or, when
+   * the click was in another label box, the typing cursor). Sorted by label,
+   * the edited row may need to move: it moves once that press is released.
+   */
+  _showSavedPeakLabel(idx) {
+    const box = /** @type {HTMLTextAreaElement|null} */ (
+      AppState.tableBody?.querySelector(
+        `.peak-label-input[data-peak-idx="${idx}"]`,
+      )
+    );
+    if (!box) {
+      this.updatePeaksTable();
+      return;
+    }
+    const label = AppState.analyzer.peaks[idx].label || '';
+    if (box.value !== label) {
+      box.value = label;
+      fitToText(box);
+    }
+    if (AppState.peakSortColumn === 'label') {
+      this._afterPeakTablePress(() => this._moveRowToSortedPlace(idx));
+    }
+  },
+
+  /** Move a peak's row to where the table's current sort puts it. */
+  _moveRowToSortedPlace(idx) {
+    const tb = AppState.tableBody;
+    const peaks = AppState.analyzer?.peaks;
+    const row = document.getElementById(`peakRow-${idx}`);
+    if (!tb || !peaks || row?.parentNode !== tb) return;
+    const order = this._sortedPeaks(peaks);
+    const after = order[order.findIndex((e) => e.idx === idx) + 1];
+    const next = after ? document.getElementById(`peakRow-${after.idx}`) : null;
+    if (row.nextElementSibling !== next) tb.insertBefore(row, next);
+  },
+
+  /**
+   * Called by the table's mouse listeners (GSREvents._bindPeaksTableRows).
+   * When the press is released, a waiting job runs once its click is done.
+   */
+  setPeaksTablePressed(down) {
+    this._peakTablePressed = down;
+    const job = this._peakTableJob;
+    if (down || !job) return;
+    this._peakTableJob = null;
+    setTimeout(job, 0);
+  },
+
+  /** Run job now, or after a press that began in the table is released. */
+  _afterPeakTablePress(job) {
+    if (this._peakTablePressed) this._peakTableJob = job;
+    else job();
   },
 
   /**
@@ -71,8 +142,7 @@ export const PeaksTableUI = {
     );
     if (tableInput && tableInput.value !== value) {
       tableInput.value = value;
-      tableInput.style.height = 'auto';
-      tableInput.style.height = `${tableInput.scrollHeight}px`;
+      fitToText(tableInput);
     }
 
     // 2. Sync map popup input if it exists and is not the active typing element
@@ -81,8 +151,7 @@ export const PeaksTableUI = {
     );
     if (mapInput && mapInput.value !== value) {
       mapInput.value = value;
-      mapInput.style.height = 'auto';
-      mapInput.style.height = `${mapInput.scrollHeight}px`;
+      fitToText(mapInput);
     }
 
     // 3. Immediately redraw p5.js graph to show the label text updating
@@ -218,29 +287,14 @@ export const PeaksTableUI = {
   },
 
   /**
-   * Populate the peak events table below the graph.
+   * The peaks as { p, idx } pairs in the table's sort order (ties keep peak
+   * order), without reordering analyzer.peaks.
    */
-  updatePeaksTable() {
-    const peaks = AppState.analyzer?.peaks ? AppState.analyzer.peaks : [];
-    const tb = AppState.tableBody;
-
-    if (!tb) return;
-
-    if (peaks.length === 0) {
-      // Same wording as index.html's initial row when nothing is loaded at all.
-      tb.innerHTML = AppState.analyzer?.raw?.length
-        ? '<tr class="empty-row"><td colspan="7">No peaks detected. Try reducing the Peak Amplitude threshold.</td></tr>'
-        : '<tr class="empty-row"><td colspan="7">No data loaded yet. Upload a CSV file to view detected peaks.</td></tr>';
-      this.updatePeaksTableSortHeaders();
-      return;
-    }
-
+  _sortedPeaks(peaks) {
     const sortCol = AppState.peakSortColumn || 'index';
     const sortDir = AppState.peakSortDirection === 'desc' ? -1 : 1;
 
-    // Create array of { p, idx } pairs to sort without mutating AppState.analyzer.peaks
     const indexedPeaks = peaks.map((p, idx) => ({ p, idx }));
-    const getRiseTime = (p) => p.riseTime ?? p.time - p.onsetTime;
 
     indexedPeaks.sort((a, b) => {
       let diff = 0;
@@ -256,7 +310,7 @@ export const PeaksTableUI = {
           diff = (a.p.amplitude ?? 0) - (b.p.amplitude ?? 0);
           break;
         case 'riseTime':
-          diff = getRiseTime(a.p) - getRiseTime(b.p);
+          diff = riseTime(a.p) - riseTime(b.p);
           break;
         case 'quality':
           diff = (a.p.qualityScore ?? 0) - (b.p.qualityScore ?? 0);
@@ -274,6 +328,28 @@ export const PeaksTableUI = {
       }
       return a.idx - b.idx; // Stable fallback to chronological index
     });
+    return indexedPeaks;
+  },
+
+  /**
+   * Populate the peak events table below the graph.
+   */
+  updatePeaksTable() {
+    const peaks = AppState.analyzer?.peaks ? AppState.analyzer.peaks : [];
+    const tb = AppState.tableBody;
+
+    if (!tb) return;
+
+    if (peaks.length === 0) {
+      // Same wording as index.html's initial row when nothing is loaded at all.
+      tb.innerHTML = AppState.analyzer?.raw?.length
+        ? '<tr class="empty-row"><td colspan="7">No peaks detected. Try reducing the Peak Amplitude threshold.</td></tr>'
+        : '<tr class="empty-row"><td colspan="7">No data loaded yet. Upload a CSV file to view detected peaks.</td></tr>';
+      this.updatePeaksTableSortHeaders();
+      return;
+    }
+
+    const indexedPeaks = this._sortedPeaks(peaks);
 
     let rowsHtml = '';
     indexedPeaks.forEach(({ p, idx }) => {
@@ -282,7 +358,7 @@ export const PeaksTableUI = {
       if (p.excluded) rowClass.push('excluded-row');
       const rowAttr =
         rowClass.length > 0 ? `class='${rowClass.join(' ')}'` : '';
-      const riseTimeStr = getRiseTime(p).toFixed(2);
+      const riseTimeStr = riseTime(p).toFixed(2);
       const qScore = p.qualityScore !== undefined ? p.qualityScore : 0;
       const qColor = getQualityColor(qScore, '20');
       const { pct: qPct, label: qLabel } = getQualityLabel(qScore);
