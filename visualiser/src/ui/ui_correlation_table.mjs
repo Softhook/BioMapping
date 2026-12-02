@@ -299,18 +299,10 @@ export const CorrelationTableUI = {
     ) {
       return;
     }
-    const cacheTarget =
-      this.getEnvCacheTarget?.() ??
-      (AppState.viewMode === 'single'
-        ? AppState.analyzer
-        : AppState.collectiveManager);
+    const cacheTarget = this.getEnvCacheTarget();
     if (cacheTarget?._cachedEnvStats) {
       const stats = cacheTarget._cachedEnvStats;
-      const allActive = this.getActiveViewTracks
-        ? this.getActiveViewTracks()
-        : AppState.analyzer
-          ? [{ id: AppState.activeTrackId, analyzer: AppState.analyzer }]
-          : [];
+      const allActive = this.getActiveViewTracks();
       this.renderCorrelationTable(
         stats.correlationMatrix,
         stats.trackCount,
@@ -635,19 +627,9 @@ export const CorrelationTableUI = {
     const xVals = [];
     const yVals = [];
 
-    // Resolve data source: direct arg, single-track cache, or collective cache
-    let dataSrc = allData;
-    if (!dataSrc) {
-      const cacheTarget =
-        AppState.viewMode === 'single'
-          ? AppState.analyzer
-          : AppState.collectiveManager;
-      if (cacheTarget?._cachedEnvStats) {
-        dataSrc = cacheTarget._cachedEnvStats.allData;
-      } else {
-        dataSrc = [];
-      }
-    }
+    // The rows passed in, or else the view's saved results.
+    const dataSrc =
+      allData ?? this.getEnvCacheTarget()?._cachedEnvStats?.allData ?? [];
     const isBinaryX = GSR_CONST.OSM_METRICS.some(
       (m) => m.field === scatterXMetric && m.kind === 'binary',
     );

@@ -274,8 +274,6 @@ export function mouseWheel(event) {
       GSR_CONST.ZOOM_MIN_DURATION,
       AppState.timeAxisSpan,
     );
-    AppState.zoomFactor = AppState.timeAxisSpan / AppState.viewDuration;
-
     AppState.viewStartTime = AppState.clampViewStart(
       mouseTime -
         (mouseX - GSR_CONST.MARGIN.left) *

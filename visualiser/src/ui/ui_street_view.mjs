@@ -1108,7 +1108,6 @@ export const GSRStreetView = {
     AppState.viewStartTime = AppState.clampViewStart(
       t - AppState.viewDuration / 2,
     );
-    AppState.zoomFactor = AppState.timeAxisSpan / AppState.viewDuration;
     redraw();
     const p = a.placeOf(row);
     if (p)

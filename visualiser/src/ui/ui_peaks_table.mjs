@@ -176,7 +176,6 @@ export const PeaksTableUI = {
     AppState.viewStartTime = AppState.clampViewStart(
       peak.onsetTime - delay - 2,
     );
-    AppState.zoomFactor = AppState.timeAxisSpan / AppState.viewDuration;
     document.querySelectorAll('#peaksTable tbody tr').forEach((r) => {
       r.classList.remove('active-row');
     });

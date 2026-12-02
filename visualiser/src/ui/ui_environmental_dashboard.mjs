@@ -30,11 +30,7 @@ export const EnvironmentalDashboardUI = {
 
     // Every active track (the walks the user has toggled on), and the
     // enriched subset the analysis can actually use.
-    const allActive = this.getActiveViewTracks
-      ? this.getActiveViewTracks()
-      : AppState.analyzer
-        ? [{ id: AppState.activeTrackId, analyzer: AppState.analyzer }]
-        : [];
+    const allActive = this.getActiveViewTracks();
     const activeTracks = allActive.filter((t) => t.analyzer?.isEnriched);
     const totalWalks = allActive.length;
 

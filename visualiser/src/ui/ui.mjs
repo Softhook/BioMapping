@@ -139,8 +139,6 @@ export const GSRUI = {
       2.0,
       AppState.timeAxisSpan,
     );
-    AppState.zoomFactor = AppState.timeAxisSpan / AppState.viewDuration;
-
     AppState.viewStartTime = AppState.clampViewStart(
       centerTime - AppState.viewDuration / 2,
     );
@@ -155,7 +153,6 @@ export const GSRUI = {
     if (AppState.analyzer.raw.length === 0) return;
     AppState.viewDuration = AppState.timeAxisSpan;
     AppState.viewStartTime = AppState.timeAxisStart;
-    AppState.zoomFactor = 1.0;
     AppState.activePeakIndex = -1;
 
     document.querySelectorAll('#peaksTable tbody tr').forEach((r) => {

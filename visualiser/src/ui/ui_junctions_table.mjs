@@ -35,11 +35,7 @@ export const JunctionsTableUI = {
     ) {
       return;
     }
-    const cacheTarget =
-      this.getEnvCacheTarget?.() ??
-      (AppState.viewMode === 'single'
-        ? AppState.analyzer
-        : AppState.collectiveManager);
+    const cacheTarget = this.getEnvCacheTarget();
     if (cacheTarget?._cachedJunctionStats?.stats) {
       this.renderJunctionsTable(cacheTarget._cachedJunctionStats.stats);
     }

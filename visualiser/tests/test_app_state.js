@@ -1,7 +1,7 @@
 /**
  * Unit tests for app_state.mjs (AppState) — central shared state object.
- * Covers the one real method (getNextTrackColor) and the three clamped
- * getter/setter pairs (viewStartTime, viewDuration, zoomFactor); the rest
+ * Covers the one real method (getNextTrackColor) and the two clamped
+ * getter/setter pairs (viewStartTime, viewDuration); the rest
  * of the object is plain data with no behavior to test.
  *
  * Run: node --test tests/test_app_state.js
@@ -113,49 +113,6 @@ test('viewDuration: silently ignores non-number / NaN assignments', () => {
   assert.strictEqual(AppState.viewDuration, 10);
   AppState.viewDuration = NaN;
   assert.strictEqual(AppState.viewDuration, 10);
-});
-
-test('zoomFactor: clamps to [1.0, 50.0] using the hardcoded fallback when GSR_CONST is not declared', () => {
-  AppState.zoomFactor = 0.01;
-  assert.strictEqual(AppState.zoomFactor, 1.0);
-  AppState.zoomFactor = 1000;
-  assert.strictEqual(AppState.zoomFactor, 50.0);
-  AppState.zoomFactor = 10;
-  assert.strictEqual(AppState.zoomFactor, 10);
-});
-
-test(
-  'zoomFactor: consults the real, statically-imported GSR_CONST.ZOOM_MIN/ZOOM_MAX (regression test ' +
-    'for the same fixed window.GSR_CONST-vs-bare-GSR_CONST bug as viewDuration)',
-  () => {
-    const { GSR_CONST } = require('../src/core/constants.mjs');
-    const originalMin = GSR_CONST.ZOOM_MIN;
-    const originalMax = GSR_CONST.ZOOM_MAX;
-    GSR_CONST.ZOOM_MIN = 3;
-    GSR_CONST.ZOOM_MAX = 20;
-    AppState.zoomFactor = 0.5;
-    assert.strictEqual(
-      AppState.zoomFactor,
-      3,
-      'below the now-configured min of 3',
-    );
-    AppState.zoomFactor = 999;
-    assert.strictEqual(
-      AppState.zoomFactor,
-      20,
-      'above the now-configured max of 20',
-    );
-    GSR_CONST.ZOOM_MIN = originalMin;
-    GSR_CONST.ZOOM_MAX = originalMax;
-  },
-);
-
-test('zoomFactor: silently ignores non-number / NaN assignments', () => {
-  AppState.zoomFactor = 5;
-  AppState.zoomFactor = 'nope';
-  assert.strictEqual(AppState.zoomFactor, 5);
-  AppState.zoomFactor = NaN;
-  assert.strictEqual(AppState.zoomFactor, 5);
 });
 
 test('default state shape: key fields start with documented defaults', () => {

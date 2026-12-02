@@ -10,8 +10,6 @@ export const GSR_CONST = {
   TIMELINE_HEIGHT: 22, // Overview timeline bar height (px)
   TIMELINE_GAP: 12, // Gap between main graph and timeline (px)
 
-  ZOOM_MIN: 1.0, // Minimum zoom factor (full view)
-  ZOOM_MAX: 50.0, // Maximum zoom factor
   ZOOM_MIN_DURATION: 2.0, // Shortest viewport duration (seconds)
   DRAW_MAX_VERTICES: 1500, // Max vertices before sub-sampling curves
   SPLINE_THRESHOLD: 600, // Below this count use spline, else linear

@@ -143,17 +143,6 @@ export const AppState = {
     this._viewDuration = Math.max(minDur, Math.min(d, this.timeAxisSpan));
   },
 
-  _zoomFactor: 1.0,
-  get zoomFactor() {
-    return this._zoomFactor;
-  },
-  set zoomFactor(z) {
-    if (typeof z !== 'number' || isNaN(z)) return;
-    const minZ = GSR_CONST.ZOOM_MIN;
-    const maxZ = GSR_CONST.ZOOM_MAX;
-    this._zoomFactor = Math.max(minZ, Math.min(maxZ, z));
-  },
-
   // ── Curve visibility toggles ────────────────────────────────────────────────
   showRaw: true,
   showFiltered: true,

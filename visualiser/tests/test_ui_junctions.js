@@ -7,6 +7,13 @@ const test = require('node:test');
 
 const { AppState } = require('../src/core/app_state.mjs');
 const { JunctionsTableUI } = require('../src/ui/ui_junctions_table.mjs');
+const {
+  EnvironmentalDashboardUI,
+} = require('../src/ui/ui_environmental_dashboard.mjs');
+
+// The sort runs as part of GSRUI, which also holds the rule for which saved
+// results go with the view (getEnvCacheTarget).
+const UI = { ...EnvironmentalDashboardUI, ...JunctionsTableUI };
 
 function makeClassList() {
   const set = new Set();
@@ -242,13 +249,13 @@ test('sortJunctionsTable: toggles sort column and direction and re-renders from 
   AppState.junctionSortColumn = null;
   AppState.junctionSortDirection = 'asc';
 
-  JunctionsTableUI.sortJunctionsTable('diff');
+  UI.sortJunctionsTable('diff');
   assert.strictEqual(AppState.junctionSortColumn, 'diff');
   assert.strictEqual(AppState.junctionSortDirection, 'desc');
   assert.strictEqual(tbodyEl.children.length, 2);
   assert.ok(tbodyEl.children[0].innerHTML.includes('After'));
 
-  JunctionsTableUI.sortJunctionsTable('diff');
+  UI.sortJunctionsTable('diff');
   assert.strictEqual(AppState.junctionSortColumn, 'diff');
   assert.strictEqual(AppState.junctionSortDirection, 'asc');
   assert.ok(tbodyEl.children[0].innerHTML.includes('Before'));
@@ -398,7 +405,7 @@ test('sortJunctionsTable: pVal defaults to asc and tie-breaks on raw p', () => {
   // Switching to pVal should set direction to asc
   AppState.junctionSortColumn = 'diff';
   AppState.junctionSortDirection = 'desc';
-  JunctionsTableUI.sortJunctionsTable('pVal');
+  UI.sortJunctionsTable('pVal');
   assert.strictEqual(AppState.junctionSortColumn, 'pVal');
   assert.strictEqual(AppState.junctionSortDirection, 'asc');
 

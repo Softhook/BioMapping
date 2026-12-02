@@ -23,11 +23,7 @@ export const RoadProfileUI = {
     ) {
       return;
     }
-    const cacheTarget =
-      this.getEnvCacheTarget?.() ??
-      (AppState.viewMode === 'single'
-        ? AppState.analyzer
-        : AppState.collectiveManager);
+    const cacheTarget = this.getEnvCacheTarget();
     if (cacheTarget?._cachedEnvStats) {
       const stats = cacheTarget._cachedEnvStats;
       this.renderRoadProfile(stats.roadProfile, stats.roadComparison);
