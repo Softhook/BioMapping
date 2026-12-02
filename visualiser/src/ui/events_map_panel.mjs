@@ -208,6 +208,64 @@ export const MapPanelEvents = {
     this.bindTableSort('correlationTable', 'sortCorrelationTable');
     this.bindTableSort('roadArousalTable', 'sortRoadArousalTable');
     this.bindTableSort('junctionsTable', 'sortJunctionsTable');
+
+    this._bindPeaksTableRows();
+  },
+
+  /**
+   * SCR Events table rows. updatePeaksTable() rebuilds the rows on every
+   * change, so the listeners sit on the table body and read the peak's
+   * index from the row's data-peak-idx. A click anywhere on a row (or its
+   * View button) shows that peak; the exclude button toggles it; the label
+   * box saves as you type and when you leave it or press Enter.
+   */
+  _bindPeaksTableRows() {
+    const tbody = AppState.tableBody;
+    if (!tbody) return;
+    const peakIdx = (el) => {
+      const row = /** @type {HTMLElement|null} */ (
+        el.closest('tr[data-peak-idx]')
+      );
+      return row ? Number(row.dataset.peakIdx) : -1;
+    };
+    const labelBox = (e) => {
+      const el = /** @type {HTMLElement} */ (e.target);
+      return el.matches('.peak-label-input')
+        ? /** @type {HTMLTextAreaElement} */ (el)
+        : null;
+    };
+
+    tbody.addEventListener('click', (e) => {
+      const el = /** @type {HTMLElement} */ (e.target);
+      const idx = peakIdx(el);
+      if (idx < 0 || el.closest('.peak-label-input')) return;
+      if (el.closest('.btn-exclude')) {
+        Controllers.ui?.togglePeakExclusion(idx);
+      } else {
+        Controllers.ui?.focusOnPeak(idx, 'table');
+      }
+    });
+
+    tbody.addEventListener('input', (e) => {
+      const box = labelBox(e);
+      if (!box) return;
+      Controllers.ui?.handleLiveLabelInput(peakIdx(box), box.value);
+      box.style.height = 'auto';
+      box.style.height = `${box.scrollHeight}px`;
+    });
+
+    tbody.addEventListener('change', (e) => {
+      const box = labelBox(e);
+      if (box) Controllers.ui?.updatePeakLabel(peakIdx(box), box.value);
+    });
+
+    tbody.addEventListener('keydown', (e) => {
+      const box = labelBox(e);
+      if (!box || e.key !== 'Enter') return;
+      e.preventDefault();
+      Controllers.ui?.updatePeakLabel(peakIdx(box), box.value);
+      box.blur();
+    });
   },
   /**
    * Contour settings sliders.

@@ -308,14 +308,16 @@ export const PeaksTableUI = {
           '</span>'
         : '';
 
+      // Clicks and typing are handled by listeners on the table body
+      // (GSREvents._bindPeaksTableRows), which read data-peak-idx.
       rowsHtml +=
         '<tr id="peakRow-' +
         idx +
+        '" data-peak-idx="' +
+        idx +
         '" ' +
         rowAttr +
-        ' onclick="GSRUI.focusOnPeak(' +
-        idx +
-        ", 'table')\">" +
+        '>' +
         '<td>' +
         (idx + 1) +
         '</td>' +
@@ -323,17 +325,7 @@ export const PeaksTableUI = {
         '<textarea class="peak-label-input" rows="1" ' +
         'placeholder="Add label…" data-peak-idx="' +
         idx +
-        '" ' +
-        'onclick="event.stopPropagation();" ' +
-        'oninput="GSRUI.handleLiveLabelInput(' +
-        idx +
-        ", this.value); this.style.height='auto'; this.style.height=this.scrollHeight+'px';\" " +
-        'onchange="GSRUI.updatePeakLabel(' +
-        idx +
-        ', this.value)" ' +
-        "onkeydown=\"if(event.key==='Enter') { event.preventDefault(); GSRUI.updatePeakLabel(" +
-        idx +
-        ', this.value); this.blur(); }">' +
+        '">' +
         escapedLabel +
         '</textarea>' +
         '</td>' +
@@ -352,9 +344,6 @@ export const PeaksTableUI = {
         qLabel +
         '</td>' +
         '<td class="exclude-cell"><button class="btn-exclude" ' +
-        'onclick="event.stopPropagation(); GSRUI.togglePeakExclusion(' +
-        idx +
-        ')" ' +
         'title="' +
         (p.excluded ? 'Include peak' : 'Exclude peak') +
         '">' +
@@ -362,9 +351,7 @@ export const PeaksTableUI = {
           ? '<i class="fa-solid fa-plus"></i>'
           : '<i class="fa-solid fa-xmark"></i>') +
         '</button></td>' +
-        '<td><button class="btn-table-action" onclick="event.stopPropagation(); GSRUI.focusOnPeak(' +
-        idx +
-        ", 'table')\">" +
+        '<td><button class="btn-table-action">' +
         '<i class="fa-solid fa-arrows-to-eye"></i> View</button></td></tr>';
     });
 

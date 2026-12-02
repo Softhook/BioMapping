@@ -31,8 +31,6 @@ declare global {
     Cesium?: typeof CesiumEngine & typeof CesiumWidgets;
     /** Where Cesium.js finds its workers and assets (globe3d_view.mjs). */
     CESIUM_BASE_URL?: string;
-    /** ui/ui.mjs: for the inline on*= handlers in generated table HTML. */
-    GSRUI?: unknown;
     /** File System Access API (Chromium only); core/file_saver.mjs checks for it. */
     showSaveFilePicker?: (options?: {
       suggestedName?: string;

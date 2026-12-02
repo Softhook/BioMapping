@@ -265,51 +265,87 @@ test('table headers update sort classes and icons on click', async () => {
   assert.ok(thAmp.querySelector('.sort-icon').classList.contains('fa-sort'));
 });
 
-test('sorted table actions and inputs target the correct original peak index', async () => {
+test("sorted table: clicks and typing on a row act on that row's own peak", async () => {
   const { window } = await bootApp();
   window.setup();
   const analyzer = createSampleAnalyzer();
   window.AppState.analyzer = analyzer;
 
-  // Sort by amplitude descending (Peak 2 [orig 1] is first)
+  // Sort by amplitude descending, so the first row is Peak 2 (orig index 1).
   window.GSRUI.sortPeaksTable('amplitude');
   window.GSRUI.sortPeaksTable('amplitude');
 
-  const rows = window.document.querySelectorAll('#peaksTable tbody tr');
-  const firstRow = rows[0]; // Represents Peak 2 (orig idx 1)
-  assert.strictEqual(firstRow.id, 'peakRow-1');
-  assert.ok(
-    firstRow.getAttribute('onclick').includes("GSRUI.focusOnPeak(1, 'table')"),
-  );
+  const doc = window.document;
+  const tbody = doc.querySelector('#peaksTable tbody');
+  const row = (i) => doc.getElementById(`peakRow-${i}`);
+  assert.strictEqual(tbody.rows[0].id, 'peakRow-1');
+  // The rows carry no on*= text handlers: real listeners on the table body
+  // do the work, so the page needs no global GSRUI.
+  assert.strictEqual(/\son[a-z]+=/.test(tbody.innerHTML), false);
 
-  // Verify textarea data attribute and value
-  const textarea = firstRow.querySelector('.peak-label-input');
-  assert.strictEqual(textarea.dataset.peakIdx, '1');
-  assert.strictEqual(textarea.value.trim(), 'Barking dog');
+  // Count focusOnPeak calls (Controllers.ui is this same object).
+  const focusCalls = [];
+  const realFocus = window.GSRUI.focusOnPeak;
+  window.GSRUI.focusOnPeak = function (...args) {
+    focusCalls.push(args);
+    return realFocus.apply(this, args);
+  };
 
-  // Live label editing updates peak 1
-  window.GSRUI.handleLiveLabelInput(1, 'Updated dog label');
-  assert.strictEqual(analyzer.peaks[1].label, 'Updated dog label');
+  // Clicking into the label box doesn't jump to the peak.
+  let box = row(1).querySelector('.peak-label-input');
+  assert.strictEqual(box.value.trim(), 'Barking dog');
+  box.click();
+  assert.strictEqual(focusCalls.length, 0);
 
-  // Exclusion button targets peak 1
-  assert.strictEqual(analyzer.peaks[1].excluded, false);
-  const excludeBtn = firstRow.querySelector('.btn-exclude');
-  assert.ok(
-    excludeBtn.getAttribute('onclick').includes('GSRUI.togglePeakExclusion(1)'),
-  );
-  window.GSRUI.togglePeakExclusion(1);
+  // Typing updates peak 1 as you type.
+  box.value = 'Dog ';
+  box.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.strictEqual(analyzer.peaks[1].label, 'Dog ');
+  assert.strictEqual(analyzer.peaks[0].label, 'Traffic shock');
+
+  // Leaving the box saves the tidied label.
+  box.value = '  Dog at\ngate  ';
+  box.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.strictEqual(analyzer.peaks[1].label, 'Dog at gate');
+
+  // Enter saves too, without adding a new line. The save rebuilt the rows,
+  // so find the box again.
+  box = row(1).querySelector('.peak-label-input');
+  box.value = 'Dog by gate';
+  const enter = new window.KeyboardEvent('keydown', {
+    key: 'Enter',
+    bubbles: true,
+    cancelable: true,
+  });
+  box.dispatchEvent(enter);
+  assert.ok(enter.defaultPrevented);
+  assert.strictEqual(analyzer.peaks[1].label, 'Dog by gate');
+  // Other keys are left alone.
+  const keyA = new window.KeyboardEvent('keydown', {
+    key: 'a',
+    bubbles: true,
+    cancelable: true,
+  });
+  row(1).querySelector('.peak-label-input').dispatchEvent(keyA);
+  assert.ok(!keyA.defaultPrevented);
+  assert.strictEqual(focusCalls.length, 0);
+
+  // The exclude button toggles peak 1 only, without jumping to it.
+  row(1).querySelector('.btn-exclude').click();
   assert.strictEqual(analyzer.peaks[1].excluded, true);
+  assert.strictEqual(analyzer.peaks[0].excluded, false);
+  assert.strictEqual(focusCalls.length, 0);
 
-  // View button targets peak 1
-  const activeRow = window.document.getElementById('peakRow-1');
-  assert.ok(activeRow);
-  const viewBtn = activeRow.querySelector('.btn-table-action');
-  assert.ok(
-    viewBtn.getAttribute('onclick').includes("GSRUI.focusOnPeak(1, 'table')"),
-  );
-
-  // Calling focusOnPeak with peak 1 activates the row and view window
-  window.GSRUI.focusOnPeak(1, 'table');
+  // The View button shows peak 1, once.
+  row(1).querySelector('.btn-table-action').click();
+  assert.deepStrictEqual(focusCalls, [[1, 'table']]);
   assert.strictEqual(window.AppState.activePeakIndex, 1);
-  assert.ok(activeRow.classList.contains('active-row'));
+  assert.ok(row(1).classList.contains('active-row'));
+
+  // A click anywhere else on a row shows that row's peak.
+  row(0).children[2].click();
+  assert.deepStrictEqual(focusCalls[1], [0, 'table']);
+  assert.strictEqual(window.AppState.activePeakIndex, 0);
+
+  window.GSRUI.focusOnPeak = realFocus;
 });
