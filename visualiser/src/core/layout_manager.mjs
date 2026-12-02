@@ -20,7 +20,6 @@ export const GSRLayoutManager = {
   _mapObserver: null,
   _globeObserver: null,
   _regressionObserver: null,
-  _statsObserver: null,
   // Timer for deferring display-mode teardown after a fullscreenchange exit
   // (see _handleFullscreenExit) — long enough for the page's visibility state
   // to settle, so a phone lock isn't mistaken for a deliberate exit.
@@ -111,19 +110,6 @@ export const GSRLayoutManager = {
       this._globeObserver.observe(globeElement);
     }
 
-    // Publish the stats row's height as --stats-row-h so the collective map
-    // can be exactly "the column minus the stats row" (styles.css); the row's
-    // height varies with width and wrapping, so CSS alone can't know it.
-    const statsRow = /** @type {HTMLElement} */ (
-      document.querySelector('.stats-row')
-    );
-    if (statsRow) {
-      this._statsObserver = new ResizeObserver(() => {
-        this._scheduleResize('stats', 0, statsRow.offsetHeight);
-      });
-      this._statsObserver.observe(statsRow);
-    }
-
     const regressionContainer = document.querySelector(
       '.regression-chart-container',
     );
@@ -137,7 +123,7 @@ export const GSRLayoutManager = {
 
   /**
    * Coalesce a ResizeObserver notification into a single rAF layout pass,
-   * skipping no-change sizes. `role` is 'canvas' | 'map' | 'stats' | 'regression'.
+   * skipping no-change sizes. `role` is 'canvas' | 'map' | 'regression'.
    * @private
    */
   _scheduleResize(role, w, h) {
@@ -167,11 +153,6 @@ export const GSRLayoutManager = {
       for (const [r, dims] of pending.entries()) {
         if (r === 'canvas') this.resizeCanvas(dims.w, dims.h);
         else if (r === 'map') this.resizeMap(dims.w, dims.h);
-        else if (r === 'stats')
-          document.documentElement.style.setProperty(
-            '--stats-row-h',
-            `${dims.h}px`,
-          );
         else if (r === 'regression') {
           GSRUI.drawRegressionScatterPlot();
         }

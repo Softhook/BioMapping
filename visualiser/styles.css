@@ -1201,6 +1201,12 @@ input[type="range"]:focus-visible,
   max-height: calc(100vh - 184px);
 }
 
+/* On a short window the SCR events table gives way first, down to its title
+   bar, so the graph and map keep their sizes and the column needn't scroll. */
+#eventsPanel {
+  min-height: 38px;
+}
+
 /* When the GSR Graph is collapsed, the map takes over as the central column's
    primary panel and grows to fill every bit of freed vertical space — with the
    graph gone there is no other expanded panel to absorb it (the events table is
@@ -1599,6 +1605,12 @@ input[type="range"]:focus-visible,
   }
   .main-content {
     overflow-y: visible;
+  }
+  /* Here the page scrolls anyway (on phones the graph and map alone are
+     taller than the screen): keep the SCR events table a usable height
+     rather than letting it give way to its title bar as on a desktop. */
+  #eventsPanel {
+    min-height: 180px;
   }
 }
 
@@ -2885,14 +2897,20 @@ input[type="range"]:focus-visible,
   min-width: 70px;
 }
 
-/* The map fills the column exactly, less the stats row above it (and the
-   8px gap) — so its bottom edge and legend sit on-screen, and the
-   Environmental Analysis panel, when shown, stays below it to scroll to
-   rather than squeezing it. --stats-row-h is kept up to date by
-   GSRLayoutManager's stats-row ResizeObserver. */
+/* The map fills the column under the stats row. With Environmental Analysis
+   shown, the two share it half and half (same starting size, about a
+   screen): the map never shorter than its header and map (see .map-panel),
+   the panel giving way on a short window down to 180px. Shutting either
+   gives the other the room. On tablets, where the page scrolls instead,
+   each is about a screen tall; on phones the panel is, under the map. */
 .main-layout.collective-mode .map-panel:not(.collapsed) {
-  flex: 0 0 auto !important;
-  height: calc(100% - var(--stats-row-h, 38px) - 8px) !important;
+  flex: 1 1 calc(100vh - 140px) !important;
+}
+
+.main-layout.collective-mode #environmentalPanel:not(.collapsed) {
+  flex: 1 1 calc(100vh - 140px);
+  height: auto;
+  min-height: 180px;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -5187,12 +5205,13 @@ body:has(.live-mode) {
   white-space: nowrap;
 }
 
-/* Environmental Analysis comes last in the column, below the other panels,
-   once a walk on show has its OpenStreetMap details (GSRUI
-   refreshOsmControls sets `hidden`). Scrolled to, it is nearly a screen
-   tall (the window less the app header and a little of the panel above),
-   and its open tab page scrolls inside it. Sized from the window, not the
-   column: on tablets the column grows with the page. */
+/* Environmental Analysis comes last in the column, once a walk on show has
+   its OpenStreetMap details (GSRUI refreshOsmControls sets `hidden`); its
+   open tab page scrolls inside it. In Single view it sits below the other
+   panels and, scrolled to, is nearly a screen tall (the window less the app
+   header and a little of the panel above): sized from the window, not the
+   column, as on tablets the column grows with the page. Collective view
+   shares the column between it and the map instead (collective-mode). */
 #environmentalPanel:not(.collapsed) {
   flex: none;
   height: calc(100vh - 140px);
@@ -5214,6 +5233,11 @@ body:has(.live-mode) {
 @media (max-width: 768px), ((max-height: 500px) and (pointer: coarse)) {
   #environmentalPanel .panel-header {
     flex-wrap: wrap !important;
+  }
+  /* The column scrolls here anyway, so in Collective view the panel keeps
+     nearly a screen under the map rather than giving way to a small window. */
+  .main-layout.collective-mode #environmentalPanel:not(.collapsed) {
+    flex-shrink: 0;
   }
   #envTabSwitcher {
     order: 3;
