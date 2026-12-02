@@ -290,15 +290,16 @@ export const StatsPanelUI = {
    * Shut the map panel by itself when there is nothing to put on it (no GPS
    * in the open walk, or in any walk in Collective and Street views), and
    * open it again once there is, unless the person shut it by hand
-   * (the map's collapse button clears the flag). The map and graph re-measure
-   * themselves as the panel changes size (GSRLayoutManager).
+   * (the map's collapse button clears the flag). With no walks loaded there
+   * is nothing to judge, so the map stays as it is. The map and graph
+   * re-measure themselves as the panel changes size (GSRLayoutManager).
    *
    * @param {object} [track] - the walk to judge in Single view (default: the
    *   open one)
    */
   syncMapPanelForSpatialData(track) {
     const mapPanel = document.getElementById('mapPanel');
-    if (!mapPanel) return;
+    if (!mapPanel || !AppState.collectiveManager?.tracks.length) return;
 
     const hasGps = (a) =>
       !!a && (a.hasSpatialData || a.raw?.some((d) => d.hasGps));

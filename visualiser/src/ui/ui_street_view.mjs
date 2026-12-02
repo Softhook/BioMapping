@@ -131,11 +131,6 @@ export const GSRStreetView = {
       }
       // The OSM buildings overlay hides in Street view.
       Controllers.ui?.syncOsmOverlay?.();
-      // The map shuts by itself when the Single view walk has no GPS. Street
-      // view draws every walk, so it opens again if any of them has GPS (one
-      // shut by hand stays shut). A shut map keeps its size underneath, so
-      // fitting the walks straight away is right.
-      Controllers.ui?.syncMapPanelForSpatialData();
       this._refreshNow(true);
     } catch (err) {
       GSRNotices.report(err, CONTEXT);
@@ -1261,18 +1256,27 @@ export const GSRStreetView = {
         this._syncColourButtons();
         this._renderPanel();
       });
-    document.addEventListener('keydown', (e) => {
-      if (!this._drawing || !this.isActive()) return;
-      const typing = /** @type {HTMLElement} */ (e.target)?.closest?.(
-        'input, textarea, select',
-      );
-      if (e.key === 'Escape') this._cancelDraw();
-      else if (e.key === 'Enter' && !typing) this._finishDraw();
-      else if (e.key === 'Backspace' && !typing) {
-        e.preventDefault();
-        this._undoPoint();
-      }
-    });
+    // Heard before the page's other keys (capture), so Esc while drawing only
+    // stops the drawing: it is marked used, and a full-screen map stays full
+    // screen (GSRLayoutManager skips a used Esc).
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (!this._drawing || !this.isActive()) return;
+        const typing = /** @type {HTMLElement} */ (e.target)?.closest?.(
+          'input, textarea, select',
+        );
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          this._cancelDraw();
+        } else if (e.key === 'Enter' && !typing) this._finishDraw();
+        else if (e.key === 'Backspace' && !typing) {
+          e.preventDefault();
+          this._undoPoint();
+        }
+      },
+      true,
+    );
     const panel = document.getElementById('streetPanel');
     if (panel && typeof ResizeObserver !== 'undefined') {
       let frame = 0;

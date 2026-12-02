@@ -1010,7 +1010,7 @@
           </div>
         </section>
         <!-- Environmental Analysis Dashboard -->
-        <section class="peaks-table-panel" id="environmentalPanel" style="display: none;">
+        <section class="peaks-table-panel" id="environmentalPanel" hidden>
           <div class="panel-header">
             <div class="panel-title-group">
               <button class="icon-btn collapse-btn" id="btnEnvCollapse" title="Collapse Panel" type="button">
@@ -1030,7 +1030,7 @@
           </div>
 
           <!-- Tab 1: Correlation Matrix -->
-          <div class="env-tab-content active" id="envTabCorrelation" style="padding: 16px;">
+          <div class="env-tab-content active" id="envTabCorrelation">
             <p class="help-text" style="margin-bottom: 12px; font-size: 0.85rem;">Pearson correlation (<em>r</em>) between environmental features and physiological arousal. Read the <strong>effect-size chip first</strong> — <span class="mag-chip mag-negligible">negligible</span> |r|&lt;0.10 · <span class="mag-chip mag-small">small</span> 0.10–0.20 · <span class="mag-chip mag-moderate">moderate</span> 0.20–0.30 · <span class="mag-chip mag-strong">strong</span> 0.30+ (Gignac &amp; Szodorai 2016). A chip marked <em>n.s.</em> failed the significance test (adjusted <em>q</em>&nbsp;≥&nbsp;0.05) — treat it as no effect whatever the number.</p>
             <p class="help-text" id="correlationMethodNote" style="margin-bottom: 12px; font-size: 0.8rem; background: rgba(0,85,204,0.06); border-left: 3px solid #0055cc; padding: 8px 12px; border-radius: 3px;"></p>
             <div class="table-container">
@@ -1068,7 +1068,7 @@
           </div>
 
           <!-- Tab 2: Regression Plot -->
-          <div class="env-tab-content" id="envTabScatter" style="display: none; padding: 16px;">
+          <div class="env-tab-content" id="envTabScatter">
             <div style="display: flex; flex-direction: column; gap: 12px;">
               <div style="display: flex; gap: 12px; align-items: center;">
                 <label for="scatterEnvMetric" style="font-size: 0.85rem; font-weight: 500;">Environmental factor:</label>
@@ -1104,7 +1104,7 @@
           </div>
 
           <!-- Tab 3: Roads Profile -->
-          <div class="env-tab-content" id="envTabRoads" style="display: none; padding: 16px;">
+          <div class="env-tab-content" id="envTabRoads">
             <p class="help-text" style="margin: 0 0 12px 0;">Average arousal by OpenStreetMap road class; peak rate in spikes per minute. The 95% CI is based on the effective sample size (in brackets after the time) — how much <em>independent</em> data each class has, not raw seconds, estimated within each walk and summed. It still reflects only within-walk sampling, not differences between walks. "unclassified" roads and classes with under 5&nbsp;s are omitted.</p>
             <div class="table-container">
               <table class="peaks-table" id="roadArousalTable">
@@ -1145,7 +1145,7 @@
           </div>
 
           <!-- Tab 4: Junction Turns -->
-          <div class="env-tab-content" id="envTabJunctions" style="display: none; padding: 16px;">
+          <div class="env-tab-content" id="envTabJunctions">
             <!-- Overview: near any junction vs plain road -->
             <div class="junction-insight-banner" id="junctionOverviewBox" style="display: none; margin-bottom: 14px;">
               <!-- Populated dynamically in JavaScript -->

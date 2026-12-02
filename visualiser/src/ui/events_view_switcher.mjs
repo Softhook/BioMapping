@@ -179,11 +179,17 @@ export const ViewSwitcherEvents = {
     const showView = (view) => {
       const from = AppState.viewMode;
       if (view === from || !enter[view]) return;
+      // A panel left full screen would cover the new view (Street's strip
+      // opens a walk in Single view, for one).
+      GSRLayoutManager.exitAllPanelFullscreen();
       // Set first: the view being left reads it (Street's leave() puts the
       // OSM buildings back only for a view that shows them).
       AppState.viewMode = view;
       leave[from]?.();
       markView(view);
+      // The map opens if this view's walks have GPS and shuts if none do (a
+      // map shut by hand stays shut), before the view draws on it.
+      if (view !== 'live') Controllers.ui?.syncMapPanelForSpatialData();
       enter[view](from);
     };
     this.showView = showView;

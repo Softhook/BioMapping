@@ -18,21 +18,12 @@ export const EnvironmentalDashboardEvents = {
       const btn = document.getElementById(btnId);
       if (!btn) return;
       btn.addEventListener('click', () => {
-        document.querySelectorAll('#envTabSwitcher .view-tab').forEach((b) => {
-          b.classList.remove('active');
-        });
-        /** @type {NodeListOf<HTMLElement>} */ (
-          document.querySelectorAll('.env-tab-content')
-        ).forEach((p) => {
-          p.style.display = 'none';
-          p.classList.remove('active');
-        });
-        btn.classList.add('active');
-        const pEl = document.getElementById(panelId);
-        if (pEl) {
-          pEl.style.display = 'flex';
-          pEl.classList.add('active');
-        }
+        // The tab button and its page share the active class; only the
+        // active page shows (styles.css).
+        for (const b of document.querySelectorAll('#envTabSwitcher .view-tab'))
+          b.classList.toggle('active', b === btn);
+        for (const p of document.querySelectorAll('.env-tab-content'))
+          p.classList.toggle('active', p.id === panelId);
 
         // If user switches to Junction Turns tab and tracks are missing OSM geoms,
         // attempt a background ensureOsmGeoms (reuses cache or fetches)

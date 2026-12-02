@@ -255,7 +255,7 @@ export const OsmOverlayUI = {
       document.querySelectorAll('.osm-option').forEach((opt) => {
         opt.removeAttribute('disabled');
       });
-      envPanel.style.display = 'block';
+      envPanel.hidden = false;
 
       this.updateEnvironmentalDashboard();
     } else {
@@ -270,7 +270,7 @@ export const OsmOverlayUI = {
         if (AppState.mapManager)
           AppState.mapManager.activeColoringMetric = 'gsr';
       }
-      envPanel.style.display = 'none';
+      envPanel.hidden = true;
     }
   },
 };

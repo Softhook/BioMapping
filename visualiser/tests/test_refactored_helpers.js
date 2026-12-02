@@ -521,19 +521,8 @@ test('GSRUI.syncMapPanelForSpatialData collapses map window for tracks with no s
   global.document = {
     getElementById: (id) => (id === 'mapPanel' ? mockMapPanel : null),
   };
-  // ui_stats_panel.mjs holds a real static `import { windowResized } from
-  // '../render/sketch.mjs'` binding — its `typeof windowResized === 'function'`
-  // guard is now always true (was always false in this lightweight harness
-  // pre-conversion, since windowResized was never loaded here), so the
-  // requestAnimationFrame()/setTimeout(..., 220) calls inside it are
-  // genuinely reached now. This test only asserts synchronous classList/
-  // dataset state, so both are stubbed to no-ops rather than let a real
-  // 220ms timer fire windowResized() after the test (and its document mock)
-  // have gone away.
-  const origRAF = global.requestAnimationFrame;
-  const origSetTimeout = global.setTimeout;
-  global.requestAnimationFrame = () => {};
-  global.setTimeout = () => {};
+  const { AppState } = require('../src/core/app_state.mjs');
+  const origManager = AppState.collectiveManager;
 
   try {
     const nonSpatialTrack = {
@@ -542,6 +531,13 @@ test('GSRUI.syncMapPanelForSpatialData collapses map window for tracks with no s
     const spatialTrack = {
       analyzer: { hasSpatialData: true, raw: [{ val: 1, hasGps: true }] },
     };
+
+    // 0. No walks loaded: nothing to judge, the map is left as it is.
+    AppState.collectiveManager = { tracks: [] };
+    GSRUI.syncMapPanelForSpatialData(nonSpatialTrack);
+    assert.strictEqual(mockMapPanel.classList.contains('collapsed'), false);
+
+    AppState.collectiveManager = { tracks: [nonSpatialTrack, spatialTrack] };
 
     // 1. Initially open -> non-spatial track collapses map window
     assert.strictEqual(mockMapPanel.classList.contains('collapsed'), false);
@@ -568,7 +564,6 @@ test('GSRUI.syncMapPanelForSpatialData collapses map window for tracks with no s
     assert.strictEqual(mockMapPanel.dataset.autoCollapsedNoSpatial, 'true');
   } finally {
     global.document = origDocument;
-    global.requestAnimationFrame = origRAF;
-    global.setTimeout = origSetTimeout;
+    AppState.collectiveManager = origManager;
   }
 });

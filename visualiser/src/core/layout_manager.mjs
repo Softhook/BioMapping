@@ -370,6 +370,8 @@ export const GSRLayoutManager = {
           if (btn) btn.click();
         }
       } else if (e.key === 'Escape') {
+        // Already used by something nearer (Street view stops drawing).
+        if (e.defaultPrevented) return;
         if (this._liveDisplayModeActive()) {
           e.preventDefault();
           this.exitLiveDisplayMode();
