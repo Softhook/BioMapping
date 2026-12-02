@@ -219,6 +219,7 @@ The drawing is complete, but some of its numbers come from M5Stack's model and a
 | Test 1 (done, 25 Nov) | Nothing: the ADC clock works on G3 (results under Tests) |
 | Test 2 | `gps_gap`, and so the thickness |
 | Test 3 | The fit of the rim and the battery |
+| Test 4 (first printed board) | Nothing in the case: it checks the board's GSR circuit |
 
 ## Tests
 
@@ -255,6 +256,14 @@ Send me the log. I compare the signal strength of the four strongest satellites,
 ### Test 3: fit
 
 Print the rim test of the version you will use, in the same plastic and on the same printer as the back: `cardputer_back_nylon_rim_test.stl` or `cardputer_back_fdm_rim_test.stl`. It is the battery layer of the new back (6.5 mm) on a 1 mm plate. The plate stands exactly where M5Stack's floor was, so nothing of the Cardputer can be there, and it joins the walls (and, in the nylon version, both screw posts) into one piece. For the FDM version this test matters most, because PC-ABS and ABS shrink a little as they cool. It takes about an hour instead of several. Try it on the Cardputer with the battery in place. Check that the rim sits flat all round, the battery fits, the EXT socket and headphone socket line up with their openings, and the two screw holes sit over the screw inserts (an M2 screw should go in by hand). Also check the closed-off strap corner: M5Stack's back was open there from the rim down 3.5 mm, and ours is solid. It must meet the Cardputer's corner without a gap or a bump. Then print the whole back.
+
+### Test 4: the printed board's GSR circuit (first board)
+
+The printed board differs from the prototype in three ways: a better op-amp (U1, OPA2333), 0.1 % resistors, and a capacitor that smooths the 0.5 V (C9). It also has no jumper wires. These checks show whether each change did what it should. Use the finished device: board in the case, cable plugged in, everything on battery, Sound off.
+
+1. **The zero.** Run the calibration wizard, as for any new board. Then open the Calibration screen, which shows "Zero: … cts". On the prototype this was about −313 counts (about 104 nS), almost all of it from the old op-amp's input error. On the printed board it should be under about 10 counts either way. Up to about 25 is still within what the op-amp and the ADC allow. Much more than that means current is leaking into the amplifier's input somewhere on the board.
+2. **The noise.** Put a fixed 220 kΩ metal film resistor in the cuff socket, and leave it for 2 minutes after handling it. Record 3 minutes in GSR Only mode without touching anything. I compare the recording with the prototype's 220 kΩ recordings (about 0.5 nS from row to row), and look for the jumps and the once-a-second dip seen on the prototype. The new op-amp on its own should change the row-to-row figure very little, so a clear drop would mean the prototype's wires were adding noise.
+3. **Knocks.** Same resistor, a new recording: 30 s untouched, then 20 s of firm fingertip taps about once a second near the keyboard, without pressing any keys (C9 sits right behind it), then 20 s of taps on the back of the case, then 30 s untouched. I look for blips that line up with the taps. C9 is a tantalum part because ceramic capacitors turn knocks into small voltages; this checks that choice.
 
 ## Printing
 
