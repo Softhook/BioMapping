@@ -170,7 +170,7 @@
 (text "56k / 10k from 3.3 V = 0.50 V, smoothed by C9. C1 sits against U1 pins 8 and 4." (exclude_from_sim no) (at 177.8 248.92 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "71bdf966-5ac7-5ce4-ade1-fcba82f406df"))
 (rectangle (start 284.48 144.78) (end 406.4 251.46) (stroke (width 0.25) (type dash) (color 120 120 120 1)) (fill (type none)) (uuid "731c183e-05a1-5cd6-8518-39cbd5b4f8de"))
 (text "3  Analogue-to-digital converter" (exclude_from_sim no) (at 287.02 151.13 0) (effects (font (size 2.0 2.0) bold) (justify left bottom)) (uuid "da3602a1-3376-544a-b498-8b42bb7a1b24"))
-(text "AIN0 - AIN1. ADDR to GND = address 0x48. ALERT/RDY: reading ready (Cardputer pull-up on G4)." (exclude_from_sim no) (at 287.02 248.92 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "047f8d94-381a-5976-8159-e92255910d23"))
+(text "AIN0 - AIN1. ADDR to GND = address 0x48. ALERT/RDY: spare ready line (not used yet)." (exclude_from_sim no) (at 287.02 248.92 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "047f8d94-381a-5976-8159-e92255910d23"))
 (rectangle (start 20.32 25.4) (end 116.84 137.16) (stroke (width 0.25) (type dash) (color 120 120 120 1)) (fill (type none)) (uuid "cd85c04f-8960-500b-a95b-f333ac6197d2"))
 (text "4  Cable to the EXT header's legs" (exclude_from_sim no) (at 22.86 31.75 0) (effects (font (size 2.0 2.0) bold) (justify left bottom)) (uuid "557da183-aef3-5f20-85cb-9c2b26e67048"))
 (text "R6/R7: the Cardputer has no pull-ups on G3/G5." (exclude_from_sim no) (at 22.86 134.62 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid "6bda11ee-51ef-5749-ba27-39538f81c47f"))

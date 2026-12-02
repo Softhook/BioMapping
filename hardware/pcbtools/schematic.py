@@ -347,8 +347,9 @@ CARDPUTER = gsr_core(adc_ready="ADC_READY", tantalum_bias=True) + gps_block(back
            "One of the case's two long screw posts (4 mm) passes through here; the board rests on its ledge")
       for ref in ("H3", "H4")],
 ]
-# No pull-up on ADC_READY (the ADS1115's ALERT/RDY pin is open-drain): the
-# firmware turns on the ESP32's own pull-up on G4.
+# No pull-up on ADC_READY (the ADS1115's ALERT/RDY pin is open-drain). The
+# line is a spare: no cable wire goes to G4, and the firmware doesn't use it.
+# To use it, the firmware would turn on G4's own pull-up.
 
 # ── Drawing helpers ───────────────────────────────────────────────────────
 
@@ -661,7 +662,7 @@ def draw_ref(s, x0, y0):
 
 def draw_adc(s, x0, y0, ready=False):
     s.frame(x0, y0, g(48), H2, "3  Analogue-to-digital converter",
-            "AIN0 - AIN1. ADDR to GND = address 0x48. ALERT/RDY: reading ready (Cardputer pull-up on G4)."
+            "AIN0 - AIN1. ADDR to GND = address 0x48. ALERT/RDY: spare ready line (not used yet)."
             if ready else "Measures GSR_SIGNAL against REF_0V5 (AIN0 - AIN1). ADDR to GND = I2C address 0x48.")
     ux, uy = x0 + g(24), y0 + g(23)
     s.put("U2", ux, uy, txt=(2.54, -14.5, "left"))
