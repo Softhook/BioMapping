@@ -178,7 +178,6 @@ firmware/tests/
                                    the real IIR+EMA frequency response and the
                                    boxcar mains-notch's rate sensitivity. See
                                    `research/gsr_filtering_analysis.md` (local only, not in git).
-    benchmark_graph.c            — canvas_draw_line vs canvas_draw_dot micro-benchmark
   shims/
     furi.h                      — fakes the Furi-core calls these drivers make
                                    directly: mutex + thread (real pthreads —

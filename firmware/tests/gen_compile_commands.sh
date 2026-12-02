@@ -74,7 +74,6 @@ flipper/bt_stream.c|-Iflipper -Itests/shims
 tests/shims/bt_ble_mock.c|-Iflipper -Itests/shims
 
 tests/benchmarks/analyze_gsr_filtering.c|
-tests/benchmarks/benchmark_graph.c|
 tests/benchmarks/gsr_hum_sim.c|-Icore
 "
 
