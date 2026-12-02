@@ -733,71 +733,72 @@
         
         <!-- Summary Cards Row -->
         <section class="stats-row">
-          
-          <div class="stat-card">
-            <div class="stat-info">
-              <span class="stat-label">Date</span>
-              <span class="stat-value" id="statDate">--</span>
+          <div class="stats-cards">
+
+            <div class="stat-card">
+              <div class="stat-info">
+                <span class="stat-label">Date</span>
+                <span class="stat-value" id="statDate">--</span>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-info">
+                <span class="stat-label">Start Time</span>
+                <span class="stat-value" id="statStartTime">--</span>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-info">
+                <span class="stat-label">Duration</span>
+                <span class="stat-value" id="statDuration">--</span>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-info">
+                <span class="stat-label">Mean SCL</span>
+                <span class="stat-value" id="statMeanSCL">--</span>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-info">
+                <span class="stat-label">Peaks</span>
+                <span class="stat-value" id="statPeakCount">--</span>
+              </div>
+            </div>
+
+            <div class="stat-card">
+              <div class="stat-info">
+                <span class="stat-label">Peak Rate</span>
+                <span class="stat-value" id="statPeakFreq">--</span>
+              </div>
+            </div>
+
+            <!-- Typical heart rate and step rate from the ripple in the GSR: steps
+                 where GPS says the walker is moving, pulse everywhere else -->
+            <div class="stat-card" id="statPulseCard">
+              <div class="stat-info">
+                <span class="stat-label">Pulse · Steps</span>
+                <span class="stat-value-row">
+                  <i class="fa-solid fa-heart stat-rhythm-icon stat-heart-icon" id="statPulseIcon" hidden></i>
+                  <span class="stat-value" id="statPulse">--</span>
+                  <i class="fa-solid fa-person-walking stat-rhythm-icon stat-steps-icon" id="statStepsIcon" hidden></i>
+                  <span class="stat-value" id="statSteps" hidden></span>
+                </span>
+              </div>
+            </div>
+
+            <!-- Green dot = all active track(s) have spatial data; grey = none or a mix -->
+            <div class="stat-card" id="statSpatialDataCard">
+              <div class="stat-info">
+                <span class="stat-label">Spatial Data</span>
+                <span class="stat-value" id="statSpatialData">--</span>
+              </div>
             </div>
           </div>
-
-          <div class="stat-card">
-            <div class="stat-info">
-              <span class="stat-label">Start Time</span>
-              <span class="stat-value" id="statStartTime">--</span>
-            </div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-info">
-              <span class="stat-label">Duration</span>
-              <span class="stat-value" id="statDuration">--</span>
-            </div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-info">
-              <span class="stat-label">Mean SCL</span>
-              <span class="stat-value" id="statMeanSCL">--</span>
-            </div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-info">
-              <span class="stat-label">Peaks</span>
-              <span class="stat-value" id="statPeakCount">--</span>
-            </div>
-          </div>
-
-          <div class="stat-card">
-            <div class="stat-info">
-              <span class="stat-label">Peak Rate</span>
-              <span class="stat-value" id="statPeakFreq">--</span>
-            </div>
-          </div>
-
-          <!-- Typical heart rate and step rate from the ripple in the GSR: steps
-               where GPS says the walker is moving, pulse everywhere else -->
-          <div class="stat-card" id="statPulseCard">
-            <div class="stat-info">
-              <span class="stat-label">Pulse · Steps</span>
-              <span class="stat-value-row">
-                <i class="fa-solid fa-heart stat-rhythm-icon stat-heart-icon" id="statPulseIcon" hidden></i>
-                <span class="stat-value" id="statPulse">--</span>
-                <i class="fa-solid fa-person-walking stat-rhythm-icon stat-steps-icon" id="statStepsIcon" hidden></i>
-                <span class="stat-value" id="statSteps" hidden></span>
-              </span>
-            </div>
-          </div>
-
-          <!-- Green dot = all active track(s) have spatial data; grey = none or a mix -->
-          <div class="stat-card" id="statSpatialDataCard">
-            <div class="stat-info">
-              <span class="stat-label">Spatial Data</span>
-              <span class="stat-value" id="statSpatialData">--</span>
-            </div>
-          </div>
-
         </section>
 
         <!-- p5.js Graphical Visualizer -->
@@ -815,7 +816,6 @@
                 <button class="icon-btn" id="btnZoomOut" title="Zoom Out" type="button"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
                 <button class="icon-btn" id="btnResetView" title="Reset View" type="button"><i class="fa-solid fa-arrows-to-eye"></i></button>
               </div>
-              <span class="control-divider"></span>
               <div class="btn-group">
                 <button class="btn btn-outline active" id="btnToggleRaw" type="button">Raw</button>
                 <button class="btn btn-outline active" id="btnToggleFiltered" type="button">Filtered</button>
@@ -824,7 +824,6 @@
                 <button class="btn btn-outline active" id="btnTogglePeaks" type="button">Peaks</button>
                 <button class="btn btn-outline active" id="btnToggleHotspots" type="button">Hotspots</button>
               </div>
-              <span class="control-divider"></span>
               <select id="graphView" class="select-control" title="Graph view">
                 <option value="signal" selected>GSR Signal</option>
                 <option value="tonic">Tonic (SCL)</option>
@@ -839,9 +838,8 @@
                 <option value="heartPulse">Pulse Wave</option>
                 <option value="heartRate">Pulse &amp; Steps</option>
               </select>
-              <span class="control-divider"></span>
-              <button class="icon-btn fullscreen-btn" id="btnGsrFullscreen" title="Full screen" type="button"><i class="fa-solid fa-expand"></i></button>
             </div>
+            <button class="icon-btn fullscreen-btn" id="btnGsrFullscreen" title="Full screen" type="button"><i class="fa-solid fa-expand"></i></button>
           </div>
           
           <div class="canvas-container" id="canvasContainer">
@@ -887,7 +885,6 @@
                 <button class="icon-btn" id="g3dBtnPersp3D" style="display: none;" title="3D 45° Perspective" type="button"><i class="fa-solid fa-cube"></i></button>
                 <button class="icon-btn" id="g3dBtnNorth" style="display: none;" title="Reset North" type="button"><i class="fa-regular fa-compass"></i></button>
               </div>
-              <span class="control-divider"></span>
               <button class="btn btn-primary street-new-btn" id="btnStreetNew" type="button">
                 <i class="fa-solid fa-plus"></i> New street
               </button>
@@ -905,61 +902,62 @@
                 <button class="btn btn-outline active" id="btnToggleMapSurface" title="Toggle Surface Grid" type="button">Surf</button>
                 <button class="btn btn-outline active" id="btnToggleMapTracks" title="Toggle Track Paths" type="button">Tracks</button>
               </div>
-              <span class="control-divider"></span>
-              <select id="rfFluidMode" class="select-control" title="Select RF Fluid visualisation mode">
-                <option value="triband" selected>Tri-Band RGB</option>
-                <option value="815">815 MHz (LTE)</option>
-                <option value="868">868 MHz (Grid)</option>
-                <option value="915">915 MHz (ISM)</option>
-                <option value="fog">EM Fog</option>
-              </select>
-              <!-- Collective view has no per-track path colouring, so in that view
-                   this control is hidden and #topoSource (below) drives the
-                   contour surface's Topography Source instead (styles.css). -->
-              <select id="mapColoringMetric" class="select-control" title="Select Map Metric">
-                <option value="gsr" selected>GSR Signal</option>
-                <option value="tonic">Tonic (SCL)</option>
-                <option value="phasic">Phasic (SCR)</option>
-                <option value="peakDensity">Peak Density</option>
-                <option value="phasicAUC">Phasic AUC</option>
-                <option value="arousalIndex">Arousal Index</option>
-                <option value="triIndex">Tri Index</option>
-                <option value="edasymp">EDASymp</option>
-                <option value="responseDynamics" disabled>Rise Speed</option>
-                <option value="em_fog">EM Fog</option>
-                <option value="hdopQuality">GPS Accuracy</option>
-                <option value="roadClass" disabled class="osm-option">Road Class</option>
-                <option value="distMajorRoad" disabled class="osm-option">Dist to Road</option>
-                <option value="inPark" disabled class="osm-option">In Park</option>
-                <option value="greenPct" disabled class="osm-option">Green Space</option>
-                <option value="distGreen" disabled class="osm-option">Dist to Green</option>
-                <option value="canopyPct" disabled class="osm-option">Tree Canopy</option>
-                <option value="ndvi_50m" disabled class="osm-option">NDVI (50m Buffer)</option>
-                <option value="ndvi" disabled class="osm-option">Point NDVI</option>
-                <option value="buildingDensity" disabled class="osm-option">Building Density</option>
-                <option value="distWater" disabled class="osm-option">Dist to Water</option>
-                <option value="treeDensity" disabled class="osm-option">Tree Density</option>
-                <option value="amenityCount" disabled class="osm-option">Amenity Count</option>
-              </select>
-              <!-- Collective-only: the metric the shared contour surface is built
-                   from. Shown in place of #mapColoringMetric while in collective
-                   view. Kept id/options so contourControls, collective_project
-                   persistence and _updateCollectiveMapNow read it unchanged. -->
-              <select id="topoSource" class="select-control" title="Topography Source — the metric the collective contour surface is built from">
-                <!-- Order mirrors #mapColoringMetric (the single-track map dropdown);
-                     'peaks' has no single-track equivalent and sits next to Peak Density. -->
-                <option value="gsr">GSR Signal</option>
-                <option value="tonic">Tonic (SCL)</option>
-                <option value="phasic" selected>Phasic (SCR)</option>
-                <option value="peak_density">Peak Density</option>
-                <option value="peaks">Peak Arousal Hotspots</option>
-                <option value="auc">Phasic AUC (ISCR)</option>
-                <option value="arousal_index">Arousal Index</option>
-                <option value="tri_index">Tri Index</option>
-              </select>
-              <span class="control-divider"></span>
-              <button class="icon-btn fullscreen-btn" id="btnMapFullscreen" title="Full screen" type="button"><i class="fa-solid fa-expand"></i></button>
+              <!-- The dropdowns wrap onto a second line as a pair. -->
+              <div class="map-selects">
+                <select id="rfFluidMode" class="select-control" title="Select RF Fluid visualisation mode">
+                  <option value="triband" selected>Tri-Band RGB</option>
+                  <option value="815">815 MHz (LTE)</option>
+                  <option value="868">868 MHz (Grid)</option>
+                  <option value="915">915 MHz (ISM)</option>
+                  <option value="fog">EM Fog</option>
+                </select>
+                <!-- Collective view has no per-track path colouring, so in that view
+                     this control is hidden and #topoSource (below) drives the
+                     contour surface's Topography Source instead (styles.css). -->
+                <select id="mapColoringMetric" class="select-control" title="Select Map Metric">
+                  <option value="gsr" selected>GSR Signal</option>
+                  <option value="tonic">Tonic (SCL)</option>
+                  <option value="phasic">Phasic (SCR)</option>
+                  <option value="peakDensity">Peak Density</option>
+                  <option value="phasicAUC">Phasic AUC</option>
+                  <option value="arousalIndex">Arousal Index</option>
+                  <option value="triIndex">Tri Index</option>
+                  <option value="edasymp">EDASymp</option>
+                  <option value="responseDynamics" disabled>Rise Speed</option>
+                  <option value="em_fog">EM Fog</option>
+                  <option value="hdopQuality">GPS Accuracy</option>
+                  <option value="roadClass" disabled class="osm-option">Road Class</option>
+                  <option value="distMajorRoad" disabled class="osm-option">Dist to Road</option>
+                  <option value="inPark" disabled class="osm-option">In Park</option>
+                  <option value="greenPct" disabled class="osm-option">Green Space</option>
+                  <option value="distGreen" disabled class="osm-option">Dist to Green</option>
+                  <option value="canopyPct" disabled class="osm-option">Tree Canopy</option>
+                  <option value="ndvi_50m" disabled class="osm-option">NDVI (50m Buffer)</option>
+                  <option value="ndvi" disabled class="osm-option">Point NDVI</option>
+                  <option value="buildingDensity" disabled class="osm-option">Building Density</option>
+                  <option value="distWater" disabled class="osm-option">Dist to Water</option>
+                  <option value="treeDensity" disabled class="osm-option">Tree Density</option>
+                  <option value="amenityCount" disabled class="osm-option">Amenity Count</option>
+                </select>
+                <!-- Collective-only: the metric the shared contour surface is built
+                     from. Shown in place of #mapColoringMetric while in collective
+                     view. Kept id/options so contourControls, collective_project
+                     persistence and _updateCollectiveMapNow read it unchanged. -->
+                <select id="topoSource" class="select-control" title="Topography Source — the metric the collective contour surface is built from">
+                  <!-- Order mirrors #mapColoringMetric (the single-track map dropdown);
+                       'peaks' has no single-track equivalent and sits next to Peak Density. -->
+                  <option value="gsr">GSR Signal</option>
+                  <option value="tonic">Tonic (SCL)</option>
+                  <option value="phasic" selected>Phasic (SCR)</option>
+                  <option value="peak_density">Peak Density</option>
+                  <option value="peaks">Peak Arousal Hotspots</option>
+                  <option value="auc">Phasic AUC (ISCR)</option>
+                  <option value="arousal_index">Arousal Index</option>
+                  <option value="tri_index">Tri Index</option>
+                </select>
+              </div>
             </div>
+            <button class="icon-btn fullscreen-btn" id="btnMapFullscreen" title="Full screen" type="button"><i class="fa-solid fa-expand"></i></button>
           </div>
           <!-- Two render engines, one panel. GSREvents.setSurface toggles which
                is shown; the header above drives whichever is mounted. -->

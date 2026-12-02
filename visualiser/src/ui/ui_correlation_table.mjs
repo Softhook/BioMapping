@@ -585,10 +585,7 @@ export const CorrelationTableUI = {
           const adjBand = this.correlationBand(speedAdjR);
           const moved =
             adjBand.key !== this.correlationBand(row.rTonicSpeedBase).key;
-          const style = moved
-            ? 'color: #e67e22; font-weight: 500;'
-            : 'color: var(--text-muted);';
-          speedInfo = `<div class="corr-speed-adj" style="font-size: 0.72rem; ${style} margin-top: 2px;" title="Partial correlation controlling for walking speed (m/s), using only samples with usable speed readings">spd-adj: ${speedAdjR.toFixed(2)} (${adjBand.label}; speed-only r = ${row.rTonicSpeedBase.toFixed(2)})</div>`;
+          speedInfo = `<div class="corr-speed-adj${moved ? ' moved' : ''}" title="Partial correlation controlling for walking speed (m/s), using only samples with usable speed readings">spd-adj: ${speedAdjR.toFixed(2)} (${adjBand.label}; speed-only r = ${row.rTonicSpeedBase.toFixed(2)})</div>`;
         }
         return `<td class="corr-cell"><div class="corr-val-stack"><span class="corr-num ${dir}">${r.toFixed(3)}</span>${chip}${speedInfo}</div></td>`;
       };

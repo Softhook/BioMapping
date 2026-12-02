@@ -652,30 +652,43 @@ input[type="range"]:focus-visible,
   height: 100%;
 }
 
-/* Stats Cards */
+/* Stats Cards: the eight cards sit on one line, or two lines of four, or
+   four lines of two — whichever the column fits — so no line is ever part
+   filled (the grey between the cards would show through the hole). A card
+   needs about 116px: the widest value, a date like "22nd May 2026", is
+   100px, plus the 8px side margins a narrow card gets (below). The row is
+   the container the widths are measured on; the cards' grid sits inside it. */
 .stats-row {
+  container-type: inline-size;
+  flex-shrink: 0;
+}
+
+.stats-cards {
   display: grid;
-  /* auto-fit so the row re-flows cleanly whether 5 or 6 (or more) stat
-     cards are visible — display:none'd cards (e.g. Spatial Data, hidden
-     in collective mode) don't consume a track, so this always fills the
-     row edge-to-edge with equal-width cards regardless of count. */
-  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1px;
   background: var(--border-glass);
   border: 1px solid var(--border-glass);
   border-radius: 4px;
   overflow: hidden;
-  flex-shrink: 0;
-  /* min-height (not a fixed height) so that IF the row ever has to wrap
-     to a second line on a very narrow window, the extra cards grow the
-     row into view instead of being silently clipped off. */
   min-height: 38px;
   box-sizing: border-box;
 }
 
+@container (min-width: 470px) {
+  .stats-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 940px) {
+  .stats-cards {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
 .stat-card {
   background: var(--bg-card);
-  padding: 0 12px;
   display: flex;
   align-items: center;
   height: 100%;
@@ -700,6 +713,7 @@ input[type="range"]:focus-visible,
   justify-content: flex-start;
   width: 100%;
   min-width: 0;
+  padding: 0 12px;
   gap: 6px;
 }
 
@@ -761,20 +775,15 @@ input[type="range"]:focus-visible,
 
 /* Narrow cards (tablet and laptop widths, where many cards share one line):
    stack the label above the value rather than truncating either. Not on
-   phones — there the row is fixed at two wide columns (below), and stacking
-   would only make the block taller. */
+   phones — there the row is two wide columns, and stacking would only make
+   the block taller. */
 .stat-card {
   container-type: inline-size;
 }
 
 @media (max-width: 480px) {
-  .stats-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .stat-card {
-    padding: 0 8px;
-  }
   .stat-info {
+    padding: 0 8px;
     gap: 4px;
   }
   .stat-label {
@@ -783,7 +792,7 @@ input[type="range"]:focus-visible,
 }
 
 @media (min-width: 481px) {
-  @container (max-width: 180px) {
+  @container (max-width: 204px) {
     .stat-info {
       flex-direction: column;
       align-items: flex-start;
@@ -795,6 +804,12 @@ input[type="range"]:focus-visible,
     }
     .stat-value {
       max-width: 100%;
+    }
+  }
+  /* Just wide enough for a date: narrower side margins. */
+  @container (max-width: 124px) {
+    .stat-info {
+      padding: 0 8px;
     }
   }
 }
@@ -867,8 +882,9 @@ input[type="range"]:focus-visible,
 }
 
 /* A toolbar too wide for its panel (the map's, especially in collective view)
-   wraps between its button groups, right-aligned, rather than pushing the
-   fullscreen button off the edge. */
+   wraps between its button groups, right-aligned. The graph's and the map's
+   full-screen buttons sit outside their toolbars, so they stay at the right
+   of the title bar, like every other panel's, however the toolbar wraps. */
 .canvas-controls {
   display: flex;
   align-items: center;
@@ -879,6 +895,13 @@ input[type="range"]:focus-visible,
   flex-shrink: 1;
   min-width: 0;
   margin-left: auto;
+}
+
+/* The graph's and map's toolbars: 10px between button groups, so wrapped
+   lines still line up on the right. */
+#gsrPanel .canvas-controls,
+#mapPanel .canvas-controls {
+  column-gap: 10px;
 }
 
 .canvas-controls .btn,
@@ -975,6 +998,13 @@ input[type="range"]:focus-visible,
   border-color: var(--border-focus) !important;
 }
 
+/* The map's two dropdowns, kept together when the toolbar wraps. */
+.map-selects {
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+
 /* Phones: the GSR and map toolbars are far wider than the screen (the map's
    is ~800px). Dissolve the toolbar and its segmented groups (display:
    contents) so every button flows straight into the header alongside the
@@ -999,12 +1029,9 @@ input[type="range"]:focus-visible,
   #gsrPanel .canvas-controls,
   #mapPanel .canvas-controls,
   #gsrPanel .canvas-controls .btn-group,
-  #mapPanel .canvas-controls .btn-group {
+  #mapPanel .canvas-controls .btn-group,
+  #mapPanel .map-selects {
     display: contents;
-  }
-  #gsrPanel .canvas-controls .control-divider,
-  #mapPanel .canvas-controls .control-divider {
-    display: none;
   }
   #gsrPanel .btn-group > *:not([style*="display: none"]),
   #mapPanel .btn-group > *:not([style*="display: none"]) {
@@ -1012,8 +1039,8 @@ input[type="range"]:focus-visible,
     border-radius: 4px !important;
   }
   /* Fullscreen sits at the right-hand end of whichever line it lands on. */
-  #gsrPanel .canvas-controls .fullscreen-btn,
-  #mapPanel .canvas-controls .fullscreen-btn {
+  #gsrPanel .panel-header > .fullscreen-btn,
+  #mapPanel .panel-header > .fullscreen-btn {
     margin-left: auto !important;
   }
 }
@@ -2310,7 +2337,9 @@ input[type="range"]:focus-visible,
 }
 
 .visualization-panel.collapsed .canvas-controls,
+.visualization-panel.collapsed .fullscreen-btn,
 .map-panel.collapsed .canvas-controls,
+.map-panel.collapsed .fullscreen-btn,
 .peaks-table-panel.collapsed .canvas-controls,
 .peaks-table-panel.collapsed .view-switcher {
   display: none !important;
@@ -2881,8 +2910,7 @@ input[type="range"]:focus-visible,
 
 /* Street view keeps zoom, New street and full screen; New street is its own. */
 #mapPanel[data-view="street"] #mapLayerToggles,
-#mapPanel[data-view="street"] #rfFluidMode,
-#mapPanel[data-view="street"] #mapColoringMetric,
+#mapPanel[data-view="street"] .map-selects,
 #mapPanel[data-view="street"] .map-legend,
 #mapPanel:not([data-view="street"]) .street-new-btn {
   display: none !important;
@@ -2890,8 +2918,14 @@ input[type="range"]:focus-visible,
 
 /* Collective view's map toolbar carries three extra toggles (Iso, Surf,
    Tracks). Let its two dropdowns narrow (their text ellipsises) before the
-   toolbar wraps: a 70px basis decides the line breaks, then each grows back
-   towards its usual 145px cap when there's room. */
+   toolbar wraps: a 70px basis each decides the line breaks, then they grow
+   back towards their usual 145px cap when there's room — in full when the
+   pair has wrapped onto a line of its own. */
+#mapPanel[data-view="collective"] .map-selects {
+  flex: 1 1 143px;
+  max-width: 293px;
+}
+
 #mapPanel[data-view="collective"] .canvas-controls .select-control {
   flex: 1 1 70px !important;
   min-width: 70px;
@@ -4693,6 +4727,19 @@ body:has(.live-mode) {
   font-size: 0.8rem;
 }
 
+/* Rows can be several lines tall (a wrapped interpretation): every cell
+   starts on the row's top line, so a feature's name sits level with its
+   numbers. A long name wraps (rows are two lines tall anyway, for the
+   chips), leaving the room to the interpretation. */
+#environmentalPanel #correlationTable td {
+  vertical-align: top;
+}
+
+#environmentalPanel #correlationTable td:first-child {
+  min-width: 150px;
+  white-space: normal;
+}
+
 #environmentalPanel #correlationTable td:last-child {
   max-width: 320px;
   min-width: 180px;
@@ -5129,6 +5176,22 @@ body:has(.live-mode) {
   line-height: 1.3;
 }
 
+/* The Tonic column's speed-adjusted note wraps under the chip: on one line
+   it made the column ~290px wide and pushed the table off the panel. */
+.corr-speed-adj {
+  margin-top: 2px;
+  max-width: 160px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: normal;
+}
+
+/* Its band differs from the speed-only one: worth a look. */
+.corr-speed-adj.moved {
+  color: #e67e22;
+  font-weight: 500;
+}
+
 .corr-num {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -5521,10 +5584,12 @@ body:has(.live-mode) {
   .canvas-controls .btn,
   .canvas-controls .btn-outline,
   .canvas-controls .icon-btn,
-  .canvas-controls .select-control {
+  .canvas-controls .select-control,
+  .panel-header > .fullscreen-btn {
     height: 32px !important;
   }
-  .canvas-controls .icon-btn {
+  .canvas-controls .icon-btn,
+  .panel-header > .fullscreen-btn {
     min-width: 32px;
   }
   .canvas-controls .btn-group .icon-btn {
