@@ -21,7 +21,7 @@ bool sd_card_ready(void);
 size_t sd_write_all(int fd, const void* data, size_t len);
 
 // A logger writing in whole 512-byte blocks (see "SD card pauses" in
-// docs/cardputer_port.md, section 5). Its writes go to the card from a
+// docs/cardputer_port.md). Its writes go to the card from a
 // task of their own, started here and ended by sd_cardputer_free(), so a
 // slow card never holds up the main loop; if there is no memory left for
 // that task and its queue, it writes directly, as it used to.

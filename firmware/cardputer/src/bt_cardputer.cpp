@@ -85,7 +85,7 @@ bool bt_cardputer_start(void) {
     g_bt.on = true;  // set before init() so a failed init is still cleaned up
     if(!BLEDevice::init(BLE_DEVICE_NAME)) return start_failed("BLEDevice::init()");
     // 49-byte packet + 3-byte ATT header = 52 bytes minimum so notifications
-    // are never truncated to the 20-byte default (docs/cardputer_port.md §3).
+    // are never truncated to the 20-byte default (docs/cardputer_port.md, "Gotchas").
     BLEDevice::setMTU(BT_STREAM_PACKET_SIZE + 3);
     g_bt.server = BLEDevice::createServer();
     if(!g_bt.server) return start_failed("createServer()");

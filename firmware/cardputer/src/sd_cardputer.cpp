@@ -20,7 +20,7 @@
 static const char* const MOUNT = "/sd";
 // 25 MHz, the SD card's standard speed. The bench measured whole-block
 // writes at 15 ms typical, 57 ms worst at this speed; 40 MHz was faster
-// but not needed (docs/cardputer_port.md, section 5).
+// but not needed (docs/cardputer_port.md, "SD card pauses").
 static const uint32_t SD_HZ = 25000000;
 static const uint32_t BLOCK_BYTES = 512;
 

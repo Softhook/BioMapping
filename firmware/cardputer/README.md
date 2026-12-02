@@ -1,6 +1,6 @@
 # BioMapping on the Cardputer ADV
 
-The BioMapping firmware for the M5Stack Cardputer ADV. Steps 1–11 of the port plan are complete (validation and side-by-side walks are next; see [docs/cardputer_port.md](../../docs/cardputer_port.md)). It boots into a colour main menu (`GPS + GSR`, `GSR Only`, `Live Stream`, `Wi-Fi Files`, `GSR Audio`, `Options`), includes the full **Options** menu and 4-step **GSR Calibration Wizard**, persists settings and calibration to `/sd/biomapping/` on the built-in SD card, streams live BLE packets to the visualiser's **Live** tab, and draws the live GSR graph and Diagnostics screens through the shared code in [`../core/`](../core/).
+The BioMapping firmware for the M5Stack Cardputer ADV. How it works, and what is still to check, is in [docs/cardputer_port.md](../../docs/cardputer_port.md). It boots into a colour main menu (`GPS + GSR`, `GSR Only`, `Live Stream`, `Wi-Fi Files`, `GSR Audio`, `Options`), includes the full **Options** menu and 4-step **GSR Calibration Wizard**, persists settings and calibration to `/sd/biomapping/` on the built-in SD card, streams live BLE packets to the visualiser's **Live** tab, and draws the live GSR graph and Diagnostics screens through the shared code in [`../core/`](../core/).
 
 The shared code is built straight from `../core/` and `../vendor/minmea/`; nothing is copied into this folder. Our own code and `core/` are built with warnings treated as errors.
 
