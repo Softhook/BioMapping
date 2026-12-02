@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const test = require('node:test');
 
 const { JunctionResponse } = require('../src/gps/junction_response.mjs');
+const { StatsMath } = require('../src/signal/stats_math.mjs');
 
 // 1 Hz series, `n` seconds; peaks/phasic supplied by fn(t).
 function series(n, fn) {
@@ -60,7 +61,7 @@ test('responses: passages without GSR coverage on both sides are dropped', () =>
 function synthetic(effect) {
   // 16 junctions × (2 turn + 2 straight); after-window peakRate = base + effect for turns.
   const recs = [];
-  const rng = JunctionResponse._rng(7);
+  const rng = StatsMath.seededRandom(7);
   for (let j = 0; j < 16; j++) {
     const jBase = rng() * 10; // junction-specific level — the confound pairing removes
     for (const d of ['turn', 'turn', 'straight', 'straight']) {
@@ -125,7 +126,7 @@ test('pairedPermutation: fewer than two junctions cannot be tested', () => {
 test('compare: per-track level differences are not mistaken for a turn effect', () => {
   // Track B has 5x the GSR amplitude of A; within each track turns == straights.
   const recs = [];
-  const rng = JunctionResponse._rng(11);
+  const rng = StatsMath.seededRandom(11);
   for (const [trackId, scale] of [
     ['A', 1],
     ['B', 5],

@@ -180,6 +180,28 @@ test('computeLabelPositions: result never contains an overlapping pair, even for
   }
 });
 
+test('computeLabelPositions: the same labels always get the same layout, so labels stay put when the map redraws', () => {
+  // A crowded cluster, where labels compete for room and some are left off.
+  const peaks = () => {
+    const out = [];
+    for (let i = 0; i < 30; i++) {
+      out.push({
+        idx: i,
+        px: (i * 37) % 160,
+        py: (i * 23) % 90,
+        text: `Note ${i}`,
+      });
+    }
+    return out;
+  };
+  const layout = () =>
+    JSON.stringify([...GSRLabelManager.computeLabelPositions(peaks())]);
+  const first = layout();
+  for (let run = 0; run < 5; run++) {
+    assert.strictEqual(layout(), first, `redraw ${run + 1} moved a label`);
+  }
+});
+
 test('buildLabelledIcon: returns a Leaflet divIcon config with correct icon anchor/size', () => {
   const dirResult = {
     dir: 'N',

@@ -4,6 +4,7 @@
  */
 
 import { GSRNotices } from '../core/notices.mjs';
+import { StatsMath } from '../signal/stats_math.mjs';
 
 /**
  * @typedef {{box: {left: number, top: number, right: number, bottom: number},
@@ -102,7 +103,9 @@ export const GSRLabelManager = {
 
   /**
    * Compute 360° label positions using simulated annealing — the standard
-   * cartographic approach for point-feature label placement.
+   * cartographic approach for point-feature label placement. Its random
+   * choices come from a fixed sequence, so the same labels at the same dots
+   * always get the same layout: labels stay put when the map redraws.
    *
    * @param {Array} peaksWithCoords — array of { idx, px, py, text }
    * @returns {Map<number, LabelSpot>} map from peakIndex to positioned candidate
@@ -199,9 +202,10 @@ export const GSRLabelManager = {
 
     const ITERS = Math.max(300, N * 30);
     let T = 50;
+    const rand = StatsMath.seededRandom(1);
 
     for (let k = 0; k < ITERS; k++) {
-      const si = Math.floor(Math.random() * N);
+      const si = Math.floor(rand() * N);
       const st = state[si];
       const oldBox = st.cand.box;
 
@@ -216,7 +220,7 @@ export const GSRLabelManager = {
       const newIdx =
         (st.candIdx +
           1 +
-          Math.floor(Math.random() * (st.item.candidates.length - 1))) %
+          Math.floor(rand() * (st.item.candidates.length - 1))) %
         st.item.candidates.length;
       const cand = st.item.candidates[newIdx];
 
@@ -226,7 +230,7 @@ export const GSRLabelManager = {
 
       const delta = newScore - oldScore;
 
-      if (delta < 0 || Math.random() < Math.exp(-delta / T)) {
+      if (delta < 0 || rand() < Math.exp(-delta / T)) {
         // Accept — swap this label's box in the index
         yIndex.remove(oldBox);
         yIndex.add(cand.box);
