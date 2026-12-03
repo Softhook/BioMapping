@@ -129,7 +129,7 @@ static void draw_readings(void) {
         ui_line(y, TFT_DARKGREY);
         canvas.print("Bias -");
     } else {
-        bool ok = fabsf(g.bias_mv - 500.0f) < 15.0f;
+        bool ok = g.bias_mv >= GSR_BIAS_MIN_MV && g.bias_mv <= GSR_BIAS_MAX_MV;  // as step 13
         ui_line(y, ok ? TFT_GREEN : TFT_RED);
         canvas.printf("Bias %.1f mV  supply %.2f V", g.bias_mv, g.bias_mv * 6.6f / 1000.0f);
     }

@@ -18,6 +18,8 @@ struct GpsStatus {
     int      used = -1;         // satellites used in the fix (GGA)
     float    hdop = 0.0f;       // NAN until a GGA with HDOP
     char     utc[9] = "--:--:--";
+    char     date_time[20] = "";   // "2026-12-03 14:05:22" (UTC) from the last RMC with a date, "" = none yet
+    uint32_t date_time_ms = 0;     // millis() when date_time arrived
     bool     gsv_seen = false;
     int      in_view = 0;       // satellites the module knows are up
     int      heard = 0;         // satellites it hears (with a signal)

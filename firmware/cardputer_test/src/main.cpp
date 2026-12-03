@@ -7,10 +7,11 @@
 //   - live readings (live_view.cpp): GSR, bias, GPS signal and battery,
 //     logged over USB every second, for long runs and the case's GPS gap test.
 //
-// Everything runs on the main loop, so no bus lock is needed. The GSR
-// converter and the GPS are read from start-up in both modes. Keys typed into
-// a serial monitor work like the keyboard (Enter, Esc, letters), so the test
-// can also be driven from a computer.
+// The GSR converter is read in its own task (gsr_board.cpp), as in the main
+// firmware; everything else runs on the main loop. The converter and the GPS
+// are read from start-up in both modes. Keys typed into a serial monitor work
+// like the keyboard (Enter, Esc, letters), so the test can also be driven
+// from a computer. The G0 button works as Enter too.
 
 #include <M5Cardputer.h>
 #include <Preferences.h>
@@ -81,7 +82,8 @@ static int plain_key(int c) {
     return tolower(c);
 }
 
-// The key pressed this pass, from the keyboard or the serial port.
+// The key pressed this pass, from the keyboard, the G0 button or the
+// serial port.
 static int read_key(bool* from_serial) {
     *from_serial = false;
     if(M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
@@ -92,6 +94,9 @@ static int read_key(bool* from_serial) {
         if(!st.word.empty()) return plain_key(st.word.back());
         return K_NONE;
     }
+    // G0 is a second Enter, so the test can still be started and moved on
+    // when the Enter key is broken.
+    if(M5Cardputer.BtnA.wasPressed()) return K_OK;
     static int prev = -1;
     while(Serial.available() > 0) {
         int ch = Serial.read();
@@ -174,7 +179,6 @@ void loop() {
     bool from_serial = false;
     int key = read_key(&from_serial);
 
-    gsr_poll();
     gps_poll();
 
     uint32_t now = millis();
@@ -221,5 +225,5 @@ void loop() {
         }
         break;
     }
-    delay(1);  // lets lower-priority tasks run; the converter makes a new reading every ~1.2 ms
+    delay(1);  // lets lower-priority tasks run
 }

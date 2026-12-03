@@ -110,6 +110,22 @@ static void parse_gga(const char* s) {
     if(gps.fix > 0 && gps.ttff_s == 0) gps.ttff_s = millis() / 1000 + 1;
 }
 
+// $xxRMC,time,status,lat,N,lon,E,speed,course,date,... The date and time,
+// for the top of the test report. The module leaves them empty until it
+// knows the time.
+static void parse_rmc(const char* s) {
+    char buf[100];
+    const char* field[11];
+    int n = nmea_split(s, buf, sizeof(buf), field, 11);
+    if(n < 10) return;
+    const char* t = field[1];
+    const char* d = field[9];
+    if(strlen(t) < 6 || strlen(d) != 6) return;
+    snprintf(gps.date_time, sizeof(gps.date_time), "20%.2s-%.2s-%.2s %.2s:%.2s:%.2s", d + 4, d + 2, d, t, t + 2,
+             t + 4);
+    gps.date_time_ms = millis();
+}
+
 // $xxGSV,numMsg,msgNum,numSV,{svid,elev,az,cno}×(up to 4)[,signalId]*cs
 static void parse_gsv(const char* s) {
     int t = -1;
@@ -179,6 +195,7 @@ static void take_line(void) {
     gps.locked = true;
     gps.ever_locked = true;
     if(strncmp(st.line + 3, "GGA", 3) == 0) parse_gga(st.line);
+    else if(strncmp(st.line + 3, "RMC", 3) == 0) parse_rmc(st.line);
     else if(strncmp(st.line + 3, "GSV", 3) == 0) parse_gsv(st.line);
 }
 

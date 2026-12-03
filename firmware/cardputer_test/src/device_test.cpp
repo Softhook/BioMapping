@@ -161,7 +161,7 @@ static void backlight_stop(void) {
 // (M5Cardputer's _key_value_map: 4 rows of 14).
 
 static const int      KB_ROWS = 4, KB_COLS = 14;
-static const uint32_t KB_GIVE_UP_MS = 2000;  // hold Enter this long to give up
+static const uint32_t KB_GIVE_UP_MS = 2000;  // hold Enter or G0 this long to give up
 static const int      KB_ENTER_ROW = 2, KB_ENTER_COL = 13;
 
 static bool     kb_seen[KB_ROWS][KB_COLS];
@@ -213,11 +213,15 @@ static Result keyboard_run(int key, bool draw) {
     uint32_t now = millis();
     if(!enter_down) kb_enter_since = 0;
     else if(!kb_enter_since) kb_enter_since = now;
+    // G0 too, in case Enter is the broken key.
+    bool g0_down = M5Cardputer.BtnA.isPressed();
+    bool giving_up = (kb_enter_since && now - kb_enter_since > KB_GIVE_UP_MS) ||
+                     M5Cardputer.BtnA.pressedFor(KB_GIVE_UP_MS);
 
     if(kb_left == 0 && !kb_all_ms) kb_all_ms = now;
     if(kb_all_ms && now - kb_all_ms > 600) return finish(RES_PASS, "all %d keys work", KB_ROWS * KB_COLS);
 
-    if(kb_left > 0 && kb_enter_since && now - kb_enter_since > KB_GIVE_UP_MS) {
+    if(kb_left > 0 && giving_up) {
         // List the keys not seen.
         char list[48] = "";
         size_t len = 0;
@@ -255,7 +259,7 @@ static Result keyboard_run(int key, bool draw) {
         }
         canvas.setTextDatum(top_left);
         canvas.setFont(&fonts::Font2);
-        ui_footer(kb_enter_since ? "Keep holding Enter to give up" : "A broken key? Hold Enter 2 s");
+        ui_footer(kb_enter_since || g0_down ? "Keep holding to give up" : "Broken key? Hold Enter or G0 2 s");
         ui_push();
     }
     return RES_NONE;
@@ -285,13 +289,16 @@ static const float    TUNE_HZ[] = {523.25f, 659.25f, 783.99f};
 static const int      TUNE_NOTES = sizeof(TUNE_HZ) / sizeof(TUNE_HZ[0]);
 static const uint32_t NOTE_MS = 180, NOTE_GAP_MS = 60;
 static const uint8_t  SPEAKER_VOLUME = 128;
+// M5Unified squares the volume, so 40 is 20 dB below the speaker's 128:
+// plenty in headphones, and not a shock if they are on already.
+static const uint8_t  HEADPHONE_VOLUME = 40;
 
 static int      tune_note = -1;  // next note to play, -1 = not playing
 static uint32_t tune_next_ms = 0;
 
-static void tune_start(void) {
+static void tune_start(uint8_t volume) {
     M5Cardputer.Speaker.begin();
-    M5Cardputer.Speaker.setVolume(SPEAKER_VOLUME);
+    M5Cardputer.Speaker.setVolume(volume);
     tune_note = 0;
     tune_next_ms = millis();
 }
@@ -315,7 +322,7 @@ static void tune_stop(void) {
 // ── 5. Speaker ──────────────────────────────────────────────────────────
 
 static Result speaker_start(void) {
-    tune_start();
+    tune_start(SPEAKER_VOLUME);
     return RES_NONE;
 }
 
@@ -329,11 +336,15 @@ static Result speaker_run(int key, bool draw) {
     }
     if(key == 'y') return finish(RES_PASS, "notes heard");
     if(key == 'n') return finish(RES_FAIL, "no sound heard");
-    if(key == 'r') tune_start();
+    if(key == 'r') tune_start(SPEAKER_VOLUME);
     return RES_NONE;
 }
 
 // ── 6. Headphones ───────────────────────────────────────────────────────
+// The Cardputer ADV turns its speaker off when a plug is in the headphone
+// socket (M5Stack's Cardputer-Adv page). So the speaker going quiet shows
+// the socket sees the plug, and the notes in the headphones show the sound
+// gets through it.
 
 static Result headphones_start(void) {
     set_phase(0);
@@ -345,26 +356,26 @@ static Result headphones_run(int key, bool draw) {
     if(g_phase == 0) {
         if(draw) {
             int y = begin_screen();
-            ui_wrap(y, "Plug headphones into the headphone socket and put them on. No headphones? Esc skips.",
+            ui_wrap(y, "Plug headphones in and hold them near your ears, not on them yet. No headphones? Esc skips.",
                     TFT_WHITE);
             ui_footer("Enter play  Esc skip");
             ui_push();
         }
         if(key == K_OK) {
-            tune_start();
+            tune_start(HEADPHONE_VOLUME);
             set_phase(1);
         }
         return RES_NONE;
     }
     if(draw) {
         int y = begin_screen();
-        ui_wrap(y, "Did you hear three rising notes in the headphones?", TFT_WHITE);
+        ui_wrap(y, "Did the notes play in the headphones, with the speaker silent?", TFT_WHITE);
         ui_footer("Y yes  N no  R again  Esc skip");
         ui_push();
     }
-    if(key == 'y') return finish(RES_PASS, "notes heard");
-    if(key == 'n') return finish(RES_FAIL, "no sound in the headphones");
-    if(key == 'r') tune_start();
+    if(key == 'y') return finish(RES_PASS, "notes in the headphones, speaker silent");
+    if(key == 'n') return finish(RES_FAIL, "no sound in the headphones, or the speaker kept playing");
+    if(key == 'r') tune_start(HEADPHONE_VOLUME);
     return RES_NONE;
 }
 
@@ -990,11 +1001,12 @@ static Result open_run(int key, bool draw) {
     if(state == -1) return finish(RES_FAIL, "no readings");
     if(state == 1) {
         if(fabsf(counts) > GSR_ZERO_MAX_COUNTS) {
-            return finish(RES_FAIL, "reads %.0f with nothing plugged in: something is connected or leaking", counts);
+            return finish(RES_FAIL, "reads %+.0f counts (%.0f nS): something is connected or leaking", counts,
+                          gsr_offset_ns(counts));
         }
-        // Kept as the zero for the next step and the live screen.
+        // Kept as the zero for the next steps and the live screen.
         gsr_set_zero(counts);
-        return finish(RES_PASS, "reads %+.0f with nothing plugged in (near 0 is good)", counts);
+        return finish(RES_PASS, "reads %+.0f counts (%.0f nS) with nothing plugged in", counts, gsr_offset_ns(counts));
     }
     if(draw) {
         int y = begin_screen();
@@ -1008,17 +1020,25 @@ static Result open_run(int key, bool draw) {
 
 // ── 15. GSR with a fixed resistor ───────────────────────────────────────
 // The reading has no calibration applied (only the zero), so it is allowed
-// a few percent: the printed board's parts alone keep it closer than this.
+// a few percent: the printed board's parts alone keep it closer than this,
+// as long as the resistor itself is a 1 % one.
+//
+// The values allowed sit well inside what the main firmware takes as a
+// reading (100 to 75,000 nS: 13.3 kohm to 10 Mohm, GSR_VALID_MIN_NS and
+// GSR_VALID_MAX_NS in core/gsr_sensor.h), so a reading a few percent off is
+// never taken for open circuit or a short.
 
-static const float    RES_MIN_KOHM = 10.0f, RES_MAX_KOHM = 10000.0f;
+static const float    RES_MIN_KOHM = 15.0f, RES_MAX_KOHM = 4700.0f;
 static const float    RES_TOLERANCE_PCT = 5.0f;
 static const uint32_t RES_SETTLE_MS = 2000;
 
 static char  res_typed[8] = "";
 static float res_kohm = 0.0f;
+static bool  res_out_of_range = false;  // Enter was pressed on a value outside the range
 
 static Result resistor_start(void) {
     res_typed[0] = 0;
+    res_out_of_range = false;
     set_phase(0);
     return need_converter();
 }
@@ -1029,18 +1049,25 @@ static Result resistor_run(int key, bool draw) {
         if(((key >= '0' && key <= '9') || key == '.') && len < sizeof(res_typed) - 1) {
             res_typed[len] = (char)key;
             res_typed[len + 1] = 0;
+            res_out_of_range = false;
         } else if(key == K_DEL && len > 0) {
             res_typed[len - 1] = 0;
+            res_out_of_range = false;
         } else if(key == K_OK && len > 0) {
             res_kohm = atof(res_typed);
-            if(res_kohm >= RES_MIN_KOHM && res_kohm <= RES_MAX_KOHM) set_phase(1);
+            res_out_of_range = res_kohm < RES_MIN_KOHM || res_kohm > RES_MAX_KOHM;
+            if(!res_out_of_range) set_phase(1);
         }
         if(draw) {
             int y = begin_screen();
-            ui_wrap(y, "Put a resistor in the cuff socket, type its value in kohm (220 for 220k), Enter. None? Esc.",
+            ui_wrap(y, "Put a 1% resistor, 15k to 4.7M, in the cuff socket. Type its value in kohm (220 for 220k), Enter. None? Esc.",
                     TFT_WHITE);
             ui_line(y, TFT_CYAN);
             canvas.printf("> %s kohm", res_typed);
+            if(res_out_of_range) {
+                ui_line(y, TFT_YELLOW);
+                canvas.printf("Use %.0f to %.0f kohm", RES_MIN_KOHM, RES_MAX_KOHM);
+            }
             ui_footer("Enter go  Esc skip");
             ui_push();
         }
@@ -1057,10 +1084,12 @@ static Result resistor_run(int key, bool draw) {
         if(state == -1) return finish(RES_FAIL, "no readings");
         if(state == 1) {
             float ns = gsr_counts_to_ns(counts);
-            if(ns < GSR_VALID_MIN_NS) return finish(RES_FAIL, "%g kohm reads as nothing plugged in", res_kohm);
             float expect = 1e6f / res_kohm;
             float err = (ns - expect) / expect * 100.0f;
             Result r = fabsf(err) <= RES_TOLERANCE_PCT ? RES_PASS : RES_FAIL;
+            if(r == RES_FAIL && ns < GSR_VALID_MIN_NS) {
+                return finish(RES_FAIL, "%g kohm reads as nothing plugged in", res_kohm);
+            }
             return finish(r, "%g kohm reads %.0f nS (should be %.0f): %+.1f%%", res_kohm, ns, expect, err);
         }
     }
@@ -1260,16 +1289,33 @@ static void end_step(Result r) {
     g_shown_ms = millis();
 }
 
-static void csv_field(File& f, const char* s) {
+static void csv_field(Print& out, const char* s) {
     // Details never need quoting except for commas, which become semicolons.
-    for(; *s; s++) f.write((uint8_t)(*s == ',' ? ';' : *s));
+    for(; *s; s++) out.write((uint8_t)(*s == ',' ? ';' : *s));
 }
 
+// The whole report, the same on the card and over USB.
 static void print_report(Print& out) {
     out.printf("# Bio Mapping device test\n");
     out.printf("# Firmware,%s\n", TEST_FIRMWARE);
     out.printf("# Device,%s\n", dev.name);
+    // The Cardputer has no clock of its own, so the date comes from the GPS.
+    const GpsStatus& p = gps_status();
+    if(!p.date_time[0]) {
+        out.printf("# GPS time,unknown\n");
+    } else {
+        out.printf("# GPS time,%s UTC", p.date_time);
+        uint32_t age_s = (millis() - p.date_time_ms) / 1000;
+        if(age_s > 10) out.printf(" (heard %lu s before this was saved)", (unsigned long)age_s);
+        out.printf("\n");
+    }
     out.printf("step,result,details\n");
+    for(int i = 0; i < N_STEPS; i++) {
+        csv_field(out, STEPS[i].name);
+        out.printf(",%s,", g_result[i] == RES_NONE ? "not done" : RESULT_TEXT[g_result[i]]);
+        csv_field(out, g_details[i]);
+        out.print("\n");
+    }
 }
 
 // Saves the results to /biomapping/test_NNNN.csv on the card (the same
@@ -1300,12 +1346,6 @@ static void save_report(void) {
         return;
     }
     print_report(f);
-    for(int i = 0; i < N_STEPS; i++) {
-        csv_field(f, STEPS[i].name);
-        f.printf(",%s,", g_result[i] == RES_NONE ? "not done" : RESULT_TEXT[g_result[i]]);
-        csv_field(f, g_details[i]);
-        f.print("\n");
-    }
     f.close();
     snprintf(g_save_msg, sizeof(g_save_msg), "Saved as %s", g_report_name);
 }
@@ -1313,9 +1353,6 @@ static void save_report(void) {
 static void show_results(void) {
     save_report();
     print_report(Serial);
-    for(int i = 0; i < N_STEPS; i++) {
-        Serial.printf("%s,%s,%s\n", STEPS[i].name, RESULT_TEXT[g_result[i]], g_details[i]);
-    }
     Serial.printf("[Test] %s\n", g_save_msg);
     g_stage = StageResults;
     g_last_draw_ms = 0;
@@ -1355,6 +1392,14 @@ static void draw_shown_result(void) {
     ui_push();
 }
 
+// True when the board steps were skipped because no board answered.
+static bool board_missing(void) {
+    for(int i = 0; i < N_STEPS; i++) {
+        if(g_result[i] == RES_SKIP && strcmp(g_details[i], NO_BOARD) == 0) return true;
+    }
+    return false;
+}
+
 static void draw_results(void) {
     int pass = 0, fail = 0, skip = 0;
     for(int i = 0; i < N_STEPS; i++) {
@@ -1368,8 +1413,10 @@ static void draw_results(void) {
 
     canvas.fillSprite(TFT_BLACK);
     int y = 0;
-    ui_line(y, fail ? TFT_RED : TFT_GREEN);
-    canvas.printf("%d pass  %d fail  %d skipped", pass, fail, skip);
+    // Green only when every step passed: a skipped step wasn't tested.
+    ui_line(y, fail ? TFT_RED : skip ? TFT_YELLOW : TFT_GREEN);
+    if(board_missing()) canvas.printf("No board  %d pass  %d fail  %d skip", pass, fail, skip);
+    else canvas.printf("%d pass  %d fail  %d skipped", pass, fail, skip);
     for(int i = g_top; i < g_top + ROWS && i < N_STEPS; i++) {
         Result r = g_result[i];
         if(i == g_sel) canvas.fillRect(0, y, canvas.width(), LH, TFT_NAVY);

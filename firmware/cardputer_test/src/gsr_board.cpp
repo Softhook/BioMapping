@@ -1,7 +1,8 @@
 #include "gsr_board.h"
 
 #include <M5Cardputer.h>
-#include <Preferences.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <math.h>
 
 // ── Pins and settings ───────────────────────────────────────────────────
@@ -31,8 +32,20 @@ static const int      LOW_COUNT       = 5;
 static const uint32_t SETTLE_US       = 4000;   // discard reads after a config change
 static const uint32_t BIAS_EVERY_MS   = 2000;
 
+// The reading task, as GSR_TASK_PRIORITY / GSR_TASK_STACK in
+// ../cardputer/src/gsr_cardputer.cpp: above the main loop (priority 1) and on
+// its core, sleeping 1 ms after every pass so the loop still gets the
+// processor.
+static const UBaseType_t TASK_PRIORITY = 2;
+static const uint32_t    TASK_STACK    = 4096;  // bytes
+static const BaseType_t  TASK_CORE     = 1;
+
+// Guards what the task adds up and the main loop collects and clears: the
+// sums and counts in `st` and the counters in `ads`. Never held across an
+// I2C call.
+static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+
 static GsrBoard ads;
-static Preferences prefs;
 
 // Bias over 0.5 V, from the last bias inside the accepted window, as the
 // main firmware uses it.
@@ -80,6 +93,16 @@ float gsr_counts_to_ns(float raw_counts) {
     return counts_to_ns(raw_counts - (ads.zero_set ? ads.zero_counts : 0.0f), bias_scale);
 }
 
+float gsr_offset_ns(float counts) {
+    return counts_to_ns(fabsf(counts), bias_scale);
+}
+
+static void count_error(void) {
+    portENTER_CRITICAL(&lock);
+    ads.errors++;
+    portEXIT_CRITICAL(&lock);
+}
+
 static uint8_t cfg_msb(uint8_t mux, uint8_t pga) {
     return (uint8_t)(0x80u | (mux << 4) | (pga << 1));
 }
@@ -100,7 +123,7 @@ static void start_gsr(void) {
     if(write_cfg(MUX_DIFF_01, ads.pga)) {
         st.settle_until_us = micros() + SETTLE_US;
     } else {
-        ads.errors++;
+        count_error();
     }
     st.last_read_us = 0;
 }
@@ -113,22 +136,9 @@ static void find_chip(void) {
     }
 }
 
-void gsr_begin(void) {
-    ads.bias_mv = NAN;
-    ads.noise_pp = NAN;
-    prefs.begin("devtest", false);
-    if(prefs.isKey("zero")) {
-        ads.zero_counts = prefs.getFloat("zero", 0.0f);
-        ads.zero_set = true;
-    }
-    ads.bus_open = M5.Ex_I2C.begin(I2C_NUM_0, SDA_PIN, SCL_PIN);
-    find_chip();
-}
-
 void gsr_set_zero(float counts) {
     ads.zero_counts = counts;
     ads.zero_set = true;
-    prefs.putFloat("zero", counts);
 }
 
 // Switches to AIN1 against GND for one reading, then back to the GSR
@@ -136,21 +146,24 @@ void gsr_set_zero(float counts) {
 static void measure_bias(void) {
     const uint8_t pga = 3;  // ±1.024 V
     if(!write_cfg(MUX_AIN1, pga)) {
-        ads.errors++;
+        count_error();
         return;
     }
-    delayMicroseconds(SETTLE_US);
+    // At least SETTLE_US (a 5-tick sleep is 4 to 5 ms); the main loop runs meanwhile.
+    vTaskDelay(pdMS_TO_TICKS(SETTLE_US / 1000 + 1));
     int16_t raw;
     if(read_conv(&raw)) {
-        ads.bias_mv = raw * (PGA_FSR_V[pga] / 32768.0f) * 1000.0f;
-        if(ads.bias_mv >= GSR_BIAS_MIN_MV && ads.bias_mv <= GSR_BIAS_MAX_MV) bias_scale = ads.bias_mv / 500.0f;
+        float mv = raw * (PGA_FSR_V[pga] / 32768.0f) * 1000.0f;
+        if(mv >= GSR_BIAS_MIN_MV && mv <= GSR_BIAS_MAX_MV) bias_scale = mv / 500.0f;
+        ads.bias_mv = mv;
     } else {
-        ads.errors++;
+        count_error();
     }
     start_gsr();
 }
 
-void gsr_poll(void) {
+// One pass of the reading task.
+static void gsr_pass(void) {
     uint32_t now_ms = millis();
     if(!ads.present) {
         if(ads.bus_open && now_ms - st.last_retry_ms > 1000) {
@@ -171,51 +184,75 @@ void gsr_poll(void) {
 
     int16_t raw;
     if(!read_conv(&raw)) {
-        ads.errors++;
+        count_error();
         return;
     }
-    st.reads++;
-    if(st.last_read_us && now_us - st.last_read_us > ads.max_gap_us) {
-        ads.max_gap_us = now_us - st.last_read_us;
-    }
+    uint32_t gap = st.last_read_us ? now_us - st.last_read_us : 0;
     st.last_read_us = now_us;
 
     // Autoranging, same rules as the main firmware.
     int16_t mag = raw < 0 ? -raw : raw;
+    int step = 0;
     if(mag >= SATURATE_THRESH && ads.pga > PGA_MIN) {
-        ads.pga--;
-        st.low_run = 0;
-        ads.pga_changes++;
-        start_gsr();
-        return;
-    }
-    if(mag < LOW_THRESH && ads.pga < PGA_MAX) {
-        if(++st.low_run >= LOW_COUNT) {
-            ads.pga++;
-            st.low_run = 0;
-            ads.pga_changes++;
-            start_gsr();
-            return;
-        }
+        step = -1;
+    } else if(mag < LOW_THRESH && ads.pga < PGA_MAX) {
+        if(++st.low_run >= LOW_COUNT) step = 1;
     } else {
         st.low_run = 0;
     }
 
-    int32_t norm = (int32_t)raw * NORM_FACTOR[ads.pga];
-    st.sum_norm += norm;
-    st.n++;
-    st.sum_norm_100 += norm;
-    st.n_100++;
+    portENTER_CRITICAL(&lock);
+    st.reads++;
+    if(gap > ads.max_gap_us) ads.max_gap_us = gap;
+    if(step == 0) {
+        int32_t norm = (int32_t)raw * NORM_FACTOR[ads.pga];
+        st.sum_norm += norm;
+        st.n++;
+        st.sum_norm_100 += norm;
+        st.n_100++;
+    } else {
+        ads.pga_changes++;
+    }
+    portEXIT_CRITICAL(&lock);
+
+    if(step != 0) {
+        ads.pga = (uint8_t)(ads.pga + step);
+        st.low_run = 0;
+        start_gsr();
+    }
+}
+
+static void gsr_task(void* arg) {
+    (void)arg;
+    for(;;) {
+        gsr_pass();
+        vTaskDelay(1);
+    }
+}
+
+void gsr_begin(void) {
+    ads.bias_mv = NAN;
+    ads.noise_pp = NAN;
+    ads.bus_open = M5.Ex_I2C.begin(I2C_NUM_0, SDA_PIN, SCL_PIN);
+    find_chip();
+    if(xTaskCreatePinnedToCore(gsr_task, "gsr", TASK_STACK, nullptr, TASK_PRIORITY, nullptr, TASK_CORE) != pdPASS) {
+        Serial.println("[GSR] couldn't start the reading task");
+    }
 }
 
 float gsr_tick_100ms(void) {
-    float ns = NAN;
-    if(st.n_100 > 0) {
-        float c = gsr_counts_to_ns((float)st.sum_norm_100 / (float)st.n_100);
-        if(c >= GSR_VALID_MIN_NS) ns = c;
-    }
+    portENTER_CRITICAL(&lock);
+    int64_t sum = st.sum_norm_100;
+    uint32_t n = st.n_100;
     st.sum_norm_100 = 0;
     st.n_100 = 0;
+    portEXIT_CRITICAL(&lock);
+
+    float ns = NAN;
+    if(n > 0) {
+        float c = gsr_counts_to_ns((float)sum / (float)n);
+        if(c >= GSR_VALID_MIN_NS) ns = c;
+    }
     st.sec_ticks++;
     if(!isnan(ns)) {
         st.sec_valid++;
@@ -238,11 +275,19 @@ static void average_second(bool had_readings) {
 }
 
 void gsr_second(void) {
-    ads.reads_per_s = st.reads;
+    portENTER_CRITICAL(&lock);
+    uint32_t reads = st.reads;
+    int64_t sum = st.sum_norm;
+    uint32_t n = st.n;
     st.reads = 0;
-    bool had_readings = st.n > 0;
+    st.sum_norm = 0;
+    st.n = 0;
+    portEXIT_CRITICAL(&lock);
+
+    ads.reads_per_s = reads;
+    bool had_readings = n > 0;
     if(had_readings) {
-        ads.raw_mean = (float)st.sum_norm / (float)st.n;
+        ads.raw_mean = (float)sum / (float)n;
         ads.ns = gsr_counts_to_ns(ads.raw_mean);
     } else {
         ads.raw_mean = 0.0f;
@@ -253,15 +298,15 @@ void gsr_second(void) {
     st.sec_lo = INFINITY;
     st.sec_hi = -INFINITY;
     st.sec_valid = st.sec_ticks = 0;
-    st.sum_norm = 0;
-    st.n = 0;
     average_second(had_readings);
 }
 
 void gsr_reset_counters(void) {
+    portENTER_CRITICAL(&lock);
     ads.errors = 0;
     ads.pga_changes = 0;
     ads.max_gap_us = 0;
+    portEXIT_CRITICAL(&lock);
 }
 
 void gsr_average_start(int seconds) {
