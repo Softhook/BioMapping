@@ -64,9 +64,11 @@ static struct {
     // These 100 ms.
     int64_t  sum_norm_100 = 0;
     uint32_t n_100 = 0;
-    // Spread of the 100 ms values within this second.
+    // Spread of the 100 ms values within this second, in nS and in counts.
     float    sec_lo = INFINITY, sec_hi = -INFINITY;
     int      sec_valid = 0, sec_ticks = 0;
+    float    sec_lo_counts = INFINITY, sec_hi_counts = -INFINITY;
+    int      sec_with_reads = 0;
 } st;
 
 static struct {
@@ -233,6 +235,7 @@ static void gsr_task(void* arg) {
 void gsr_begin(void) {
     ads.bias_mv = NAN;
     ads.noise_pp = NAN;
+    ads.noise_pp_counts = NAN;
     ads.bus_open = M5.Ex_I2C.begin(I2C_NUM_0, SDA_PIN, SCL_PIN);
     find_chip();
     if(xTaskCreatePinnedToCore(gsr_task, "gsr", TASK_STACK, nullptr, TASK_PRIORITY, nullptr, TASK_CORE) != pdPASS) {
@@ -250,8 +253,12 @@ float gsr_tick_100ms(void) {
 
     float ns = NAN;
     if(n > 0) {
-        float c = gsr_counts_to_ns((float)sum / (float)n);
+        float counts = (float)sum / (float)n;
+        float c = gsr_counts_to_ns(counts);
         if(c >= GSR_VALID_MIN_NS) ns = c;
+        st.sec_with_reads++;
+        if(counts < st.sec_lo_counts) st.sec_lo_counts = counts;
+        if(counts > st.sec_hi_counts) st.sec_hi_counts = counts;
     }
     st.sec_ticks++;
     if(!isnan(ns)) {
@@ -295,9 +302,11 @@ void gsr_second(void) {
     }
     // Noise only when every 100 ms value in the second was a valid reading.
     ads.noise_pp = (st.sec_ticks > 0 && st.sec_valid == st.sec_ticks) ? st.sec_hi - st.sec_lo : NAN;
-    st.sec_lo = INFINITY;
-    st.sec_hi = -INFINITY;
-    st.sec_valid = st.sec_ticks = 0;
+    ads.noise_pp_counts =
+        (st.sec_ticks > 0 && st.sec_with_reads == st.sec_ticks) ? st.sec_hi_counts - st.sec_lo_counts : NAN;
+    st.sec_lo = st.sec_lo_counts = INFINITY;
+    st.sec_hi = st.sec_hi_counts = -INFINITY;
+    st.sec_valid = st.sec_ticks = st.sec_with_reads = 0;
     average_second(had_readings);
 }
 

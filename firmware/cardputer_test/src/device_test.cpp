@@ -3,6 +3,7 @@
 #include <BLEDevice.h>
 #include <BLEScan.h>
 #include <M5Cardputer.h>
+#include <Preferences.h>
 #include <SD.h>
 #include <SPI.h>
 #include <WiFi.h>
@@ -23,7 +24,7 @@ enum Result : uint8_t { RES_NONE, RES_PASS, RES_FAIL, RES_SKIP };
 static const char* const RESULT_TEXT[] = {"-", "pass", "FAIL", "skipped"};
 static const uint16_t RESULT_COLOUR[] = {TFT_DARKGREY, TFT_GREEN, TFT_RED, TFT_YELLOW};
 
-static const size_t DETAIL_LEN = 72;
+static const size_t DETAIL_LEN = 88;
 
 // ── Shared by the steps ─────────────────────────────────────────────────
 
@@ -158,13 +159,17 @@ static void backlight_stop(void) {
 
 // ── 3. Keyboard ─────────────────────────────────────────────────────────
 // Every key must be pressed once. The grid follows the keyboard's own layout
-// (M5Cardputer's _key_value_map: 4 rows of 14).
+// (M5Cardputer's _key_value_map: 4 rows of 14). A key counts only when it
+// goes down after being seen up, so a key stuck down from the start never
+// counts; it shows red and is named in the result.
 
 static const int      KB_ROWS = 4, KB_COLS = 14;
 static const uint32_t KB_GIVE_UP_MS = 2000;  // hold Enter or G0 this long to give up
 static const int      KB_ENTER_ROW = 2, KB_ENTER_COL = 13;
 
 static bool     kb_seen[KB_ROWS][KB_COLS];
+static bool     kb_was_up[KB_ROWS][KB_COLS];  // seen up since the step began
+static bool     kb_down[KB_ROWS][KB_COLS];    // down this pass
 static int      kb_left = 0;
 static uint32_t kb_enter_since = 0;  // when Enter went down, 0 = not held
 static uint32_t kb_all_ms = 0;       // when the last key was found
@@ -191,6 +196,8 @@ static const char* kb_label(int row, int col) {
 
 static Result keyboard_start(void) {
     memset(kb_seen, 0, sizeof(kb_seen));
+    memset(kb_was_up, 0, sizeof(kb_was_up));
+    memset(kb_down, 0, sizeof(kb_down));
     kb_left = KB_ROWS * KB_COLS;
     kb_enter_since = 0;
     kb_all_ms = 0;
@@ -201,15 +208,22 @@ static Result keyboard_run(int key, bool draw) {
     // Esc from the serial port skips; the ` key (Esc) is one of the keys to test.
     if(key == K_ESC && g_from_serial) return finish(RES_SKIP, "skipped");
 
-    bool enter_down = false;
+    memset(kb_down, 0, sizeof(kb_down));
     for(const Point2D_t& p : M5Cardputer.Keyboard.keyList()) {
         if(p.x < 0 || p.x >= KB_COLS || p.y < 0 || p.y >= KB_ROWS) continue;
-        if(!kb_seen[p.y][p.x]) {
-            kb_seen[p.y][p.x] = true;
-            kb_left--;
-        }
-        if(p.y == KB_ENTER_ROW && p.x == KB_ENTER_COL) enter_down = true;
+        kb_down[p.y][p.x] = true;
     }
+    for(int r = 0; r < KB_ROWS; r++) {
+        for(int c = 0; c < KB_COLS; c++) {
+            if(!kb_down[r][c]) {
+                kb_was_up[r][c] = true;
+            } else if(kb_was_up[r][c] && !kb_seen[r][c]) {
+                kb_seen[r][c] = true;
+                kb_left--;
+            }
+        }
+    }
+    bool enter_down = kb_down[KB_ENTER_ROW][KB_ENTER_COL];
     uint32_t now = millis();
     if(!enter_down) kb_enter_since = 0;
     else if(!kb_enter_since) kb_enter_since = now;
@@ -222,16 +236,27 @@ static Result keyboard_run(int key, bool draw) {
     if(kb_all_ms && now - kb_all_ms > 600) return finish(RES_PASS, "all %d keys work", KB_ROWS * KB_COLS);
 
     if(kb_left > 0 && giving_up) {
-        // List the keys not seen.
-        char list[48] = "";
-        size_t len = 0;
+        // Name the keys held down all along first, then the rest not seen.
+        char stuck[32] = "", missing[48] = "";
+        size_t ls = 0, lm = 0;
+        int n_stuck = 0;
         for(int r = 0; r < KB_ROWS; r++) {
             for(int c = 0; c < KB_COLS; c++) {
-                if(kb_seen[r][c] || len + 4 >= sizeof(list)) continue;
-                len += snprintf(list + len, sizeof(list) - len, "%s ", kb_label(r, c));
+                if(kb_seen[r][c]) continue;
+                const char* sep_s = ls ? " " : "";
+                const char* sep_m = lm ? " " : "";
+                if(!kb_was_up[r][c]) {
+                    n_stuck++;
+                    if(ls + 4 < sizeof(stuck)) ls += snprintf(stuck + ls, sizeof(stuck) - ls, "%s%s", sep_s, kb_label(r, c));
+                } else if(lm + 4 < sizeof(missing)) {
+                    lm += snprintf(missing + lm, sizeof(missing) - lm, "%s%s", sep_m, kb_label(r, c));
+                }
             }
         }
-        return finish(RES_FAIL, "%d keys not seen: %s", kb_left, list);
+        int n_missing = kb_left - n_stuck;
+        if(n_stuck && n_missing) return finish(RES_FAIL, "stuck down: %s; %d not seen: %s", stuck, n_missing, missing);
+        if(n_stuck) return finish(RES_FAIL, "stuck down: %s", stuck);
+        return finish(RES_FAIL, "%d keys not seen: %s", kb_left, missing);
     }
 
     if(draw) {
@@ -250,6 +275,11 @@ static Result keyboard_run(int key, bool draw) {
                 if(kb_seen[r][c]) {
                     canvas.fillRect(x, ky, KW - 1, KH - 1, TFT_DARKGREEN);
                     canvas.setTextColor(TFT_WHITE, TFT_DARKGREEN);
+                } else if(kb_down[r][c] && !kb_was_up[r][c]) {
+                    // Down since the step began: let go and press it again,
+                    // or it is stuck.
+                    canvas.fillRect(x, ky, KW - 1, KH - 1, TFT_RED);
+                    canvas.setTextColor(TFT_WHITE, TFT_RED);
                 } else {
                     canvas.drawRect(x, ky, KW - 1, KH - 1, TFT_DARKGREY);
                     canvas.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -568,7 +598,11 @@ static Result microphone_run(int key, bool draw) {
 
 // ── 8. Motion sensor ────────────────────────────────────────────────────
 // Lying still it should feel 1 g of gravity and turn at about 0 °/s. Turned
-// over, gravity should point the other way; shaken, both parts must react.
+// over, gravity should point the other way. Lying flat, gravity falls on one
+// direction of the sensor only, so it is then stood on a long side and on a
+// short end: each puts gravity on another of its three directions, and each
+// must read about 1 g, or that direction is dead. Shaken, both the turning
+// and the pushing parts must react.
 
 static const uint32_t IMU_EVERY_MS = 10;
 static const float    STILL_DPS = 4.0f;      // turning slower than this counts as still
@@ -579,6 +613,14 @@ static const uint32_t SETTLE_TIMEOUT_MS = 30000;
 static const uint32_t SHAKE_TIMEOUT_MS = 20000;
 static const float    SHAKE_DPS = 200.0f;
 static const float    SHAKE_G = 1.8f;
+// Standing or leaning on an edge: gravity at least 60° away from where it
+// was lying flat (and, for the second edge, from the first edge too). Then
+// most of gravity falls on the direction being checked, so a dead one reads
+// well under the 0.9 g allowed.
+static const float    EDGE_MAX_DOT = 0.5f;
+static const float    FLAT_MIN_DOT = 0.8f;  // closer to flat than this: still lying down
+
+enum { MOTION_FLAT, MOTION_TURNED, MOTION_EDGE1, MOTION_EDGE2, MOTION_SHAKE };
 
 struct ImuState {
     uint32_t last_ms = 0;
@@ -588,6 +630,9 @@ struct ImuState {
     int      n = 0;
     float    prev_mag = 0.0f;
     float    down[3] = {0, 0, 0};  // gravity's direction lying still, length 1
+    float    edge1[3] = {0, 0, 0}; // gravity's direction on the first edge, length 1
+    float    edge_g[2] = {0, 0};
+    bool     same_edge = false;    // still on the first edge when the second is wanted
     float    rest_g = 0.0f, rest_dps = 0.0f;
     float    peak_dps = 0.0f, peak_g = 0.0f;
     float    gyro_now = 0.0f, g_now = 0.0f;
@@ -633,6 +678,20 @@ static uint32_t still_ms(void) {
     return imu.still_since ? millis() - imu.still_since : 0;
 }
 
+static float dot3(const float a[3], const float b[3]) {
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+// While it waits on an edge: the mean reading over the still spell, its size
+// and its direction (length 1). False until it has been still long enough.
+static bool still_mean(float* mag, float dir[3]) {
+    if(still_ms() < TURNED_STILL_MS || imu.n == 0) return false;
+    float m[3] = {imu.sum[0] / imu.n, imu.sum[1] / imu.n, imu.sum[2] / imu.n};
+    *mag = sqrtf(dot3(m, m));
+    for(int i = 0; i < 3; i++) dir[i] = *mag > 0 ? m[i] / *mag : 0.0f;
+    return true;
+}
+
 static Result motion_run(int key, bool draw) {
     (void)key;
     if(!M5.Imu.isEnabled()) return finish(RES_FAIL, "motion sensor not found");
@@ -641,14 +700,14 @@ static Result motion_run(int key, bool draw) {
     if(imu_sample(a, &gyro_mag)) {
         imu.gyro_now = gyro_mag;
         imu.g_now = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-        if(g_phase < 2) still_track(a, gyro_mag);
-        if(g_phase == 2) {
+        if(g_phase < MOTION_SHAKE) still_track(a, gyro_mag);
+        if(g_phase == MOTION_SHAKE) {
             if(gyro_mag > imu.peak_dps) imu.peak_dps = gyro_mag;
             if(imu.g_now > imu.peak_g) imu.peak_g = imu.g_now;
         }
     }
 
-    if(g_phase == 0) {
+    if(g_phase == MOTION_FLAT) {
         if(still_ms() >= STILL_MS && imu.n > 0) {
             float m[3] = {imu.sum[0] / imu.n, imu.sum[1] / imu.n, imu.sum[2] / imu.n};
             float mag = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
@@ -658,22 +717,48 @@ static Result motion_run(int key, bool draw) {
                 return finish(RES_FAIL, "reads %.2f g lying still (should be about 1)", mag);
             }
             for(int i = 0; i < 3; i++) imu.down[i] = m[i] / mag;
-            set_phase(1);
+            set_phase(MOTION_TURNED);
         } else if(phase_ms() > SETTLE_TIMEOUT_MS) {
             return finish(RES_FAIL, "never still: turning at %.0f deg/s, %.2f g", imu.gyro_now, imu.g_now);
         }
-    } else if(g_phase == 1) {
-        if(still_ms() >= TURNED_STILL_MS && imu.n > 0) {
-            float m[3] = {imu.sum[0] / imu.n, imu.sum[1] / imu.n, imu.sum[2] / imu.n};
-            float mag = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
-            float dot = (m[0] * imu.down[0] + m[1] * imu.down[1] + m[2] * imu.down[2]) / (mag > 0 ? mag : 1);
-            if(dot < -0.8f) set_phase(2);
+    } else if(g_phase == MOTION_TURNED) {
+        float mag, dir[3];
+        if(still_mean(&mag, dir) && dot3(dir, imu.down) < -FLAT_MIN_DOT) set_phase(MOTION_EDGE1);
+        if(g_phase == MOTION_TURNED && phase_ms() > SETTLE_TIMEOUT_MS) return finish(RES_FAIL, "didn't see it turn over");
+    } else if(g_phase == MOTION_EDGE1 || g_phase == MOTION_EDGE2) {
+        int e = g_phase == MOTION_EDGE1 ? 0 : 1;
+        float mag, dir[3];
+        imu.same_edge = false;
+        if(still_mean(&mag, dir)) {
+            // Still: nothing is pushing it, so it must feel 1 g whichever
+            // way it stands. A dead direction reads short as soon as gravity
+            // falls on it.
+            if(mag < 0.9f || mag > 1.1f) {
+                return finish(RES_FAIL, "reads %.2f g standing still (should be about 1): one direction is dead or off",
+                              mag);
+            }
+            bool on_edge = fabsf(dot3(dir, imu.down)) < EDGE_MAX_DOT;
+            if(on_edge && e == 1 && fabsf(dot3(dir, imu.edge1)) > FLAT_MIN_DOT) {
+                // The first edge again (or the one opposite). Said only once
+                // there has been time to move it.
+                imu.same_edge = phase_ms() > 3000;
+            } else if(on_edge && (e == 0 || fabsf(dot3(dir, imu.edge1)) < EDGE_MAX_DOT)) {
+                imu.edge_g[e] = mag;
+                if(e == 0) {
+                    for(int i = 0; i < 3; i++) imu.edge1[i] = dir[i];
+                    set_phase(MOTION_EDGE2);
+                } else {
+                    set_phase(MOTION_SHAKE);
+                }
+            }
         }
-        if(g_phase == 1 && phase_ms() > SETTLE_TIMEOUT_MS) return finish(RES_FAIL, "didn't see it turn over");
+        if((g_phase == MOTION_EDGE1 || g_phase == MOTION_EDGE2) && phase_ms() > SETTLE_TIMEOUT_MS) {
+            return finish(RES_FAIL, "didn't see it stand on %s", e == 0 ? "a long side" : "a short end");
+        }
     } else {
         if(imu.peak_dps > SHAKE_DPS && imu.peak_g > SHAKE_G) {
-            return finish(RES_PASS, "%.2f g and %.1f deg/s lying still; turn and shake seen", imu.rest_g,
-                          imu.rest_dps);
+            return finish(RES_PASS, "%.2f g flat, %.2f and %.2f g on its edges, %.1f deg/s still; shake seen",
+                          imu.rest_g, imu.edge_g[0], imu.edge_g[1], imu.rest_dps);
         }
         if(phase_ms() > SHAKE_TIMEOUT_MS) {
             return finish(RES_FAIL, "shake: turning peak %.0f deg/s, push peak %.1f g", imu.peak_dps, imu.peak_g);
@@ -682,12 +767,17 @@ static Result motion_run(int key, bool draw) {
 
     if(draw) {
         int y = begin_screen();
-        if(g_phase == 0) ui_wrap(y, "Lay the Cardputer flat on a table and don't touch it.", TFT_WHITE);
-        else if(g_phase == 1) ui_wrap(y, "Now turn it over and lay it flat again.", TFT_WHITE);
+        if(g_phase == MOTION_FLAT) ui_wrap(y, "Lay the Cardputer flat on a table and don't touch it.", TFT_WHITE);
+        else if(g_phase == MOTION_TURNED) ui_wrap(y, "Now turn it over and lay it flat again.", TFT_WHITE);
+        else if(g_phase == MOTION_EDGE1) ui_wrap(y, "Now stand it on a long side, or lean it there, and let go.", TFT_WHITE);
+        else if(g_phase == MOTION_EDGE2) ui_wrap(y, "Now stand it on a short end, or lean it there, and let go.", TFT_WHITE);
         else ui_wrap(y, "Now pick it up and give it a good shake.", TFT_WHITE);
         ui_line(y, TFT_DARKGREY);
         canvas.printf("%.2f g  turning %.0f deg/s", imu.g_now, imu.gyro_now);
-        if(g_phase < 2 && imu.still_since) {
+        if(g_phase == MOTION_EDGE2 && imu.same_edge) {
+            ui_line(y, TFT_YELLOW);
+            canvas.print("That's the same edge: try an end");
+        } else if(g_phase < MOTION_SHAKE && imu.still_since) {
             ui_line(y, TFT_DARKGREY);
             canvas.print("still...");
         }
@@ -699,10 +789,15 @@ static Result motion_run(int key, bool draw) {
 
 // ── 9. SD card ──────────────────────────────────────────────────────────
 
-static const uint32_t SD_HZ = 25000000;
+static const uint32_t SD_HZ = 25000000;  // as SD_HZ in ../cardputer/src/sd_cardputer.cpp
 static const char* const SD_TEST_FILE = "/devtest.tmp";
 static const size_t   SD_CHUNK = 4096;
-static const int      SD_CHUNKS = 64;  // 256 KB
+static const int      SD_CHUNKS = 256;  // 1 MB: enough writes for a slow card to show a pause
+// Cards pause now and then while writing. A recording rides out pauses of
+// about 13 s (the main firmware's 16 KB write queue), and the worst seen on
+// a good card was 0.9 s, on the first write after start-up. A card that
+// stops for more than this on a short test is slow or worn.
+static const uint32_t SD_PAUSE_MAX_MS = 2000;
 static const char* const REPORT_DIR = "/biomapping";
 
 static uint8_t sd_buf[SD_CHUNK];
@@ -728,16 +823,20 @@ static Result sd_test(void) {
 
     File f = SD.open(SD_TEST_FILE, FILE_WRITE);
     if(!f) return finish(RES_FAIL, "can't make a file");
-    uint32_t t0 = millis();
+    uint32_t t0 = millis(), longest_ms = 0;
     for(int c = 0; c < SD_CHUNKS; c++) {
         sd_fill(c);
+        uint32_t w0 = millis();
         if(f.write(sd_buf, SD_CHUNK) != SD_CHUNK) {
             f.close();
             SD.remove(SD_TEST_FILE);
             return finish(RES_FAIL, "write failed (card full?)");
         }
+        if(millis() - w0 > longest_ms) longest_ms = millis() - w0;
     }
-    f.close();
+    uint32_t c0 = millis();
+    f.close();  // puts the last part and the file's size on the card
+    if(millis() - c0 > longest_ms) longest_ms = millis() - c0;
     uint32_t write_ms = millis() - t0;
 
     f = SD.open(SD_TEST_FILE, FILE_READ);
@@ -757,10 +856,15 @@ static Result sd_test(void) {
     f.close();
     SD.remove(SD_TEST_FILE);
     if(!same) return finish(RES_FAIL, "what was read back differs from what was written");
+    if(longest_ms > SD_PAUSE_MAX_MS) {
+        return finish(RES_FAIL, "the card stopped for %lu ms during one write (limit %lu): slow or worn card",
+                      (unsigned long)longest_ms, (unsigned long)SD_PAUSE_MAX_MS);
+    }
 
     const double kb = SD_CHUNK * SD_CHUNKS / 1024.0;
-    return finish(RES_PASS, "%.0f GB card, %.1f GB free; writes %.0f KB/s, reads %.0f KB/s", gb, free_gb,
-                  kb * 1000.0 / (write_ms ? write_ms : 1), kb * 1000.0 / (read_ms ? read_ms : 1));
+    return finish(RES_PASS, "%.0f GB card, %.1f GB free; writes %.0f KB/s, reads %.0f KB/s; longest pause %lu ms", gb,
+                  free_gb, kb * 1000.0 / (write_ms ? write_ms : 1), kb * 1000.0 / (read_ms ? read_ms : 1),
+                  (unsigned long)longest_ms);
 }
 
 static Result sd_start(void) {
@@ -774,7 +878,7 @@ static Result sd_run(int key, bool draw) {
     if(g_phase == 1) return sd_test();
     if(draw) {
         int y = begin_screen();
-        ui_wrap(y, "Writing and reading a test file...", TFT_WHITE);
+        ui_wrap(y, "Writing and reading a 1 MB test file...", TFT_WHITE);
         ui_push();
         set_phase(1);
     }
@@ -782,20 +886,103 @@ static Result sd_run(int key, bool draw) {
 }
 
 // ── 10. Battery ─────────────────────────────────────────────────────────
+// On USB the charger holds the battery near 4.2 V, so a worn battery reads
+// the same as a good one. So it is unplugged, and measured after running on
+// its own for a while. If it turns off instead, the mark left in flash
+// (BATTERY_MARK) tells the start menu next time (main.cpp).
+
+static const uint32_t BATT_UNPLUGGED_MS = 1000;  // the USB link must stay gone this long
+static const uint32_t BATT_ON_OWN_MS = 5000;     // then it runs on the battery this long
+
+enum { BATT_ASK, BATT_UNPLUGGED };
+
+static float    batt_usb_v = 0.0f;       // with USB in, 0 = it started on battery
+static uint32_t batt_gone_since = 0;     // when the USB link went, 0 = it's there
+
+static float battery_volts(void) {
+    int32_t sum = 0;
+    for(int i = 0; i < 5; i++) sum += M5.Power.getBatteryVoltage();
+    return sum / 5 / 1000.0f;
+}
+
+static void battery_mark(bool on) {
+    Preferences prefs;
+    prefs.begin(DEVTEST_NVS, false);
+    if(on) prefs.putBool(BATTERY_MARK, true);
+    else prefs.remove(BATTERY_MARK);
+    prefs.end();
+}
+
+// The USB check can blink off for a moment, so it asks a few times.
+static bool usb_plugged(void) {
+    for(int i = 0; i < 10; i++) {
+        if(Serial.isPlugged()) return true;
+        delay(5);
+    }
+    return false;
+}
 
 static Result battery_start(void) {
+    batt_gone_since = 0;
+    if(!usb_plugged()) {
+        // Already on its own battery (run without a computer).
+        batt_usb_v = 0.0f;
+        set_phase(BATT_UNPLUGGED);
+        return RES_NONE;
+    }
+    batt_usb_v = battery_volts();
+    battery_mark(true);
+    set_phase(BATT_ASK);
     return RES_NONE;
 }
 
 static Result battery_run(int key, bool draw) {
     (void)key;
-    (void)draw;
-    int32_t sum = 0;
-    for(int i = 0; i < 5; i++) sum += M5.Power.getBatteryVoltage();
-    float v = sum / 5 / 1000.0f;
-    int level = M5.Power.getBatteryLevel();
-    if(v < 3.3f || v > 4.4f) return finish(RES_FAIL, "reads %.2f V (should be 3.3-4.4)", v);
-    return finish(RES_PASS, "%.2f V, about %d%% full", v, level);
+    bool plugged = Serial.isPlugged();
+    if(g_phase == BATT_ASK) {
+        // The USB check can blink off for a moment, so the link must stay gone.
+        if(plugged) batt_gone_since = 0;
+        else if(!batt_gone_since) batt_gone_since = millis();
+        if(batt_gone_since && millis() - batt_gone_since >= BATT_UNPLUGGED_MS) set_phase(BATT_UNPLUGGED);
+        if(draw) {
+            int y = begin_screen();
+            ui_wrap(y, "Unplug the USB cable. It carries on, on its battery. (Power switch on?)", TFT_WHITE);
+            ui_line(y, TFT_DARKGREY);
+            canvas.printf("%.2f V on USB", batt_usb_v);
+            ui_footer("Esc skip");
+            ui_push();
+        }
+        return RES_NONE;
+    }
+    if(plugged && batt_usb_v > 0.0f) {
+        set_phase(BATT_ASK);  // plugged back in too soon
+        batt_gone_since = 0;
+        return RES_NONE;
+    }
+    if(phase_ms() >= BATT_ON_OWN_MS) {
+        dev.battery_died = false;  // it has now run on its battery
+        float v = battery_volts();
+        int level = M5.Power.getBatteryLevel();
+        if(v < 3.3f || v > 4.4f) return finish(RES_FAIL, "on its battery reads %.2f V (should be 3.3-4.4)", v);
+        if(batt_usb_v > 0.0f) {
+            return finish(RES_PASS, "ran on its battery: %.2f V, about %d%% full (%.2f V on USB)", v, level, batt_usb_v);
+        }
+        return finish(RES_PASS, "ran on its battery: %.2f V, about %d%% full", v, level);
+    }
+    if(draw) {
+        int y = begin_screen();
+        ui_wrap(y, batt_usb_v > 0.0f ? "On its battery. You can plug USB back in after this step." : "On its battery.",
+                TFT_WHITE);
+        ui_line(y, TFT_DARKGREY);
+        canvas.printf("%lu s", (unsigned long)((BATT_ON_OWN_MS - phase_ms()) / 1000 + 1));
+        ui_footer("Esc skip");
+        ui_push();
+    }
+    return RES_NONE;
+}
+
+static void battery_stop(void) {
+    if(batt_usb_v > 0.0f) battery_mark(false);
 }
 
 // ── 11. Wi-Fi ───────────────────────────────────────────────────────────
@@ -1021,7 +1208,9 @@ static Result open_run(int key, bool draw) {
 // ── 15. GSR with a fixed resistor ───────────────────────────────────────
 // The reading has no calibration applied (only the zero), so it is allowed
 // a few percent: the printed board's parts alone keep it closer than this,
-// as long as the resistor itself is a 1 % one.
+// as long as the resistor itself is a 1 % one. A fixed resistor should also
+// read steadily, so the noise is judged too (GSR_NOISE_MAX_COUNTS): mains
+// hum, a noisy supply or a bad joint shows here.
 //
 // The values allowed sit well inside what the main firmware takes as a
 // reading (100 to 75,000 nS: 13.3 kohm to 10 Mohm, GSR_VALID_MIN_NS and
@@ -1035,10 +1224,14 @@ static const uint32_t RES_SETTLE_MS = 2000;
 static char  res_typed[8] = "";
 static float res_kohm = 0.0f;
 static bool  res_out_of_range = false;  // Enter was pressed on a value outside the range
+// The noisiest second while averaging: in counts (what is judged) and in nS.
+static float res_noise_counts = -1.0f;  // -1 = no second measured yet
+static float res_noise_ns = 0.0f;
 
 static Result resistor_start(void) {
     res_typed[0] = 0;
     res_out_of_range = false;
+    res_noise_counts = -1.0f;
     set_phase(0);
     return need_converter();
 }
@@ -1079,6 +1272,13 @@ static Result resistor_run(int key, bool draw) {
             set_phase(2);
         }
     } else {
+        // Each second's noise, before the average is looked at: the second
+        // that finishes the average counts too.
+        const GsrBoard& g = gsr_board();
+        if(g_new_second && !isnan(g.noise_pp_counts) && g.noise_pp_counts > res_noise_counts) {
+            res_noise_counts = g.noise_pp_counts;
+            res_noise_ns = g.noise_pp;
+        }
         float counts;
         int state = gsr_average_state(&counts);
         if(state == -1) return finish(RES_FAIL, "no readings");
@@ -1086,11 +1286,19 @@ static Result resistor_run(int key, bool draw) {
             float ns = gsr_counts_to_ns(counts);
             float expect = 1e6f / res_kohm;
             float err = (ns - expect) / expect * 100.0f;
-            Result r = fabsf(err) <= RES_TOLERANCE_PCT ? RES_PASS : RES_FAIL;
-            if(r == RES_FAIL && ns < GSR_VALID_MIN_NS) {
-                return finish(RES_FAIL, "%g kohm reads as nothing plugged in", res_kohm);
+            if(fabsf(err) > RES_TOLERANCE_PCT) {
+                if(ns < GSR_VALID_MIN_NS) return finish(RES_FAIL, "%g kohm reads as nothing plugged in", res_kohm);
+                return finish(RES_FAIL, "%g kohm reads %.0f nS (should be %.0f): %+.1f%%", res_kohm, ns, expect, err);
             }
-            return finish(r, "%g kohm reads %.0f nS (should be %.0f): %+.1f%%", res_kohm, ns, expect, err);
+            if(res_noise_counts < 0.0f) {
+                return finish(RES_FAIL, "reads right (%+.1f%%), but a 100 ms spell had no readings", err);
+            }
+            if(res_noise_counts > GSR_NOISE_MAX_COUNTS) {
+                return finish(RES_FAIL, "reads right (%+.1f%%), but noisy: jumps %.1f nS (%.0f counts, limit %.0f)",
+                              err, res_noise_ns, res_noise_counts, GSR_NOISE_MAX_COUNTS);
+            }
+            return finish(RES_PASS, "%g kohm reads %.0f nS (should be %.0f): %+.1f%%, noise %.1f nS", res_kohm, ns,
+                          expect, err, res_noise_ns);
         }
     }
     if(draw) {
@@ -1143,6 +1351,10 @@ static Result fingers_run(int key, bool draw) {
 // GPS_DATA_MIN_WAIT_MS, so a GPS that has only just woken can answer.
 static const uint32_t GPS_DATA_TIMEOUT_MS = 12000;
 static const uint32_t GPS_DATA_MIN_WAIT_MS = 2000;
+// Data arriving proves the wire from the GPS. It must also answer a command
+// (gps_board.cpp sends one each second until it does), which proves the wire
+// to it: the main firmware needs that to set the GPS up and put it to sleep.
+static const uint32_t GPS_REPLY_WAIT_MS = 4000;
 
 static Result gps_data_start(void) {
     set_phase(0);
@@ -1153,17 +1365,22 @@ static Result gps_data_start(void) {
 static Result gps_data_run(int key, bool draw) {
     (void)key;
     const GpsStatus& p = gps_status();
-    if(p.locked && p.good_per_s > 0) {
-        return finish(RES_PASS, "data at %lu baud, %lu sentences a second", (unsigned long)p.baud,
+    bool data = p.locked && p.good_per_s > 0;
+    if(data && p.replied) {
+        return finish(RES_PASS, "data at %lu baud, %lu sentences a second; answers commands", (unsigned long)p.baud,
                       (unsigned long)p.good_per_s);
     }
-    if(millis() > GPS_DATA_TIMEOUT_MS && phase_ms() > GPS_DATA_MIN_WAIT_MS) {
+    if(data && millis() - p.locked_ms > GPS_REPLY_WAIT_MS) {
+        return finish(RES_FAIL, "data arrives, but the GPS doesn't answer: check G13 to the GPS's RX");
+    }
+    // While data arrives and the answer is awaited, only GPS_REPLY_WAIT_MS applies.
+    if(!data && millis() > GPS_DATA_TIMEOUT_MS && phase_ms() > GPS_DATA_MIN_WAIT_MS) {
         if(p.bytes_per_s == 0) return finish(RES_FAIL, "no data from the GPS: check the cable");
         return finish(RES_FAIL, "data arrives but can't be read (%lu bytes a second)", (unsigned long)p.bytes_per_s);
     }
     if(draw) {
         int y = begin_screen();
-        ui_wrap(y, "Waiting for data from the GPS...", TFT_WHITE);
+        ui_wrap(y, p.locked ? "Waiting for the GPS to answer..." : "Waiting for data from the GPS...", TFT_WHITE);
         ui_line(y, TFT_DARKGREY);
         canvas.printf("%lu baud  %lu bytes/s", (unsigned long)p.baud, (unsigned long)p.bytes_per_s);
         ui_footer("Esc skip");
@@ -1231,7 +1448,7 @@ static const Step STEPS[] = {
     {"Microphone", microphone_start, microphone_run, mic_stop, true},
     {"Motion sensor", motion_start, motion_run, nullptr, true},
     {"SD card", sd_start, sd_run, nullptr, true},
-    {"Battery", battery_start, battery_run, nullptr, true},
+    {"Battery", battery_start, battery_run, battery_stop, true},
     {"Wi-Fi", wifi_start, wifi_run, wifi_stop, true},
     {"Bluetooth", bluetooth_start, bluetooth_run, bluetooth_stop, true},
     {"GSR converter", adc_start, adc_run, nullptr, true},

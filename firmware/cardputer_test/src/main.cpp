@@ -130,8 +130,16 @@ static void draw_menu(void) {
     ui_line(y, TFT_WHITE);
     canvas.print("L      live readings");
     y += LH / 2;
-    ui_line(y, TFT_DARKGREY);
-    canvas.print("Esc goes back from either");
+    if(dev.battery_died) {
+        // From the battery step of the last run (device_test.cpp).
+        ui_line(y, TFT_RED);
+        canvas.print("Last test: off when unplugged!");
+        ui_line(y, TFT_RED);
+        canvas.print("Battery flat or switched off?");
+    } else {
+        ui_line(y, TFT_DARKGREY);
+        canvas.print("Esc goes back from either");
+    }
     ui_footer(TEST_FIRMWARE);
     ui_push();
 }
@@ -159,15 +167,25 @@ void setup() {
     snprintf(dev.name, sizeof(dev.name), "BioMapping-%02X%02X", mac[4], mac[5]);
 
     Preferences prefs;
-    prefs.begin("devtest", false);
+    prefs.begin(DEVTEST_NVS, false);
     dev.boot_count = prefs.getUInt("boots", 0) + 1;
     prefs.putUInt("boots", dev.boot_count);
+    // Left by the battery step (device_test.cpp). Counts only when the power
+    // went, not when it was flashed or reset while waiting.
+    if(prefs.getBool(BATTERY_MARK, false)) {
+        prefs.remove(BATTERY_MARK);
+        dev.battery_died = dev.reset_reason == ESP_RST_POWERON || dev.reset_reason == ESP_RST_BROWNOUT;
+    }
     prefs.end();
 
     gsr_begin();
     gps_begin();
     Serial.printf("[Test] %s  %s  boot %lu (%s)\n", TEST_FIRMWARE, dev.name, (unsigned long)dev.boot_count,
                   reset_text(dev.reset_reason));
+    if(dev.battery_died) {
+        Serial.println("[Test] last run: it turned off when USB was unplugged in the battery step "
+                       "(battery flat, worn or not connected, or the power switch off)");
+    }
 
     last_100ms = last_second_ms = millis();
     draw_menu();

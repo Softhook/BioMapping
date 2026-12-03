@@ -11,6 +11,11 @@
 struct GpsStatus {
     bool     locked = false;    // valid NMEA arriving at the current speed
     bool     ever_locked = false;  // valid NMEA has arrived at some point since start-up
+    uint32_t locked_ms = 0;     // millis() when the current speed was found
+    // The GPS has answered a command (UBX ACK or NAK) since start-up, which
+    // proves the wire from the Cardputer (G13) to the GPS's RX works. Valid
+    // NMEA only proves the wire back.
+    bool     replied = false;
     uint32_t baud = 0;
     // The last full second.
     uint32_t bytes_per_s = 0, good_per_s = 0, bad_per_s = 0;

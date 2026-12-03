@@ -11,12 +11,19 @@
 
 #define TEST_FIRMWARE "device-test 1.0 (" TEST_GIT_REV ")"
 
+// This program's flash settings, apart from the main firmware's.
+#define DEVTEST_NVS "devtest"
+// Set while the battery step waits with USB unplugged; still set at the next
+// start means the Cardputer turned off when it lost USB.
+#define BATTERY_MARK "batt_unplug"
+
 struct DeviceInfo {
     char     name[20] = "";        // "BioMapping-3E5C": the main firmware's Wi-Fi name
     uint32_t boot_count = 0;       // starts of this program, kept in flash
     esp_reset_reason_t reset_reason = ESP_RST_UNKNOWN;
     int      batt_mv = 0;          // updated once a second
     uint32_t key_presses = 0;      // since the last R on the live screen
+    bool     battery_died = false; // the last run turned off when USB was unplugged in the battery step
 };
 
 extern DeviceInfo dev;

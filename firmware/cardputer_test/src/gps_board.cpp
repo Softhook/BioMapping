@@ -182,6 +182,25 @@ static void enable_gsv(void) {
     Serial1.write(msg, sizeof(msg));
 }
 
+// Watches the incoming bytes for the GPS's answer to a CFG-VALSET (class
+// 0x06, id 0x8A): UBX-ACK-ACK (0x05 0x01) or UBX-ACK-NAK (0x05 0x00), with
+// a 2-byte payload naming the message, then the checksum. Either answer
+// means the GPS heard the command. These frames hold no '$' or newline, so
+// the NMEA reader isn't upset by them.
+static void watch_for_reply(uint8_t c) {
+    static uint8_t f[10];
+    memmove(f, f + 1, sizeof(f) - 1);
+    f[sizeof(f) - 1] = c;
+    if(f[0] != 0xB5 || f[1] != 0x62 || f[2] != 0x05 || f[3] > 0x01) return;
+    if(f[4] != 0x02 || f[5] != 0x00 || f[6] != 0x06 || f[7] != 0x8A) return;
+    uint8_t a = 0, b = 0;
+    for(int i = 2; i < 8; i++) {
+        a += f[i];
+        b += a;
+    }
+    if(f[8] == a && f[9] == b) gps.replied = true;
+}
+
 static void take_line(void) {
     st.line[st.len] = 0;
     if(st.len < 6) return;
@@ -191,7 +210,12 @@ static void take_line(void) {
     }
     st.good++;
     st.last_good_ms = millis();
-    if(!gps.locked) enable_gsv();  // each time the right speed is found
+    if(!gps.locked) {
+        // Each time the right speed is found. The GPS's answer to this also
+        // shows it hears the Cardputer (watch_for_reply).
+        enable_gsv();
+        gps.locked_ms = millis();
+    }
     gps.locked = true;
     gps.ever_locked = true;
     if(strncmp(st.line + 3, "GGA", 3) == 0) parse_gga(st.line);
@@ -213,6 +237,7 @@ void gps_poll(void) {
     while(Serial1.available()) {
         char c = (char)Serial1.read();
         st.bytes++;
+        watch_for_reply((uint8_t)c);
         if(c == '$') st.len = 0;
         if(c == '\r') continue;
         if(c == '\n') {
@@ -233,6 +258,10 @@ void gps_second(void) {
     gps.good_per_s  = st.good;
     gps.bad_per_s   = st.bad;
     st.bytes = st.good = st.bad = 0;
+
+    // No answer yet: say it again, in case the GPS was still waking when it
+    // was first sent. It only turns GSV on in RAM, so repeating is harmless.
+    if(gps.locked && !gps.replied) enable_gsv();
 
     // Sum the satellite picture over the constellations heard recently.
     uint8_t all[TALKERS * MAX_SV];

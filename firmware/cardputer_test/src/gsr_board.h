@@ -28,6 +28,15 @@ static const float GSR_BIAS_MAX_MV = 550.0f;
 // which a small leak would pass.
 static const float GSR_ZERO_MAX_COUNTS = 640.0f;
 
+// With a fixed resistor in the cuff socket, the 100 ms values may jump about
+// by at most this much within a second (highest minus lowest). It is judged
+// in counts, the converter's own unit, because one count is worth more nS
+// for small resistors (about 0.34 nS at 1 Mohm, 0.9 nS at 15k). The
+// prototype on its own bus read about 3 to 5 counts; with a laptop charging
+// on the same USB, 1 Mohm jumped about 54 counts (18 nS). 15 counts is about
+// 5 nS for most resistors.
+static const float GSR_NOISE_MAX_COUNTS = 15.0f;
+
 struct GsrBoard {
     bool     bus_open = false;   // G5/G3 opened as an I2C bus
     bool     present = false;    // the ADS1115 answered
@@ -36,6 +45,7 @@ struct GsrBoard {
     float    ns = 0.0f;          // nS, zero removed
     float    raw_mean = 0.0f;    // counts, zero not removed
     float    noise_pp = 0.0f;    // highest minus lowest 100 ms value (nS); NAN if any was open circuit
+    float    noise_pp_counts = 0.0f;  // the same in counts, open circuit or not; NAN if a 100 ms had no readings
     uint32_t reads_per_s = 0;
     float    bias_mv = 0.0f;     // NAN until measured
     // Since gsr_reset_counters().
