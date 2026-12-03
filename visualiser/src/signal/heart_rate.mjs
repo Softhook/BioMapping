@@ -35,7 +35,7 @@
  *      the path moves by no more than 10 a minute. Found stretches shorter
  *      than 15 s are dropped. On the test resistor recordings this finds
  *      nothing, except one with strong mains hum from another device's
- *      supply. Windows where the pulse wave barely moves (no skin contact)
+ *      supply. Windows where the fast ripple barely moves (no skin contact)
  *      are not looked at.
  *   6. Beats (or steps): within found stretches, the highest point of the
  *      wave in each beat, at least 0.6 of a beat apart, timed to a fraction
@@ -70,7 +70,7 @@ export const HeartRate = {
   FOUND_MIN_RUN_SEC: 15,
   MOVING_MPS: 0.6,
   MIN_SAMPLE_RATE: 6, // below this the pulse (≈1.3 Hz) and its double can't both be seen
-  // Smallest typical swing of the pulse wave (µS) a window must have to be
+  // Smallest typical swing of the fast ripple (µS) a window must have to be
   // looked at: 0.05 nS, half the 0.1 nS steps the recordings are stored in.
   // A real pulse moves the reading by about 1–3 nS.
   MIN_PULSE_SD: 0.00005,
@@ -79,7 +79,7 @@ export const HeartRate = {
   FOOTSTEP_WARN_SHARE: 0.2,
 
   /**
-   * Fast part of the signal (the "pulse wave"), in the input's units.
+   * Fast part of the signal (the "fast ripple"), in the input's units.
    * @param {ArrayLike<number>} vals
    * @param {number} fs
    * @returns {Float64Array}
@@ -142,7 +142,7 @@ export const HeartRate = {
 
   /**
    * Per-window analysis: the followed pulse rate and how clearly it shows.
-   * @param {Float64Array} x - pulse wave
+   * @param {Float64Array} x - fast ripple
    * @param {number} fs
    * @param {(start:number, end:number) => boolean} [skip] - windows it
    *   returns true for (samples [start, end)) aren't analysed and read as
@@ -367,8 +367,8 @@ export const HeartRate = {
   },
 
   /**
-   * Beats: the top of the pulse wave once per beat inside found stretches.
-   * @param {Float64Array} x - pulse wave
+   * Beats: the top of the fast ripple once per beat inside found stretches.
+   * @param {Float64Array} x - fast ripple
    * @param {Float64Array} bpm - per-sample pulse rate, NaN where not found
    * @returns {number[]} fractional sample indices
    */
@@ -415,7 +415,7 @@ export const HeartRate = {
 
   /**
    * Per-sample rate and beats from analysed windows (steps 5 and 6).
-   * @param {Float64Array} x - pulse wave
+   * @param {Float64Array} x - fast ripple
    * @param {ArrayLike<number>} times
    * @param {number} fs
    * @param {ReturnType<typeof HeartRate.analyseWindows>} win

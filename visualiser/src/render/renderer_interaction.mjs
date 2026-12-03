@@ -8,6 +8,7 @@
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { MovementJolts } from '../signal/movement_jolts.mjs';
 import { ResponseDynamics } from '../signal/response_dynamics.mjs';
 import { EXCLUDE_BTN } from './renderer_constants.mjs';
 
@@ -375,7 +376,7 @@ export const RendererInteraction = {
       extraColor = tip.color;
     }
     // Heart views: say so where neither a pulse nor steps were found, and
-    // give the rate alongside the wave.
+    // give the rate alongside the ripple.
     let heartRateRow = null;
     if (lowerMode === 'heartRate' || lowerMode === 'heartPulse') {
       const r = AppState.analyzer.heartRate?.[AppState.hoveredIndex]?.val;
@@ -419,6 +420,13 @@ export const RendererInteraction = {
     const extraRows = [];
     if (extraMetric) extraRows.push(extraMetric);
     if (heartRateRow) extraRows.push(heartRateRow);
+    // Movement jolts are skin data, so they're read at the hovered reading's time.
+    if (MovementJolts.spanAt(A.movementJolts, dRaw.time))
+      extraRows.push({
+        label: 'Movement:',
+        color: this.getThemeColor('--warning', '#cf7900'),
+        valueStr: 'jolts in reading',
+      });
     if (AppState.showOsmContext && dPlace) {
       const osmClass = this._classifyOsmContext(dPlace);
       if (osmClass)

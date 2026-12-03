@@ -22,6 +22,7 @@ import {
 } from './gsr_disconnect_repair.mjs';
 import { GsrFilter } from './gsr_filter.mjs';
 import { HeartRate } from './heart_rate.mjs';
+import { MovementJolts } from './movement_jolts.mjs';
 import { PeakDetectors } from './peak_detectors.mjs';
 import { ResponseDelay } from './response_delay.mjs';
 import { ResponseDynamics } from './response_dynamics.mjs';
@@ -115,6 +116,11 @@ export class GSRAnalyzer {
     this.stepBeats = []; // { index, time } — one per step in found stretches
     this.stepSummary = null; // { bpm, foundSec }
     this._heartCache = null;
+    // Stretches where movement jolted the reading (MovementJolts,
+    // movement_jolts.mjs), from the raw signal and independent of the
+    // sliders. Context for the graph only: nothing else reads them.
+    this.movementJolts = []; // { tStart, tEnd, count }, skin time
+    this._movementJoltsCache = null;
 
     // Deconvolution state (Benedek & Kaernbach, 2010).
     this.phasicDriver = []; // Raw driver signal: { time, val }
@@ -935,6 +941,7 @@ export class GSRAnalyzer {
     );
     this._computeEDASymp(rawInputVals);
     this._computeHeartRate(rawInputVals);
+    this._computeMovementJolts(rawInputVals);
     const efArr = this._seriesPool.em_fog;
     let efMn = Infinity,
       efMx = -Infinity;
@@ -1650,6 +1657,36 @@ export class GSRAnalyzer {
       stepBeats: this.stepBeats,
       stepSummary: this.stepSummary,
     };
+  }
+
+  /**
+   * Movement-jolt stretches (MovementJolts, movement_jolts.mjs). Reads the same
+   * input as the heart views and skips rows where the cuffs were off.
+   * Cached on raw identity + length + input array.
+   * @private
+   */
+  _computeMovementJolts(rawInputVals) {
+    const n = this.raw.length;
+    const cache = this._movementJoltsCache;
+    if (
+      cache &&
+      cache.raw === this.raw &&
+      cache.n === n &&
+      cache.vals === rawInputVals
+    ) {
+      this.movementJolts = cache.spans;
+      return;
+    }
+    const times = new Float64Array(n);
+    for (let i = 0; i < n; i++) times[i] = this.raw[i].time;
+    const spans = MovementJolts.find(
+      rawInputVals,
+      times,
+      this.sampleRate,
+      this.gsrConnectedMask,
+    );
+    this.movementJolts = spans;
+    this._movementJoltsCache = { raw: this.raw, n, vals: rawInputVals, spans };
   }
 
   /**

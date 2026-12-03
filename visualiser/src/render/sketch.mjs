@@ -30,6 +30,10 @@ let _yGlideFramePending = false;
 // Graph draws so far (one _easedYRange call per draw), so the glide's own
 // frame can tell whether something else has already drawn.
 let _graphDraws = 0;
+// Movement strip (px): drawn in the gap that is already there between the
+// plot's bottom edge and the time labels, so nothing else moves.
+const MOVE_STRIP_GAP = 1;
+const MOVE_STRIP_H = 3;
 
 /**
  * Keep a glide moving when nothing else is redrawing the graph: once per
@@ -330,10 +334,17 @@ function _layoutFrame() {
 }
 
 /**
- * Shared frame footer: grey pre-0 region, exclude buttons, 3D tour playhead,
- * and interactive scrubber.
+ * Shared frame footer: movement strip, grey pre-0 region, exclude buttons,
+ * 3D tour playhead, and interactive scrubber. The strip comes before the
+ * scrubber so its hover box covers the strip.
  */
 function _finishPlotFrame(frame, yMin, yMax) {
+  GSRRenderer.drawMovementStrip(
+    frame.bodyStartTime,
+    frame.bodyEndTime,
+    frame.plotBottom + MOVE_STRIP_GAP,
+    MOVE_STRIP_H,
+  );
   GSRRenderer.drawNoPlaceShade(frame);
   GSRRenderer.drawExcludeButtons();
   GSRRenderer.drawTourPlayhead(frame);

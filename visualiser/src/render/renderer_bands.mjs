@@ -359,6 +359,25 @@ export const RendererBands = {
     );
   },
 
+  /**
+   * Thin amber strip under the plot where movement jolted the reading
+   * (analyzer.movementJolts): context under the signal, never
+   * across it. The stretches are skin data, so they're placed with the
+   * skin-time window, like the trace above them.
+   */
+  drawMovementStrip(bodyStart, bodyEnd, yTop, h) {
+    const spans = AppState.analyzer?.movementJolts;
+    if (!spans || spans.length === 0) return;
+    // push/pop keeps its colour settings out of the graph drawn after it.
+    push();
+    noStroke();
+    fill(this.getThemeColor('--warning', '#cf7900'));
+    this._drawBandSegments(spans, bodyStart, bodyEnd, (_seg, x1, _x2, w) => {
+      rect(x1, yTop, Math.max(w, 2), h);
+    });
+    pop();
+  },
+
   _emFogColorAt(analyzer, sample) {
     return this._continuousColorAt(
       this._bandCache.emFog,

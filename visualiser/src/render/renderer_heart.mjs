@@ -3,7 +3,7 @@
 // See LICENCE.md in the project root for terms.
 
 /**
- * GSRRenderer — Pulse Wave and Pulse & Steps views (from HeartRate).
+ * GSRRenderer — Fast Ripple and Pulse & Steps views (from HeartRate).
  * Composed onto `GSRRenderer` in renderer.mjs.
  */
 import { AppState } from '../core/app_state.mjs';

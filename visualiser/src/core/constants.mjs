@@ -424,7 +424,7 @@ export const GSR_CONST = {
     // rates found from it. Steps where GPS says the walker is moving (drawn
     // in --color-steps), pulse everywhere else; blank where neither is clear.
     heartPulse: {
-      label: 'Pulse wave',
+      label: 'Fast ripple',
       unit: 'nS',
       decimals: 2,
       colorVar: '--color-heart',
