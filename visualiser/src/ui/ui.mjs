@@ -128,6 +128,14 @@ export const GSRUI = {
     } catch (err) {
       console.error('Analysis error:', err);
       GSRNotices.report(`Error running analysis: ${err.message}`);
+      // Still draw: on a walk switch this is the graph's only draw, so
+      // without it the graph keeps showing the walk before. A draw that
+      // fails on the half-done analysis mustn't stop the caller either.
+      try {
+        redraw();
+      } catch (drawErr) {
+        console.error('Draw error:', drawErr);
+      }
     }
   },
 
