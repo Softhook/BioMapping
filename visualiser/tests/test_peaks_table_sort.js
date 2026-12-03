@@ -463,3 +463,37 @@ test('sorted by label: a label saved from the map moves its row straight away', 
     'Alley',
   );
 });
+
+test('a slider drag rebuilds the table once it pauses, or at once on release', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const UI = window.GSRUI;
+  window.AppState.analyzer = { peaks: [] };
+  UI.updatePeaksTable();
+  const rowCount = () =>
+    window.document.querySelectorAll('#peaksTable tbody tr:not(.empty-row)')
+      .length;
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // Drag steps: the table waits.
+  window.AppState.analyzer = createSampleAnalyzer();
+  UI.updatePeaksTableSoon(30);
+  UI.updatePeaksTableSoon(30);
+  assert.strictEqual(rowCount(), 0, 'not rebuilt during the drag');
+  await pause(80);
+  assert.strictEqual(rowCount(), 3, 'rebuilt once the drag pauses');
+
+  // Release: flush rebuilds straight away and nothing is left waiting.
+  window.AppState.analyzer = { ...createSampleAnalyzer(), peaks: [] };
+  UI.updatePeaksTableSoon(30);
+  UI.flushPeaksTable();
+  assert.strictEqual(rowCount(), 0, 'flushed at once');
+  // Peaks change with no update asked for: a leftover timer would show them.
+  window.AppState.analyzer = createSampleAnalyzer();
+  await pause(80);
+  assert.strictEqual(rowCount(), 0, 'nothing left waiting after the flush');
+
+  // Nothing waiting: flush does nothing.
+  UI.flushPeaksTable();
+  assert.strictEqual(rowCount(), 0);
+});

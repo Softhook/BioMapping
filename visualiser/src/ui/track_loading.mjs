@@ -63,28 +63,53 @@ export const TrackLoading = {
     Controllers.trackManager.loadFilesSequentially(files);
   },
 
+  /**
+   * Load each file as a new walk, then open the last one. Each walk is
+   * analysed as it arrives, but only the last is opened: opening every one
+   * in turn drew its map, graph and events table only for the next file to
+   * replace them (and in Collective view re-analysed and redrew every walk
+   * once per file).
+   */
   loadFilesSequentially(files) {
+    const TM = Controllers.trackManager;
     let index = 0;
+    let lastTrackId = null;
     const releaseBusy = BusyOverlay.begin(
       files.length > 1 ? 'Loading tracks…' : 'Loading track…',
     );
     const loadNext = () => {
       if (index >= files.length) {
-        if (AppState.fileInput) AppState.fileInput.value = '';
-        releaseBusy();
+        try {
+          if (lastTrackId) TM.switchActiveTrack(lastTrackId);
+        } finally {
+          if (AppState.fileInput) AppState.fileInput.value = '';
+          releaseBusy();
+        }
         return;
       }
       const file = files[index];
       const reader = new FileReader();
       reader.onload = (event) => {
+        let track = null;
         try {
-          Controllers.trackManager._addParsedTrack(
+          track = TM._addTrackFromCsv(
             event.target.result,
             `track_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
             file.name,
           );
         } catch (err) {
           GSRNotices.report(`Error parsing "${file.name}": ${err.message}`);
+        }
+        if (track) {
+          lastTrackId = track.id;
+          try {
+            track.analyzer.analyze(track.filterParams);
+          } catch (err) {
+            GSRNotices.report(
+              `Error running analysis on "${file.name}": ${err.message}`,
+            );
+          }
+          TM.renderTrackList();
         }
         index++;
         loadNext();
@@ -108,17 +133,27 @@ export const TrackLoading = {
    */
   _addParsedTrack(csvText, trackId, trackName) {
     const TM = Controllers.trackManager;
+    TM._addTrackFromCsv(csvText, trackId, trackName);
+    TM.switchActiveTrack(trackId);
+  },
+
+  /**
+   * Parse one CSV into a new track and add it to the library, without
+   * analysing or opening it. Returns the track. Throws if the CSV can't be
+   * parsed.
+   */
+  _addTrackFromCsv(csvText, trackId, trackName) {
+    const TM = Controllers.trackManager;
     const analyzer = new GSRAnalyzer();
     analyzer.parseCSV(csvText);
-    AppState.collectiveManager.addTrack(
-      TM.createTrackObject(
-        trackId,
-        trackName,
-        AppState.getNextTrackColor(),
-        analyzer,
-      ),
+    const track = TM.createTrackObject(
+      trackId,
+      trackName,
+      AppState.getNextTrackColor(),
+      analyzer,
     );
-    TM.switchActiveTrack(trackId);
+    AppState.collectiveManager.addTrack(track);
+    return track;
   },
 
   /**

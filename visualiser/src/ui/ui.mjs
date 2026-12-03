@@ -85,8 +85,12 @@ export const GSRUI = {
    * Run the full analysis pipeline: GSR filtering + peak detection + map
    * update. Every walk is analysed with its own saved settings; the controls
    * have already saved any change into the open walk.
+   *
+   * @param {{tableLater?: boolean}} [opts] - tableLater: a slider is being
+   *   dragged, so the events table waits for the drag to pause
+   *   (updatePeaksTableSoon) while the graph and map update now.
    */
-  runAnalysis() {
+  runAnalysis({ tableLater = false } = {}) {
     if (!AppState.analyzer || AppState.analyzer.raw.length === 0) return;
 
     try {
@@ -112,7 +116,8 @@ export const GSRUI = {
       }
 
       GSRUI.updateStatsPanel();
-      GSRUI.updatePeaksTable();
+      if (tableLater) GSRUI.updatePeaksTableSoon();
+      else GSRUI.updatePeaksTable();
       GSRUI.updateDeconvTruncationWarning();
       Controllers.events.syncDetectorDependentControls();
       GSRUI.syncPhasicAUCLabels();
@@ -148,8 +153,11 @@ export const GSRUI = {
 
   /**
    * Reset the p5.js timeline view to fit the full track.
+   * @param {{draw?: boolean}} [opts] - draw: false when the caller draws the
+   *   graph straight afterwards anyway (switching walks re-analyses, which
+   *   draws it).
    */
-  resetView() {
+  resetView({ draw = true } = {}) {
     if (AppState.analyzer.raw.length === 0) return;
     AppState.viewDuration = AppState.timeAxisSpan;
     AppState.viewStartTime = AppState.timeAxisStart;
@@ -159,7 +167,7 @@ export const GSRUI = {
       r.classList.remove('active-row');
     });
 
-    redraw();
+    if (draw) redraw();
   },
 
   /**

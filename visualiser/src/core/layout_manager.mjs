@@ -166,7 +166,10 @@ export const GSRLayoutManager = {
   resizeCanvas(w, h) {
     if (w > 0 && h > 0 && typeof resizeCanvas === 'function') {
       GSRRenderer.clearThemeCache();
-      resizeCanvas(w, h);
+      // Already this size: the last draw still fits, and resizing would
+      // only clear the canvas to draw the same picture again.
+      if (typeof width === 'number' && width === w && height === h) return;
+      resizeCanvas(w, h, true); // true: no draw of its own, just the one below
       redraw();
     }
   },

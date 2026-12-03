@@ -311,3 +311,87 @@ test('footsteps warning: only when enough of the found time had no GPS speed', (
   assert.strictEqual(w(0, 0), false);
   assert.strictEqual(HeartRate.mayBeFootsteps(null), false);
 });
+
+// ── The speed-ups in the per-window analysis give exactly the old answers ──
+
+/** Median the way it was first written: sort everything, take the middle. */
+function sortedMedian(a) {
+  if (a.length === 0) return 0;
+  const b = ArrayBuffer.isView(a)
+    ? a.slice().sort()
+    : [...a].sort((p, q) => p - q);
+  const m = b.length >> 1;
+  return b.length % 2 ? b[m] : 0.5 * (b[m - 1] + b[m]);
+}
+
+/** Repeatable uniform numbers in [0, 1). */
+function uniform(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+test('_median matches a full sort, ties, NaN, -0 and plain arrays included', () => {
+  const u = uniform(11);
+  const kinds = [
+    () => Math.floor(u() * 4), // many ties
+    () => u(),
+    () => (u() < 0.05 ? NaN : u()),
+    () => (u() < 0.3 ? -0 : u() < 0.5 ? 0 : u() - 0.5),
+    () => u() ** 8 * 1e6,
+  ];
+  for (let t = 0; t < 20000; t++) {
+    const len = 1 + Math.floor(u() * (t % 4 === 0 ? 300 : 40));
+    const next = kinds[t % kinds.length];
+    const plain = Array.from({ length: len }, next);
+    if (t % 3 === 0) plain.sort((p, q) => p - q); // already in order
+    const typed = Float64Array.from(plain);
+    assert.ok(Object.is(HeartRate._median(typed.slice()), sortedMedian(typed)));
+    assert.ok(Object.is(HeartRate._median(plain.slice()), sortedMedian(plain)));
+  }
+  // A plain array holding a non-number still sorts as before.
+  const odd = [3, undefined, 1, 2];
+  assert.ok(Object.is(HeartRate._median(odd.slice()), sortedMedian(odd)));
+});
+
+test('running background medians match sorting every stretch afresh', () => {
+  const u = uniform(5);
+  // Odd and even half-widths: an odd one moves the every-other-bin pattern
+  // over by one where the low end stops being held at kmin.
+  for (const wh of [1, 2, 5, 36, 37]) {
+    for (let rep = 0; rep < 40; rep++) {
+      const P = Float64Array.from({ length: 512 }, () =>
+        rep % 2 ? Math.floor(u() * 6) : u() ** 4,
+      );
+      const kmin = 40 + (rep % 7);
+      const kmax = 500 - (rep % 5);
+      const step = 1 + (rep % 4);
+      const nOut = Math.floor((kmax - kmin) / step) + 1;
+      const got = new Float64Array(nOut);
+      HeartRate._runningMedians(
+        P,
+        kmin,
+        kmax,
+        wh,
+        step,
+        got,
+        new Float64Array(wh + 2),
+      );
+      for (let w = 0, k0 = kmin; k0 <= kmax; k0 += step, w++) {
+        const stretch = [];
+        const a = Math.max(kmin, k0 - wh);
+        const b = Math.min(kmax, k0 + wh);
+        for (let j = a; j <= b; j += 2) stretch.push(P[j]);
+        assert.ok(
+          Object.is(got[w], sortedMedian(Float64Array.from(stretch))),
+          `wh ${wh}, step ${step}, k0 ${k0}`,
+        );
+      }
+    }
+  }
+});

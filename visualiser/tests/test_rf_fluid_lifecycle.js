@@ -611,3 +611,35 @@ test('setData(): single-track wrapper still reuses cached fans when the same dra
   );
   assert.strictEqual(renderer.cachedNodes.length, 1);
 });
+
+test('hidden overlay: data waits until it is shown, and a clear while hidden stays blank', () => {
+  const map = makeFakeMap();
+  global.L.DomUtil.create = () => ({
+    style: {},
+    getContext: () => fakeCanvasContext(),
+  });
+  const renderer = countingRenderer(map);
+  renderer.setVisible(false);
+  const walk = [{ lat: 10, lon: 10 }];
+
+  renderer.setDataForTracks([
+    { id: 'trackA', drawPoints: walk, osmGeoms: null },
+  ]);
+  assert.strictEqual(renderer.__calls.length, 0, 'nothing built while hidden');
+
+  renderer.setVisible(true);
+  assert.deepStrictEqual(renderer.__calls, [walk], 'built once on showing');
+  assert.strictEqual(renderer.cachedNodes.length, 1);
+
+  // Hidden again: new data waits; a clear() before showing drops it, as a
+  // clear always left the overlay blank until the next setData().
+  renderer.setVisible(false);
+  renderer.__calls.length = 0;
+  renderer.setDataForTracks([
+    { id: 'trackB', drawPoints: [{ lat: 11, lon: 11 }], osmGeoms: null },
+  ]);
+  renderer.clear();
+  renderer.setVisible(true);
+  assert.strictEqual(renderer.__calls.length, 0);
+  assert.strictEqual(renderer.cachedNodes.length, 0);
+});

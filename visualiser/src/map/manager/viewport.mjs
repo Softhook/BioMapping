@@ -24,6 +24,22 @@ export class GSRMapViewport extends GSRMapProcess {
   }
 
   /**
+   * After the map frames one walk: when that walk is the whole active set,
+   * note the set as framed, so going to Collective with just this walk
+   * doesn't re-frame (and jump). A framing of one walk doesn't show any
+   * other walk, so with several loaded nothing is noted and Collective fits
+   * them all. Only the first framing is noted.
+   *
+   * @param {string} trackId the walk just framed
+   * @param {*} collectiveManager
+   */
+  _noteFramedWalk(trackId, collectiveManager) {
+    if (this._lastFitBoundsTrackSet || !collectiveManager) return;
+    const set = this._getTrackSetSignature(collectiveManager);
+    if (set === trackId) this._lastFitBoundsTrackSet = set;
+  }
+
+  /**
    * Fit the map to one track's drawn path — Collective view's track-list
    * click. Reuses the per-track draw-point cache the collective render fills.
    *

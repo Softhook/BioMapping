@@ -262,6 +262,9 @@ export class GSRAnalyzer {
     // params that feed it; see analyze(). Nulled whenever the series pool is
     // rebuilt (raw data changed).
     this._prefixCache = null;
+    // The last prominence sweep and the values it was for; see
+    // _topographicProminence().
+    this._prominenceMemo = null;
   }
 
   /**
@@ -1401,10 +1404,32 @@ export class GSRAnalyzer {
    * Topographic prominence sweep — delegates to PeakDetectors. Kept as a
    * real instance method (not a bare module call at each call site) so
    * tests can stub it to count/inspect sweeps per analyze() call.
+   *
+   * The answer depends only on the values, and a peak-slider move leaves the
+   * phasic signal as it was, so the last answer is kept and a copy handed
+   * back while the values match exactly (Object.is: NaN matches NaN, 0 never
+   * matches -0). The sweep sorts every sample, so this saves most of a
+   * re-analysis when only a peak setting changed.
    * @private
    */
   _topographicProminence(vals) {
-    return PeakDetectors.topographicProminence(vals);
+    const memo = this._prominenceMemo;
+    if (memo && memo.vals.length === vals.length) {
+      let same = true;
+      for (let i = 0; i < vals.length; i++) {
+        if (!Object.is(memo.vals[i], vals[i])) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return memo.prom.slice();
+    }
+    const prom = PeakDetectors.topographicProminence(vals);
+    this._prominenceMemo = {
+      vals: Float64Array.from(vals),
+      prom: prom.slice(),
+    };
+    return prom;
   }
 
   /**

@@ -279,9 +279,17 @@ export const GSREvents = {
       () => Controllers.trackManager?.saveActiveTrackParams(),
       () => {
         Controllers.trackManager?.renderTrackList();
-        Controllers.ui.runAnalysis();
+        Controllers.ui.runAnalysis({ tableLater: true });
       },
     );
+    // Let go of the slider: the events table catches up at once. A frame
+    // later, so it follows the re-analysis of the last step, which runs on
+    // the frame queued before this one.
+    document
+      .getElementById(id)
+      ?.addEventListener('change', () =>
+        requestAnimationFrame(() => Controllers.ui?.flushPeaksTable?.()),
+      );
   },
 
   /**

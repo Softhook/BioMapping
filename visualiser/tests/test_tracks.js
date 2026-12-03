@@ -1141,6 +1141,44 @@ test('loadFilesSequentially: a parse error alerts, skips that file, and continue
   delete global.AppState;
 });
 
+test('loadFilesSequentially: every walk is analysed, but only the last is opened', () => {
+  resetSpies();
+  global.AppState = freshAppState();
+  const opened = [];
+  const analysed = [];
+  const realSwitch = GSRTrackManager.switchActiveTrack;
+  const realAnalyze = RealGSRAnalyzer.prototype.analyze;
+  GSRTrackManager.switchActiveTrack = (id) => {
+    opened.push(id);
+    return realSwitch(id);
+  };
+  RealGSRAnalyzer.prototype.analyze = function (params) {
+    analysed.push(this);
+    return realAnalyze.call(this, params);
+  };
+  try {
+    GSRTrackManager.loadFilesSequentially([
+      { name: 'a.csv', content: 'x' },
+      { name: 'b.csv', content: 'y' },
+      { name: 'bad.csv', content: '__THROW__' },
+    ]);
+  } finally {
+    GSRTrackManager.switchActiveTrack = realSwitch;
+    RealGSRAnalyzer.prototype.analyze = realAnalyze;
+  }
+  const tracks = global.AppState.collectiveManager.tracks;
+  assert.strictEqual(tracks.length, 2);
+  assert.deepStrictEqual(
+    opened,
+    [tracks[1].id],
+    'only the last walk that loaded is opened, once',
+  );
+  for (const t of tracks) {
+    assert.ok(analysed.includes(t.analyzer), `${t.name} was analysed`);
+  }
+  delete global.AppState;
+});
+
 test('loadFilesSequentially: clears AppState.fileInput.value once all files are processed', () => {
   resetSpies();
   global.AppState = freshAppState();

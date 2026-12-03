@@ -64,6 +64,8 @@ export class RFFluidRenderer {
     // reuses its entry instead of re-running _precalculateSpatialFans().
     this._trackCache = new Map();
     this._lastTracksData = null;
+    // setDataForTracks() data that arrived while hidden, still to build.
+    this._buildWhenShown = false;
 
     this._initCanvas();
     this._bindEvents();
@@ -183,11 +185,20 @@ export class RFFluidRenderer {
    * nodes. The combine step (concatenate per-track nodes/buildings, recompute
    * rssiStats, redraw) is cheap and always runs.
    *
+   * While the overlay is hidden (it starts hidden) nothing is built: the
+   * data is kept and setVisible(true) builds it, so ordinary map redraws
+   * don't pay for fans nobody sees.
+   *
    * @param {Array<{id: *, drawPoints: Array, osmGeoms: Object}>} tracksData
    */
   setDataForTracks(tracksData) {
     tracksData = tracksData || [];
     this._lastTracksData = tracksData;
+    if (!this.options.visible) {
+      this._buildWhenShown = true;
+      return;
+    }
+    this._buildWhenShown = false;
 
     const radiusMeters = this.options.radiusMeters || 120;
     const numRays = this.options.numRays || 24;
@@ -250,6 +261,9 @@ export class RFFluidRenderer {
   clear() {
     this.cachedNodes = [];
     this.buildingPolygons = [];
+    // Blank until the next setData(): data passed while hidden isn't built
+    // on showing any more.
+    this._buildWhenShown = false;
     this.redraw();
   }
 
@@ -653,7 +667,10 @@ export class RFFluidRenderer {
     if (this.canvas) {
       this.canvas.style.display = visible ? 'block' : 'none';
     }
-    if (visible) this.redraw();
+    if (!visible) return;
+    // Data that arrived while hidden is built now (see setDataForTracks).
+    if (this._buildWhenShown) this.setDataForTracks(this._lastTracksData);
+    else this.redraw();
   }
 
   /**

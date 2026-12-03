@@ -346,3 +346,65 @@ test('analyzer: edasymp reads the disconnect-repaired signal, not the pristine r
       'raw step artifact must not still be leaking into the spectral index',
   );
 });
+
+test('_fftInPlace with stored turning factors matches the step-by-step version bit for bit', () => {
+  // The FFT as first written: turning factors rebuilt for every block.
+  function fftStepByStep(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+      if (i < j) {
+        [re[i], re[j]] = [re[j], re[i]];
+        [im[i], im[j]] = [im[j], im[i]];
+      }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = (-2 * Math.PI) / len;
+      const wRe = Math.cos(ang);
+      const wIm = Math.sin(ang);
+      const half = len >> 1;
+      for (let i = 0; i < n; i += len) {
+        let curRe = 1;
+        let curIm = 0;
+        for (let k = 0; k < half; k++) {
+          const a = i + k;
+          const b = i + k + half;
+          const uRe = re[a];
+          const uIm = im[a];
+          const vRe = re[b] * curRe - im[b] * curIm;
+          const vIm = re[b] * curIm + im[b] * curRe;
+          re[a] = uRe + vRe;
+          im[a] = uIm + vIm;
+          re[b] = uRe - vRe;
+          im[b] = uIm - vIm;
+          const nRe = curRe * wRe - curIm * wIm;
+          curIm = curRe * wIm + curIm * wRe;
+          curRe = nRe;
+        }
+      }
+    }
+  }
+  let seed = 3;
+  const rand = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648 - 0.5;
+  };
+  for (let n = 1; n <= 4096; n <<= 1) {
+    for (let rep = 0; rep < 3; rep++) {
+      const re = Float64Array.from({ length: n }, rand);
+      const im = Float64Array.from({ length: n }, () => (rep ? rand() : 0));
+      const re2 = re.slice();
+      const im2 = im.slice();
+      SpectralEDA._fftInPlace(re, im);
+      fftStepByStep(re2, im2);
+      for (let i = 0; i < n; i++) {
+        assert.ok(
+          Object.is(re[i], re2[i]) && Object.is(im[i], im2[i]),
+          `n ${n}, bin ${i}`,
+        );
+      }
+    }
+  }
+});

@@ -106,7 +106,7 @@ export const GSRTrackManager = {
     GSRTrackManager.loadActiveTrackParams(track);
     GSRTrackManager.loadActiveGpsParams(track);
     Controllers.events.initializeLabels();
-    Controllers.ui.resetView();
+    Controllers.ui.resetView({ draw: false }); // runAnalysis() draws it
     Controllers.ui.runAnalysis();
     Controllers.ui.refreshOsmControls();
     GSRTrackManager.syncMapPanelForSpatialData(track);
@@ -120,10 +120,10 @@ export const GSRTrackManager = {
     if (placeholder) placeholder.style.display = 'none';
 
     GSRTrackManager.renderTrackList();
-    // No loop() here — the canvas renders on demand via the redraw() calls
-    // already made above/below (resetView(), runAnalysis(), windowResized()'s
-    // resizeCanvas()). Looping would repaint the whole graph ~60 times a
-    // second for nothing.
+    // No loop() here — the canvas renders on demand: runAnalysis() above
+    // draws it, and windowResized() draws again only if the graph's box
+    // changed size (the first walk replaces the placeholder). Looping would
+    // repaint the whole graph ~60 times a second for nothing.
     requestAnimationFrame(() => windowResized());
   },
 

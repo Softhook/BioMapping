@@ -331,9 +331,32 @@ export const PeaksTableUI = {
   },
 
   /**
+   * Rebuild the table once a slider drag pauses, instead of at every step.
+   * The graph and map follow each step, but rebuilding hundreds of rows, each
+   * with a label box, makes the browser restyle and lay out the whole page
+   * again: on a phone that is most of each step's time. Any updatePeaksTable()
+   * call (flushPeaksTable on release, or a walk switch) does the waiting one.
+   * @param {number} [delayMs]
+   */
+  updatePeaksTableSoon(delayMs = 200) {
+    clearTimeout(this._peaksTableTimer);
+    this._peaksTableTimer = setTimeout(() => this.updatePeaksTable(), delayMs);
+  },
+
+  /** Rebuild now if updatePeaksTableSoon() left one waiting. */
+  flushPeaksTable() {
+    if (this._peaksTableTimer != null) this.updatePeaksTable();
+  },
+
+  /** A rebuild waiting for a slider drag to pause (updatePeaksTableSoon). */
+  _peaksTableTimer: null,
+
+  /**
    * Populate the peak events table below the graph.
    */
   updatePeaksTable() {
+    clearTimeout(this._peaksTableTimer);
+    this._peaksTableTimer = null;
     const peaks = AppState.analyzer?.peaks ? AppState.analyzer.peaks : [];
     const tb = AppState.tableBody;
 

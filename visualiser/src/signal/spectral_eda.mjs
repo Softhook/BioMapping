@@ -28,6 +28,44 @@
  * Exported as an ES module (`export const SpectralEDA = { ... }`), imported
  * directly by analyzer.mjs and live_entry.mjs.
  */
+
+/**
+ * The FFT's turning factors for an n-point transform, one run per stage
+ * (stage `len` holds len / 2 of them), worked out once per n. Each run is
+ * built by the same step-by-step rotation from 1 that the butterflies used
+ * to repeat for every block, so the factors, and every result, are exactly
+ * the same.
+ * @type {Map<number, {twRe: Float64Array, twIm: Float64Array}>}
+ */
+const twiddleCache = new Map();
+
+/** @param {number} n */
+function twiddles(n) {
+  let t = twiddleCache.get(n);
+  if (t) return t;
+  const twRe = new Float64Array(Math.max(1, n - 1));
+  const twIm = new Float64Array(Math.max(1, n - 1));
+  for (let len = 2, off = 0; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wRe = Math.cos(ang),
+      wIm = Math.sin(ang);
+    const half = len >> 1;
+    let curRe = 1,
+      curIm = 0;
+    for (let k = 0; k < half; k++) {
+      twRe[off + k] = curRe;
+      twIm[off + k] = curIm;
+      const nRe = curRe * wRe - curIm * wIm;
+      curIm = curRe * wIm + curIm * wRe;
+      curRe = nRe;
+    }
+    off += half;
+  }
+  t = { twRe, twIm };
+  twiddleCache.set(n, t);
+  return t;
+}
+
 export const SpectralEDA = {
   // The published sympathetic band (Posada-Quintero 2016). Upper bound is
   // exclusive — NeuroKit2's _signal_power_instant_compute uses `f < 0.25`.
@@ -57,17 +95,15 @@ export const SpectralEDA = {
         im[j] = ti;
       }
     }
-    for (let len = 2; len <= n; len <<= 1) {
-      const ang = (-2 * Math.PI) / len;
-      const wRe = Math.cos(ang),
-        wIm = Math.sin(ang);
+    const { twRe, twIm } = twiddles(n);
+    for (let len = 2, off = 0; len <= n; len <<= 1) {
       const half = len >> 1;
       for (let i = 0; i < n; i += len) {
-        let curRe = 1,
-          curIm = 0;
         for (let k = 0; k < half; k++) {
           const a = i + k,
             b = i + k + half;
+          const curRe = twRe[off + k],
+            curIm = twIm[off + k];
           const uRe = re[a],
             uIm = im[a];
           const vRe = re[b] * curRe - im[b] * curIm;
@@ -76,11 +112,9 @@ export const SpectralEDA = {
           im[a] = uIm + vIm;
           re[b] = uRe - vRe;
           im[b] = uIm - vIm;
-          const nRe = curRe * wRe - curIm * wIm;
-          curIm = curRe * wIm + curIm * wRe;
-          curRe = nRe;
         }
       }
+      off += half;
     }
   },
 

@@ -186,14 +186,18 @@ export const HeartRate = {
     const nBg = Math.floor((kmax - kmin) / BG_STEP) + 1;
     const bg = new Float64Array(nBg);
 
+    // Every skipped window reads the same (nothing below writes to a
+    // frame's arrays), so they share one set.
+    const skippedScore = new Float64Array(nStates).fill(1);
+    const skippedZeros = new Float32Array(nStates);
     /** @param {number} centre */
     const skippedFrame = (centre) => ({
       centre,
       skipped: true,
-      score: new Float64Array(nStates).fill(1),
+      score: skippedScore,
       bin: stateLo,
-      peak: new Float32Array(nStates),
-      off: new Float32Array(nStates),
+      peak: skippedZeros,
+      off: skippedZeros,
     });
     const frames = [];
     for (let s0 = 0; s0 + W <= n; s0 += hop) {
@@ -228,12 +232,16 @@ export const HeartRate = {
       // Background = running median, worked out every BG_STEP bins and
       // joined by straight lines (it changes slowly, and this is the slow
       // part of the whole analysis).
-      for (let k0 = kmin; k0 <= kmax; k0 += BG_STEP) {
-        let m = 0;
-        const a = Math.max(kmin, k0 - wh);
-        const b = Math.min(kmax, k0 + wh);
-        for (let j = a; j <= b; j += 2) medBuf[m++] = P[j];
-        bg[(k0 - kmin) / BG_STEP] = HeartRate._median(medBuf.subarray(0, m));
+      if (!onlyPlainNumbers(P.subarray(kmin, kmax + 1))) {
+        for (let k0 = kmin; k0 <= kmax; k0 += BG_STEP) {
+          let m = 0;
+          const a = Math.max(kmin, k0 - wh);
+          const b = Math.min(kmax, k0 + wh);
+          for (let j = a; j <= b; j += 2) medBuf[m++] = P[j];
+          bg[(k0 - kmin) / BG_STEP] = HeartRate._median(medBuf.subarray(0, m));
+        }
+      } else {
+        runningMedians(P, kmin, kmax, wh, BG_STEP, bg, medBuf);
       }
       Pw.fill(0);
       for (let k = kmin; k <= kmax; k++) {
@@ -276,6 +284,8 @@ export const HeartRate = {
 
     // Viterbi: best path through the states with a penalty per 1/min of change.
     const F = frames.length;
+    const jumpCost = new Float64Array(H.MAX_JUMP_BPM + 1);
+    for (let d = 0; d <= H.MAX_JUMP_BPM; d++) jumpCost[d] = H.JUMP_PENALTY * d;
     const back = new Array(F);
     let cost = new Float64Array(nStates);
     for (let s = 0; s < nStates; s++)
@@ -289,7 +299,7 @@ export const HeartRate = {
         const a = Math.max(0, j - H.MAX_JUMP_BPM);
         const b = Math.min(nStates - 1, j + H.MAX_JUMP_BPM);
         for (let i = a; i <= b; i++) {
-          const c = cost[i] - H.JUMP_PENALTY * Math.abs(i - j);
+          const c = cost[i] - jumpCost[i < j ? j - i : i - j];
           if (c > best) {
             best = c;
             bi = i;
@@ -594,16 +604,159 @@ export const HeartRate = {
   },
 
   /**
-   * Median (sorts the array in place). A typed array sorts by number on
-   * its own, which is much faster than a plain array's sort.
+   * Median. Reorders the array in place: it is only put in order around its
+   * middle (see selectInPlace), which finds the same middle value several
+   * times faster than sorting it all.
    * @param {number[]|Float64Array} a
    * @private
    */
   _median(a) {
-    if (a.length === 0) return 0;
+    const n = a.length;
+    if (n === 0) return 0;
+    const m = n >> 1;
+    if (onlyPlainNumbers(a)) {
+      const upper = selectInPlace(a, m);
+      if (n % 2) return upper;
+      // a[0..m-1] now hold the m smallest values; the largest of them is the
+      // lower middle value.
+      let lower = a[0];
+      for (let i = 1; i < m; i++) if (a[i] > lower) lower = a[i];
+      return 0.5 * (lower + upper);
+    }
     if (ArrayBuffer.isView(a)) a.sort();
     else a.sort((p, q) => p - q);
-    const m = a.length >> 1;
-    return a.length % 2 ? a[m] : 0.5 * (a[m - 1] + a[m]);
+    return n % 2 ? a[m] : 0.5 * (a[m - 1] + a[m]);
   },
+
+  /** The window background's running medians, here for the tests. @private */
+  _runningMedians: runningMedians,
 };
+
+/**
+ * Put the k-th smallest value of `a` at a[k], with every value before it no
+ * larger and every value after it no smaller (Wirth's selection; the rest
+ * stays unsorted). Returns a[k].
+ * @param {number[]|Float64Array} a
+ * @param {number} k
+ */
+function selectInPlace(a, k) {
+  let lo = 0;
+  let hi = a.length - 1;
+  while (lo < hi) {
+    const pivot = a[k];
+    let i = lo;
+    let j = hi;
+    do {
+      while (a[i] < pivot) i++;
+      while (pivot < a[j]) j--;
+      if (i <= j) {
+        const t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+        i++;
+        j--;
+      }
+    } while (i <= j);
+    if (j < k) lo = i;
+    if (k < i) hi = j;
+  }
+  return a[k];
+}
+
+/**
+ * Medians of P over every other bin of [k0 - wh, k0 + wh] (kept inside
+ * kmin..kmax), for k0 = kmin, kmin + step, ... up to kmax, into out[0], out[1], ...
+ *
+ * Neighbouring stretches share most of their bins, so one sorted list is
+ * slid along: the bins that drop off the low end are taken out and the new
+ * ones at the high end put in. A sorted list holds the same values in the
+ * same order however it was built, so each median is exactly the one that
+ * sorting the stretch afresh gives. P must hold no NaN or -0 (see
+ * onlyPlainNumbers).
+ * @param {Float64Array} P
+ * @param {number} kmin
+ * @param {number} kmax
+ * @param {number} wh
+ * @param {number} step
+ * @param {Float64Array} out
+ * @param {Float64Array} sorted - scratch, at least wh + 1 long
+ */
+function runningMedians(P, kmin, kmax, wh, step, out, sorted) {
+  let count = 0;
+  let first = 0; // first and last bin held in `sorted`
+  let last = -1;
+  for (let k0 = kmin, w = 0; k0 <= kmax; k0 += step, w++) {
+    const a = Math.max(kmin, k0 - wh);
+    const b = Math.min(kmax, k0 + wh);
+    const end = b - ((b - a) & 1); // last of a, a + 2, ... not past b
+    if (count === 0 || ((a - first) & 1) !== 0 || a > last) {
+      // Start again: the first stretch, or the every-other-bin pattern has
+      // moved over by one (when the low end stops being held at kmin).
+      count = 0;
+      for (let j = a; j <= end; j += 2) sorted[count++] = P[j];
+      sorted.subarray(0, count).sort();
+    } else {
+      for (let j = first; j < a; j += 2)
+        count = removeSorted(sorted, count, P[j]);
+      for (let j = last + 2; j <= end; j += 2)
+        count = insertSorted(sorted, count, P[j]);
+    }
+    first = a;
+    last = end;
+    const m = count >> 1;
+    out[w] = count % 2 ? sorted[m] : 0.5 * (sorted[m - 1] + sorted[m]);
+  }
+}
+
+/**
+ * Take one copy of v out of sorted[0..count-1]; returns the new count.
+ * @param {Float64Array} sorted
+ * @param {number} count
+ * @param {number} v - a value the list holds
+ */
+function removeSorted(sorted, count, v) {
+  let lo = 0;
+  let hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < v) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo + 1; i < count; i++) sorted[i - 1] = sorted[i];
+  return count - 1;
+}
+
+/**
+ * Put v into sorted[0..count-1], keeping it in order; returns the new count.
+ * @param {Float64Array} sorted
+ * @param {number} count
+ * @param {number} v
+ */
+function insertSorted(sorted, count, v) {
+  let lo = 0;
+  let hi = count;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] <= v) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = count; i > lo; i--) sorted[i] = sorted[i - 1];
+  sorted[lo] = v;
+  return count + 1;
+}
+
+/**
+ * Whether every value is a number other than NaN and -0. Those two (and
+ * non-numbers in a plain array) are where sorting and a select by `<` can
+ * disagree (a typed array's sort puts NaN last and -0 before 0), so arrays
+ * holding any of them are sorted in full, as before.
+ * @param {number[]|Float64Array} a
+ */
+function onlyPlainNumbers(a) {
+  for (let i = 0; i < a.length; i++) {
+    const v = a[i];
+    if (typeof v !== 'number' || Number.isNaN(v) || (v === 0 && 1 / v < 0))
+      return false;
+  }
+  return true;
+}
