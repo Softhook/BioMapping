@@ -339,3 +339,158 @@ test('isUserMovingMap: true while a finger is down, a wheel zoom glides or Leafl
   flushFrames();
   assert.ok(!isUserMovingMap(map), 'settled');
 });
+
+test('polylines and polygons cache unit-Mercator coords, invalidate on edit, and skip off-screen rings', () => {
+  const { map } = makeMap();
+  const svg = L.svg().addTo(map);
+  const pts = [
+    [51.501, -0.122],
+    [51.502, -0.118],
+  ];
+  const poly = L.polyline(pts, { renderer: svg }).addTo(map);
+  const polygon = L.polygon(
+    [
+      [51.501, -0.122],
+      [51.502, -0.122],
+      [51.502, -0.118],
+    ],
+    { renderer: svg },
+  ).addTo(map);
+
+  // Exact layer points on a smooth-zoom map.
+  const expected0 = exactLayerPoint(map, pts[0]);
+  assert.ok(poly._rings.length === 1 && poly._rings[0][0] instanceof L.Point);
+  assert.ok(poly._rings[0][0].distanceTo(expected0) < 1e-6);
+  assert.ok(polygon._rings[0][0].distanceTo(expected0) < 1e-6);
+
+  // Editing latlngs invalidates the cache.
+  const edited = [
+    [51.503, -0.121],
+    [51.504, -0.117],
+  ];
+  poly.setLatLngs(edited);
+  assert.ok(
+    poly._rings[0][0].distanceTo(exactLayerPoint(map, edited[0])) < 1e-6,
+  );
+  poly.addLatLng([51.505, -0.116]);
+  assert.strictEqual(poly._rings[0].length, 3);
+
+  // An off-screen polyline doesn't build its screen points until panned into view.
+  const far = L.polyline(
+    [
+      [40.0, -74.0],
+      [40.01, -74.01],
+    ],
+    { renderer: svg },
+  ).addTo(map);
+  assert.strictEqual(far._rings, null, 'off-screen rings deferred');
+  assert.strictEqual(far._parts.length, 0, 'nothing clipped off-screen');
+
+  map.setView([40.005, -74.005], 15, { animate: false });
+  assert.ok(Array.isArray(far._rings), 'built once panned into view');
+  assert.ok(far._parts.length > 0, 'clipped once in view');
+
+  // Non-smooth map keeps Leaflet whole-pixel rounding.
+  const plainEl = window.document.createElement('div');
+  Object.defineProperty(plainEl, 'clientWidth', { value: 1000 });
+  Object.defineProperty(plainEl, 'clientHeight', { value: 600 });
+  window.document.body.appendChild(plainEl);
+  const plain = L.map(plainEl, {
+    zoomSnap: 0,
+    fadeAnimation: false,
+    zoomAnimation: false,
+  }).setView([51.5, -0.12], 15);
+  const plainSvg = L.svg().addTo(plain);
+  const plainPoly = L.polyline(
+    [
+      [51.50123, -0.12345],
+      [51.50234, -0.11987],
+    ],
+    {
+      renderer: plainSvg,
+    },
+  ).addTo(plain);
+  assert.ok(isWhole(plainPoly._rings[0][0]), 'rounded on non-smooth map');
+});
+
+test('canvas renderer redraws mid-zoom past threshold without reallocating, unless animatingZoom', () => {
+  const origGetContext = window.HTMLCanvasElement.prototype.getContext;
+  const noop = () => {};
+  let setTransformCalls = 0;
+  window.HTMLCanvasElement.prototype.getContext = () => ({
+    save: noop,
+    restore: noop,
+    scale: noop,
+    translate: noop,
+    setTransform: () => {
+      setTransformCalls++;
+    },
+    clearRect: noop,
+    beginPath: noop,
+    rect: noop,
+    clip: noop,
+    moveTo: noop,
+    lineTo: noop,
+    closePath: noop,
+    stroke: noop,
+    fill: noop,
+    arc: noop,
+    setLineDash: noop,
+  });
+
+  try {
+    const { map, el } = makeMap();
+    const canvas = L.canvas().addTo(map);
+    L.polyline(
+      [
+        [51.5, -0.12],
+        [51.502, -0.118],
+      ],
+      { renderer: canvas },
+    ).addTo(map);
+    const initialW = canvas._container.width;
+    const initialH = canvas._container.height;
+    let widthAssigns = 0;
+    let wVal = initialW;
+    Object.defineProperty(canvas._container, 'width', {
+      get: () => wVal,
+      set: (v) => {
+        widthAssigns++;
+        wVal = v;
+      },
+      configurable: true,
+    });
+
+    const zoom0 = map.getZoom();
+    // Zoom > 0.35 levels in so mid-zoom redraw fires while still gliding.
+    for (let i = 0; i < 6; i++) wheel(el, -100, 500, 300);
+    let sawMidZoomRedraw = false;
+    for (let i = 0; i < 40 && isWheelZooming(map); i++) {
+      clock += 60;
+      flushFrames(1);
+      if (isWheelZooming(map) && canvas._zoom > zoom0) {
+        sawMidZoomRedraw = true;
+        break;
+      }
+    }
+    assert.ok(sawMidZoomRedraw, 'canvas redrawn mid-zoom');
+    assert.ok(setTransformCalls > 0, 'used setTransform instead of resize');
+    assert.strictEqual(widthAssigns, 0, 'canvas backing store not reallocated');
+    assert.strictEqual(canvas._container.height, initialH);
+
+    // Must not mid-zoom redraw while Leaflet owns _animatingZoom.
+    flushFrames();
+    const settledZoom = canvas._zoom;
+    map._animatingZoom = true;
+    map._zoom = settledZoom + 1;
+    canvas._onZoom();
+    assert.strictEqual(
+      canvas._zoom,
+      settledZoom,
+      'skipped when _animatingZoom',
+    );
+    map._animatingZoom = false;
+  } finally {
+    window.HTMLCanvasElement.prototype.getContext = origGetContext;
+  }
+});

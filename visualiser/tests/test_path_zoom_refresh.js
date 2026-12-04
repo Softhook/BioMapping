@@ -167,3 +167,36 @@ test('the zoom refresh waits for zooming to stop, and runs once', (t) => {
   t.mock.timers.tick(250);
   assert.strictEqual(runs, 2, 'runs once the finger lifts');
 });
+
+test('zoom refresh reuses cached values instead of re-reading every point', () => {
+  const mm = makeManager();
+  let valReads = 0;
+  const dp = thereAndBack().map((pt) => {
+    const rawVal = pt.val;
+    const wrapped = { lat: pt.lat, lon: pt.lon, time: pt.time };
+    Object.defineProperty(wrapped, 'val', {
+      enumerable: true,
+      get() {
+        valReads++;
+        return rawVal;
+      },
+    });
+    return wrapped;
+  });
+  mm._lastDrawPoints = dp;
+  mm.refreshPath();
+  assert.strictEqual(
+    valReads,
+    dp.length,
+    'initial render reads each point once',
+  );
+
+  valReads = 0;
+  mm.map.setZoom(16.3, { animate: false });
+  mm._refreshPathOnZoom();
+  const refreshed = picture(mm.map);
+  assert.strictEqual(valReads, 0, 'zoom refresh reuses cached vals');
+
+  mm.refreshPath();
+  assert.deepStrictEqual(refreshed, picture(mm.map), 'identical result');
+});

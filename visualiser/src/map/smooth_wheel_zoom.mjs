@@ -30,7 +30,8 @@
  * When the zoom settles, the pane snaps back to whole pixels once.
  *
  * Canvas-drawn layers (vector paths and circles, the RF overlay) are drawn at
- * rest and then only stretched mid-zoom, until they redraw when it settles.
+ * rest and then stretched mid-zoom, until they redraw when it settles (the
+ * vector canvas also redraws every MID_ZOOM_REDRAW_DELTA of zoom on the way).
  * Any sub-pixel error in the drawing or in where the stretch starts from is
  * multiplied by the zoom's scale (~3 px after three levels), and the redraw
  * snaps it back: a visible jump just as the map comes to rest. So on these
@@ -69,9 +70,14 @@ const LINE_PX = 16;
 const MAX_STEP = 1;
 // Fraction of the remaining distance covered per 60 Hz frame (higher =
 // snappier); scaled by the real frame time so 120 Hz screens ease the same.
-const EASE = 0.25;
+const EASE = 0.3;
 const FRAME_MS = 1000 / 60;
-const SETTLE_EPSILON = 0.001;
+const SETTLE_EPSILON = 0.005;
+// Redraw the vector canvas mid-zoom once its stretch reaches this many zoom
+// levels, no more often than an adaptive time floor allows, so slower devices
+// back off by themselves instead of dropping frames.
+const MID_ZOOM_REDRAW_DELTA = 0.35;
+const MID_ZOOM_MIN_MS = 60;
 // Map methods that move it without the handler's involvement. Each one ends a
 // gliding zoom before it runs.
 const INTERRUPTING_METHODS = ['_stop', 'panBy', '_rawPanBy'];
@@ -143,6 +149,108 @@ function withExactLayerPoints(map, fn) {
   }
 }
 
+const unitMercatorCache = new WeakMap();
+
+function buildUnitRings(crs, latlngs) {
+  const rings = [];
+  let minU = Infinity;
+  let minV = Infinity;
+  let maxU = -Infinity;
+  let maxV = -Infinity;
+  const proj = crs.projection;
+  const trans = crs.transformation;
+
+  function walk(arr) {
+    if (!Array.isArray(arr) || arr.length === 0) return;
+    if (arr[0] instanceof L.LatLng) {
+      const len = arr.length;
+      const uv = new Float64Array(len * 2);
+      for (let i = 0; i < len; i++) {
+        const pt = trans.transform(proj.project(arr[i]), 1);
+        const u = pt.x;
+        const v = pt.y;
+        uv[i * 2] = u;
+        uv[i * 2 + 1] = v;
+        if (u < minU) minU = u;
+        if (u > maxU) maxU = u;
+        if (v < minV) minV = v;
+        if (v > maxV) maxV = v;
+      }
+      rings.push(uv);
+    } else {
+      for (let i = 0; i < arr.length; i++) walk(arr[i]);
+    }
+  }
+  walk(latlngs);
+  return { crs, latlngs, rings, minU, minV, maxU, maxV };
+}
+
+/**
+ * Project `drawPoints` once to scale-1 CRS coordinates and cache by array
+ * identity so path rebuilds can attach zero-copy views to each polyline.
+ */
+export function precomputeUnitMercator(map, drawPoints) {
+  const crs = map?.options?.crs;
+  if (
+    !crs?.projection ||
+    !crs?.transformation ||
+    !Array.isArray(drawPoints) ||
+    drawPoints.length === 0
+  ) {
+    return null;
+  }
+  const cached = unitMercatorCache.get(drawPoints);
+  if (cached && cached.crs === crs && cached.len === drawPoints.length) {
+    return cached;
+  }
+  const n = drawPoints.length;
+  const uv = new Float64Array(n * 2);
+  const proj = crs.projection;
+  const trans = crs.transformation;
+  for (let i = 0; i < n; i++) {
+    const dp = drawPoints[i];
+    const pt = trans.transform(proj.project(L.latLng(dp.lat, dp.lon)), 1);
+    uv[i * 2] = pt.x;
+    uv[i * 2 + 1] = pt.y;
+  }
+  const entry = { crs, len: n, uv };
+  unitMercatorCache.set(drawPoints, entry);
+  return entry;
+}
+
+/**
+ * Attach a precomputed scale-1 coordinate slice `[from .. to]` onto a
+ * newly constructed `L.Polyline` so its first `_project()` skips trig.
+ */
+export function attachPolylineUnitMercator(poly, precomputed, from, to) {
+  if (!poly || !precomputed || !poly._latlngs) return;
+  const uv = precomputed.uv;
+  const start = from * 2;
+  const end = (to + 1) * 2;
+  if (start < 0 || end > uv.length || start >= end) return;
+  let minU = Infinity;
+  let minV = Infinity;
+  let maxU = -Infinity;
+  let maxV = -Infinity;
+  for (let i = start; i < end; i += 2) {
+    const u = uv[i];
+    const v = uv[i + 1];
+    if (u < minU) minU = u;
+    if (u > maxU) maxU = u;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  poly._unitCache = {
+    crs: precomputed.crs,
+    latlngs: poly._latlngs,
+    rings: [uv.subarray(start, end)],
+    minU,
+    minV,
+    maxU,
+    maxV,
+  };
+}
+
 let leafletPatched = false;
 
 /**
@@ -153,15 +261,140 @@ let leafletPatched = false;
  *    latLngToLayerPoint is only exact mid-zoom, so it is still whole at rest;
  *    a tile level's translate only picks up a fraction when it is stretched
  *    between zoom levels, where the tiles are resampled anyway);
- *  - vector paths and circles project to exact points (see the canvas note);
+ *  - vector paths and circles project to exact points (see the canvas note),
+ *    and polylines/polygons keep their scale-1 projected coordinates and only
+ *    build their screen points when they are on screen;
  *  - the vector canvas is stretched from the corner it was actually drawn
- *    at. Leaflet works that out from the map centre remembered at draw time,
- *    which can sit up to half a pixel off the rounded origin the drawing used.
+ *    at, keeps its pixel buffer when its size hasn't changed, and redraws
+ *    mid-zoom once the stretch reaches MID_ZOOM_REDRAW_DELTA.
  */
 function patchLeaflet() {
   if (leafletPatched || !L.GridLayer) return;
   leafletPatched = true;
-  for (const Layer of [L.Polyline, L.CircleMarker, L.Circle]) {
+  const polyProto = /** @type {*} */ (L.Polyline.prototype);
+  const origPolylineProject = polyProto._project;
+  const origSetLatLngs = polyProto._setLatLngs;
+  const origAddLatLng = polyProto.addLatLng;
+  const origPolyClip = polyProto._clipPoints;
+  const origPolygonClip = /** @type {*} */ (L.Polygon?.prototype)?._clipPoints;
+
+  L.Polyline.include({
+    _setLatLngs(latlngs) {
+      this._unitCache = null;
+      return origSetLatLngs.call(this, latlngs);
+    },
+    addLatLng(latlng, latlngs) {
+      this._unitCache = null;
+      return origAddLatLng.call(this, latlng, latlngs);
+    },
+    _project() {
+      const map = this._map;
+      const crs = map?.options?.crs;
+      const zoom = typeof map?.getZoom === 'function' ? map.getZoom() : NaN;
+      const scale =
+        crs?.projection && crs?.transformation && Number.isFinite(zoom)
+          ? crs.scale(zoom)
+          : 0;
+      if (!(scale > 0)) {
+        return withExactLayerPoints(map, () => origPolylineProject.call(this));
+      }
+      let cache = this._unitCache;
+      if (!cache || cache.crs !== crs || cache.latlngs !== this._latlngs) {
+        cache = buildUnitRings(crs, this._latlngs);
+        this._unitCache = cache;
+      }
+      if (!cache.rings.length || !this._bounds?.isValid?.()) {
+        this._rings = [];
+        this._rawPxBounds = new L.Bounds();
+        this._pxBounds = undefined;
+        return;
+      }
+      const origin = map.getPixelOrigin();
+      const ox = origin.x;
+      const oy = origin.y;
+      const exact =
+        smoothMaps.has(map) || Object.hasOwn(map, 'latLngToLayerPoint');
+      const minX = exact
+        ? scale * cache.minU - ox
+        : Math.round(scale * cache.minU) - ox;
+      const maxX = exact
+        ? scale * cache.maxU - ox
+        : Math.round(scale * cache.maxU) - ox;
+      const minY = exact
+        ? scale * cache.minV - oy
+        : Math.round(scale * cache.minV) - oy;
+      const maxY = exact
+        ? scale * cache.maxV - oy
+        : Math.round(scale * cache.maxV) - oy;
+      this._rawPxBounds = new L.Bounds(
+        new L.Point(minX, minY),
+        new L.Point(maxX, maxY),
+      );
+      this._updateBounds();
+      this._projParams = { scale, ox, oy, exact };
+      this._rings = null;
+    },
+    _materializeRings() {
+      if (this._rings !== null || !this._unitCache || !this._projParams) return;
+      const { scale, ox, oy, exact } = this._projParams;
+      const unitRings = this._unitCache.rings;
+      const out = new Array(unitRings.length);
+      for (let r = 0; r < unitRings.length; r++) {
+        const uv = unitRings[r];
+        const len = uv.length >> 1;
+        const ring = new Array(len);
+        if (exact) {
+          for (let i = 0; i < len; i++) {
+            ring[i] = new L.Point(
+              scale * uv[i * 2] - ox,
+              scale * uv[i * 2 + 1] - oy,
+            );
+          }
+        } else {
+          for (let i = 0; i < len; i++) {
+            ring[i] = new L.Point(
+              Math.round(scale * uv[i * 2]) - ox,
+              Math.round(scale * uv[i * 2 + 1]) - oy,
+            );
+          }
+        }
+        out[r] = ring;
+      }
+      this._rings = out;
+    },
+    _clipPoints() {
+      const bounds = this._renderer?._bounds;
+      if (!this._pxBounds || !bounds || !this._pxBounds.intersects(bounds)) {
+        this._parts = [];
+        return;
+      }
+      if (this._rings === null) this._materializeRings();
+      return origPolyClip.call(this);
+    },
+  });
+
+  if (L.Polygon && origPolygonClip) {
+    L.Polygon.include({
+      _clipPoints() {
+        let bounds = this._renderer?._bounds;
+        if (bounds) {
+          const w = this.options.weight || 0;
+          if (w) {
+            const p = new L.Point(w, w);
+            bounds = new L.Bounds(bounds.min.subtract(p), bounds.max.add(p));
+          }
+        }
+        if (!this._pxBounds || !bounds || !this._pxBounds.intersects(bounds)) {
+          this._parts = [];
+          return;
+        }
+        if (this._rings === null) this._materializeRings();
+        return origPolygonClip.call(this);
+      },
+    });
+  }
+
+  for (const Layer of [L.CircleMarker, L.Circle]) {
     // Leaflet internals: not in its type declarations.
     const project = /** @type {*} */ (Layer.prototype)._project;
     Layer.include({
@@ -202,6 +435,67 @@ function patchLeaflet() {
       L.DomUtil.setTransform(this._container, offset, scale);
     },
   });
+  if (L.Canvas) {
+    L.Canvas.include({
+      _update() {
+        if (this._map._animatingZoom && this._bounds) return;
+        /** @type {*} */ (L.Renderer.prototype)._update.call(this);
+        const b = this._bounds;
+        const container = this._container;
+        const size = b.getSize();
+        const m = L.Browser.retina ? 2 : 1;
+        const w = m * size.x;
+        const h = m * size.y;
+        L.DomUtil.setPosition(container, b.min);
+        if (typeof this._ctx?.setTransform === 'function') {
+          if (container.width !== w || container.height !== h) {
+            container.width = w;
+            container.height = h;
+            container.style.width = `${size.x}px`;
+            container.style.height = `${size.y}px`;
+          }
+          this._ctx.setTransform(m, 0, 0, m, -m * b.min.x, -m * b.min.y);
+        } else {
+          container.width = w;
+          container.height = h;
+          container.style.width = `${size.x}px`;
+          container.style.height = `${size.y}px`;
+          if (L.Browser.retina && this._ctx?.scale) this._ctx.scale(2, 2);
+          if (this._ctx?.translate) this._ctx.translate(-b.min.x, -b.min.y);
+        }
+        this.fire('update');
+      },
+      _onZoom() {
+        const map = this._map;
+        const zoom = map.getZoom();
+        if (
+          smoothMaps.has(map) &&
+          !map._animatingZoom &&
+          this._bounds &&
+          Math.abs(zoom - this._zoom) >= MID_ZOOM_REDRAW_DELTA
+        ) {
+          const now = performance.now();
+          const minGap = Math.max(
+            MID_ZOOM_MIN_MS,
+            (this._lastMidZoomMs || 0) * 4,
+          );
+          if (now - (this._lastMidZoomAt || 0) >= minGap) {
+            if (this._redrawRequest) {
+              L.Util.cancelAnimFrame(this._redrawRequest);
+              this._redrawRequest = null;
+            }
+            this._onZoomEnd();
+            this._update();
+            const done = performance.now();
+            this._lastMidZoomAt = done;
+            this._lastMidZoomMs = done - now;
+            return;
+          }
+        }
+        this._updateTransform(map.getCenter(), zoom);
+      },
+    });
+  }
 }
 
 export function enableSmoothWheelZoom(map) {

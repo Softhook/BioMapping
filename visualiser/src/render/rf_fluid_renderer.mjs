@@ -66,6 +66,7 @@ export class RFFluidRenderer {
     this._lastTracksData = null;
     // setDataForTracks() data that arrived while hidden, still to build.
     this._buildWhenShown = false;
+    this._lastRenderedViewKey = null;
 
     this._initCanvas();
     this._bindEvents();
@@ -97,6 +98,18 @@ export class RFFluidRenderer {
     this.resizeCanvas();
   }
 
+  _viewportKey() {
+    if (!this.map || typeof this.map.getBounds !== 'function') return null;
+    const b = this.map.getBounds();
+    const z = typeof this.map.getZoom === 'function' ? this.map.getZoom() : '';
+    const s =
+      typeof this.map.getSize === 'function' ? this.map.getSize() : null;
+    const sw = b?.getSouthWest?.();
+    const ne = b?.getNorthEast?.();
+    if (!sw || !ne) return null;
+    return `${z}|${sw.lat}|${sw.lng}|${ne.lat}|${ne.lng}|${s?.x ?? ''}|${s?.y ?? ''}`;
+  }
+
   _bindEvents() {
     if (!this.map || typeof this.map.on !== 'function') return;
 
@@ -104,20 +117,27 @@ export class RFFluidRenderer {
     // Leaflet's animated zoom (scaled straight to where it will land), 'zoom'
     // for per-frame zooms (smooth wheel zoom, flyTo, touch pinch).
     this.map.on('zoomanim', (e) => {
+      if (!this.options.visible) return;
       this._scaleCanvas(e.zoom, (nw) =>
         this.map._latLngToNewLayerPoint(nw, e.zoom, e.center),
       );
     });
     this.map.on('zoom', () => {
+      if (!this.options.visible) return;
       this._scaleCanvas(this.map.getZoom(), (nw) =>
         exactLayerPoint(this.map, nw),
       );
     });
 
-    // On zoom end or move end, re-anchor canvas and crisp redraw
+    // On zoom end or move end, re-anchor canvas and crisp redraw (skip when
+    // hidden, or when moveend immediately follows zoomend for the same view).
     this.map.on('moveend zoomend resize viewreset', () => {
+      if (!this.options.visible) return;
+      const viewKey = this._viewportKey();
+      if (viewKey && viewKey === this._lastRenderedViewKey) return;
       this.resizeCanvas();
       this.redraw();
+      if (viewKey) this._lastRenderedViewKey = viewKey;
     });
   }
 
@@ -151,8 +171,16 @@ export class RFFluidRenderer {
     L.DomUtil.setTransform(this.canvas, topLeft, 1);
 
     const dpr = window.devicePixelRatio || 1;
-    this.canvas.width = Math.round(w * dpr);
-    this.canvas.height = Math.round(h * dpr);
+    const targetW = Math.round(w * dpr);
+    const targetH = Math.round(h * dpr);
+    // Setting the pixel size reallocates the canvas, so only when it changes.
+    // The on-screen size is always set: a browser zoom changes
+    // devicePixelRatio and the map's size together, which can leave the
+    // pixel count the same while the on-screen size must change.
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
 
@@ -246,6 +274,7 @@ export class RFFluidRenderer {
     this.cachedNodes = combinedNodes;
     this.buildingPolygons = combinedBuildingPolygons;
     this._calculateRssiStats();
+    this._lastRenderedViewKey = null;
     this.redraw();
   }
 
@@ -264,6 +293,7 @@ export class RFFluidRenderer {
     // Blank until the next setData(): data passed while hidden isn't built
     // on showing any more.
     this._buildWhenShown = false;
+    this._lastRenderedViewKey = null;
     this.redraw();
   }
 
@@ -645,11 +675,13 @@ export class RFFluidRenderer {
 
   setMode(mode) {
     this.options.mode = mode;
+    this._lastRenderedViewKey = null;
     this.redraw();
   }
 
   setOpacity(opacity) {
     this.options.opacity = opacity;
+    this._lastRenderedViewKey = null;
     this.redraw();
   }
 
@@ -663,11 +695,13 @@ export class RFFluidRenderer {
   }
 
   setVisible(visible) {
+    this._lastRenderedViewKey = null;
     this.options.visible = visible;
     if (this.canvas) {
       this.canvas.style.display = visible ? 'block' : 'none';
     }
     if (!visible) return;
+    this.resizeCanvas();
     // Data that arrived while hidden is built now (see setDataForTracks).
     if (this._buildWhenShown) this.setDataForTracks(this._lastTracksData);
     else this.redraw();

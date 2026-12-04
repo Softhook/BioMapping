@@ -85,6 +85,7 @@ export class GSRMapBase {
     this._lastPathOverlapSig = 0;
     this._lastPathTrackWeight = 5;
     this._lastPathGetVal = null;
+    this._lastPathVals = null;
     this._lastPathIsCategorical = false;
 
     if (mapContainerId) {

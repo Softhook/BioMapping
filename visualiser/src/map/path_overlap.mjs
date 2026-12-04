@@ -5,6 +5,8 @@
 
 import { GeoUtils } from '../gps/geo_utils.mjs';
 
+const boundsCache = new WeakMap();
+
 export const PathOverlap = {
   /**
    * Pass 1 of overlap-aware colour: bin the draw points into a grid of
@@ -46,12 +48,37 @@ export const PathOverlap = {
       return null;
     if (typeof GeoUtils.getGeodesicScale !== 'function') return null;
 
-    const sc = GeoUtils.getGeodesicScale(
-      drawPoints[drawPoints.length >> 1].lat,
-    );
-    const mLat = sc.degToMeterLat || 111320;
-    const mLon =
-      Math.abs(sc.degToMeterLon) > 1 ? Math.abs(sc.degToMeterLon) : 1;
+    let meta = boundsCache.get(drawPoints);
+    if (!meta || meta.len !== drawPoints.length) {
+      const sc = GeoUtils.getGeodesicScale(
+        drawPoints[drawPoints.length >> 1].lat,
+      );
+      const mLat = sc.degToMeterLat || 111320;
+      const mLon =
+        Math.abs(sc.degToMeterLon) > 1 ? Math.abs(sc.degToMeterLon) : 1;
+      let loLat = Infinity,
+        hiLat = -Infinity,
+        loLon = Infinity,
+        hiLon = -Infinity;
+      for (let i = 0; i < drawPoints.length; i++) {
+        const p = drawPoints[i];
+        if (p.lat < loLat) loLat = p.lat;
+        if (p.lat > hiLat) hiLat = p.lat;
+        if (p.lon < loLon) loLon = p.lon;
+        if (p.lon > hiLon) hiLon = p.lon;
+      }
+      meta = {
+        len: drawPoints.length,
+        mLat,
+        mLon,
+        loLat,
+        hiLat,
+        loLon,
+        hiLon,
+      };
+      boundsCache.set(drawPoints, meta);
+    }
+    const { mLat, mLon, loLat, hiLat, loLon, hiLon } = meta;
     const rLat = radiusM / mLat;
     const rLon = radiusM / mLon;
 
@@ -60,17 +87,6 @@ export const PathOverlap = {
     // extremes) and size the column stride to this track's cc span, so
     // cr*stride + cc is collision-free and stays inside Number.MAX_SAFE_INTEGER
     // for any realistic walk. A degenerate span falls back to string keys.
-    let loLat = Infinity,
-      hiLat = -Infinity,
-      loLon = Infinity,
-      hiLon = -Infinity;
-    for (let i = 0; i < drawPoints.length; i++) {
-      const p = drawPoints[i];
-      if (p.lat < loLat) loLat = p.lat;
-      if (p.lat > hiLat) hiLat = p.lat;
-      if (p.lon < loLon) loLon = p.lon;
-      if (p.lon > hiLon) hiLon = p.lon;
-    }
     const baseCr = Math.floor(loLat / rLat) - 2;
     const baseCc = Math.floor(loLon / rLon) - 2;
     const stride = Math.floor(hiLon / rLon) - baseCc + 2 + 1;

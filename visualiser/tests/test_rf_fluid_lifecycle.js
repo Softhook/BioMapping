@@ -176,6 +176,31 @@ test('resizeCanvas: sizes the canvas to the padded viewport in device pixels', (
   global.window.devicePixelRatio = 1;
 });
 
+test('resizeCanvas: a browser zoom resizes the canvas on screen even when its pixel count stays the same', () => {
+  // Browser zoom to 125%: the padded view shrinks from 1000 to 800 CSS px
+  // while devicePixelRatio grows from 1 to 1.25, so 800 × 1.25 = 1000 device
+  // pixels — the same backing size as before.
+  let se = { x: 1000, y: 600 };
+  const map = makeFakeMap({
+    latLngToLayerPoint: (ll) => (ll.lat === 51.51 ? { x: 0, y: 0 } : se),
+  });
+  const canvasEl = { style: {}, getContext: () => fakeCanvasContext() };
+  global.L.DomUtil.create = () => canvasEl;
+  global.window.devicePixelRatio = 1;
+  try {
+    const renderer = new RFFluidRenderer(map);
+    assert.strictEqual(canvasEl.style.width, '1000px');
+    se = { x: 800, y: 480 };
+    global.window.devicePixelRatio = 1.25;
+    renderer.resizeCanvas();
+    assert.strictEqual(canvasEl.width, 1000, 'same backing size');
+    assert.strictEqual(canvasEl.style.width, '800px');
+    assert.strictEqual(canvasEl.style.height, '480px');
+  } finally {
+    global.window.devicePixelRatio = 1;
+  }
+});
+
 test('resizeCanvas: enforces a 10px minimum canvas dimension for degenerate viewports', () => {
   const map = makeFakeMap({ latLngToLayerPoint: () => ({ x: 0, y: 0 }) }); // NW === SE → 0x0 viewport
   const canvasEl = { style: {}, getContext: () => fakeCanvasContext() };

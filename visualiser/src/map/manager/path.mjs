@@ -16,7 +16,11 @@ import { GpsPipeline } from '../../gps/gps_pipeline.mjs';
 import { ResponseDelay } from '../../signal/response_delay.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { PathOverlap } from '../path_overlap.mjs';
-import { isUserMovingMap } from '../smooth_wheel_zoom.mjs';
+import {
+  attachPolylineUnitMercator,
+  isUserMovingMap,
+  precomputeUnitMercator,
+} from '../smooth_wheel_zoom.mjs';
 import { GSRMapRfFluid } from './rf_fluid.mjs';
 
 /**
@@ -67,6 +71,23 @@ function jumpBreaksOf(drawPoints) {
     if (GpsPipeline.isImpossibleJump(distM, b.time - a.time)) out[i] = 1;
   }
   jumpBreaks.set(drawPoints, out);
+  return out;
+}
+
+const cachedLatLngs = new WeakMap();
+function latLngArrayOf(drawPoints) {
+  let out = cachedLatLngs.get(drawPoints);
+  if (out && out.length === drawPoints.length) return out;
+  const hasLatLng =
+    typeof L !== 'undefined' &&
+    typeof L.LatLng === 'function' &&
+    typeof L.latLng === 'function';
+  out = new Array(drawPoints.length);
+  for (let i = 0; i < drawPoints.length; i++) {
+    const p = drawPoints[i];
+    out[i] = hasLatLng ? L.latLng(p.lat, p.lon) : [p.lat, p.lon];
+  }
+  cachedLatLngs.set(drawPoints, out);
   return out;
 }
 
@@ -160,12 +181,16 @@ export class GSRMapPath extends GSRMapRfFluid {
         this._lastDrawPoints,
         this._lastPathTrackWeight,
       );
+      const vals =
+        this._lastPathVals?.length === this._lastDrawPoints.length
+          ? this._lastPathVals
+          : undefined;
       let acc = null;
       if (radiusM > 0) {
         acc = PathOverlap.pooledAccessor(
           this._lastDrawPoints,
           this._lastPathGetVal,
-          { radiusM, revisitGapS: GSR_CONST.PATH_OVERLAP.revisitGapS },
+          { radiusM, revisitGapS: GSR_CONST.PATH_OVERLAP.revisitGapS, vals },
         );
       }
       const sig = acc ? acc.sig | 0 : 0;
@@ -176,13 +201,15 @@ export class GSRMapPath extends GSRMapRfFluid {
 
       this._lastPathZoom = z;
       const params = AppState.activeTrack?.gpsFilterParams;
-      // Hand the overlap pooling just computed to the re-render, which would
-      // otherwise redo it for the same points, metric and radius — the
-      // costliest step of the redraw that ends every zoom.
+      // Hand the overlap pooling and cached vals just computed to the
+      // re-render, which would otherwise redo them for the same points, metric
+      // and radius — the costliest step of the redraw that ends every zoom.
       this._zoomOverlapHandoff = {
         drawPoints: this._lastDrawPoints,
         radiusM,
         acc,
+        vals,
+        skipLegend: true,
       };
       try {
         /** @type {GSRMapManager} */ (
@@ -232,9 +259,16 @@ export class GSRMapPath extends GSRMapRfFluid {
     }
 
     // Every point's value, looked up once: the passes below all read it.
+    // Reuse cached vals when handed off from _refreshPathOnZoom().
+    const handoff = this._zoomOverlapHandoff;
     const n = drawPoints.length;
-    const vals = new Array(n);
-    for (let i = 0; i < n; i++) vals[i] = getVal(drawPoints[i]);
+    let vals;
+    if (handoff?.drawPoints === drawPoints && handoff.vals?.length === n) {
+      vals = handoff.vals;
+    } else {
+      vals = new Array(n);
+      for (let i = 0; i < n; i++) vals[i] = getVal(drawPoints[i]);
+    }
 
     // Overlap-aware colour: where the walk retraces itself AND the two strokes
     // visually merge at this zoom, colour that spot by the mean of the active
@@ -251,7 +285,6 @@ export class GSRMapPath extends GSRMapRfFluid {
       const maxR = OV.maxRadiusM;
       const radiusM = this._overlapRadiusMetres(drawPoints, trackWeight);
       if (radiusM > 0) {
-        const handoff = this._zoomOverlapHandoff;
         const pooledAt =
           handoff?.drawPoints === drawPoints && handoff.radiusM === radiusM
             ? handoff.acc
@@ -283,6 +316,7 @@ export class GSRMapPath extends GSRMapRfFluid {
     this._lastPathOverlapSig = overlapSig;
     this._lastPathTrackWeight = trackWeight;
     this._lastPathGetVal = getVal;
+    this._lastPathVals = vals;
     this._lastPathIsCategorical = isCategorical;
     this._lastPathZoom =
       this.map && typeof this.map.getZoom === 'function'
@@ -373,13 +407,9 @@ export class GSRMapPath extends GSRMapRfFluid {
       segments.push(...split);
     }
 
-    const latlngsOf = (from, to) => {
-      const out = new Array(to - from + 1);
-      for (let i = from; i <= to; i++) {
-        out[i - from] = [drawPoints[i].lat, drawPoints[i].lon];
-      }
-      return out;
-    };
+    const allLatLngs = latLngArrayOf(drawPoints);
+    const preUv = precomputeUnitMercator(this.map, drawPoints);
+    const latlngsOf = (from, to) => allLatLngs.slice(from, to + 1);
     const addPoly = (poly) => {
       this._attachTrackLayer(track, poly, 'path', true);
     };
@@ -390,13 +420,13 @@ export class GSRMapPath extends GSRMapRfFluid {
       if (segLast - segFirst < 1) continue;
 
       if (isBody && vals[segLast] == null) {
-        addPoly(
-          L.polyline(latlngsOf(segFirst, segLast), {
-            color: NO_READING_COLOUR,
-            weight: trackWeight,
-            opacity: 0.95,
-          }),
-        );
+        const poly = L.polyline(latlngsOf(segFirst, segLast), {
+          color: NO_READING_COLOUR,
+          weight: trackWeight,
+          opacity: 0.95,
+        });
+        attachPolylineUnitMercator(poly, preUv, segFirst, segLast);
+        addPoly(poly);
         continue;
       }
 
@@ -425,19 +455,21 @@ export class GSRMapPath extends GSRMapRfFluid {
           ? MapColors.getColorForMetric(metric, startVal, minVal, maxVal)
           : colorLut[bucketOf((batchStart + batchEnd) >> 1)];
 
-        addPoly(
-          L.polyline(latlngsOf(batchStart, batchEnd), {
-            color,
-            weight: trackWeight,
-            opacity: 0.95,
-          }),
-        );
+        const poly = L.polyline(latlngsOf(batchStart, batchEnd), {
+          color,
+          weight: trackWeight,
+          opacity: 0.95,
+        });
+        attachPolylineUnitMercator(poly, preUv, batchStart, batchEnd);
+        addPoly(poly);
 
         batchStart = batchEnd;
       }
     }
 
     // Update legend with current metric and data range
-    this.updateLegend();
+    if (!handoff?.skipLegend) {
+      this.updateLegend();
+    }
   }
 }
