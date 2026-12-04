@@ -22,7 +22,11 @@ def find_port() -> str:
     return candidates[0]
 
 
-def read_line_skip_logs(ser: serial.Serial, timeout: float = 5.0) -> str:
+def read_line_skip_logs(
+    ser: serial.Serial,
+    timeout: float = 5.0,
+    prefixes: tuple[str, ...] | None = None,
+) -> str:
     deadline = time.time() + timeout
     while time.time() < deadline:
         raw = ser.readline()
@@ -30,6 +34,8 @@ def read_line_skip_logs(ser: serial.Serial, timeout: float = 5.0) -> str:
             continue
         line = raw.decode("utf-8", "replace").strip()
         if not line or line.startswith("[Audio]"):
+            continue
+        if prefixes is not None and not line.startswith(prefixes):
             continue
         return line
     raise TimeoutError("Timed out waiting for response from Cardputer")
@@ -41,7 +47,7 @@ def list_files(ser: serial.Serial) -> list[tuple[str, int]]:
     ser.flush()
     files: list[tuple[str, int]] = []
     while True:
-        line = read_line_skip_logs(ser)
+        line = read_line_skip_logs(ser, prefixes=("FILE ", "END", "ERR"))
         if line == "END":
             return files
         if line.startswith("ERR"):
@@ -56,11 +62,9 @@ def download_file(ser: serial.Serial, name: str, out_path: str) -> int:
     ser.reset_input_buffer()
     ser.write(f"GET {name}\n".encode("ascii"))
     ser.flush()
-    hdr = read_line_skip_logs(ser)
+    hdr = read_line_skip_logs(ser, prefixes=("DATA ", "ERR"))
     if hdr.startswith("ERR"):
         raise RuntimeError(f"Device returned: {hdr}")
-    if not hdr.startswith("DATA "):
-        raise RuntimeError(f"Unexpected header: {hdr!r}")
     expected = int(hdr.split()[1])
 
     buf = bytearray()
@@ -74,7 +78,7 @@ def download_file(ser: serial.Serial, name: str, out_path: str) -> int:
 
     # Consume trailing DONE line
     try:
-        read_line_skip_logs(ser, timeout=2.0)
+        read_line_skip_logs(ser, timeout=2.0, prefixes=("DONE",))
     except TimeoutError:
         pass
 

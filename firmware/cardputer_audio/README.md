@@ -52,7 +52,7 @@ To go back to Bio Mapping, flash the main firmware again from `../cardputer/`.
 - Files are saved in `/sd/biomapping/` as `audio_0001.wav`, `audio_0002.wav`,
   and so on. Nothing is ever overwritten.
 - Uses the ES8311 microphone at its cleanest analog gain (+21 dB), fixed
-  digital gain (+30 dB scale, +16 dB volume, hardware ALC off so pauses don't
+  digital gain (+24 dB scale, +10 dB volume, hardware ALC off so pauses don't
   pump up background hiss), 2× oversampling (32 kHz averaged to 16 kHz), a
   high-pass filter to cut handling thumps, and a software emergency peak
   limiter (plus the pin 46 input fix from `../cardputer_sound/`).

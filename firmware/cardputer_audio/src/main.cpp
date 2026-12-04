@@ -61,9 +61,11 @@ static const size_t NBUF = 3;  // one being processed, two with M5Unified
 
 // ES8311 sound chip setup for clean voice recording:
 //   - Analog PGA gain +21 dB (code 7 x 3 dB: M5Unified's measured SNR sweet spot)
-//   - Extra digital scale +30 dB (code 5 x 6 dB) + ADC volume +16 dB (0xDF)
-//     for +34 dB over cardputer_sound's baseline: puts normal speech around
-//     -28 dBFS and peaks around -10 dBFS while keeping quiet pauses near -51 dBFS
+//   - Extra digital scale +24 dB (code 4 x 6 dB) + ADC volume +10 dB (0xD3)
+//     for +22 dB over cardputer_sound's baseline (-12 dB vs the initial hot
+//     setting): gives outdoor/close speech ~12 dB more headroom before the chip
+//     can clip, leaves normal speech in the green around -28 to -32 dBFS, and
+//     keeps quiet indoor pauses around -60 dBFS (well above the 16-bit floor)
 //   - Hardware ALC OFF so background hiss isn't boosted during pauses; our
 //     software emergency limiter handles sudden loud peaks cleanly
 //   - Dynamic high-pass filter (0x1C = 0x64) to cut low handling thumps
@@ -77,9 +79,9 @@ static const uint8_t REG_ADC_ALC = 0x18;
 static const uint8_t REG_ADC_HPF = 0x1C;
 static const int PGA_STEPS = 7;               // 7 x 3 dB = +21 dB (best SNR)
 static const uint8_t ADC_PGA = 0x10 | PGA_STEPS;
-static const int SCALE_STEPS = 5;             // 5 x 6 dB = +30 dB
+static const int SCALE_STEPS = 4;             // 4 x 6 dB = +24 dB
 static const uint8_t ADC_SCALE = SCALE_STEPS;
-static const uint8_t ADC_VOLUME = 0xDF;       // +16 dB (0xBF = 0 dB, 0.5 dB/step)
+static const uint8_t ADC_VOLUME = 0xD3;       // +10 dB (0xBF = 0 dB, 0.5 dB/step)
 static const uint8_t ADC_ALC_OFF = 0x00;      // ALC off: no noise pumping
 static const uint8_t ADC_HPF_VOICE = 0x64;    // dynamic HPF, cuts sub-200 Hz rumble
 static const uint32_t CODEC_I2C_HZ = 100000;

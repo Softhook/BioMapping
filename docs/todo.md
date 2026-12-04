@@ -31,6 +31,48 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
   - **Optional download step:** `pull_wav.py` works unchanged with ADPCM `.wav`
     files, and can later transcode to Opus/M4A (~180–240 KB/min) for web playback.
 
+- **Cardputer audio pre-roll ring buffer (2-second GSR lookback)** — continuously
+  buffer the last 2 seconds of microphone audio in RAM so a GSR-triggered clip
+  captures what happened *before* the ~2 s physiological GSR delay:
+  - **RAM cost:** at 16 kHz / 16-bit mono (32 KB/s), 2.0 s = **64 KB** (20 × 100 ms
+    blocks; 3 s = 96 KB). If RAM is tight (e.g. alongside BLE Live Stream), storing
+    the pre-roll as 4-bit IMA ADPCM shrinks 2.0 s to **~16 KB**.
+  - **Fits in main firmware:** `firmware/cardputer` uses ~60 KB static DRAM out of
+    320 KB (~180–220 KB free during a normal GSR + GPS walk). Wi-Fi Files only runs
+    while idle, so the audio buffer can be freed/paused whenever Wi-Fi is open; BLE
+    Live Stream + continuous audio buffering together would be tight.
+  - **How it works:** `mic_task` already runs continuously. Write each 100 ms block
+    into a circular ring buffer while armed; when a GSR spike triggers recording,
+    flush the ring buffer (oldest → newest) into the WAV writer stream first, then
+    keep streaming live audio seamlessly with zero gap.
+  - **Hardware & UX constraints:**
+    - On the Cardputer ADV, the microphone and built-in speaker share the ES8311 /
+      I2S bus and cannot run simultaneously, so speaker cues and GSR audio feedback
+      must be disabled while mic pre-roll buffering is active.
+    - Continuous mic + I2S DMA adds ~15–30 mA draw during a walk.
+    - Need clear GSR trigger rules: rise threshold, post-spike hold/tail duration,
+      and merging nearby spikes into one clip instead of creating fragmented files.
+
+- **Cardputer battery life (80 MHz CPU + auto screen-off when face down)** — try
+  this in the existing Arduino firmware *before* considering an ESP-IDF port:
+  - **Screen off when carried face down:** the Cardputer is carried screen-down so
+    the GPS faces the sky. Automatically turning the screen backlight off (and
+    skipping `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down
+    saves ~30–60 mA on its own.
+  - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** keeps the ESP32-S3's 80 MHz APB
+    peripheral bus intact (so GPS UART, GSR I2C, SD SPI, I2S audio, USB, and BLE
+    clocks all stay normal) while cutting active CPU draw roughly in half, and
+    still works when the microphone is running continuously (unlike Light Sleep).
+  - **Keep 240 MHz only where it helps:** boot splash (`splash_cardputer.cpp`),
+    `Wi-Fi Files` (faster downloads so the Wi-Fi radio shuts off sooner), and
+    optionally `GSR Audio` (48 kHz live synth). Only switch CPU speed at clean
+    mode boundaries when no SD/UART/I2C transfer is in flight.
+
+- **Cardputer ESP-IDF port (partial hybrid → optional full port)** — see
+  [cardputer_espidf_plan.md](cardputer_espidf_plan.md) for the two-stage plan
+  (Stage 1 hybrid `espidf, arduino` for battery light-sleep, NimBLE RAM savings,
+  and `menuconfig` tuning; Stage 2 full pure-ESP-IDF port only if needed).
+
 - **Airport / acoustic context** — would a microphone make sense there? The
   old proposal is `research/acoustic_aircraft_detection_proposal.md` (local
   only; also in git history before commit `1a7806a`).
