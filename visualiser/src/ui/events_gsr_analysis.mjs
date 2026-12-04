@@ -19,7 +19,13 @@ export const GsrAnalysisEvents = {
 
     // ── GSR slider bindings ──────────────────────────────────────────────────
     GSR_SLIDER_DEFS.forEach((d) => {
-      this.bindGsrSlider(d.id, d.labelId, d.suffix);
+      this.bindGsrSlider(d.id, d.labelId, d.suffix, {
+        hotspotOnly: d.id === 'hotspotPercentile',
+        peaksOnly:
+          d.id === 'peakThreshold' ||
+          d.id === 'minPeakQuality' ||
+          d.id === 'shapeMinSnr',
+      });
     });
 
     S.tonicMethod.addEventListener('change', () => {

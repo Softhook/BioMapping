@@ -99,27 +99,16 @@ export class GSRAnalyzer {
     this.phasicAUCIsISCR = false; // true when phasicAUC integrated the driver (see above)
     this.arousalIndex = []; // Combined tonic+phasic z-scored blend: { time, val }
     this.triIndex = []; // Tri Index (tonic + phasic AUC + peak density) z-scored blend: { time, val }
-    this.edasymp = []; // EDASymp spectral sympathetic index: { time, val } — µS²
-    // (Posada-Quintero & Chon 2016, 0.045–0.25 Hz band power).
-    // Computed from this.raw by SpectralEDA (spectral_eda.mjs),
-    // independent of the filter/detector sliders, and cached
-    // across re-analyses keyed on raw identity + length.
+    // EDASymp, HeartRate, and MovementJolts depend only on the raw (or
+    // disconnect-repaired) signal, independent of the filter/detector sliders.
+    // Computed lazily on first property access via the prototype getters below
+    // so multi-file loads and background walks don't pay for them unless read.
+    this._hasAnalyzed = false;
+    this._rawInputVals = null;
+    /** @type {Record<string, any>|null} */
+    this._lazyOverrides = null;
     this._edasympCache = null;
-    // Heartbeat (or footstep) ripple in the GSR (HeartRate, heart_rate.mjs),
-    // from the raw signal and independent of the sliders; cached like
-    // EDASymp. Steps where GPS says the walker is moving, pulse elsewhere.
-    this.heartPulse = []; // { time, val } — fast part of the signal, nS
-    this.heartRate = []; // { time, val } — pulse rate /min, NaN where none found
-    this.heartBeats = []; // { index, time } — one per beat in found stretches
-    this.heartSummary = null; // { bpm, foundSec, totalSec, movingSec, noSpeedSec }
-    this.stepRate = []; // { time, val } — steps /min, NaN where none found
-    this.stepBeats = []; // { index, time } — one per step in found stretches
-    this.stepSummary = null; // { bpm, foundSec }
     this._heartCache = null;
-    // Stretches where movement jolted the reading (MovementJolts,
-    // movement_jolts.mjs), from the raw signal and independent of the
-    // sliders. Context for the graph only: nothing else reads them.
-    this.movementJolts = []; // { tStart, tEnd, count }, skin time
     this._movementJoltsCache = null;
 
     // Deconvolution state (Benedek & Kaernbach, 2010).
@@ -265,6 +254,10 @@ export class GSRAnalyzer {
     // The last prominence sweep and the values it was for; see
     // _topographicProminence().
     this._prominenceMemo = null;
+    // Bumped on label/exclusion changes and parseCSV; combined with params and
+    // peak signature in _lastAnalyzeMemo to skip redundant repeat analyze() calls.
+    this._annotationsRev = 0;
+    this._lastAnalyzeMemo = null;
   }
 
   /**
@@ -310,17 +303,23 @@ export class GSRAnalyzer {
         if (v > mx) mx = v;
       }
       this._rawGlobalRange = { min: mn, max: mx };
-      for (const key of [
-        'filtered',
-        'tonic',
-        'phasic',
-        'tonicZ',
-        'phasicZ',
-        'em_fog',
-      ]) {
+      for (const key of ['filtered', 'tonic', 'phasic', 'tonicZ', 'phasicZ']) {
         const arr = this._seriesPool[key];
         for (let i = oldN; i < n; i++) arr.push({ time: raw[i].time, val: 0 });
       }
+      const efArr = this._seriesPool.em_fog;
+      let efMn = this._emFogGlobalRange ? this._emFogGlobalRange.min : Infinity;
+      let efMx = this._emFogGlobalRange
+        ? this._emFogGlobalRange.max
+        : -Infinity;
+      for (let i = oldN; i < n; i++) {
+        const e = raw[i].em_fog;
+        const v = e !== undefined && !isNaN(e) ? e : 0;
+        efArr.push({ time: raw[i].time, val: v });
+        if (v < efMn) efMn = v;
+        if (v > efMx) efMx = v;
+      }
+      this._emFogGlobalRange = { min: efMn, max: efMx };
       // Sub-sample depends on the full length; ~300 pushes, redo it wholesale.
       const tl = [];
       const step = Math.max(1, Math.floor(n / 300));
@@ -329,6 +328,7 @@ export class GSRAnalyzer {
       // The appended rows haven't been filtered yet — the pristine prefix
       // result no longer spans the whole buffer, so stages 1–3 must re-run.
       this._prefixCache = null;
+      this._lastAnalyzeMemo = null;
       this._wasDeconv = false;
       return;
     }
@@ -346,18 +346,23 @@ export class GSRAnalyzer {
     this._rawGlobalRange = { min: mn, max: mx };
 
     this._seriesPool = {};
-    for (const key of [
-      'filtered',
-      'tonic',
-      'phasic',
-      'tonicZ',
-      'phasicZ',
-      'em_fog',
-    ]) {
+    for (const key of ['filtered', 'tonic', 'phasic', 'tonicZ', 'phasicZ']) {
       const arr = new Array(n);
       for (let i = 0; i < n; i++) arr[i] = { time: raw[i].time, val: 0 };
       this._seriesPool[key] = arr;
     }
+    const efArr = new Array(n);
+    let efMn = Infinity,
+      efMx = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const e = raw[i].em_fog;
+      const v = e !== undefined && !isNaN(e) ? e : 0;
+      efArr[i] = { time: raw[i].time, val: v };
+      if (v < efMn) efMn = v;
+      if (v > efMx) efMx = v;
+    }
+    this._seriesPool.em_fog = efArr;
+    this._emFogGlobalRange = { min: efMn, max: efMx };
 
     // Timeline waveform: sub-sample raw to ~300 points (depends only on raw).
     const tl = [];
@@ -368,6 +373,7 @@ export class GSRAnalyzer {
     this._timelinePointsCache = tl;
     this._prefixCache = null; // pooled prefix result is tied to this raw data
     this._deconvSolveCache = null; // ditto (keyed on the prefix's phasic array)
+    this._lastAnalyzeMemo = null;
     this._wasDeconv = false; // fresh zeroed pool buffers — no deconvolution state to carry
 
     this._seriesPoolRaw = raw;
@@ -412,6 +418,7 @@ export class GSRAnalyzer {
       }
     }
     this._dataVersion++;
+    this._annotationsRev++;
   }
 
   /**
@@ -447,6 +454,18 @@ export class GSRAnalyzer {
     }
     peak.label = label;
     this.setPeakLabel(peak.time, label);
+    // Labels never change curves or peaks, so when the label is already tidy
+    // we keep the analysis memo current instead of forcing a full re-run.
+    if (
+      this._lastAnalyzeMemo &&
+      this._lastAnalyzeMemo.raw === this.raw &&
+      label === GSRCSVParser.cleanLabel(label)
+    ) {
+      this._lastAnalyzeMemo.annotationsRev = this._annotationsRev;
+      this._lastAnalyzeMemo.key = this._buildAnalyzeMemoKey(
+        this._hotspotParams,
+      );
+    }
   }
 
   /**
@@ -478,6 +497,7 @@ export class GSRAnalyzer {
     peak.excluded = !!excluded;
     this._userPeakExclusions.set(Number(peak.time.toFixed(3)), !!excluded);
     this._dataVersion++;
+    this._annotationsRev++;
     if (this._driverAlgorithm === 'sparseda') {
       this.responseDynamics = this.computeResponseDynamics();
     }
@@ -632,6 +652,11 @@ export class GSRAnalyzer {
     const result = GSRCSVParser.parse(csvText);
 
     this.raw = result.raw;
+    this._hasAnalyzed = false;
+    this._rawInputVals = null;
+    this._lazyOverrides = null;
+    this._lastAnalyzeMemo = null;
+    this._annotationsRev++;
     this.isResistance = result.isResistance;
     this.recordingStartTime = result.recordingStartTime;
     this.importedFilterParams = result.importedFilterParams;
@@ -663,6 +688,74 @@ export class GSRAnalyzer {
   }
 
   /**
+   * Key for skipping redundant analyze() calls when raw data, sample rate,
+   * annotations, and all analysis/solver parameters match the last completed run.
+   * A setting missing here would make its control do nothing:
+   * tests/test_shortcut_lists_complete.js fails if one is.
+   * @private
+   */
+  _buildAnalyzeMemoKey(params) {
+    const p = params || GSR_CONST.GSR_DEFAULT;
+    let peakSig = `${this.peaks?.length || 0}`;
+    if (this.peaks && this.peaks.length > 0) {
+      let h = 2166136261;
+      for (let i = 0; i < this.peaks.length; i++) {
+        const pk = this.peaks[i];
+        h = Math.imul(h ^ (pk.index | 0), 16777619);
+        h = Math.imul(h ^ (pk.excluded ? 1 : 0), 16777619);
+        const lbl = pk.label || '';
+        for (let c = 0; c < lbl.length; c++) {
+          h = Math.imul(h ^ lbl.charCodeAt(c), 16777619);
+        }
+      }
+      peakSig += `:${h >>> 0}`;
+    }
+    const cvx = GSR_CONST.CVXEDA;
+    const scf = GSR_CONST.SCRF;
+    const ps = GSR_CONST.PEAK_SHAPE;
+    return [
+      p.medianSize,
+      p.lpfWindow,
+      p.lpfMethod || 'butterworth',
+      p.lpfCutoff || '',
+      p.tonicWindow,
+      p.tonicMethod,
+      !!p.useGaitFilter,
+      !!p.repairGsrDisconnects,
+      p.peakThreshold,
+      p.minPeakQuality,
+      p.shapeMinSnr,
+      p.hotspotPercentile,
+      p.peakDensityWindow ?? '',
+      !!p.usePeakProminence,
+      !!p.useDeconvolution,
+      !!p.useSparsEDA,
+      !!p.useCvxEDA,
+      p.deconvAlgorithm || '',
+      cvx?.deltaKnotSec,
+      cvx?.alpha,
+      cvx?.gamma,
+      scf?.deconvAlgorithm,
+      scf?.maxIter,
+      ps?.MIN_SNR,
+      peakSig,
+    ].join('|');
+  }
+
+  /**
+   * Update only the hotspot percentile setting and clear cached hotspots,
+   * without re-running filtering or peak detection.
+   * @param {GSRParams} params
+   */
+  setHotspotParams(params) {
+    this._hotspotParams = params;
+    this._hotspots = null;
+    if (this._lastAnalyzeMemo && this._lastAnalyzeMemo.raw === this.raw) {
+      this._lastAnalyzeMemo.key = this._buildAnalyzeMemoKey(params);
+    }
+  }
+
+  /**
    * Run the analysis pipeline with current parameter adjustments.
    *
    * @param {GSRParams} params - GSR filter/detection params (see GSRStorage.readGsrSliderValues()).
@@ -671,6 +764,21 @@ export class GSRAnalyzer {
     if (this.raw.length === 0) return;
 
     const n = this.raw.length;
+    const memo = this._lastAnalyzeMemo;
+    if (
+      memo &&
+      memo.raw === this.raw &&
+      memo.rawLen === n &&
+      memo.sampleRate === this.sampleRate &&
+      memo.annotationsRev === this._annotationsRev &&
+      this._lazyOverrides === null &&
+      this.filtered?.length === n &&
+      memo.key === this._buildAnalyzeMemoKey(params)
+    ) {
+      if (this.hasGpsData) GpsPipeline.ensureFilteredGps(this);
+      return;
+    }
+
     this._ensureSeriesPool(this.raw, n);
 
     // ── Stages 1–3: median filter → low-pass → tonic/phasic decomposition ──
@@ -942,21 +1050,11 @@ export class GSRAnalyzer {
       this.phasicAUC,
       this.peakDensity,
     );
-    this._computeEDASymp(rawInputVals);
-    this._computeHeartRate(rawInputVals);
-    this._computeMovementJolts(rawInputVals);
-    const efArr = this._seriesPool.em_fog;
-    let efMn = Infinity,
-      efMx = -Infinity;
-    for (let i = 0; i < n; i++) {
-      const e = this.raw[i].em_fog;
-      const v = e !== undefined && !isNaN(e) ? e : 0;
-      efArr[i].val = v;
-      if (v < efMn) efMn = v;
-      if (v > efMx) efMx = v;
-    }
-    this.em_fog = efArr;
-    this._seriesRange.em_fog = { min: efMn, max: efMx };
+    this._rawInputVals = rawInputVals;
+    this._lazyOverrides = null;
+    this._hasAnalyzed = true;
+    this.em_fog = this._seriesPool.em_fog;
+    this._seriesRange.em_fog = this._emFogGlobalRange;
 
     // 7. Build display cache for fast rendering (Y-range pyramid, timeline)
     this._buildDisplayCache();
@@ -964,6 +1062,13 @@ export class GSRAnalyzer {
     // Bump so any cache keyed on this analyzer's data (e.g. the environmental
     // dashboard's _cachedEnvStats) recomputes instead of trusting stale stats.
     this._dataVersion++;
+    this._lastAnalyzeMemo = {
+      raw: this.raw,
+      rawLen: n,
+      sampleRate: this.sampleRate,
+      annotationsRev: this._annotationsRev,
+      key: this._buildAnalyzeMemoKey(params),
+    };
   }
 
   /**
@@ -1188,10 +1293,24 @@ export class GSRAnalyzer {
       const r = this._seriesRange[key];
       if (r) this._globalRange[key] = r;
     }
-    for (const key of ['peakDensity', 'triIndex', 'edasymp']) {
+    for (const key of ['peakDensity', 'triIndex']) {
       const arr = this[key];
       if (!arr || arr.length === 0) continue;
-      this._globalRange[key] = seriesMinMax(arr, key === 'edasymp');
+      this._globalRange[key] = seriesMinMax(arr);
+    }
+    if (this._hasAnalyzed && this.raw.length > 0) {
+      Object.defineProperty(this._globalRange, 'edasymp', {
+        enumerable: true,
+        configurable: true,
+        get: () => {
+          const arr = this.edasymp;
+          if (!arr || arr.length === 0) return undefined;
+          if (this._lazyOverrides && 'edasymp' in this._lazyOverrides) {
+            return seriesMinMax(arr, true);
+          }
+          return this._edasympCache?.range || seriesMinMax(arr, true);
+        },
+      });
     }
     if (this._wasDeconv) {
       for (const key of [
@@ -1561,6 +1680,123 @@ export class GSRAnalyzer {
   }
 
   /**
+   * Whether the heart/step ripple results are already computed for the current
+   * raw/repaired signal (used to decide whether the UI stat card can show
+   * immediately or fill in after first paint).
+   */
+  hasHeartRateReady() {
+    if (this._lazyOverrides && 'heartSummary' in this._lazyOverrides) {
+      return true;
+    }
+    const cache = this._heartCache;
+    return Boolean(
+      this._hasAnalyzed &&
+        cache &&
+        cache.raw === this.raw &&
+        cache.n === this.raw.length &&
+        cache.vals === this._rawInputVals,
+    );
+  }
+
+  _lazyRawVals() {
+    if (!this._hasAnalyzed || this.raw.length === 0) return null;
+    if (this._rawInputVals) return this._rawInputVals;
+    return this._rawValsPool?.length === this.raw.length
+      ? this._rawValsPool
+      : null;
+  }
+
+  get edasymp() {
+    if (this._lazyOverrides && 'edasymp' in this._lazyOverrides) {
+      return this._lazyOverrides.edasymp;
+    }
+    const vals = this._lazyRawVals();
+    return vals ? this._computeEDASymp(vals) : [];
+  }
+  set edasymp(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.edasymp = val;
+  }
+
+  _ensureHeartCacheField(field, fallback) {
+    if (this._lazyOverrides && field in this._lazyOverrides) {
+      return this._lazyOverrides[field];
+    }
+    const vals = this._lazyRawVals();
+    if (!vals) return fallback;
+    const cache = this._computeHeartRate(vals);
+    return cache ? cache[field] : fallback;
+  }
+
+  get heartPulse() {
+    return this._ensureHeartCacheField('heartPulse', []);
+  }
+  set heartPulse(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.heartPulse = val;
+  }
+
+  get heartRate() {
+    return this._ensureHeartCacheField('heartRate', []);
+  }
+  set heartRate(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.heartRate = val;
+  }
+
+  get heartBeats() {
+    return this._ensureHeartCacheField('heartBeats', []);
+  }
+  set heartBeats(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.heartBeats = val;
+  }
+
+  get heartSummary() {
+    return this._ensureHeartCacheField('heartSummary', null);
+  }
+  set heartSummary(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.heartSummary = val;
+  }
+
+  get stepRate() {
+    return this._ensureHeartCacheField('stepRate', []);
+  }
+  set stepRate(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.stepRate = val;
+  }
+
+  get stepBeats() {
+    return this._ensureHeartCacheField('stepBeats', []);
+  }
+  set stepBeats(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.stepBeats = val;
+  }
+
+  get stepSummary() {
+    return this._ensureHeartCacheField('stepSummary', null);
+  }
+  set stepSummary(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.stepSummary = val;
+  }
+
+  get movementJolts() {
+    if (this._lazyOverrides && 'movementJolts' in this._lazyOverrides) {
+      return this._lazyOverrides.movementJolts;
+    }
+    const vals = this._lazyRawVals();
+    return vals ? this._computeMovementJolts(vals) : [];
+  }
+  set movementJolts(val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides.movementJolts = val;
+  }
+
+  /**
    * EDASymp (0.045–0.25 Hz spectral sympathetic index) — Posada-Quintero &
    * Chon (2016), computed by the pure SpectralEDA module (spectral_eda.mjs).
    *
@@ -1580,10 +1816,7 @@ export class GSRAnalyzer {
    */
   _computeEDASymp(rawInputVals) {
     const n = this.raw.length;
-    if (n === 0) {
-      this.edasymp = [];
-      return;
-    }
+    if (n === 0) return [];
 
     const cache = this._edasympCache;
     if (
@@ -1592,8 +1825,7 @@ export class GSRAnalyzer {
       cache.n === n &&
       cache.vals === rawInputVals
     ) {
-      this.edasymp = cache.edasymp;
-      return;
+      return cache.edasymp;
     }
 
     const cfg = GSR_CONST.EDASYMP;
@@ -1608,13 +1840,15 @@ export class GSRAnalyzer {
         hopSec: cfg.hopSec,
       },
     );
-    this.edasymp = SpectralEDA.mapToSamples(series, times);
+    const edasymp = SpectralEDA.mapToSamples(series, times);
     this._edasympCache = {
       raw: this.raw,
       n,
       vals: rawInputVals,
-      edasymp: this.edasymp,
+      edasymp,
+      range: seriesMinMax(edasymp, true),
     };
+    return edasymp;
   }
   /**
    * Heartbeat ripple, pulse rate and step rate (HeartRate, heart_rate.mjs).
@@ -1633,14 +1867,7 @@ export class GSRAnalyzer {
       cache.n === n &&
       cache.vals === rawInputVals
     ) {
-      this.heartPulse = cache.heartPulse;
-      this.heartRate = cache.heartRate;
-      this.heartBeats = cache.heartBeats;
-      this.heartSummary = cache.heartSummary;
-      this.stepRate = cache.stepRate;
-      this.stepBeats = cache.stepBeats;
-      this.stepSummary = cache.stepSummary;
-      return;
+      return cache;
     }
     const times = new Float64Array(n);
     const speed = new Float64Array(n);
@@ -1663,25 +1890,19 @@ export class GSRAnalyzer {
       heartRate[i] = { time: times[i], val: r.bpm[i] };
       stepRate[i] = { time: times[i], val: r.steps.bpm[i] };
     }
-    this.heartPulse = heartPulse;
-    this.heartRate = heartRate;
-    this.heartBeats = r.beats;
-    this.heartSummary = r.summary;
-    this.stepRate = stepRate;
-    this.stepBeats = r.steps.beats;
-    this.stepSummary = r.steps.summary;
     this._heartCache = {
       raw: this.raw,
       n,
       vals: rawInputVals,
       heartPulse,
       heartRate,
-      heartBeats: this.heartBeats,
-      heartSummary: this.heartSummary,
+      heartBeats: r.beats,
+      heartSummary: r.summary,
       stepRate,
-      stepBeats: this.stepBeats,
-      stepSummary: this.stepSummary,
+      stepBeats: r.steps.beats,
+      stepSummary: r.steps.summary,
     };
+    return this._heartCache;
   }
 
   /**
@@ -1699,8 +1920,7 @@ export class GSRAnalyzer {
       cache.n === n &&
       cache.vals === rawInputVals
     ) {
-      this.movementJolts = cache.spans;
-      return;
+      return cache.spans;
     }
     const times = new Float64Array(n);
     for (let i = 0; i < n; i++) times[i] = this.raw[i].time;
@@ -1710,8 +1930,8 @@ export class GSRAnalyzer {
       this.sampleRate,
       this.gsrConnectedMask,
     );
-    this.movementJolts = spans;
     this._movementJoltsCache = { raw: this.raw, n, vals: rawInputVals, spans };
+    return spans;
   }
 
   /**

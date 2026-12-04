@@ -72,20 +72,30 @@ export const TrackLoading = {
    */
   loadFilesSequentially(files) {
     const TM = Controllers.trackManager;
+    const total = files.length;
+    const canYield =
+      typeof window !== 'undefined' &&
+      typeof window.HTMLCanvasElement === 'function';
     let index = 0;
     let lastTrackId = null;
+    let deadline =
+      (typeof performance !== 'undefined' ? performance.now() : 0) + 32;
     const releaseBusy = BusyOverlay.begin(
-      files.length > 1 ? 'Loading tracks…' : 'Loading track…',
+      total > 1 ? `Loading walk 1 of ${total}…` : 'Loading track…',
     );
-    const loadNext = () => {
-      if (index >= files.length) {
+    const readCurrent = () => {
+      if (index >= total) {
         try {
           if (lastTrackId) TM.switchActiveTrack(lastTrackId);
+          else TM.renderTrackList();
         } finally {
           if (AppState.fileInput) AppState.fileInput.value = '';
           releaseBusy();
         }
         return;
+      }
+      if (total > 1) {
+        BusyOverlay.setLabel(`Loading walk ${index + 1} of ${total}…`);
       }
       const file = files[index];
       const reader = new FileReader();
@@ -109,7 +119,6 @@ export const TrackLoading = {
               `Error running analysis on "${file.name}": ${err.message}`,
             );
           }
-          TM.renderTrackList();
         }
         index++;
         loadNext();
@@ -121,7 +130,24 @@ export const TrackLoading = {
       };
       reader.readAsText(file);
     };
-    loadNext();
+    const loadNext = () => {
+      if (
+        index > 0 &&
+        index < total &&
+        canYield &&
+        typeof performance !== 'undefined' &&
+        performance.now() >= deadline
+      ) {
+        TM.renderTrackList();
+        BusyOverlay.yieldToBrowser().then(() => {
+          deadline = performance.now() + 32;
+          readCurrent();
+        });
+        return;
+      }
+      readCurrent();
+    };
+    readCurrent();
   },
 
   /**

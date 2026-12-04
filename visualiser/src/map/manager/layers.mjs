@@ -220,6 +220,7 @@ export class GSRMapLayers extends GSRMapBase {
     // layerGroup behind (the collective-view drift bug this slice fixes).
     // Removal = map.removeLayer(track.layerGroup), one call.
     this._clearRenderedTrackGroups();
+    this._lastCollectiveSignature = null;
 
     // Aggregates (spatial clusters) + RF fluid + legend are map-level, owned by
     // GSRMapManager rather than any single track.

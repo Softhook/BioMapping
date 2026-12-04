@@ -72,6 +72,8 @@ export class GSRMapBase {
     // the user back out to full-extent zoom on every tweak — see _fitBounds callers below).
     this._lastFitBoundsTrackId = null;
     this._lastFitBoundsTrackSet = null;
+    /** @type {string|null} */
+    this._lastCollectiveSignature = null;
 
     // Overlap-aware path colour (see PathOverlap.pooledAccessor). _refreshPathOnZoom
     // uses these to skip the path rebuild on a zoom that can't change the

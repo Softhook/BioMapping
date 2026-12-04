@@ -174,7 +174,9 @@ export const MapPanelEvents = {
     // grows to fill the column: `#gsrPanel.collapsed ~ #mapPanel` in
     // styles.css). The map and graph follow by themselves: GSRLayoutManager
     // watches their boxes and re-measures them as they change.
-    this.bindCollapseButton('btnEventsCollapse', 'eventsPanel');
+    this.bindCollapseButton('btnEventsCollapse', 'eventsPanel', (collapsed) => {
+      if (!collapsed) Controllers.ui?.syncPeaksTableIfVisible?.();
+    });
     this.bindCollapseButton('btnGsrFilteringCollapse', 'gsrFilteringCard');
     this.bindCollapseButton('btnPeakDetectionCollapse', 'peakDetectionCard');
     this.bindCollapseButton('btnGpsFilteringCollapse', 'gpsFilteringCard');
@@ -282,10 +284,17 @@ export const MapPanelEvents = {
    * Contour settings sliders.
    */
   bindContourInputs() {
-    const triggerUpdate = this.rafCoalesce(() => {
-      if (AppState.viewMode === 'collective')
-        Controllers.ui?.updateCollectiveMap();
-    });
+    const triggerContourUpdate = () => {
+      if (AppState.viewMode === 'collective') {
+        Controllers.ui?.updateCollectiveContours?.();
+      }
+    };
+
+    const flushContourUpdate = () => {
+      if (AppState.viewMode !== 'collective') return;
+      Controllers.ui?.updateCollectiveContours?.();
+      Controllers.ui?.flushCollectiveMapUpdate?.();
+    };
 
     const bindCi = (id, labelId, fmt) => {
       const input = /** @type {HTMLInputElement} */ (
@@ -306,7 +315,24 @@ export const MapPanelEvents = {
         // bindGpsSlider, which call updateFilterDim from their own input
         // handlers already).
         this.updateFilterDim(input);
-        triggerUpdate();
+        if (
+          id === 'surfaceOpacity' &&
+          AppState.viewMode === 'collective' &&
+          AppState.mapManager?.surfaceOverlay
+        ) {
+          AppState.mapManager.setSurfaceOpacity(parseFloat(input.value));
+          return;
+        }
+        triggerContourUpdate();
+      });
+      // Let go: draw now if a live redraw is still waiting. Every input
+      // above leaves one waiting unless the last one already ran, and it
+      // reads the sliders when it runs, so with none waiting the map
+      // already shows the final value.
+      input.addEventListener('change', () => {
+        if (AppState.viewMode === 'collective') {
+          Controllers.ui?.flushCollectiveMapUpdate?.();
+        }
       });
     };
 
@@ -317,13 +343,13 @@ export const MapPanelEvents = {
     const topoSource = document.getElementById('topoSource');
     topoSource.addEventListener('change', () => {
       this.updatePeakPreservationInertState();
-      triggerUpdate();
+      flushContourUpdate();
     });
     this.updatePeakPreservationInertState();
 
     const normalizeZ = document.getElementById('normalizeZScore');
     if (normalizeZ) {
-      normalizeZ.addEventListener('change', triggerUpdate);
+      normalizeZ.addEventListener('change', flushContourUpdate);
     }
   },
 };

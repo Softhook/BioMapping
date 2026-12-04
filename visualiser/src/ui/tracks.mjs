@@ -138,6 +138,7 @@ export const GSRTrackManager = {
   clearAllTracks() {
     GSRTrackQualityPopup.hide();
     Controllers.ui?.cancelCollectiveMapUpdate?.();
+    Controllers.ui?.cancelPeaksTableSoon?.();
     AppState.collectiveManager.tracks = [];
     AppState.activeTrackId = null;
     AppState.analyzer = new GSRAnalyzer();

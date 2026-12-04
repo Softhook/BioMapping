@@ -29,6 +29,18 @@ export const MapColors = {
   },
 
   /**
+   * Colourings whose values change when the detected peaks change. A
+   * peak-slider drag redraws the path for these; for any other colouring it
+   * redraws only the peak markers (GSRMapRender.canRefreshPeaksWithoutPath).
+   * tests/test_shortcut_lists_complete.js fails if one is missing.
+   */
+  PEAK_DEPENDENT_METRICS: new Set([
+    'peakDensity',
+    'triIndex',
+    'responseDynamics',
+  ]),
+
+  /**
    * True when `metric` is categorical/discrete rather than a continuous range.
    */
   isDiscreteMetric(metric) {
@@ -88,6 +100,33 @@ export const MapColors = {
     const r = Math.max(0, Math.min(1, ratio));
     const hue = (1.0 - r) * 120;
     return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+  },
+
+  /**
+   * Convert HSL color values to integer [r, g, b] channels (0..255).
+   *
+   * @param {number} h - Hue [0, 360).
+   * @param {number} [s=100] - Saturation [0, 100].
+   * @param {number} [l=50] - Lightness [0, 100].
+   * @returns {[number, number, number]} RGB byte channels.
+   */
+  hslToRgb(h, s = 100, l = 50) {
+    const lFrac = l / 100;
+    const a = (s * Math.min(lFrac, 1 - lFrac)) / 100;
+    const h30 = h / 30;
+    const k0 = h30 % 12;
+    const k8 = (8 + h30) % 12;
+    const k4 = (4 + h30) % 12;
+    const r = Math.round(
+      255 * (lFrac - a * Math.max(Math.min(k0 - 3, 9 - k0, 1), -1)),
+    );
+    const g = Math.round(
+      255 * (lFrac - a * Math.max(Math.min(k8 - 3, 9 - k8, 1), -1)),
+    );
+    const b = Math.round(
+      255 * (lFrac - a * Math.max(Math.min(k4 - 3, 9 - k4, 1), -1)),
+    );
+    return [r, g, b];
   },
 
   /**

@@ -176,27 +176,30 @@ export const PeaksTableUI = {
     AppState.viewStartTime = AppState.clampViewStart(
       peak.onsetTime - delay - 2,
     );
-    document.querySelectorAll('#peaksTable tbody tr').forEach((r) => {
-      r.classList.remove('active-row');
-    });
-    const row = document.getElementById(`peakRow-${idx}`);
-    if (row) row.classList.add('active-row');
-    redraw();
 
     const hasGps = AppState.analyzer.raw?.some((d) => d.hasGps);
 
-    // 1. Expand relevant panels dynamically
+    // 1. Expand relevant panels first so a collapsed events table builds its
+    //    rows before we try to highlight and scroll to peakRow-${idx}.
     if (source === 'map') {
       const eventsPanel = document.getElementById('eventsPanel');
       if (eventsPanel?.classList.contains('collapsed')) {
         eventsPanel.classList.remove('collapsed');
       }
+      this.syncPeaksTableIfVisible();
     } else if (hasGps) {
       const mapPanel = document.getElementById('mapPanel');
       if (mapPanel?.classList.contains('collapsed')) {
         mapPanel.classList.remove('collapsed');
       }
     }
+
+    document.querySelectorAll('#peaksTable tbody tr').forEach((r) => {
+      r.classList.remove('active-row');
+    });
+    const row = document.getElementById(`peakRow-${idx}`);
+    if (row) row.classList.add('active-row');
+    redraw();
 
     // 2. Smoothly scroll table row into view if not clicked from table itself
     if (source !== 'table' && row) {
@@ -249,7 +252,10 @@ export const PeaksTableUI = {
     // so the places must be recomputed here (see refreshPeakMarkers()'s
     // doc comment).
     if (AppState.viewMode === 'single') {
-      this.updatePeaksTable();
+      this._showPeakExclusionState(idx);
+      if (typeof AppState.analyzer?.getStats === 'function') {
+        this.updateStatsPanel?.();
+      }
       redraw();
       if (AppState.mapManager) {
         // refreshHotspots: true — unlike a label edit, an exclusion toggle
@@ -263,6 +269,33 @@ export const PeaksTableUI = {
       }
     } else {
       this.updateCollectiveMap();
+    }
+  },
+
+  /**
+   * Update a peak's excluded styling and icon in place without rebuilding the
+   * entire table, keeping existing rows and text boxes intact.
+   */
+  _showPeakExclusionState(idx) {
+    if (this._peaksTableDirty) return;
+    const row = document.getElementById(`peakRow-${idx}`);
+    const p = AppState.analyzer?.peaks?.[idx];
+    if (!row || !p) {
+      this.updatePeaksTable();
+      return;
+    }
+    row.classList.toggle('excluded-row', Boolean(p.excluded));
+    const btn = row.querySelector('.btn-exclude');
+    if (btn) {
+      btn.setAttribute('title', p.excluded ? 'Include peak' : 'Exclude peak');
+      const icon = btn.querySelector('i');
+      if (icon) {
+        icon.classList.toggle('fa-plus', Boolean(p.excluded));
+        icon.classList.toggle('fa-xmark', !p.excluded);
+      }
+    }
+    if (AppState.peakSortColumn === 'excluded') {
+      this._afterPeakTablePress(() => this._moveRowToSortedPlace(idx));
     }
   },
 
@@ -348,8 +381,30 @@ export const PeaksTableUI = {
     if (this._peaksTableTimer != null) this.updatePeaksTable();
   },
 
+  /** Cancel any queued table rebuild without drawing. */
+  cancelPeaksTableSoon() {
+    clearTimeout(this._peaksTableTimer);
+    this._peaksTableTimer = null;
+  },
+
+  /** Whether the SCR Events table is currently visible to the user. */
+  isPeaksTableVisible() {
+    if (AppState.viewMode !== 'single') return false;
+    const panel = document.getElementById('eventsPanel');
+    return !panel?.classList?.contains('collapsed');
+  },
+
+  /** Rebuild the table if changes accumulated while it was hidden. */
+  syncPeaksTableIfVisible() {
+    if (this._peaksTableDirty && this.isPeaksTableVisible()) {
+      this.updatePeaksTable();
+    }
+  },
+
   /** A rebuild waiting for a slider drag to pause (updatePeaksTableSoon). */
   _peaksTableTimer: null,
+  /** True when peak data changed while the events panel was collapsed or hidden. */
+  _peaksTableDirty: false,
 
   /**
    * Populate the peak events table below the graph.
@@ -357,6 +412,7 @@ export const PeaksTableUI = {
   updatePeaksTable() {
     clearTimeout(this._peaksTableTimer);
     this._peaksTableTimer = null;
+    this._peaksTableDirty = false;
     const peaks = AppState.analyzer?.peaks ? AppState.analyzer.peaks : [];
     const tb = AppState.tableBody;
 
@@ -462,7 +518,12 @@ export const PeaksTableUI = {
     // writes: reading scrollHeight straight after a write makes the browser
     // lay out the whole table again, once per row.
     setTimeout(() => {
-      const boxes = [...tb.querySelectorAll('.peak-label-input')];
+      // Blank one-row label boxes already sit at their minimum height, so only
+      // measure rows that actually contain a label.
+      const boxes = [...tb.querySelectorAll('.peak-label-input')].filter(
+        (ta) => /** @type {HTMLTextAreaElement} */ (ta).value.length > 0,
+      );
+      if (boxes.length === 0) return;
       for (const ta of boxes) ta.style.height = 'auto';
       const heights = boxes.map((ta) => ta.scrollHeight);
       boxes.forEach((ta, i) => {

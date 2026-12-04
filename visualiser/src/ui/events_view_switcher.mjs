@@ -66,6 +66,7 @@ export const ViewSwitcherEvents = {
     /** The graph is hidden: stop redrawing it, and drop any scrub marker. */
     const stopGraph = () => {
       noLoop();
+      Controllers.ui?.cancelPeaksTableSoon?.();
       AppState.mouseOverCanvas = false;
       AppState.hoveredIndex = -1;
       AppState.scrubSource = null;

@@ -60,7 +60,9 @@ export const GSRLayoutManager = {
       // Fullscreen hides the GSR graph — stop the globe's reverse-hover scrub.
       GSRGlobe3DView.onPanelFullscreenChange(on);
     });
-    this.setupPanelFullscreen('btnEventsFullscreen', 'eventsPanel');
+    this.setupPanelFullscreen('btnEventsFullscreen', 'eventsPanel', (on) => {
+      if (on) Controllers.ui?.syncPeaksTableIfVisible?.();
+    });
     this.setupPanelFullscreen('btnEnvFullscreen', 'environmentalPanel');
     // The street strip re-lays itself when its panel changes size (the
     // ResizeObserver in ui_street_view.mjs), rows growing to fill the screen.
@@ -164,12 +166,20 @@ export const GSRLayoutManager = {
    * Resize the p5.js canvas container.
    */
   resizeCanvas(w, h) {
-    if (w > 0 && h > 0 && typeof resizeCanvas === 'function') {
-      GSRRenderer.clearThemeCache();
+    const rw = Math.round(w);
+    const rh = Math.round(h);
+    if (rw > 0 && rh > 0 && typeof resizeCanvas === 'function') {
       // Already this size: the last draw still fits, and resizing would
-      // only clear the canvas to draw the same picture again.
-      if (typeof width === 'number' && width === w && height === h) return;
-      resizeCanvas(w, h, true); // true: no draw of its own, just the one below
+      // only clear the canvas to draw the same picture again (keep theme cache too).
+      if (
+        typeof width === 'number' &&
+        Math.round(width) === rw &&
+        Math.round(height) === rh
+      ) {
+        return;
+      }
+      GSRRenderer.clearThemeCache();
+      resizeCanvas(rw, rh, true); // true: no draw of its own, just the one below
       redraw();
     }
   },

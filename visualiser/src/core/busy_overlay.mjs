@@ -77,6 +77,40 @@ export const BusyOverlay = {
   },
 
   /**
+   * Update the overlay label while shown.
+   * @param {string} label
+   */
+  setLabel(label) {
+    if (labelEl && depth > 0) labelEl.textContent = label;
+  },
+
+  /**
+   * Wait until the overlay has actually been painted (two animation frames),
+   * or resolve immediately when requestAnimationFrame is unavailable.
+   * @returns {Promise<void>}
+   */
+  nextPaint() {
+    if (typeof requestAnimationFrame !== 'function') return Promise.resolve();
+    return nextPaint();
+  },
+
+  /**
+   * Pause briefly so the browser can handle input and repaint between heavy
+   * steps (uses scheduler.yield() when supported, setTimeout(0) otherwise).
+   * @returns {Promise<void>}
+   */
+  yieldToBrowser() {
+    const sched =
+      typeof window !== 'undefined'
+        ? /** @type {any} */ (window).scheduler
+        : null;
+    if (sched && typeof sched.yield === 'function') {
+      return sched.yield();
+    }
+    return new Promise((resolve) => setTimeout(resolve, 0));
+  },
+
+  /**
    * Show the overlay, let it paint, run fn (sync or async), then hide it.
    * @template T
    * @param {string} label
@@ -86,7 +120,7 @@ export const BusyOverlay = {
   async run(label, fn) {
     const release = this.begin(label);
     try {
-      if (typeof requestAnimationFrame === 'function') await nextPaint();
+      await this.nextPaint();
       return await fn();
     } finally {
       release();

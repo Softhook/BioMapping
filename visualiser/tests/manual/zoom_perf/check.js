@@ -131,18 +131,48 @@ async function main() {
     }
     check('tapping a dot opens its peak popup', popup === true);
 
-    // 4. Arousal Place outlines under the dots still take clicks.
+    // 4. Arousal Place outlines under the dots still take clicks. A place's
+    // centre is often under a hotspot star or a peak dot, which are drawn
+    // above places and rightly take the click, so click a spot inside the
+    // place that nothing else covers.
     const place = await page.evaluate(() => {
       const map = window.__mgr.map;
       const size = map.getSize();
       const rect = map.getContainer().getBoundingClientRect();
+      // Would a click at container point c land on place l?
+      const hitsPlace = (l, c) => {
+        if (c.x <= 20 || c.y <= 20 || c.x >= size.x - 20 || c.y >= size.y - 20)
+          return false;
+        const el = document.elementFromPoint(rect.left + c.x, rect.top + c.y);
+        if (!el) return false;
+        if (l._path) return el === l._path; // drawn as SVG
+        // Drawn on a canvas: nothing on the page above it there, and Leaflet's
+        // own click rule (the last-drawn interactive shape containing the
+        // point) picks this place.
+        const r = l._renderer;
+        if (!r || el !== r._container) return false;
+        const lp = map.containerPointToLayerPoint(c);
+        let top = null;
+        for (let o = r._drawFirst; o; o = o.next) {
+          if (o.layer.options.interactive && o.layer._containsPoint(lp)) {
+            top = o.layer;
+          }
+        }
+        return top === l;
+      };
       let found = null;
       map.eachLayer((l) => {
         if (found || !(l instanceof L.Polygon) || !l.getPopup()) return;
-        const c = map.latLngToContainerPoint(l.getCenter());
-        if (c.x > 20 && c.y > 20 && c.x < size.x - 20 && c.y < size.y - 20) {
-          found = { x: rect.left + c.x, y: rect.top + c.y };
+        // The centre, then points part-way out towards each corner.
+        const centre = map.latLngToContainerPoint(l.getCenter());
+        const tries = [centre];
+        for (const ll of l.getLatLngs().flat(Infinity)) {
+          const v = map.latLngToContainerPoint(ll).subtract(centre);
+          for (const f of [0.25, 0.5, 0.75])
+            tries.push(centre.add(v.multiplyBy(f)));
         }
+        const c = tries.find((t) => hitsPlace(l, t));
+        if (c) found = { x: rect.left + c.x, y: rect.top + c.y };
       });
       return found;
     });
@@ -158,7 +188,7 @@ async function main() {
       check(
         'clicking an Arousal Place opens its popup',
         false,
-        'none on screen',
+        'no place on screen has a spot a click would reach',
       );
     }
 

@@ -118,6 +118,23 @@ export const StatsPanelUI = {
     }
   },
 
+  _pulseCardRaf: null,
+  _pulseCardTimer: null,
+
+  _cancelPendingPulseCard() {
+    if (
+      this._pulseCardRaf != null &&
+      typeof cancelAnimationFrame === 'function'
+    ) {
+      cancelAnimationFrame(this._pulseCardRaf);
+    }
+    this._pulseCardRaf = null;
+    if (this._pulseCardTimer != null) {
+      clearTimeout(this._pulseCardTimer);
+      this._pulseCardTimer = null;
+    }
+  },
+
   /**
    * Update the four stat cards with current track metrics.
    */
@@ -156,13 +173,37 @@ export const StatsPanelUI = {
     if (F.peakCount) F.peakCount.innerText = stats.peakCount;
     if (F.peakFreq)
       F.peakFreq.innerText = `${stats.peakFrequency.toFixed(2)}/min`;
-    this.updatePulseCard(a);
+
+    const deferPulse =
+      typeof requestAnimationFrame === 'function' &&
+      a.raw.length >= 2000 &&
+      typeof a.hasHeartRateReady === 'function' &&
+      !a.hasHeartRateReady() &&
+      AppState.graphView !== 'heartPulse' &&
+      AppState.graphView !== 'heartRate';
+
+    if (deferPulse) {
+      this.clearPulseCard();
+      if (F.pulse) F.pulse.innerText = '…';
+      this._pulseCardRaf = requestAnimationFrame(() => {
+        this._pulseCardRaf = null;
+        this._pulseCardTimer = setTimeout(() => {
+          this._pulseCardTimer = null;
+          if (AppState.analyzer === a && AppState.viewMode === 'single') {
+            this.updatePulseCard(a);
+          }
+        }, 0);
+      });
+    } else {
+      this.updatePulseCard(a);
+    }
 
     this.updateSpatialDataIndicator();
   },
 
   /** The Pulse · Steps card back to "--" with no icons. */
   clearPulseCard() {
+    this._cancelPendingPulseCard();
     const F = AppState.statFields;
     if (F.pulse) {
       F.pulse.innerText = '--';
@@ -181,6 +222,7 @@ export const StatsPanelUI = {
    * found, with the reason in the hover text.
    */
   updatePulseCard(a) {
+    this._cancelPendingPulseCard();
     const F = AppState.statFields;
     if (!F.pulse) return;
     this.clearPulseCard();

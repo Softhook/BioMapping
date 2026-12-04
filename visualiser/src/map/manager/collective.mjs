@@ -36,6 +36,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     this._clearRenderedTrackGroups();
     this._clearArousalPlaceLayers();
     this._lastArousalInput = null;
+    this._lastCollectiveSignature = null;
     this.clearContours();
     this._clearRfFluid();
     // There is no graph to scrub in collective view — drop any scrub indicator
@@ -63,6 +64,45 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
   }
 
   /**
+   * Update just the shaded contour overlay opacity during slider drags without
+   * rebuilding contours or per-track layers.
+   * @param {number} opacity
+   */
+  setSurfaceOpacity(opacity) {
+    if (
+      this.surfaceOverlay &&
+      typeof this.surfaceOverlay.setOpacity === 'function'
+    ) {
+      this.surfaceOverlay.setOpacity(opacity);
+    }
+  }
+
+  /**
+   * Recompute and redraw only the collective contour surface and isolines,
+   * keeping each walk's dashed path, peak markers, hotspots, and Arousal Places
+   * untouched. Falls back to renderCollectiveData() when nothing is drawn yet.
+   */
+  refreshCollectiveContours(collectiveManager, contourParams = {}) {
+    const activeTracks = collectiveManager?.getActiveTracks?.() || [];
+    const sig = this._getTrackSetSignature?.(collectiveManager);
+    if (
+      !this.map ||
+      activeTracks.length === 0 ||
+      !this._renderedTrackGroups ||
+      this._renderedTrackGroups.size === 0 ||
+      !sig ||
+      this._lastCollectiveSignature !== sig
+    ) {
+      this.renderCollectiveData(collectiveManager, contourParams);
+      return;
+    }
+
+    this.renderContours(collectiveManager, contourParams);
+    this.updateLegend();
+    AppState.emit('map:rendered');
+  }
+
+  /**
    * Render all active tracks overlaid simultaneously, then draw contour lines.
    */
   renderCollectiveData(collectiveManager, contourParams = {}) {
@@ -75,6 +115,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       // same track set later, the stale signature below would wrongly look "unchanged" and
       // skip re-framing them.
       this._lastFitBoundsTrackSet = null;
+      this._lastCollectiveSignature = null;
       return;
     }
 
@@ -153,6 +194,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     if (collectiveDrawPoints.length > 0) {
       this._lastDrawPoints = collectiveDrawPoints;
     }
+    this._lastCollectiveSignature = trackSetSignature;
     if (this.rfFluidRenderer && rfTracksData.length > 0) {
       this.rfFluidRenderer.setDataForTracks(rfTracksData);
     }
@@ -261,9 +303,32 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       // and needs to match what's currently on screen.
       this._hillshadeStrength = hillshadeStrength;
 
+      // Paint straight into one ImageData buffer when the canvas supports it
+      // (much faster than thousands of 1x1 fillRect + string parses); keep
+      // the fillRect fallback for minimal test canvas stubs.
+      const canPutImageData =
+        typeof ctx.createImageData === 'function' &&
+        typeof ctx.putImageData === 'function';
+      const imgData = canPutImageData ? ctx.createImageData(cols, rows) : null;
+      const pixels = imgData ? imgData.data : null;
+
       const drawCell = (r, c, ratio, lightness) => {
-        ctx.fillStyle = MapColors.getHslColor(ratio, 100, lightness);
-        ctx.fillRect(c, rows - 1 - r, 1, 1);
+        if (pixels) {
+          const rClamped = Math.max(0, Math.min(1, Number(ratio) || 0));
+          const [cr, cg, cb] = MapColors.hslToRgb(
+            (1.0 - rClamped) * 120,
+            100,
+            lightness,
+          );
+          const pIdx = ((rows - 1 - r) * cols + c) * 4;
+          pixels[pIdx] = cr;
+          pixels[pIdx + 1] = cg;
+          pixels[pIdx + 2] = cb;
+          pixels[pIdx + 3] = 255;
+        } else {
+          ctx.fillStyle = MapColors.getHslColor(ratio, 100, lightness);
+          ctx.fillRect(c, rows - 1 - r, 1, 1);
+        }
       };
 
       if (hillshadeStrength <= 0) {
@@ -332,6 +397,10 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
         }
       }
 
+      if (imgData) {
+        ctx.putImageData(imgData, 0, 0);
+      }
+
       /** @type {L.LatLngBoundsLiteral} */
       const imageBounds = [
         [bounds.minLat, bounds.minLon],
@@ -376,11 +445,19 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
         hatchCanvas.height = hatchRows;
         const hctx = hatchCanvas.getContext('2d');
         if (!hctx) return;
-        hctx.fillStyle = 'rgba(43, 40, 35, 0.6)';
+        const canPutHatchImageData =
+          typeof hctx.createImageData === 'function' &&
+          typeof hctx.putImageData === 'function';
+        const hatchImg = canPutHatchImageData
+          ? hctx.createImageData(hatchCols, hatchRows)
+          : null;
+        const hatchPixels = hatchImg ? hatchImg.data : null;
+        if (!hatchPixels) hctx.fillStyle = 'rgba(43, 40, 35, 0.6)';
         for (let hr = 0; hr < hatchRows; hr++) {
           const r = Math.floor(hr / HATCH_SCALE);
           const covRow = upsampledCoverageRatioGrid[r];
           if (!covRow) continue;
+          const destRowOffset = (hatchRows - 1 - hr) * hatchCols;
           // Points where (hr + hc) is constant form a 45° diagonal; testing that sum modulo
           // a period draws repeating parallel diagonal bands with no separate pattern tile.
           for (let hc = 0; hc < hatchCols; hc++) {
@@ -395,8 +472,19 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
               covRatio >= coverageWeighting
             )
               continue;
-            hctx.fillRect(hc, hatchRows - 1 - hr, 1, 1);
+            if (hatchPixels) {
+              const pIdx = (destRowOffset + hc) * 4;
+              hatchPixels[pIdx] = 43;
+              hatchPixels[pIdx + 1] = 40;
+              hatchPixels[pIdx + 2] = 35;
+              hatchPixels[pIdx + 3] = 153;
+            } else {
+              hctx.fillRect(hc, hatchRows - 1 - hr, 1, 1);
+            }
           }
+        }
+        if (hatchImg) {
+          hctx.putImageData(hatchImg, 0, 0);
         }
         this.coverageOverlay = L.imageOverlay(
           hatchCanvas.toDataURL(),

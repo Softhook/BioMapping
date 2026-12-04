@@ -13,9 +13,13 @@ import { GSRStorage } from './storage.mjs';
 import { StatsPanelUI } from './ui_stats_panel.mjs';
 
 export const CollectiveMapUI = {
+  _collectiveDebounceId: null,
+  _contourDebounceId: null,
+
   /**
    * Render all active tracks on the collective map with contour lines.
-   * Debounced at 150 ms to avoid redundant recalculation during slider drag.
+   * Throttled at 120 ms so dragging a slider updates live at a steady pace
+   * instead of staying frozen until release.
    */
   updateCollectiveMap() {
     if (!AppState.mapManager) return;
@@ -26,14 +30,41 @@ export const CollectiveMapUI = {
       return;
     }
 
-    // Debounce: coalesce rapid calls (slider drag, multiple track toggles)
-    if (this._collectiveDebounceId) {
-      clearTimeout(this._collectiveDebounceId);
+    // A full collective rebuild supersedes any pending contour-only update.
+    if (this._contourDebounceId) {
+      clearTimeout(this._contourDebounceId);
+      this._contourDebounceId = null;
     }
-    this._collectiveDebounceId = setTimeout(() => {
-      this._collectiveDebounceId = null;
+    if (!this._collectiveDebounceId) {
+      this._collectiveDebounceId = setTimeout(() => {
+        this._collectiveDebounceId = null;
+        this._updateCollectiveMapNow();
+      }, 120);
+    }
+  },
+
+  /**
+   * Refresh only the collective contour overlay and isolines (throttled at
+   * 60 ms) when contour settings change.
+   */
+  updateCollectiveContours() {
+    if (!AppState.mapManager || AppState.viewMode !== 'collective') return;
+    if (this._collectiveDebounceId || this._contourDebounceId) return;
+    this._contourDebounceId = setTimeout(() => {
+      this._contourDebounceId = null;
+      this._updateCollectiveContoursNow();
+    }, 60);
+  },
+
+  /** Run any queued collective map or contour update right away (on slider release). */
+  flushCollectiveMapUpdate() {
+    if (this._collectiveDebounceId) {
+      this.cancelCollectiveMapUpdate();
       this._updateCollectiveMapNow();
-    }, 150);
+    } else if (this._contourDebounceId) {
+      this.cancelCollectiveMapUpdate();
+      this._updateCollectiveContoursNow();
+    }
   },
 
   cancelCollectiveMapUpdate() {
@@ -41,6 +72,35 @@ export const CollectiveMapUI = {
       clearTimeout(this._collectiveDebounceId);
       this._collectiveDebounceId = null;
     }
+    if (this._contourDebounceId) {
+      clearTimeout(this._contourDebounceId);
+      this._contourDebounceId = null;
+    }
+  },
+
+  _readCollectiveContourParams() {
+    const cc = AppState.contourControls;
+    return {
+      ...GSRStorage.readContourSliderValues(),
+      topographySource: cc.topoSource.value,
+      showShadedSurface: cc.showShadedSurface.classList.contains('active'),
+      normalizeZScore: cc.normalizeZScore.checked,
+    };
+  },
+
+  _updateCollectiveContoursNow() {
+    if (!AppState.mapManager || AppState.viewMode !== 'collective') return;
+    if (
+      !AppState.collectiveManager ||
+      AppState.collectiveManager.getActiveTracks().length === 0
+    ) {
+      this._updateCollectiveMapNow();
+      return;
+    }
+    AppState.mapManager.refreshCollectiveContours(
+      AppState.collectiveManager,
+      this._readCollectiveContourParams(),
+    );
   },
 
   _updateCollectiveMapNow() {
@@ -60,13 +120,7 @@ export const CollectiveMapUI = {
       return;
     }
 
-    const cc = AppState.contourControls;
-    const contourParams = {
-      ...GSRStorage.readContourSliderValues(),
-      topographySource: cc.topoSource.value,
-      showShadedSurface: cc.showShadedSurface.classList.contains('active'),
-      normalizeZScore: cc.normalizeZScore.checked,
-    };
+    const contourParams = this._readCollectiveContourParams();
 
     // Every walk is shown at the project's one Response delay.
     AppState.mapManager.renderCollectiveData(

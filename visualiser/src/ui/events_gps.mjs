@@ -122,6 +122,7 @@ export const GpsEvents = {
         rerenderMap();
       });
       slider.addEventListener('change', () => {
+        Controllers.ui?.flushCollectiveMapUpdate?.();
         Controllers.ui?.updateEnvironmentalDashboard?.();
       });
     }

@@ -1212,6 +1212,10 @@ input[type="range"]:focus-visible,
     visibility 0s 0.1s;
 }
 
+#eventsPanel .table-container {
+  contain: layout style paint;
+}
+
 /* Dynamic max-height based on collapse state of preceding panels */
 /* 1. Only GSR Graph is collapsed (Map Overlay is expanded) */
 #gsrPanel.collapsed ~ #mapPanel:not(.collapsed) ~ #eventsPanel:not(.collapsed) {

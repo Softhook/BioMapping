@@ -260,6 +260,10 @@ export const GSRCollectiveProject = {
 
     const releaseBusy = BusyOverlay.begin('Importing project…');
     try {
+      const canPaint =
+        typeof window !== 'undefined' &&
+        typeof window.HTMLCanvasElement === 'function';
+      if (canPaint) await BusyOverlay.nextPaint();
       const zip = await JSZip.loadAsync(file);
       const manifestEntry = zip.file('manifest.json');
       if (!manifestEntry)
@@ -289,7 +293,23 @@ export const GSRCollectiveProject = {
 
       let newActiveId = null;
       const failedTracks = [];
+      let deadline =
+        (typeof performance !== 'undefined' ? performance.now() : 0) + 32;
       for (let i = 0; i < manifest.tracks.length; i++) {
+        if (manifest.tracks.length > 1) {
+          BusyOverlay.setLabel(
+            `Importing walk ${i + 1} of ${manifest.tracks.length}…`,
+          );
+        }
+        if (
+          i > 0 &&
+          canPaint &&
+          typeof performance !== 'undefined' &&
+          performance.now() >= deadline
+        ) {
+          await BusyOverlay.yieldToBrowser();
+          deadline = performance.now() + 32;
+        }
         const entry = manifest.tracks[i];
         try {
           const csvEntry = entry.file ? zip.file(entry.file) : null;

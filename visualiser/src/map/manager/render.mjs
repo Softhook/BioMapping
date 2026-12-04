@@ -12,6 +12,7 @@
  * renderData() when there is no managed track.
  */
 import { AppState } from '../../core/app_state.mjs';
+import { MapColors } from '../map_colors.mjs';
 import { GSRMapToggles } from './toggles.mjs';
 
 /** @import { GSRAnalyzer } from '../../signal/analyzer.mjs' */
@@ -281,6 +282,56 @@ export class GSRMapRender extends GSRMapToggles {
           activeTrack,
         ),
       false,
+    );
+  }
+
+  _hasOnlySingleTrackLayers(track) {
+    return !track?._ownedLayers?.some(
+      (l) => l._gsrKind === 'collectivePath' || l._gsrKind === 'collectivePeak',
+    );
+  }
+
+  /**
+   * True when the open walk already has its path on the map and the active
+   * colouring metric does not depend on detected peaks, so peak-threshold
+   * drags can refresh only peak/hotspot/place layers without rebuilding paths.
+   */
+  canRefreshPeaksWithoutPath(track) {
+    const cacheKey = AppState.activeTrackId || 'single';
+    return Boolean(
+      this.map &&
+        track?.layerGroup &&
+        this._lastFitBoundsTrackId === cacheKey &&
+        this._hasOnlySingleTrackLayers(track) &&
+        !MapColors.PEAK_DEPENDENT_METRICS.has(
+          this.activeColoringMetric || 'gsr',
+        ),
+    );
+  }
+
+  /**
+   * Re-render ONLY the active track's hotspot stars — used by the Hotspot
+   * Ratio slider, which changes how many top peaks are starred without
+   * changing peaks, paths, or Arousal Places.
+   */
+  refreshHotspots(analyzer, gpsParams) {
+    if (!this.map || !analyzer) return;
+    const activeTrack = this._getActiveTrack();
+    const cacheKey = AppState.activeTrackId || 'single';
+    if (
+      !activeTrack?.layerGroup ||
+      this._lastFitBoundsTrackId !== cacheKey ||
+      !this._hasOnlySingleTrackLayers(activeTrack)
+    ) {
+      this.renderData(analyzer, gpsParams);
+      return;
+    }
+
+    this._refreshTrackLayers(
+      activeTrack,
+      new Set(['hotspot']),
+      () => this._renderHotspotMarkers(analyzer, activeTrack),
+      true,
     );
   }
 }

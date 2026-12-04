@@ -270,26 +270,64 @@ export const GSREvents = {
   /**
    * Bind a GSR slider: saved into the open walk, which is then analysed again.
    * Shows "off" when value is 0 and dims the slider group.
+   *
+   * @param {string} id
+   * @param {string} labelId
+   * @param {string} suffix
+   * @param {{peaksOnly?: boolean, hotspotOnly?: boolean}} [opts]
    */
-  bindGsrSlider(id, labelId, suffix) {
+  bindGsrSlider(
+    id,
+    labelId,
+    suffix,
+    { peaksOnly = false, hotspotOnly = false } = {},
+  ) {
     GSREvents.bindRangeSlider(
       id,
       labelId,
       (slider) => GSREvents._gsrLabelText(slider, suffix),
       () => Controllers.trackManager?.saveActiveTrackParams(),
       () => {
-        Controllers.trackManager?.renderTrackList();
-        Controllers.ui.runAnalysis({ tableLater: true });
+        if (hotspotOnly) {
+          Controllers.ui.updateHotspotRatio();
+        } else {
+          Controllers.ui.runAnalysis({ tableLater: true, peaksOnly });
+        }
       },
     );
+    if (hotspotOnly) return;
     // Let go of the slider: the events table catches up at once. A frame
     // later, so it follows the re-analysis of the last step, which runs on
-    // the frame queued before this one.
-    document
-      .getElementById(id)
-      ?.addEventListener('change', () =>
-        requestAnimationFrame(() => Controllers.ui?.flushPeaksTable?.()),
-      );
+    // the frame queued before this one. Holding an arrow key fires change
+    // on every key repeat, so defer the flush until keyup/blur there.
+    const slider = document.getElementById(id);
+    if (!slider) return;
+    let keyHeld = false;
+    const flushNextFrame = () =>
+      requestAnimationFrame(() => Controllers.ui?.flushPeaksTable?.());
+    slider.addEventListener('keydown', (e) => {
+      if (/^(Arrow|Page|Home$|End$)/.test(e.key)) {
+        keyHeld = true;
+      }
+    });
+    const clearKeyHeld = () => {
+      keyHeld = false;
+    };
+    slider.addEventListener('mousedown', clearKeyHeld);
+    slider.addEventListener('pointerdown', clearKeyHeld);
+    slider.addEventListener('keyup', () => {
+      if (!keyHeld) return;
+      keyHeld = false;
+      flushNextFrame();
+    });
+    slider.addEventListener('blur', () => {
+      if (!keyHeld) return;
+      keyHeld = false;
+      flushNextFrame();
+    });
+    slider.addEventListener('change', () => {
+      if (!keyHeld) flushNextFrame();
+    });
   },
 
   /**
@@ -303,7 +341,6 @@ export const GSREvents = {
       (slider) => fmt(parseFloat(slider.value)),
       () => Controllers.trackManager?.saveActiveGpsParams(),
       () => {
-        Controllers.trackManager?.renderTrackList();
         Controllers.ui.rerenderMap();
       },
     );
@@ -333,7 +370,6 @@ export const GSREvents = {
       (slider) => fmt(parseFloat(slider.value)),
       () => GSREvents.saveArousalPlacesSetting(),
       () => {
-        Controllers.trackManager?.renderTrackList();
         const mm = AppState.mapManager;
         if (mm) {
           mm.refreshArousalPlaces();

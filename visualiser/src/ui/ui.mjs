@@ -86,22 +86,50 @@ export const GSRUI = {
    * update. Every walk is analysed with its own saved settings; the controls
    * have already saved any change into the open walk.
    *
-   * @param {{tableLater?: boolean}} [opts] - tableLater: a slider is being
-   *   dragged, so the events table waits for the drag to pause
-   *   (updatePeaksTableSoon) while the graph and map update now.
+   * @param {{tableLater?: boolean, peaksOnly?: boolean}} [opts]
+   *   - tableLater: a slider is being dragged, so the events table waits for
+   *     the drag to pause (updatePeaksTableSoon) while the graph and map
+   *     update now.
+   *   - peaksOnly: only peak thresholds changed, so the map path stays untouched
+   *     when the map colouring does not depend on peaks.
    */
-  runAnalysis({ tableLater = false } = {}) {
+  runAnalysis({ tableLater = false, peaksOnly = false } = {}) {
     if (!AppState.analyzer || AppState.analyzer.raw.length === 0) return;
+
+    const syncTable = () => {
+      if (!GSRUI.isPeaksTableVisible?.()) {
+        GSRUI.cancelPeaksTableSoon?.();
+        GSRUI._peaksTableDirty = true;
+      } else if (tableLater) {
+        GSRUI.updatePeaksTableSoon();
+      } else {
+        GSRUI.updatePeaksTable();
+      }
+    };
 
     try {
       if (AppState.viewMode === 'single') {
         const track = AppState.activeTrack;
+        const wasDeconv = !!AppState.analyzer._wasDeconv;
         AppState.analyzer.analyze(track?.filterParams || GSR_CONST.GSR_DEFAULT);
         if (AppState.mapManager) {
-          AppState.mapManager.renderData(
-            AppState.analyzer,
-            track?.gpsFilterParams,
-          );
+          if (
+            peaksOnly &&
+            !wasDeconv &&
+            !AppState.analyzer._wasDeconv &&
+            AppState.mapManager.canRefreshPeaksWithoutPath?.(track)
+          ) {
+            AppState.mapManager.refreshPeakMarkers(
+              AppState.analyzer,
+              track?.gpsFilterParams,
+              { refreshHotspots: true },
+            );
+          } else {
+            AppState.mapManager.renderData(
+              AppState.analyzer,
+              track?.gpsFilterParams,
+            );
+          }
         }
       } else {
         // Collective view: every track keeps its own GSR settings — the
@@ -115,28 +143,73 @@ export const GSRUI = {
         GSRUI.updateCollectiveMap();
       }
 
-      GSRUI.updateStatsPanel();
-      if (tableLater) GSRUI.updatePeaksTableSoon();
-      else GSRUI.updatePeaksTable();
+      if (AppState.viewMode === 'single') {
+        GSRUI.updateStatsPanel();
+        syncTable();
+      } else {
+        GSRUI.cancelPeaksTableSoon?.();
+        GSRUI._peaksTableDirty = true;
+      }
       GSRUI.updateDeconvTruncationWarning();
       Controllers.events.syncDetectorDependentControls();
       GSRUI.syncPhasicAUCLabels();
       GSRUI.syncGraphViewDetectorOptions();
       GSRUI.syncResponseDynamicsOptions();
       GSRUI.syncMapPanelForSpatialData();
-      redraw();
+      if (AppState.viewMode === 'single') redraw();
     } catch (err) {
       console.error('Analysis error:', err);
       GSRNotices.report(`Error running analysis: ${err.message}`);
-      // Still draw: on a walk switch this is the graph's only draw, so
-      // without it the graph keeps showing the walk before. A draw that
-      // fails on the half-done analysis mustn't stop the caller either.
+      // Still update map, stats, table, and graph: on a walk switch, leaving
+      // these out would keep showing the walk before. Guard each independently
+      // so a failure on half-done analysis doesn't stop the rest of the switch.
       try {
-        redraw();
-      } catch (drawErr) {
-        console.error('Draw error:', drawErr);
+        if (AppState.viewMode === 'single') {
+          AppState.mapManager?.renderData(
+            AppState.analyzer,
+            AppState.activeTrack?.gpsFilterParams,
+          );
+        } else {
+          GSRUI.updateCollectiveMap();
+        }
+      } catch (mapErr) {
+        console.error('Map error:', mapErr);
+      }
+      if (AppState.viewMode === 'single') {
+        try {
+          GSRUI.updateStatsPanel();
+          syncTable();
+        } catch (uiErr) {
+          console.error('UI update error:', uiErr);
+        }
+        try {
+          redraw();
+        } catch (drawErr) {
+          console.error('Draw error:', drawErr);
+        }
       }
     }
+  },
+
+  /**
+   * Refresh only the hotspot stars when the Hotspot Ratio slider moves (the
+   * detected peaks, signal curves, and Arousal Places are unchanged).
+   */
+  updateHotspotRatio() {
+    if (!AppState.analyzer || AppState.analyzer.raw.length === 0) return;
+    if (AppState.viewMode !== 'single') {
+      GSRUI.runAnalysis({ tableLater: true });
+      return;
+    }
+    const track = AppState.activeTrack;
+    AppState.analyzer.setHotspotParams(
+      track?.filterParams || GSR_CONST.GSR_DEFAULT,
+    );
+    AppState.mapManager?.refreshHotspots?.(
+      AppState.analyzer,
+      track?.gpsFilterParams,
+    );
+    redraw();
   },
 
   /**
