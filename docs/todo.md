@@ -10,6 +10,27 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
   time and then timestamped to correlate, or they could be simply looking at the
   map, pressing a record button over the hotspot. 
 
+- **Cardputer audio compression (4-bit IMA ADPCM WAV)** — keep `firmware/cardputer_audio`
+  recording 16 kHz / 16-bit mono PCM (~1.9 MB/min) for now. If smaller on-device
+  files or faster USB pulls are needed later, switch to standard **4-bit IMA ADPCM
+  WAV (`0x0011`)** instead of linear 8-bit PCM (linear 8-bit has too little dynamic
+  range for speech sitting around -28 dBFS) and keep 16 kHz for speech clarity /
+  Whisper compatibility:
+  - **Format:** 256-byte mono blocks (4-byte header: `int16` initial sample,
+    `uint8` step index `0..88`, `0` pad + 252 bytes of 4-bit nibbles = 505 samples/block;
+    ~8.1 KB/s, **~487 KB/min**, ~4× smaller).
+  - **Header:** 60-byte RIFF/WAVE header with extended `fmt ` chunk (`size = 20`,
+    `format = 0x0011`, `cbSize = 2`, `wSamplesPerBlock = 505`) plus mandatory `fact`
+    chunk (`dwSampleLength = total_samples`).
+  - **Firmware integration:** add a pure-C streaming encoder (`ima_adpcm.c/.h`)
+    called inside `writer_task` in `firmware/cardputer_audio/src/main.cpp` (keeps
+    `mic_task` untouched; 16 blocks = 4096 B matches the SD chunk size; zero-pad
+    and flush the final partial block on stop before finalizing the 60-byte header).
+  - **Host tests:** add round-trip decode SNR + streaming chunk-boundary tests in
+    `firmware/tests/test_audio_recorder.c` and `firmware/run_tests.sh`.
+  - **Optional download step:** `pull_wav.py` works unchanged with ADPCM `.wav`
+    files, and can later transcode to Opus/M4A (~180–240 KB/min) for web playback.
+
 - **Airport / acoustic context** — would a microphone make sense there? The
   old proposal is `research/acoustic_aircraft_detection_proposal.md` (local
   only; also in git history before commit `1a7806a`).
