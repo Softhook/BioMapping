@@ -209,6 +209,13 @@ gcc -Wall -Wextra -Werror -I . -o build/test_sound_level \
 ./build/test_sound_level
 
 echo
+echo "== test_audio_recorder (audio recorder: 10s delay, flip-to-record, WAV header, peak limiter) =="
+gcc -Wall -Wextra -Werror -I . -o build/test_audio_recorder \
+    tests/test_audio_recorder.c cardputer_audio/src/flip_recorder.c \
+    cardputer_audio/src/wav_header.c cardputer_audio/src/audio_limiter.c -lm
+./build/test_audio_recorder
+
+echo
 echo "== test_bt_stream (BLE serial profile lifecycle / send-or-drop logic) =="
 gcc -Wall -Wextra -Werror -I . -I flipper -I tests/shims -o build/test_bt_stream \
     tests/test_bt_stream.c flipper/bt_stream.c core/biomap_format.c \

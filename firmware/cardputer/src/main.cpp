@@ -239,6 +239,9 @@ void setup() {
     // M5GFX already turns the ADV's panel to landscape; rotation 0 keeps it there.
     M5Cardputer.Display.setRotation(0);
     M5Cardputer.Display.setBrightness(UI_BRIGHTNESS_ON);
+    // 8-bit color (RGB332) halves the off-screen buffer from 64.8 KB to 32.4 KB,
+    // freeing ~32 KB of RAM for recording buffers and future audio features.
+    canvas.setColorDepth(8);
     canvas.createSprite(M5Cardputer.Display.width(), M5Cardputer.Display.height());
     cues_cardputer_begin();
 
