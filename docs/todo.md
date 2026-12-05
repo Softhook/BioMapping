@@ -68,10 +68,11 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     optionally `GSR Audio` (48 kHz live synth). Only switch CPU speed at clean
     mode boundaries when no SD/UART/I2C transfer is in flight.
 
-- **Cardputer ESP-IDF port (partial hybrid → optional full port)** — see
-  [cardputer_espidf_plan.md](cardputer_espidf_plan.md) for the two-stage plan
-  (Stage 1 hybrid `espidf, arduino` for battery light-sleep, NimBLE RAM savings,
-  and `menuconfig` tuning; Stage 2 full pure-ESP-IDF port only if needed).
+- **Cardputer ESP-IDF port (Stage 0 Arduino tuning → pure ESP-IDF if needed)** — see
+  [cardputer_espidf_plan.md](cardputer_espidf_plan.md). NimBLE is already active in
+  the current build and 1 ms GSR polling prevents automatic light sleep, so hybrid
+  `espidf, arduino` has little payoff; only port to pure native ESP-IDF (`idf.py` +
+  LovyanGFX) if we actually hit a RAM wall (+30–60 KB) or want 24-bit ES8311 audio.
 
 - **Airport / acoustic context** — would a microphone make sense there? The
   old proposal is `research/acoustic_aircraft_detection_proposal.md` (local
