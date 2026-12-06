@@ -153,7 +153,7 @@ The shared code never starts a thread. It works step by step: "here is a new rea
 | Session | `biomap_session.c` | `SessionPlatform`: lock, clock, wait, cues, log, date, the file, and optionally the radio and Live Stream | `biomap_session_flipper.c` | `session_cardputer.cpp`, `tick_schedule.c` |
 | Recording screen | `biomap_screen.c` | `ScreenDraw`: ten drawing calls, and an optional graph hook | `biomap_screen_flipper.c` | `screen_cardputer.cpp` |
 | Light and sound cues | `biomap_cues.h` | one function: "this happened" | `biomap_cues_flipper.c` | `cues_cardputer.cpp` |
-| Calibration wizard | `cal_wizard.c`, `biomap_format.c` | — | `biomap_gui.c` | `menu_cardputer.cpp` |
+| Calibration wizard | `cal_wizard.c`, `biomap_format.c` | — | `biomap_gui.c` | `cal_wizard_cardputer.cpp` |
 | Settings and calibration files | `biomap_format.c` (the record formats) | — | `biomap.c` | `settings_cardputer.cpp` |
 | Live Stream packet | `biomap_format.c` (`bt_stream_pack_packet()`) | — | `bt_stream.c` | `bt_cardputer.cpp` |
 | Clock | — | — | the Flipper's own clock | `clock_cardputer.cpp`, `clock_rule.c`, `clock_local.c` |
@@ -199,7 +199,7 @@ Each of these causes a confusing fault if it is missed.
 
 ### Screen and keys
 
-- **Colour menus and the calibration wizard** ([menu_cardputer.cpp](../firmware/cardputer/src/menu_cardputer.cpp)) are laid out directly for the 240 × 135 screen. Shared colours and header and footer styles are in `ui_theme.h`.
+- **Colour menus** ([menu_cardputer.cpp](../firmware/cardputer/src/menu_cardputer.cpp)) **and the calibration wizard** ([cal_wizard_cardputer.cpp](../firmware/cardputer/src/cal_wizard_cardputer.cpp)) are laid out directly for the 240 × 135 screen. Shared colours and header and footer styles are in `ui_theme.h`.
 - **The recording screen** ([screen_cardputer.cpp](../firmware/cardputer/src/screen_cardputer.cpp)) reuses the Flipper's: the top bar and Diagnostics come from [core/biomap_screen.c](../firmware/core/biomap_screen.c), laid out in the Flipper's 128 × 64 units and stretched by about 1.9. The rule (written in `biomap_screen.h`): every number going in or out of the drawing calls is in those layout units, including the text width the device reports, which it divides by the stretch. Otherwise right-aligned and centred text would land in the wrong place.
 - **The live GSR graph** is drawn natively at 240 × 135, as a smooth curve at 30 frames a second, through the optional `draw_graph` hook.
 - **Keys.** The Flipper's six buttons are `;` `.` `,` `/` for the arrows (the keys with arrows printed on them, with or without Fn), Enter for OK, and Esc (the `` ` `` key) or Del for Back. The same keys work typed into a serial monitor over USB, which is how `hw_test.py` drives the device.

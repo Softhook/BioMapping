@@ -44,8 +44,8 @@ GSR-only recording below can't show a dip this small. Skin readings
 move about so much that lining them up on each second is only good to
 about ±9 nS.
 
-It is probably not the USB status line either (`log_second()` in
-[main.cpp](../../firmware/cardputer/src/main.cpp)). On battery no computer
+It is probably not the USB status line either (`status_log_cardputer_print()` in
+[status_log_cardputer.cpp](../../firmware/cardputer/src/status_log_cardputer.cpp)). On battery no computer
 is listening, and the USB code returns before sending anything.
 
 It isn't the Flipper's supply either. With the board on a bench supply

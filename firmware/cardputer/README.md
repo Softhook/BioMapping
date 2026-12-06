@@ -92,10 +92,11 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 
 | File | What it does |
 |---|---|
-| `src/main.cpp` | Start-up, the main loop, and the once-a-second USB log |
+| `src/main.cpp` | Start-up, the main loop, and where keys from the keyboard and USB serial go |
 | `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) with bell melody, running while the GPS starts and its backup clock is read |
 | `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, favicon waveform path, and startup bell melody generator (plain C, host-tested) |
-| `src/menu_cardputer.cpp` | The colour main menu, Options screen, and non-blocking 4-step GSR Calibration wizard |
+| `src/menu_cardputer.cpp` | The colour main menu, Options and GSR Calibration menus; opens and closes Wi-Fi Files and GSR Audio |
+| `src/cal_wizard_cardputer.cpp` | The 4-step GSR Calibration wizard screen, run without blocking the main loop (the steps are shared, in `core/cal_wizard.c`) |
 | `src/screen_cardputer.cpp` | The shared recording screen (`core/biomap_screen.c`) stretched to 240 × 135 with colour accents and a native 30 FPS smooth GSR spline graph |
 | `src/bt_cardputer.cpp` | Bluetooth Low Energy Live Stream server and 49-byte packet notifications for the visualiser's Live tab |
 | `src/wifi_files_cardputer.cpp` | Open Wi-Fi hotspot (no password), web server, QR code screen, and single/ZIP CSV downloads |
@@ -118,5 +119,7 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/gsr_audio_cardputer.cpp` | Standalone `GSR Audio` screen, dedicated Core 0 48 kHz speaker driver, sensitivity (`10%`–`150%`) and logarithmic `10%` volume controls |
 | `src/hold_to_stop.c` | The 2-second hold that stops a recording from the keyboard (plain C, host-tested) |
 | `src/keys.cpp` | The Cardputer's keys as the Flipper's six buttons, plus the TCA8418 keyboard unstick check |
+| `src/status_log_cardputer.cpp` | The once-a-second status line on USB, which `tools/hw_test.py` reads |
+| `src/device_cardputer.h` | The device name and firmware text used in recordings, Bluetooth and the Wi-Fi Files page |
 | `src/core_fatal.cpp` | What happens when the shared code stops on a broken rule |
 | `tools/hw_test.py` | Automated tests on the real Cardputer over USB (see "Testing on the device") |

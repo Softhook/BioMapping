@@ -7,6 +7,7 @@
 #include "bt_cardputer.h"
 #include "clock_cardputer.h"
 #include "cues_cardputer.h"
+#include "device_cardputer.h"
 #include "gps_cardputer.h"
 #include "gsr_cardputer.h"
 #include "recording_number.h"
@@ -19,13 +20,6 @@ CardputerSession g_session;
 static StaticSemaphore_t g_mutex_mem;
 static SemaphoreHandle_t g_mutex = nullptr;
 static TickSchedule      g_ticks = {};
-
-static const char* const DEVICE_NAME = CARDPUTER_DEVICE_NAME;
-
-// CARDPUTER_FIRMWARE_VERSION is custom_firmware_version in platformio.ini,
-// passed in by build_info.py.
-static const char* const FIRMWARE =
-    BIOMAP_FIRMWARE_TEXT(CARDPUTER_DEVICE_NAME, CARDPUTER_FIRMWARE_VERSION);
 
 // DeviceName is the same on every Cardputer, so the header also carries the
 // chip's own MAC address, burned in at the factory (the one the flashing
@@ -196,8 +190,8 @@ static SessionSettings session_settings(void) {
     cfg.sound_enabled = g_settings.sound_enabled;
     cfg.zoom_enabled = g_settings.zoom_enabled;
     cfg.debug_fields_enabled = g_settings.debug_fields_enabled;
-    cfg.device_name = DEVICE_NAME;
-    cfg.firmware = FIRMWARE;
+    cfg.device_name = CARDPUTER_DEVICE_NAME;
+    cfg.firmware = CARDPUTER_FIRMWARE_TEXT;
     cfg.hardware_address = hardware_address();
     cfg.cal_active = g_settings.cal_active;
     cfg.cal_gain = g_settings.cal_gain;
@@ -209,6 +203,8 @@ static SessionSettings session_settings(void) {
 }
 
 // ── Start, tick, keys, end ─────────────────────────────────────────────
+
+static void end_session(void);
 
 void session_cardputer_lock(void) { plat_lock(nullptr); }
 void session_cardputer_unlock(void) { plat_unlock(nullptr); }
@@ -265,6 +261,12 @@ bool session_cardputer_poll(void) {
     if(!g_session.open || !g_session.core.running) {
         gps_cardputer_poll(gps);
         clock_cardputer_poll(gps);
+        // Back was pressed: the session has stopped any recording and
+        // finished.
+        if(g_session.open) {
+            end_session();
+            redraw = true;
+        }
         return redraw;
     }
 
@@ -318,8 +320,12 @@ bool session_cardputer_no_time_notice(void) {
     return g_no_time_notice;
 }
 
-void session_cardputer_end(void) {
-    if(!g_session.open) return;
+bool session_cardputer_running(void) {
+    return g_session.open && g_session.core.running;
+}
+
+// After Back: closes a recording that is still open and frees the modules.
+static void end_session(void) {
     g_no_time_notice = false;
     // Last resort: in normal use Back has already closed the file.
     session_core_end(&g_session.core);

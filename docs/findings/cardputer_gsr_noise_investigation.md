@@ -239,8 +239,8 @@ This is the row-to-row wobble.
 - **The supply voltage:** an earlier hint was that the dip only appeared at
   a slightly lower bias. 0009 had the highest bias yet and still has the
   dip.
-- **Probably not the USB status line** (`log_second()` in
-  [main.cpp](../../firmware/cardputer/src/main.cpp)) or the debug `heartbeat`
+- **Probably not the USB status line** (`status_log_cardputer_print()` in
+  [status_log_cardputer.cpp](../../firmware/cardputer/src/status_log_cardputer.cpp)) or the debug `heartbeat`
   line. With no computer listening, the USB write returns before sending
   anything. This was checked in `USBCDC::write` in the installed ESP32
   Arduino core (the firmware uses USB mode 0). A test build with both lines
@@ -518,8 +518,8 @@ To build the hum simulator, follow the build lines at the top of
    - add a debug column for the number of readings in each window. If
      something holds up the GSR readings once a second, the dip rows will
      have fewer.
-   - then make a test build with the once-a-second jobs (`log_second()` and
-     the debug heartbeat) switched off.
+   - then make a test build with the once-a-second jobs (`status_log_cardputer_print()`
+     and the debug heartbeat) switched off.
 6. **Calibrate And4lo7h, and recalibrate Walflow on battery,** on the board
    used for the tests.
 7. **The second GSR board:** check it has pull-ups on SDA and SCL before

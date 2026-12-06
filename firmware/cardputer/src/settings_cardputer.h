@@ -12,9 +12,6 @@
 #include "biomap_config.h"
 #include "biomap_format.h"
 
-// Shared device name for the "# DeviceName:" CSV header and BLE advertising.
-#define CARDPUTER_DEVICE_NAME "Cardputer"
-
 struct CardputerSettings {
     bool        zoom_enabled = true;
     bool        backlight_on = true;   // true = bright (128), false = dim (24)

@@ -21,6 +21,7 @@
 #include "biomap_config.h"
 #include "clock_cardputer.h"
 #include "cues_cardputer.h"
+#include "device_cardputer.h"
 #include "keys.h"
 #include "sd_cardputer.h"
 #include "settings_cardputer.h"
@@ -39,8 +40,7 @@ static const uint32_t    STATUS_FLASH_MS = 3000;
 static const uint32_t    IDLE_OFF_MS = 10UL * 60UL * 1000UL;  // turn off after 10 min with no device
 
 // Shown at the foot of the web page, so devices on old firmware stand out.
-static const char* const FIRMWARE =
-    BIOMAP_FIRMWARE_TEXT(CARDPUTER_DEVICE_NAME, CARDPUTER_FIRMWARE_VERSION);
+static const char* const FIRMWARE = CARDPUTER_FIRMWARE_TEXT;
 
 // Devices whose sign-in pop-up has opened: Apple's sign-in check is
 // answered "Success" for them (wifi_files_rules.h, "Apple's Wi-Fi sign-in

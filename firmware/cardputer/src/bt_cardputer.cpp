@@ -6,7 +6,7 @@
 #include <atomic>
 
 #include "biomap_format.h"  // BT_STREAM_PACKET_SIZE
-#include "settings_cardputer.h"
+#include "device_cardputer.h"
 
 // Same device name as the CSV header's "# DeviceName:Cardputer", and the
 // same service / notify characteristic UUIDs the visualiser's Live tab

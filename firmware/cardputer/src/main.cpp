@@ -1,7 +1,7 @@
-// BioMapping on the M5Stack Cardputer ADV: the main loop. It reads the
-// keys, runs the menus (menu_cardputer.cpp) or the open session
-// (session_cardputer.cpp), redraws the screen and logs one status line a
-// second over USB. See docs/cardputer_port.md.
+// BioMapping on the M5Stack Cardputer ADV: start-up and the main loop. It
+// reads the keys, runs the menus (menu_cardputer.cpp) or the open session
+// (session_cardputer.cpp), redraws the screen and prints one status line a
+// second over USB (status_log_cardputer.cpp). See docs/cardputer_port.md.
 //
 // Keys:
 //   ; . , /  → Up, Down, Left, Right
@@ -19,22 +19,19 @@
 #include <driver/gpio.h>
 #include <atomic>
 
-#include "bt_cardputer.h"
 #include "clock_cardputer.h"
 #include "cues_cardputer.h"
 #include "gps_cardputer.h"
-#include "gsr_audio_cardputer.h"
 #include "hold_to_stop.h"
 #include "key_map.h"
 #include "keys.h"
 #include "menu_cardputer.h"
 #include "screen_cardputer.h"
-#include "sd_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
 #include "splash_cardputer.h"
+#include "status_log_cardputer.h"
 #include "ui_theme.h"
-#include "wifi_files_cardputer.h"
 
 static M5Canvas canvas(&M5Cardputer.Display);
 
@@ -44,7 +41,7 @@ static uint32_t last_anim_ms = 0;
 static HoldToStop g_hold = {};
 
 static void draw_screen(void) {
-    if(g_session.open && g_session.core.running) {
+    if(session_cardputer_running()) {
         screen_cardputer_draw_session(canvas);
         uint32_t now = millis();
         screen_cardputer_draw_hold(canvas, g_hold.holding, hold_to_stop_progress(&g_hold, now),
@@ -56,83 +53,27 @@ static void draw_screen(void) {
     canvas.pushSprite(0, 0);
 }
 
-// One line a second on USB, for watching a long run or the typing test.
-static void log_second(void) {
-    session_cardputer_lock();
-    const SessionCore& s = g_session.core;
-    bool open = g_session.open && s.running;
-    bool recording = open && s.recording.active;
-    bool bt_active = open && g_session.bt_active;
-    float ns = open ? s.pipeline.display.filtered_ns : 0.0f;
-    if(open && s.mode == BioMapModeLiveStream && s.gsr) {
-        ns = gsr_sensor_get_raw(s.gsr);
-    }
-    float hz = 0.0f, dup_pct = 0.0f, ok_pct = 0.0f;
-    uint32_t i2c_peak_ms = 0;
-    const GsrSensor* session_gsr = open ? s.gsr : nullptr;
-    const GsrSensor* active_gsr = session_gsr ? session_gsr : gsr_audio_cardputer_sensor();
-    if(!session_gsr && active_gsr) {
-        ns = gsr_sensor_get_raw(active_gsr);
-    }
-    if(active_gsr) {
-        hz = gsr_sensor_get_worker_hz(active_gsr);
-        dup_pct = gsr_sensor_get_duplicate_rate(active_gsr);
-        ok_pct = gsr_sensor_get_success_rate(active_gsr);
-        i2c_peak_ms = gsr_sensor_get_i2c_peak_ms(active_gsr);
-    }
-    uint32_t flush_peak_ms = 0, flush_fails = 0;
-    if(g_session.logger) {
-        flush_peak_ms = sd_cardputer_write_peak_ms();
-        flush_fails = sd_logger_get_flush_fail_count(g_session.logger);
-    }
-    GpsUart* gps = open ? s.gps : nullptr;
-    session_cardputer_unlock();
+// ── Where keys go ───────────────────────────────────────────────────────
+// Keys from the keyboard and from USB serial both come through these two.
+// Each returns true when the screen should be redrawn.
 
-    Serial.printf("t=%lu rec=%d ns=%.2f hz=%.0f dup=%.1f ok=%.1f i2c_peak=%lu sd_peak=%lu "
-                  "fails=%lu keys=%lu",
-                  (unsigned long)(millis() / 1000), recording, ns, hz, dup_pct, ok_pct,
-                  (unsigned long)i2c_peak_ms, (unsigned long)flush_peak_ms,
-                  (unsigned long)flush_fails, (unsigned long)key_count);
-    if(gps) {
-        GpsStatus st = gps_uart_get_status(gps);
-        bool fix = gps_status_has_fix(&st);
-        uint32_t lost = gps_uart_get_rx_drop_count(gps);
-        uint32_t full = gps_cardputer_buffer_full_count(gps);
-        Serial.printf(" gps_fix=%d sats=%d hacc=%.1f lat=%.6f lon=%.6f gps_lost=%lu gps_full=%lu",
-                      fix, st.satellites_tracked, st.hacc, st.latitude, st.longitude,
-                      (unsigned long)lost, (unsigned long)full);
-    }
-    if(bt_active) {
-        Serial.printf(" ble=%d ble_drop=%lu ble_peak=%lu",
-                      (int)bt_cardputer_get_link(),
-                      (unsigned long)bt_cardputer_get_drop_count(),
-                      (unsigned long)bt_cardputer_get_tx_peak_ms());
-    }
-    if(wifi_files_active()) {
-        Serial.printf(" wifi=1 wifi_clients=%d", wifi_files_client_count());
-    }
-    if(gsr_audio_cardputer_active()) {
-        Serial.printf(" audio=1");
-    }
-    if(clock_cardputer_is_set()) {
-        SessionDateTime now;
-        clock_cardputer_now(&now);
-        Serial.printf(" time=%04u-%02u-%02u_%02u:%02u:%02u", now.year, now.month, now.day,
-                      now.hour, now.minute, now.second);
-    }
-    Serial.println();
-}
-
-// One of the six buttons, to the open session or else the menus. Returns
-// true when the screen should be redrawn.
-static bool dispatch_key(SessionKey key) {
+// One of the six buttons: to the open session, or else the menus.
+static bool on_key(SessionKey key) {
     return g_session.open ? session_cardputer_key(key) : menu_cardputer_key(key, canvas);
 }
+
+// Any other typed character. A session takes none; the menus pass it to
+// the screen showing (menu_cardputer_char()).
+static bool on_char(int ch) {
+    return !g_session.open && menu_cardputer_char(ch);
+}
+
+// ── The keyboard and USB serial ─────────────────────────────────────────
 
 // Whether a stop key from the keyboard has to be held (hold_to_stop.h).
 // The session reads `recording` only on this thread, so no lock is needed.
 static bool stop_needs_hold(SessionKey key) {
-    if(!g_session.open || !g_session.core.running) return false;
+    if(!session_cardputer_running()) return false;
     return hold_to_stop_needed(key, g_session.core.mode == BioMapModeLiveStream,
                                g_session.core.recording.active);
 }
@@ -152,7 +93,7 @@ static bool hold_poll(void) {
     }
     switch(hold_to_stop_poll(&g_hold, down, millis())) {
     case HoldDone:
-        dispatch_key(g_hold.key);
+        on_key(g_hold.key);
         return true;
     case HoldLetGo:
     case HoldHintEnded:
@@ -174,9 +115,8 @@ static bool keys_poll(void) {
     // is up (hold_to_stop.h).
     if(hold_to_stop_blocks_keys(&g_hold)) return false;
     const auto& st = M5Cardputer.Keyboard.keysState();
-    // GSR Audio's extra keys (they do nothing on any other screen).
-    if(st.tab && gsr_audio_cardputer_char('\t')) return true;
-    if(!st.word.empty() && gsr_audio_cardputer_char(st.word.back())) return true;
+    if(st.tab && on_char('\t')) return true;
+    if(!st.word.empty() && on_char(st.word.back())) return true;
     SessionKey key;
     if(!keys_to_session(st, &key)) return false;  // count only
     if(stop_needs_hold(key)) {
@@ -184,7 +124,7 @@ static bool keys_poll(void) {
         session_core_cue(&g_session.core, BioMapCueClick);
         return true;
     }
-    return dispatch_key(key);
+    return on_key(key);
 }
 
 // Keys typed into a serial monitor (key_map.h). A terminal's Enter can send
@@ -194,15 +134,17 @@ static bool serial_keys_poll(void) {
     bool redraw = false;
     int ch = 0;
     while(keys_serial_read_char(&ch)) {
-        if(gsr_audio_cardputer_char(ch)) {  // GSR Audio's extra keys only
+        if(on_char(ch)) {
             redraw = true;
             continue;
         }
         SessionKey key;
-        if(key_map_char(ch, &key) && dispatch_key(key)) redraw = true;
+        if(key_map_char(ch, &key) && on_key(key)) redraw = true;
     }
     return redraw;
 }
+
+// ── Start-up ────────────────────────────────────────────────────────────
 
 // Bringing up the GPS at power-up (and polling its backup RTC) runs on its
 // own task while the start-up animation plays; the animation doesn't end
@@ -272,6 +214,8 @@ void setup() {
     last_log_ms = millis();
 }
 
+// ── The main loop ───────────────────────────────────────────────────────
+
 void loop() {
     M5Cardputer.update();
     keys_unstick_poll();
@@ -279,16 +223,10 @@ void loop() {
     if(hold_poll()) redraw = true;
     if(menu_cardputer_poll(canvas)) redraw = true;
     if(session_cardputer_poll()) redraw = true;
-    // Back pressed: the session has stopped any recording and finished.
-    if(g_session.open && !g_session.core.running) {
-        session_cardputer_end();
-        redraw = true;
-    }
-    if(g_session.open && g_session.core.running &&
-       (mode_has_graph(g_session.core.mode) || g_hold.holding) &&
-       millis() - last_anim_ms >= UI_ANIM_MS) {
-        redraw = true;
-    }
+    // The graph scrolls smoothly, and the hold-to-stop bar fills.
+    bool animating = session_cardputer_running() &&
+                     (mode_has_graph(g_session.core.mode) || g_hold.holding);
+    if(animating && millis() - last_anim_ms >= UI_ANIM_MS) redraw = true;
     if(redraw) {
         last_anim_ms = millis();
         draw_screen();
@@ -296,7 +234,7 @@ void loop() {
     if(millis() - last_log_ms >= 1000) {
         last_log_ms += 1000;
         if(millis() - last_log_ms >= 1000) last_log_ms = millis();
-        log_second();
+        status_log_cardputer_print(key_count);
     }
     delay(1);
 }
