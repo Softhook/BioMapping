@@ -27,7 +27,8 @@
 // likewise keep their layout thickness of 1, drawn k wide.
 //
 // The menus, Options and calibration screens are each device's own
-// (biomap_render.c on the Flipper, cardputer/src/menu_cardputer.cpp).
+// (flipper/biomap_render.c on the Flipper; cardputer/src/menu_cardputer.cpp
+// and cal_wizard_cardputer.cpp on the Cardputer).
 //
 // ── Threads and the lock ────────────────────────────────────────────────
 // screen_draw_session() reads the session (core/biomap_session.h), so the

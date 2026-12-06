@@ -15,8 +15,9 @@
 //
 // Everything that touches the card (opening, writing, saving, closing, the
 // clock) goes through the SdPlatform functions the device hands to
-// sd_logger_create(). The Flipper's are in flipper/sd_logger_flipper.c.
-// One logger has at most one file open at a time.
+// sd_logger_create() (flipper/sd_logger_flipper.c on the Flipper,
+// cardputer/src/sd_cardputer.cpp on the Cardputer). One logger has at
+// most one file open at a time.
 //
 // Threads: none. Every call comes from the device's main thread.
 

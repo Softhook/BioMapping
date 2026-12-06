@@ -20,7 +20,10 @@ extern "C" {
 #define GRAPH_N          126
 #define GRAPH_LEVELS     5   // time scales of 1, 2, 4, 8 and 16 ticks per sample
 #define TICK_HZ          10
-#define EVENT_QUEUE_DEPTH 64   // main event queue capacity on the Flipper
+// The Flipper's main event queue holds this many events. The Cardputer
+// catches up at most this many missed ticks after a stall, as the Flipper
+// would (cardputer/src/tick_schedule.h).
+#define EVENT_QUEUE_DEPTH 64
 #define ZOOM_FACTOR      1.5f    // multiplicative step for manual Up/Down zoom
 #define ZOOM_MIN         0.25f
 #define ZOOM_MAX         16.0f
@@ -203,8 +206,9 @@ typedef struct {
 
 // Note: BioMapModeLiveStream is deliberately excluded from has_gps(),
 // has_gsr(), and has_rf() because these gate the shared CSV-writing tick
-// and render paths. Live Stream captures GPS/GSR but routes it to BLE
-// directly via bt_stream instead of the SD logger (and does not use RF).
+// and render paths. Live Stream reads GPS/GSR but sends them over
+// Bluetooth (SessionPlatform.live_send) instead of to the SD logger, and
+// does not use RF.
 
 static inline bool has_gps(BioMapMode mode) {
     return mode == BioMapModeGpsGsrRf || mode == BioMapModeGpsGsr || mode == BioMapModeGpsOnly;
