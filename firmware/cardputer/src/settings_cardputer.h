@@ -50,7 +50,7 @@ struct CardputerSettings {
 extern CardputerSettings g_settings;
 
 // Loads biomap.settings and biomap.cal from /sd/biomapping/ if present and
-// valid; otherwise keeps the defaults above. Applies the backlight setting.
+// valid; otherwise keeps the defaults above.
 void settings_cardputer_load(void);
 
 // Prints the settings in use as one "[Settings] In use:" line. Called once
@@ -61,9 +61,6 @@ void settings_cardputer_log_in_use(void);
 
 // Saves g_settings (Options items) atomically via a .tmp file + rename.
 bool settings_cardputer_save(void);
-
-// Applies g_settings.backlight_on to the Cardputer's display brightness.
-void settings_cardputer_apply_backlight(void);
 
 // Saves a new GSR calibration to g_settings and atomically writes biomap.cal.
 bool settings_cardputer_save_cal(float gain, float zero_counts, float r_squared,

@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 
 #define GSR_RECOVERY_JUMP_NS 500.0f
 
@@ -172,19 +173,29 @@ static void log_telemetry(const SessionCore* s, const RowDiag* d) {
 // second then failed because the buffer filled in between, the first
 // part would be committed with no newline and the next row glued onto it.
 // file_append() checks for room before writing anything.
+//
+// static, not on the stack: keeps it off the main thread's stack (4 KB on
+// the Flipper) on the tick path. Safe: rows are only built on the tick,
+// one at a time.
+static char g_row[BIOMAP_ROW_MAX];
+
+// The motion sensor's averages for one row, or NULL on a device without
+// one. Lock held.
+static const MotionRow* take_motion(const SessionCore* s, MotionRow* out) {
+    if(!s->platform.motion_take) return NULL;
+    s->platform.motion_take(s->platform.ctx, out);
+    return out;
+}
 
 // GPS+GSR rows (live GSR reading) and GPS-only rows (raw = 0).
 // Returns true on success, false when the row didn't fit.
 static bool append_gps_csv_row(const SessionCore* s, const GpsPosition* pos, double rel, float raw,
-                               const float* rf_rssi, const RowDiag* diag) {
-    // static, not on the stack: keeps 300 bytes off the main thread's
-    // stack on the tick path. Safe: only ever called from the tick, one
-    // call at a time.
-    static char row[300];
-    int n = biomap_format_gps_row(row, sizeof(row), s->settings.debug_fields_enabled,
-                                  pos, rel, raw, rf_rssi, diag);
+                               const float* rf_rssi, const MotionRow* motion,
+                               const RowDiag* diag) {
+    int n = biomap_format_gps_row(g_row, sizeof(g_row), s->settings.debug_fields_enabled,
+                                  pos, rel, raw, rf_rssi, motion, diag);
     if(n < 0) return false;
-    return s->platform.file_append(s->platform.ctx, row, (size_t)n);
+    return s->platform.file_append(s->platform.ctx, g_row, (size_t)n);
 }
 
 // The row for the GSR modes. Rows are written to the card by the flush
@@ -195,21 +206,20 @@ static bool batch_csv_row(const SessionCore* s, float raw, const float* rf_rssi)
 
     double rel = pipeline_rel_seconds(s->recording.total_ticks);
     RowDiag diag = get_row_diag(s);  // zero unless debug fields are on
+    MotionRow motion;
+    const MotionRow* m = take_motion(s, &motion);
 
     if(s->mode == BioMapModeGsrOnly) {
-        // Two columns, or ten with debug fields: the widest debug row is
-        // about 65 bytes, so 128 is plenty and small enough for the stack.
-        char row[128];
-        int n = biomap_format_gsr_row(row, sizeof(row), s->settings.debug_fields_enabled,
-                                      rel, raw, &diag);
+        int n = biomap_format_gsr_row(g_row, sizeof(g_row), s->settings.debug_fields_enabled,
+                                      rel, raw, m, &diag);
         if(n < 0) return false;
-        return s->platform.file_append(s->platform.ctx, row, (size_t)n);
+        return s->platform.file_append(s->platform.ctx, g_row, (size_t)n);
     }
 
     // On the GPS row boundary, include a fresh fix; otherwise keep the
     // GSR reading with empty GPS columns.
     GpsPosition pos = is_gps_row_tick(s) ? get_gps_position(s) : (GpsPosition){0};
-    return append_gps_csv_row(s, &pos, rel, raw, rf_rssi, &diag);
+    return append_gps_csv_row(s, &pos, rel, raw, rf_rssi, m, &diag);
 }
 
 // ==========================================================================
@@ -250,14 +260,22 @@ static void hdr_appendf(char* buf, size_t cap, int* pos, const char* fmt, ...) {
 static int build_header(SessionCore* s, char* header, size_t cap, uint32_t epoch) {
     const SessionSettings* cfg = &s->settings;
     bool debug = cfg->debug_fields_enabled;
+    const char* prod;
     const char* cols;
     if(s->mode == BioMapModeGsrOnly) {
-        cols = debug ? BIOMAP_CSV_COLS_GSR_ONLY_DEBUG : BIOMAP_CSV_COLS_GSR_ONLY_PROD;
+        prod = BIOMAP_CSV_COLS_GSR_ONLY_PROD;
+        cols = debug ? BIOMAP_CSV_COLS_GSR_ONLY_DEBUG : prod;
     } else if(has_rf(s->mode)) {
-        cols = debug ? BIOMAP_CSV_COLS_GPS_GSR_RF_DEBUG : BIOMAP_CSV_COLS_GPS_GSR_RF_PROD;
+        prod = BIOMAP_CSV_COLS_GPS_GSR_RF_PROD;
+        cols = debug ? BIOMAP_CSV_COLS_GPS_GSR_RF_DEBUG : prod;
     } else {
-        cols = debug ? BIOMAP_CSV_COLS_GPS_GSR_DEBUG : BIOMAP_CSV_COLS_GPS_GSR_PROD;
+        prod = BIOMAP_CSV_COLS_GPS_GSR_PROD;
+        cols = debug ? BIOMAP_CSV_COLS_GPS_GSR_DEBUG : prod;
     }
+    // The motion columns go where the _PROD line ends, before its newline
+    // (BIOMAP_CSV_COLS_MOTION says why).
+    int own_cols = (int)strlen(prod) - 1;
+    const char* motion_cols = s->platform.motion_take ? BIOMAP_CSV_COLS_MOTION : "";
 
     // 0.5 V bias check for this recording (gsr_sensor.h, "When it is
     // measured"): done now, before the first row, so one value holds for
@@ -326,7 +344,7 @@ static int build_header(SessionCore* s, char* header, size_t cap, uint32_t epoch
         int m = biomap_format_gsr_bias_line(header + n, cap - (size_t)n, bias_measured, bias_used);
         n = (m < 0) ? -1 : n + m;
     }
-    hdr_appendf(header, cap, &n, "%s", cols);
+    hdr_appendf(header, cap, &n, "%.*s%s%s", own_cols, cols, motion_cols, cols + own_cols);
     return n;
 }
 
@@ -349,11 +367,11 @@ static void start_recording(SessionCore* s) {
     }
 
     // 1024 bytes fits every metadata line at its longest plus the widest
-    // column line (GPS+GSR+RF with debug fields), about 770 bytes, with room
-    // to spare, so adding a line or column doesn't block recording with
-    // "Header too long" (test_longest_header_fits). static, not on the
-    // stack, like the row buffer above: only ever used here, on the thread
-    // that handles keys, one recording start at a time.
+    // column line (GPS+GSR+RF with motion and debug fields), about 810
+    // bytes, with room to spare, so adding a line or column doesn't block
+    // recording with "Header too long" (test_longest_header_fits). static,
+    // not on the stack, like the row buffer above: only ever used here, on
+    // the thread that handles keys, one recording start at a time.
     static char header[1024];
     if(build_header(s, header, sizeof(header), epoch) < 0) {
         session_log(s, SessionLogError, "Header too long");
@@ -383,6 +401,10 @@ static void start_recording(SessionCore* s) {
     // and start a new file).
     s->recording.flush_fail_streak = 0;
     s->recording.write_stopped = false;
+    // Row 0's motion averages start now, not at the last row of a
+    // recording before.
+    MotionRow motion;
+    take_motion(s, &motion);
     session_unlock(s);
     // No light of its own: the heartbeat blink shows the recording.
 }
@@ -568,8 +590,9 @@ static bool recording_tick_locked(SessionCore* s, const float* rf_rssi) {
         if(is_gps_row_tick(s)) {
             GpsPosition pos = get_gps_position(s);
             RowDiag diag = get_row_diag(s);
+            MotionRow motion;
             return append_gps_csv_row(s, &pos, pipeline_rel_seconds(s->recording.total_ticks),
-                                      0.0f, rf_rssi, &diag);
+                                      0.0f, rf_rssi, take_motion(s, &motion), &diag);
         }
         return true;
     }

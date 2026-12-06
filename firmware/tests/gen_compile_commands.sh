@@ -68,6 +68,8 @@ cardputer/src/clock_local.c|-Icore -Ivendor/minmea
 cardputer/src/wifi_files_rules.c|
 cardputer/src/zip_stream.c|-Icore
 cardputer/src/splash_anim.c|
+cardputer/src/orientation.c|
+cardputer/src/motion_sums.c|-Icore
 
 tests/test_bt_stream.c|-Iflipper -Itests/shims
 flipper/bt_stream.c|-Iflipper -Itests/shims

@@ -1,0 +1,59 @@
+#pragma once
+
+// The Cardputer ADV's built-in motion sensor (BMI270). It gives two
+// things: the six averages on every recording row (motion_sums.h) and
+// which way up the Cardputer is (orientation.h), which turns the screen
+// off face down (backlight_cardputer.h).
+//
+// Read straight from its registers, as the motion logger does
+// (firmware/cardputer_motion/), not through M5.Imu. At every start-up
+// M5Unified takes one reading as "lying still" and shifts every later
+// reading by it, so a Cardputer handled while it starts would read wrong
+// until the next restart (docs/motion_sensing.md). Here every recording
+// gets the sensor's own factory values.
+//
+// The sensor keeps its readings in its own memory (its 2 KB FIFO, about
+// 0.85 s at 200 a second with M5Unified's standard BMI270 set-up file).
+// The main loop empties it every MOTION_DRAIN_MS into a running sum, and
+// right before each recording tick (motion_cardputer_drain()), so each row
+// takes every reading since the row before. A late row covers the longer
+// time; a catch-up row after it with nothing left to take has empty motion
+// columns. The sensor shares the internal bus with the keyboard, and both
+// are read only from the main loop, so they never wait for each other.
+//
+// Everything here runs on the main loop.
+
+#include <stdint.h>
+
+#include "biomap_types.h"  // MotionRow (core/)
+#include "orientation.h"
+
+#define MOTION_DRAIN_MS 20
+
+// Finds the sensor and sets it up. Call once, after the start-up animation,
+// so its FIFO starts empty when the main loop starts emptying it. Logs a
+// warning and returns false if it isn't working: recordings then have no
+// motion columns, and the screen stays on face down.
+bool motion_cardputer_begin(void);
+
+// True once motion_cardputer_begin() has set the sensor up.
+bool motion_cardputer_ok(void);
+
+// Call every pass of the main loop: empties the FIFO every MOTION_DRAIN_MS.
+void motion_cardputer_poll(void);
+
+// Empties the FIFO right now into the running sums (called before a
+// session tick, and when a recording starts so row 0 begins fresh).
+void motion_cardputer_drain(void);
+
+// The averages since the last call, then starts new ones (the session's
+// SessionPlatform.motion_take).
+void motion_cardputer_take(MotionRow* out);
+
+// Which way up the Cardputer is. Tilted until it is known, and always
+// when the sensor isn't working.
+OrientationSide motion_cardputer_side(void);
+
+// Accelerometer readings in the last whole second (about 200), for the
+// USB status line.
+uint32_t motion_cardputer_rate(void);

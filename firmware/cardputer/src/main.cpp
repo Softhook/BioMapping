@@ -1,7 +1,9 @@
 // BioMapping on the M5Stack Cardputer ADV: start-up and the main loop. It
-// reads the keys, runs the menus (menu_cardputer.cpp) or the open session
-// (session_cardputer.cpp), redraws the screen and prints one status line a
-// second over USB (status_log_cardputer.cpp). See docs/cardputer_port.md.
+// reads the keys and the motion sensor (motion_cardputer.cpp), runs the
+// menus (menu_cardputer.cpp) or the open session (session_cardputer.cpp),
+// redraws the screen unless it is off face down (backlight_cardputer.cpp)
+// and prints one status line a second over USB (status_log_cardputer.cpp).
+// See docs/cardputer_port.md.
 //
 // Keys:
 //   ; . , /  → Up, Down, Left, Right
@@ -19,6 +21,7 @@
 #include <driver/gpio.h>
 #include <atomic>
 
+#include "backlight_cardputer.h"
 #include "clock_cardputer.h"
 #include "cues_cardputer.h"
 #include "gps_cardputer.h"
@@ -26,6 +29,7 @@
 #include "key_map.h"
 #include "keys.h"
 #include "menu_cardputer.h"
+#include "motion_cardputer.h"
 #include "screen_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
@@ -180,7 +184,6 @@ void setup() {
     gpio_pulldown_en(GPIO_NUM_46);
     // M5GFX already turns the ADV's panel to landscape; rotation 0 keeps it there.
     M5Cardputer.Display.setRotation(0);
-    M5Cardputer.Display.setBrightness(UI_BRIGHTNESS_ON);
     // 8-bit color (RGB332) halves the off-screen buffer from 64.8 KB to 32.4 KB,
     // freeing ~32 KB of RAM for recording buffers and future audio features.
     canvas.setColorDepth(8);
@@ -193,6 +196,7 @@ void setup() {
 
     clock_cardputer_begin();
     settings_cardputer_load();
+    backlight_cardputer_apply();
     menu_cardputer_begin();
 
     // The GPS port is opened once and held until power-off; opening it brings
@@ -208,6 +212,7 @@ void setup() {
     if(g_boot_utc_ok) {
         clock_cardputer_set_from_gps_rtc(&g_boot_utc);
     }
+    motion_cardputer_begin();
 
     settings_cardputer_log_in_use();
     draw_screen();
@@ -219,7 +224,9 @@ void setup() {
 void loop() {
     M5Cardputer.update();
     keys_unstick_poll();
-    bool redraw = keys_poll() || serial_keys_poll();
+    motion_cardputer_poll();
+    bool redraw = false;
+    if(keys_poll() || serial_keys_poll()) redraw = true;
     if(hold_poll()) redraw = true;
     if(menu_cardputer_poll(canvas)) redraw = true;
     if(session_cardputer_poll()) redraw = true;
@@ -227,7 +234,8 @@ void loop() {
     bool animating = session_cardputer_running() &&
                      (mode_has_graph(g_session.core.mode) || g_hold.holding);
     if(animating && millis() - last_anim_ms >= UI_ANIM_MS) redraw = true;
-    if(redraw) {
+    if(backlight_cardputer_poll()) redraw = true;  // turned face up again
+    if(redraw && !backlight_cardputer_dark()) {
         last_anim_ms = millis();
         draw_screen();
     }

@@ -8,7 +8,6 @@
 
 #include "clock_cardputer.h"
 #include "sd_cardputer.h"
-#include "ui_theme.h"
 
 CardputerSettings g_settings;
 
@@ -60,11 +59,6 @@ static bool write_file_atomic(const char* tmp_path, const char* path,
     return true;
 }
 
-void settings_cardputer_apply_backlight(void) {
-    M5Cardputer.Display.setBrightness(
-        g_settings.backlight_on ? UI_BRIGHTNESS_ON : UI_BRIGHTNESS_DIM);
-}
-
 void settings_cardputer_log_in_use(void) {
     const CardputerSettings& s = g_settings;
     Serial.printf("[Settings] In use: zoom=%d backlight=%d sound=%d nav=%lu super_s=%d debug=%d cal=%d\n",
@@ -74,10 +68,7 @@ void settings_cardputer_log_in_use(void) {
 
 void settings_cardputer_load(void) {
     g_settings = CardputerSettings{};
-    if(!sd_card_mount()) {
-        settings_cardputer_apply_backlight();
-        return;
-    }
+    if(!sd_card_mount()) return;
 
     BioMapSettings s = {};
     if(read_file_exact(SETTINGS_PATH, &s, sizeof(s))) {
@@ -110,8 +101,6 @@ void settings_cardputer_load(void) {
                           biomap_calibration_status_text(status));
         }
     }
-
-    settings_cardputer_apply_backlight();
 }
 
 bool settings_cardputer_save(void) {

@@ -19,6 +19,10 @@
 extern "C" {
 #endif
 
+// The buffer the session builds each row in. The widest row (GPS, radio,
+// motion and debug columns together) is about 270 bytes.
+#define BIOMAP_ROW_MAX 384
+
 // Format one GPS+GSR CSV row into `out` (NUL-terminated, trailing '\n'
 // included). Returns the byte count written (excluding the NUL), or -1 if
 // the row would not fit in `cap`.
@@ -35,6 +39,9 @@ extern "C" {
 //                 RF_BAND_COUNT-element snapshot appended as 3 extra
 //                 columns rssi_815,rssi_868,rssi_915 (raw per-band RSSI,
 //                 one read per band from the last sweep)
+//   motion        NULL on a device without a motion sensor, otherwise the
+//                 six columns of BIOMAP_CSV_COLS_MOTION, after the radio's
+//                 (pull to 1 mg, turning to 0.01 °/s; NAN left empty)
 //   diag          RowDiag contention columns; only read when debug_fields
 //
 // Pure formatter: the caller writes `out` to the SD batch with ONE
@@ -42,7 +49,8 @@ extern "C" {
 // (see append_gps_csv_row() in core/biomap_session.c).
 int biomap_format_gps_row(char* out, size_t cap, bool debug_fields,
                           const GpsPosition* pos, double rel, float raw,
-                          const float* rf_rssi, const RowDiag* diag);
+                          const float* rf_rssi, const MotionRow* motion,
+                          const RowDiag* diag);
 
 // Format one GSR-only CSV row into `out` (NUL-terminated, trailing '\n'
 // included). Returns the byte count written (excluding the NUL), or -1 if
@@ -56,12 +64,14 @@ int biomap_format_gps_row(char* out, size_t cap, bool debug_fields,
 //   debug_fields  append the RowDiag contention columns (Options > Debug Fields)
 //   rel           relative timestamp in seconds — the first column
 //   raw           GSR value in nS for the gsr_raw column
+//   motion        NULL, or the six motion columns after gsr_raw (as above)
 //   diag          RowDiag contention columns; only read when debug_fields
 //
 // Pure formatter: the caller writes `out` with ONE sd_logger_batch_append()
 // (see batch_csv_row() in core/biomap_session.c).
 int biomap_format_gsr_row(char* out, size_t cap, bool debug_fields,
-                          double rel, float raw, const RowDiag* diag);
+                          double rel, float raw, const MotionRow* motion,
+                          const RowDiag* diag);
 
 // "# GSR Bias: measured_mv:<x>,used_mv:<y>\n" — the CSV header line for the
 // bias check made at recording start (gsr_sensor.h, "When it is measured").

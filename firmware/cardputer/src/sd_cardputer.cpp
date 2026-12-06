@@ -84,8 +84,9 @@ size_t sd_write_all(int fd, const void* data, size_t len) {
 // core 1. Core 0 also carries Bluetooth and Wi-Fi, but neither runs during
 // a recording.
 
-// ~13 s of the widest rows (GPS + GSR with Debug Fields), more than one
-// 10 s flush. No bigger: with it, a recording leaves about 54 KB free.
+// ~11 s of the widest rows (GPS + GSR with motion and Debug Fields; ~18 s
+// without Debug Fields), more than one 10 s flush. No bigger: with it, a
+// recording leaves about 54 KB free.
 static const size_t   QUEUE_BYTES = 16 * 1024;
 static const uint32_t RETRY_MS = 1000;
 static const uint32_t WRITER_STACK = 4096;

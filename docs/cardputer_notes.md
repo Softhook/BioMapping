@@ -3,9 +3,9 @@
 Typing a short note on the Cardputer during a walk, tied to the moment
 something happened, and seeing it later in the visualiser.
 
-**Status:** planned. Only the first part, hold to stop, is built so far
-(see [Build order](#build-order)). It still needs checking on the
-Cardputer.
+**Status:** planned. The first two parts, hold to stop and telling face up
+from face down, are built (see [Build order](#build-order)). They still
+need checking on the Cardputer.
 
 ## The short version
 
@@ -66,12 +66,13 @@ nothing happens until you have put it face down once.
 
 ## Telling face up from face down
 
-The motion sensor is built in. At start-up, the M5 library the firmware
-already uses looks for it on the internal wire and switches it on, so the
-firmware should only have to read it. That still needs confirming on the
-Cardputer (`M5.Imu.isEnabled()`). It is read about 25 times a second on the main loop. The keyboard
-is read there too, and they share the same wire, so reading both from one
-place means they never get in each other's way. The GSR sensor has a wire
+This part is built: [orientation.c](../firmware/cardputer/src/orientation.c)
+says face up, face down or in between, and the screen already uses it to
+go off face down. The motion sensor is read directly
+([motion_cardputer.cpp](../firmware/cardputer/src/motion_cardputer.cpp)),
+emptied every 20 ms on the main loop. The keyboard is read there too, and
+they share the same wire, so reading both from one place means they never
+get in each other's way. The GSR sensor has a wire
 of its own and is not affected.
 
 The test walk showed which way the sensor faces: its z reading is about
@@ -79,13 +80,13 @@ The test walk showed which way the sensor faces: its z reading is about
 
 There are three zones:
 
-| Zone | Rule (first guess) | What it does |
+| Zone | Rule | What it does |
 |---|---|---|
-| Face down | Within about 60° of flat, screen down | Saves an open note |
-| Face up | Within about 60° of flat, screen up | Starts a note (after being face down) |
+| Face down | Within about 49° of flat, screen down | Saves an open note |
+| Face up | Within about 49° of flat, screen up | Starts a note (after being face down) |
 | In between | Upright, or on its side | Nothing changes |
 
-- **It has to stay in a zone for about 0.4 seconds** before it counts. A
+- **It has to stay in a zone for 0.3 seconds** before it counts. A
   bump from a step or a quick wobble won't start a note.
 - **The middle zone stops it flicking back and forth** when held at an
   awkward angle.
@@ -93,13 +94,9 @@ There are three zones:
   within 21° of face down. The only times over 45° were when it was turned
   over for Enter.
 
-These numbers are a first guess. They get checked on a real walk (see
-[Checking it](#checking-it)).
-
-**To check when building it:** the test walk read the sensor directly. The
-M5 library turns the sensor's directions round for some boards. It has no
-entry for the Cardputer ADV, so the signs above should hold, but check
-which sign face up gives through the library before relying on it.
+These numbers are the flip-to-record test firmware's
+(`firmware/cardputer_audio/src/flip_recorder.h`). They get checked on a
+real walk (see [Checking it](#checking-it)).
 
 ## The keys while a note is open
 
@@ -220,11 +217,10 @@ off.
 
 1. **Hold to stop.** *Built:* `hold_to_stop.c` with tests, the bar and hint
    on the screen, the README. Still needs checking on the Cardputer.
-2. **Telling face up from face down.** A small plain-C file with tests: it
-   takes tilt readings and says "face up" or "face down" using the zones
-   above. The tests feed it a made-up walk with bumps and check that a bump
-   never counts. A short Cardputer file reads the sensor and feeds it.
-   This step also adds the "stop keys do nothing face down" guard.
+2. **Telling face up from face down.** *Built:* `orientation.c` with tests
+   (including a made-up bumpy walk where a bump never counts), fed by
+   `motion_cardputer.cpp`; the screen goes off face down. Still to add:
+   the "stop keys do nothing face down" guard.
 3. **The note box and the note line.** A plain-C note box with tests
    (start, type, delete, save, throw away, an empty note isn't saved). A
    function in `core/biomap_format.c` writes the `# Note:` line, with tests

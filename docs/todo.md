@@ -55,10 +55,10 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
 
 - **Cardputer battery life (80 MHz CPU + auto screen-off when face down)** — try
   this in the existing Arduino firmware *before* considering an ESP-IDF port:
-  - **Screen off when carried face down:** the Cardputer is carried screen-down so
-    the GPS faces the sky. Automatically turning the screen backlight off (and
-    skipping `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down
-    saves ~30–60 mA on its own.
+  - **Screen off when carried face down:** *Built* (`backlight_cardputer.cpp`,
+    `orientation.c`). Automatically turns the screen backlight off (and skips
+    `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down for
+    0.3 s, saving ~30–60 mA on its own.
   - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** keeps the ESP32-S3's 80 MHz APB
     peripheral bus intact (so GPS UART, GSR I2C, SD SPI, I2S audio, USB, and BLE
     clocks all stay normal) while cutting active CPU draw roughly in half, and

@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "biomap_config.h"
+#include "backlight_cardputer.h"
 #include "biomap_format.h"
 #include "cal_wizard_cardputer.h"
 #include "clock_cardputer.h"
@@ -105,6 +106,7 @@ static void move_selection(int32_t* sel, int32_t count, bool down) {
 // Shown straight away while something slow starts (the GPS, the hotspot).
 static void show_busy_banner(M5Canvas& canvas, const char* title, const char* subtitle,
                              uint16_t subtitle_col) {
+    if(backlight_cardputer_dark()) return;
     ui_reset_canvas(canvas);
     ui_draw_header(canvas, title);
     canvas.setTextColor(subtitle_col);
@@ -247,7 +249,7 @@ static bool options_key(SessionKey key, M5Canvas& canvas) {
         return true;
     case OptBacklight:
         toggle_option_bool(&g_settings.backlight_on);
-        settings_cardputer_apply_backlight();
+        backlight_cardputer_apply();
         return true;
     case OptSound:
         toggle_option_bool(&g_settings.sound_enabled, true);

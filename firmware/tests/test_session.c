@@ -77,6 +77,8 @@ typedef struct {
     uint8_t last_packet[BT_STREAM_PACKET_SIZE];
 
     int rf_calls;
+    int motion_takes;
+    bool motion_none;  // the sensor gave no reading since the last take
     int second_diags;
     char last_log[256];
     int  log_count;
@@ -163,6 +165,18 @@ static void f_rf(void* ctx, float out[RF_BAND_COUNT]) {
     F.rf_calls++;
     for(int i = 0; i < RF_BAND_COUNT; i++) out[i] = -90.0f + (float)i;
 }
+// The averages say which take they came from (the first pull column), so a
+// test can tell which take reached which row.
+static void f_motion(void* ctx, MotionRow* out) {
+    (void)ctx;
+    assert(F.locked);
+    F.motion_takes++;
+    if(F.motion_none) {
+        *out = (MotionRow){{NAN, NAN, NAN}, {NAN, NAN, NAN}};
+        return;
+    }
+    *out = (MotionRow){{(float)F.motion_takes, 0.0f, -1000.0f}, {0.5f, -0.25f, 0.0f}};
+}
 static void f_fill_diag(void* ctx, RowDiag* d) {
     (void)ctx;
     assert(F.locked);
@@ -182,13 +196,18 @@ static void f_send(void* ctx, const uint8_t* p, size_t len) {
     F.sends++;
 }
 
+// Whether the fake device has a motion sensor, as the Cardputer does.
+// Off unless a test turns it on.
+static bool g_motion_sensor;
+
 static SessionPlatform platform(void) {
     return (SessionPlatform){
         .lock = f_lock, .unlock = f_unlock, .now_ms = f_now, .delay_ms = f_delay,
         .cue = f_cue, .log = f_log, .datetime_now = f_datetime, .epoch_now = f_epoch,
         .file_start = f_file_start, .file_stop = f_file_stop,
         .file_append = f_file_append, .file_flush = f_file_flush,
-        .rf_snapshot = f_rf, .fill_diag = f_fill_diag, .second_diag = f_second_diag,
+        .rf_snapshot = f_rf, .motion_take = g_motion_sensor ? f_motion : NULL,
+        .fill_diag = f_fill_diag, .second_diag = f_second_diag,
         .live_connected = f_connected, .live_send = f_send,
     };
 }
@@ -877,15 +896,92 @@ static void test_longest_header_fits(void) {
     cfg.cal_r_squared = 0.9999f;
     for(int i = 0; i < CAL_POINTS; i++) cfg.cal_noise_std_dev[i] = 999.99f;
     cfg.cal_timestamp = 4294967295u;
+    g_motion_sensor = true;
     start_with_modules(BioMapModeGpsGsrRf, cfg, 0.5f);
+    g_motion_sensor = false;
     G.bias_v = 0.5031f;
     session_core_key(&S, SessionKeyOk);
     assert(S.recording.active);
     assert(strstr(F.header, "# HardwareAddress:DC:54:75:0C:2A:03\n") != NULL);
     assert(strstr(F.header, "# GPSChipID:" CHIP_PHRASE "\n") != NULL);
     assert(strstr(F.header, "# GSR Bias: ") != NULL);
-    assert(strstr(F.header, BIOMAP_CSV_COLS_GPS_GSR_RF_DEBUG) != NULL);
+    assert(strstr(F.header, "rssi_915" BIOMAP_CSV_COLS_MOTION ",tick_dt_ms,") != NULL);
     printf("  longest header: %zu bytes\n", strlen(F.header));
+}
+
+// Fields in the header's column line (its last line) and in the first row.
+static int header_columns(void) {
+    const char* line = F.header;
+    for(const char* p = F.header; p[0] && p[1]; p++) {
+        if(p[0] == '\n') line = p + 1;
+    }
+    int n = 1;
+    for(const char* p = line; *p; p++) n += (*p == ',');
+    return n;
+}
+
+static int first_row_columns(void) {
+    int n = 1;
+    for(const char* p = F.rows; *p && *p != '\n'; p++) n += (*p == ',');
+    return n;
+}
+
+// A device with a motion sensor (the Cardputer): its six columns in the
+// header and in every row, after the mode's own columns and before the
+// debug ones. The averages are taken once as a recording starts (and
+// thrown away, so row 0 covers only its own time), then once a row, with
+// the lock held, and never between recordings.
+static void test_motion_columns(void) {
+    printf("Running test_motion_columns...\n");
+    g_motion_sensor = true;
+    SessionSettings cfg = settings();
+    cfg.sound_enabled = false;
+    cfg.cal_active = false;
+    start(BioMapModeGsrOnly, cfg);
+    tick(5);
+    assert(F.motion_takes == 0);  // no recording, no rows: nothing taken
+    session_core_key(&S, SessionKeyOk);
+    assert(F.motion_takes == 1);
+    assert(strstr(F.header, "\ntimestamp,gsr_raw" BIOMAP_CSV_COLS_MOTION "\n") != NULL);
+    tick(2);
+    assert(F.motion_takes == 3);
+    assert(strcmp(F.rows, "0.00,0.0,2,0,-1000,0.50,-0.25,0.00\n"
+                          "0.10,0.0,3,0,-1000,0.50,-0.25,0.00\n") == 0);
+    assert(header_columns() == first_row_columns());
+
+    // No reading since the row before: the fields are there, empty.
+    F.motion_none = true;
+    tick(1);
+    assert(strstr(F.rows, "\n0.20,0.0,,,,,,\n") != NULL);
+    F.motion_none = false;
+
+    // Stopped: nothing taken until the next recording, whose row 0 again
+    // starts at its own start.
+    session_core_key(&S, SessionKeyOk);
+    tick(5);
+    assert(F.motion_takes == 4);
+    session_core_key(&S, SessionKeyOk);
+    tick(1);
+    assert(F.motion_takes == 6);
+    assert(strncmp(F.rows, "0.00,0.0,6,", 11) == 0);
+
+    // GPS + GSR with debug fields: between hacc_m and the debug columns.
+    cfg.debug_fields_enabled = true;
+    start(BioMapModeGpsGsr, cfg);
+    session_core_key(&S, SessionKeyOk);
+    tick(1);
+    assert(strstr(F.header, "\ntimestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,"
+                            "gsr_raw,hacc_m" BIOMAP_CSV_COLS_MOTION ",tick_dt_ms,") != NULL);
+    assert(strstr(F.rows, ",0.0,,2,0,-1000,0.50,-0.25,0.00,0,") != NULL);
+    assert(header_columns() == first_row_columns());
+
+    // Diagnostics records nothing, so takes nothing.
+    start(BioMapModeDiagnostics, cfg);
+    session_core_key(&S, SessionKeyOk);
+    tick(10);
+    assert(F.motion_takes == 0);
+
+    g_motion_sensor = false;
 }
 
 // The once-a-second light: green with fingers on, red with them off,
@@ -1660,6 +1756,7 @@ int main(void) {
     test_redraw_cadence();
     test_bias_header_line();
     test_longest_header_fits();
+    test_motion_columns();
     test_heartbeat_fingers_and_fix();
     test_gsr_display_and_rows();
     test_window_is_exactly_100_ms();

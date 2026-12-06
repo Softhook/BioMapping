@@ -10,6 +10,7 @@
 #include "device_cardputer.h"
 #include "gps_cardputer.h"
 #include "gsr_cardputer.h"
+#include "motion_cardputer.h"
 #include "recording_number.h"
 #include "sd_cardputer.h"
 #include "settings_cardputer.h"
@@ -128,6 +129,12 @@ static int plat_file_flush(void* ctx, bool all) {
                : sd_logger_batch_flush(g_session.logger);
 }
 
+// Lock held: only hands over the sums kept since the last row.
+static void plat_motion_take(void* ctx, MotionRow* out) {
+    (void)ctx;
+    motion_cardputer_take(out);
+}
+
 // Lock held: only reads the logger's counters.
 static void plat_fill_diag(void* ctx, RowDiag* d) {
     (void)ctx;
@@ -176,6 +183,8 @@ static SessionPlatform session_platform(void) {
     p.file_stop = plat_file_stop;
     p.file_append = plat_file_append;
     p.file_flush = plat_file_flush;
+    // Every recording has the six motion columns, if the sensor started.
+    p.motion_take = motion_cardputer_ok() ? plat_motion_take : nullptr;
     p.fill_diag = plat_fill_diag;
     p.second_diag = plat_second_diag;
     p.live_connected = plat_live_connected;
@@ -271,6 +280,11 @@ bool session_cardputer_poll(void) {
     }
 
     uint32_t due = tick_schedule_due(&g_ticks, millis());
+    if(due > 0) {
+        // Empty the motion FIFO right before the tick(s), so a normal row
+        // covers up to this moment and catch-up rows after the first stay empty.
+        motion_cardputer_drain();
+    }
     if(due <= 1) {
         gps_cardputer_poll(gps);
     }
@@ -308,9 +322,12 @@ bool session_cardputer_key(SessionKey key) {
     if(!was_recording && g_session.core.recording.active) {
         g_no_time_notice = false;
         // Starting took about half a second or more (bias check, file,
-        // sound, settle). That wait isn't a stall: row 0 comes one tick
-        // from now, not a catch-up burst of rows all reading the same GSR
-        // window.
+        // sound, settle). That wait isn't a stall: clear the motion FIFO
+        // readings from that wait, and schedule row 0 one tick from now
+        // rather than as a catch-up burst.
+        motion_cardputer_drain();
+        MotionRow discard;
+        motion_cardputer_take(&discard);
         tick_schedule_restart(&g_ticks, millis());
     }
     return redraw;

@@ -192,3 +192,11 @@ typedef enum {
     "i2c_peak_ms,rf_rssi_peak_ms,rf_retune_peak_ms,flush_peak_ms," \
     "log_fill_bytes,log_fill_peak_bytes,log_overflow_count,log_flush_fail_count," \
     "pga_change_count,i2c_consec_fail,prealloc_ms,gsr_spread_ns\n"
+
+// A device with a motion sensor (the Cardputer) adds these six to every
+// recording: the average pull along the sensor's x, y and z in mg, and the
+// average turning about them in °/s (MotionRow, biomap_types.h). They go
+// after the mode's own columns (and the radio's) and before the debug
+// columns. Each _DEBUG line above begins with its _PROD line, so
+// build_header() (biomap_session.c) puts them where the _PROD line ends.
+#define BIOMAP_CSV_COLS_MOTION ",ax_mg,ay_mg,az_mg,gx_dps,gy_dps,gz_dps"

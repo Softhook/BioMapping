@@ -1,0 +1,193 @@
+#include "motion_cardputer.h"
+
+#include <M5Cardputer.h>
+
+#include "motion_sums.h"
+
+// Registers and values from Bosch's BMI270 driver (bmi2_defs.h).
+enum : uint8_t {
+    REG_CHIP_ID = 0x00,
+    REG_INT_STATUS_1 = 0x1D,     // bit 0: FIFO full (cleared when read)
+    REG_INTERNAL_STATUS = 0x21,  // bits 3:0 = 1: set-up file loaded, sensor running
+    REG_FIFO_DATA = 0x26,
+    REG_ACC_CONF = 0x40,
+    REG_ACC_RANGE = 0x41,
+    REG_GYR_CONF = 0x42,
+    REG_GYR_RANGE = 0x43,
+    REG_FIFO_DOWNS = 0x45,
+    REG_FIFO_CONFIG_0 = 0x48,
+    REG_FIFO_CONFIG_1 = 0x49,
+    REG_PWR_CTRL = 0x7D,
+    REG_CMD = 0x7E,
+};
+static const uint8_t ADDRESSES[] = {0x68, 0x69};
+static const uint8_t BMI270_CHIP_ID = 0x24;
+static const uint8_t INIT_OK = 0x01;
+static const uint8_t PWR_TEMP_ACC_GYR = 0x0E;
+// 200 readings a second, as the motion logger. Bit 7: high-performance
+// filter; bits 5:4 = 2: normal bandwidth (average of 4); the gyroscope's
+// bit 6: low-noise mode.
+static const uint8_t ODR_200HZ = 0x09;
+static const uint8_t ACC_CONF = 0x80 | 0x20 | ODR_200HZ;
+static const uint8_t GYR_CONF = 0x80 | 0x40 | 0x20 | ODR_200HZ;
+static const uint8_t FIFO_FILTERED = 0x88;  // filtered readings, no down-sampling
+static const uint8_t FIFO_OVERWRITE_OLDEST = 0x00;
+static const uint8_t FIFO_ACC_GYR_HEADERLESS = 0xC0;
+static const uint8_t CMD_FIFO_FLUSH = 0xB0;
+static const uint32_t I2C_HZ = 400000;
+
+static const size_t FIFO_BYTES = 2048;  // standard BMI270 set-up file (M5Unified)
+static const size_t FRAMES_PER_READ = 20;
+
+static uint8_t     g_addr = 0;
+static bool        g_ok = false;
+static MotionSums  g_row = {};  // since the last take
+static Orientation g_side = {};
+static uint32_t    g_last_drain_ms = 0;
+static uint32_t    g_rate = 0;
+static uint32_t    g_rate_count = 0;
+static uint32_t    g_rate_since_ms = 0;
+
+static bool reg_read(uint8_t reg, uint8_t* buf, size_t len) {
+    return M5.In_I2C.readRegister(g_addr, reg, buf, len, I2C_HZ);
+}
+
+static bool reg_write(uint8_t reg, uint8_t val) {
+    return M5.In_I2C.writeRegister8(g_addr, reg, val, I2C_HZ);
+}
+
+static void fifo_flush(void) {
+    reg_write(REG_CMD, CMD_FIFO_FLUSH);
+}
+
+bool motion_cardputer_begin(void) {
+    orientation_init(&g_side);
+    for(uint8_t addr : ADDRESSES) {
+        if(M5.In_I2C.readRegister8(addr, REG_CHIP_ID, I2C_HZ) == BMI270_CHIP_ID) {
+            g_addr = addr;
+            break;
+        }
+    }
+    if(!g_addr) {
+        Serial.println("[Motion] warning: no motion sensor found");
+        return false;
+    }
+
+    // M5Unified has already started the sensor inside M5Cardputer.begin(),
+    // loading Bosch's set-up file into it, but doesn't check the load.
+    uint8_t status = 0;
+    if(!reg_read(REG_INTERNAL_STATUS, &status, 1) || (status & 0x0F) != INIT_OK) {
+        Serial.printf("[Motion] warning: sensor not started (internal status 0x%02X)\n", status);
+        return false;
+    }
+
+    const uint8_t want[][2] = {
+        {REG_PWR_CTRL, PWR_TEMP_ACC_GYR},
+        {REG_ACC_CONF, ACC_CONF},
+        {REG_ACC_RANGE, MOTION_ACC_RANGE_16G},
+        {REG_GYR_CONF, GYR_CONF},
+        {REG_GYR_RANGE, MOTION_GYR_RANGE_2000DPS},
+        {REG_FIFO_DOWNS, FIFO_FILTERED},
+        {REG_FIFO_CONFIG_0, FIFO_OVERWRITE_OLDEST},
+        {REG_FIFO_CONFIG_1, FIFO_ACC_GYR_HEADERLESS},
+    };
+    for(const auto& w : want) {
+        reg_write(w[0], w[1]);
+        delay(2);
+    }
+    for(const auto& w : want) {
+        // GYR_RANGE bit 3 is a separate setting (the OIS range): compare
+        // the range bits only.
+        uint8_t mask = (w[0] == REG_GYR_RANGE) ? 0x07 : 0xFF;
+        uint8_t got = 0;
+        if(!reg_read(w[0], &got, 1) || (got & mask) != (w[1] & mask)) {
+            Serial.printf("[Motion] warning: register 0x%02X: wrote 0x%02X, read 0x%02X\n",
+                          w[0], w[1], got);
+            return false;
+        }
+    }
+    fifo_flush();
+    g_ok = true;
+    g_last_drain_ms = g_rate_since_ms = millis();
+    Serial.printf("[Motion] BMI270 at 0x%02X: 200 Hz, +-16 g, +-2000 dps\n", g_addr);
+    return true;
+}
+
+bool motion_cardputer_ok(void) {
+    return g_ok;
+}
+
+// Empties the FIFO into the row sums, and tells the orientation which way
+// the pull pointed meanwhile.
+static void drain(uint32_t now) {
+    g_last_drain_ms = now;
+    // One read from INT_STATUS_1 (0x1D) to FIFO_LENGTH_1 (0x25): the full
+    // flag and the length together. The registers between are only read.
+    uint8_t st[9];
+    if(!reg_read(REG_INT_STATUS_1, st, sizeof(st))) return;
+    size_t len = st[7] | ((size_t)(st[8] & 0x3F) << 8);
+    // The flag is the sensor's own; the length backs it up. Full means the
+    // main loop was held up for over 0.85 s (Wi-Fi starting, say) and the
+    // oldest readings are being overwritten: start again from an empty
+    // FIFO rather than risk reading part of a frame.
+    if((st[0] & 0x01) || len + 2 * MOTION_FRAME_BYTES > FIFO_BYTES) {
+        fifo_flush();
+        return;
+    }
+
+    MotionSums batch = {};
+    for(size_t frames = len / MOTION_FRAME_BYTES; frames > 0;) {
+        size_t n = frames < FRAMES_PER_READ ? frames : FRAMES_PER_READ;
+        uint8_t buf[FRAMES_PER_READ * MOTION_FRAME_BYTES];
+        if(!reg_read(REG_FIFO_DATA, buf, n * MOTION_FRAME_BYTES)) {
+            // How much a failed read took out of the FIFO is unknown, so
+            // the next frame may not start where it should.
+            fifo_flush();
+            break;
+        }
+        for(size_t i = 0; i < n; i++) motion_sums_add_frame(&batch, buf + i * MOTION_FRAME_BYTES);
+        frames -= n;
+    }
+    motion_sums_add(&g_row, &batch);
+    g_rate_count += batch.acc_n;
+    // A sum points the same way as the average.
+    if(batch.acc_n > 0) {
+        orientation_feed(&g_side, (float)batch.acc[0], (float)batch.acc[1], (float)batch.acc[2],
+                         now);
+    }
+}
+
+static void update_rate(uint32_t now) {
+    uint32_t elapsed = now - g_rate_since_ms;
+    if(elapsed < 1000) return;
+    g_rate = (uint32_t)(((uint64_t)g_rate_count * 1000u + elapsed / 2u) / elapsed);
+    g_rate_count = 0;
+    g_rate_since_ms = now;
+}
+
+void motion_cardputer_drain(void) {
+    if(!g_ok) return;
+    uint32_t now = millis();
+    drain(now);
+    update_rate(now);
+}
+
+void motion_cardputer_poll(void) {
+    if(!g_ok) return;
+    uint32_t now = millis();
+    if(now - g_last_drain_ms < MOTION_DRAIN_MS && now - g_rate_since_ms < 1000) return;
+    drain(now);
+    update_rate(now);
+}
+
+void motion_cardputer_take(MotionRow* out) {
+    motion_sums_take(&g_row, out);
+}
+
+OrientationSide motion_cardputer_side(void) {
+    return g_side.side;
+}
+
+uint32_t motion_cardputer_rate(void) {
+    return g_rate;
+}

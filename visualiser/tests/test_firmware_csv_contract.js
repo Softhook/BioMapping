@@ -425,6 +425,61 @@ function runContractTests() {
     assert.strictEqual(result.raw.length, packets.length);
   });
 
+  // ── CSV: Cardputer motion columns parse cleanly without colliding ────
+  test('CSV: Cardputer BIOMAP_CSV_COLS_MOTION spliced into GPS+GSR and GSR Only headers parses cleanly', () => {
+    const cfg = readFw('core/biomap_config.h');
+    const motionCols = cStr(
+      locate(
+        cfg,
+        /#define\s+BIOMAP_CSV_COLS_MOTION\s+("(?:[^"\\]|\\.)*")/,
+        'BIOMAP_CSV_COLS_MOTION in core/biomap_config.h',
+      )[1],
+    );
+    const splice = (prodName, fullName) => {
+      const prod = cStr(
+        logicalLine(cfg, new RegExp(`#define\\s+${prodName}\\b`)),
+      );
+      const full = cStr(
+        logicalLine(cfg, new RegExp(`#define\\s+${fullName}\\b`)),
+      );
+      const own = prod.length - 1;
+      return full.slice(0, own) + motionCols + full.slice(own);
+    };
+
+    const gpsMotionHdr = splice(
+      'BIOMAP_CSV_COLS_GPS_GSR_PROD',
+      'BIOMAP_CSV_COLS_GPS_GSR_DEBUG',
+    );
+    const gpsCsv =
+      '# RecordingStartTime:1700000000\n# DeviceName:Cardputer\n# Mode:GPS + GSR\n' +
+      gpsMotionHdr +
+      '0.00,51.5074000,-0.1278000,0.9,1.3,12,3,2.50,180.0,4200.0,2.4,-12,34,-1027,0.25,-1.50,12.75,' +
+      '100,0,0,0,998.5,2,0,0,15,512,1024,0,0,1,0,22,4.50\n' +
+      // Catch-up row after a stall: empty GPS and empty motion cells.
+      '0.10,,,,,,,,,4210.0,,,,,,,,0,0,0,0,998.5,2,0,0,15,600,1024,0,0,1,0,22,4.50\n';
+    const gpsParsed = GSRCSVParser.parse(gpsCsv);
+    assert.strictEqual(gpsParsed.raw.length, 2);
+    assert.strictEqual(gpsParsed.raw[0].val, 4.2);
+    assert.strictEqual(gpsParsed.raw[0].lat, 51.5074);
+    assert.strictEqual(gpsParsed.raw[0].hacc, 2.4);
+    assert.strictEqual(gpsParsed.raw[1].val, 4.21);
+    assert.ok(Number.isNaN(gpsParsed.raw[1].lat));
+
+    const gsrMotionHdr = splice(
+      'BIOMAP_CSV_COLS_GSR_ONLY_PROD',
+      'BIOMAP_CSV_COLS_GSR_ONLY_PROD',
+    );
+    const gsrCsv =
+      '# RecordingStartTime:1700000000\n# DeviceName:Cardputer\n# Mode:GSR Only\n' +
+      gsrMotionHdr +
+      '0.00,5000.0,0,0,-1000,0.00,0.00,0.00\n' +
+      '0.10,5100.0,,,,,,\n';
+    const gsrParsed = GSRCSVParser.parse(gsrCsv);
+    assert.strictEqual(gsrParsed.raw.length, 2);
+    assert.strictEqual(gsrParsed.raw[0].val, 5.0);
+    assert.strictEqual(gsrParsed.raw[1].val, 5.1);
+  });
+
   // ── WIRE: the 49-byte BLE packet ────────────────────────────────────
   test('WIRE: live_binary_parser.mjs field offsets + size match firmware bt_stream_pack_packet() (core/biomap_format.{c,h})', () => {
     const btc = readFw('core/biomap_format.c');

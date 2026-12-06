@@ -150,7 +150,7 @@ The shared code never starts a thread. It works step by step: "here is a new rea
 | GSR | `gsr_sensor.c` | `GsrPlatform`: I2C read and write, a ms clock, a wait, a lock, a log line | `gsr_sensor_flipper.c` | `gsr_cardputer.cpp` |
 | GPS | `gps_uart.c` | `GpsPlatform`: serial speed, send, receive, a ms clock, a wait, a lock, a log line | `gps_uart_flipper.c` | `gps_cardputer.cpp`, `wake_watch.c` |
 | Recording file | `sd_logger.c` | `SdPlatform`: new file, write, save, move, cut off, close, clock | `sd_logger_flipper.c` | `sd_cardputer.cpp`, `write_queue.c` |
-| Session | `biomap_session.c` | `SessionPlatform`: lock, clock, wait, cues, log, date, the file, and optionally the radio and Live Stream | `biomap_session_flipper.c` | `session_cardputer.cpp`, `tick_schedule.c` |
+| Session | `biomap_session.c` | `SessionPlatform`: lock, clock, wait, cues, log, date, the file, and optionally the radio, motion sensor and Live Stream | `biomap_session_flipper.c` | `session_cardputer.cpp`, `tick_schedule.c` |
 | Recording screen | `biomap_screen.c` | `ScreenDraw`: ten drawing calls, and an optional graph hook | `biomap_screen_flipper.c` | `screen_cardputer.cpp` |
 | Light and sound cues | `biomap_cues.h` | one function: "this happened" | `biomap_cues_flipper.c` | `cues_cardputer.cpp` |
 | Calibration wizard | `cal_wizard.c`, `biomap_format.c` | — | `biomap_gui.c` | `cal_wizard_cardputer.cpp` |
@@ -175,7 +175,7 @@ The shared code never starts a thread. It works step by step: "here is a new rea
 
 The ESP32-S3 has two 240 MHz cores and 512 KB of memory (no extra PSRAM chip). The Flipper does the same job on one 64 MHz core with 256 KB.
 
-- **The main loop** (core 1): keys, menus, the session and its 10 Hz tick, the GPS bytes, and the screen.
+- **The main loop** (core 1): keys, menus, the motion sensor, the session and its 10 Hz tick, the GPS bytes, and the screen (skipped while face down).
 - **The GSR thread** (`gsr`, core 1, above the main loop): the shared "one pass" function, then a 1 ms pause. It reads about 1,000 times a second. The ADS1115 only makes 860 new readings a second, so about 14 % of reads fetch a reading already taken. That is harmless: it counts that reading twice in the 100 ms average.
 - **The SD writer** (`sd_write`, core 0): only while a recording session is open (see "SD card pauses").
 - **The GSR Audio sound task** (`gsr_aud`, core 0): only in `GSR Audio`.
@@ -203,6 +203,7 @@ Each of these causes a confusing fault if it is missed.
 - **The recording screen** ([screen_cardputer.cpp](../firmware/cardputer/src/screen_cardputer.cpp)) reuses the Flipper's: the top bar and Diagnostics come from [core/biomap_screen.c](../firmware/core/biomap_screen.c), laid out in the Flipper's 128 × 64 units and stretched by about 1.9. The rule (written in `biomap_screen.h`): every number going in or out of the drawing calls is in those layout units, including the text width the device reports, which it divides by the stretch. Otherwise right-aligned and centred text would land in the wrong place.
 - **The live GSR graph** is drawn natively at 240 × 135, as a smooth curve at 30 frames a second, through the optional `draw_graph` hook.
 - **Keys.** The Flipper's six buttons are `;` `.` `,` `/` for the arrows (the keys with arrows printed on them, with or without Fn), Enter for OK, and Esc (the `` ` `` key) or Del for Back. The same keys work typed into a serial monitor over USB, which is how `hw_test.py` drives the device.
+- **Face down, the screen goes off** ([backlight_cardputer.cpp](../firmware/cardputer/src/backlight_cardputer.cpp)). The motion sensor tells which way up the Cardputer is ([orientation.c](../firmware/cardputer/src/orientation.c)): within about 50° of face down for 0.3 s, the screen goes dark and isn't drawn; turned back over, it comes on at once. Brightness is set only there, from the Backlight setting, Wi-Fi Files and the face-down rule.
 - **Hold to stop.** The device is carried face down, with the keyboard against a hand or the body, so a single tap must not end a walk. During a recording, stopping needs Enter, Del or Esc held for 2 seconds, with a bar filling on screen, and leaving `Live Stream` needs Esc held the same way ([hold_to_stop.c](../firmware/cardputer/src/hold_to_stop.c)). Keys sent over USB act at once.
 
 ### GSR
@@ -341,7 +342,7 @@ Wear the Flipper and the Cardputer together on real walks, and compare the GSR t
 
 - Faster GSR reading (section 4, "GSR reading speed").
 - Typed notes during a walk ([cardputer_notes.md](cardputer_notes.md); hold to stop, its first part, is built).
-- The motion sensor ([motion_sensing.md](motion_sensing.md)) and sound level (the `firmware/cardputer_sound/` test firmware).
+- Sound level (the `firmware/cardputer_sound/` test firmware). The motion sensor is built in: six columns on every row ([csv_schema.md](csv_schema.md#motion-columns-cardputer)) and the screen off face down.
 - A better battery percentage ([todo.md](todo.md)).
 - A Cardputer section in the README's Quick Start.
 - The CardputerZero (section 7).

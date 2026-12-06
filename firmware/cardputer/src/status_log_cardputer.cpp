@@ -6,6 +6,7 @@
 #include "clock_cardputer.h"
 #include "gps_cardputer.h"
 #include "gsr_audio_cardputer.h"
+#include "motion_cardputer.h"
 #include "sd_cardputer.h"
 #include "session_cardputer.h"
 #include "wifi_files_cardputer.h"
@@ -72,6 +73,10 @@ void status_log_cardputer_print(uint32_t key_count) {
         clock_cardputer_now(&now);
         Serial.printf(" time=%04u-%02u-%02u_%02u:%02u:%02u", now.year, now.month, now.day,
                       now.hour, now.minute, now.second);
+    }
+    if(motion_cardputer_ok()) {
+        Serial.printf(" motion_hz=%lu face=%s", (unsigned long)motion_cardputer_rate(),
+                      orientation_side_name(motion_cardputer_side()));
     }
     Serial.println();
 }

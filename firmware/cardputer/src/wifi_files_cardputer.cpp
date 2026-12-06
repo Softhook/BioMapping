@@ -18,6 +18,7 @@
 #include <new>
 #include <stdint.h>
 
+#include "backlight_cardputer.h"
 #include "biomap_config.h"
 #include "clock_cardputer.h"
 #include "cues_cardputer.h"
@@ -258,7 +259,8 @@ static void update_transfer_ui(const char* text, bool force_draw) {
     g_wf.status_col = TFT_YELLOW;
     g_wf.status_timed = false;
     uint32_t now = millis();
-    if(g_wf.canvas && (force_draw || now - g_wf.last_progress_draw_ms >= PROGRESS_UI_MS)) {
+    if(g_wf.canvas && !backlight_cardputer_dark() &&
+       (force_draw || now - g_wf.last_progress_draw_ms >= PROGRESS_UI_MS)) {
         g_wf.last_progress_draw_ms = now;
         draw_status_line(*g_wf.canvas);
         g_wf.canvas->pushSprite(0, 0);
@@ -820,8 +822,8 @@ bool wifi_files_start(M5Canvas& canvas) {
     g_wf.idle_since_ms = g_wf.last_client_poll_ms;
     g_wf.idle_mins_shown = IDLE_OFF_MS / 60000UL;
 
-    // Ensure the QR code is bright enough for phone cameras even when DIM.
-    M5Cardputer.Display.setBrightness(UI_BRIGHTNESS_ON);
+    // Full brightness for the QR codes, even when Backlight is DIM.
+    backlight_cardputer_apply();
 
     Serial.printf("[WiFi] on: ap=%s ip=%s files=%d (free heap %u)\n",
                   g_wf.ssid, g_wf.ip_str,
@@ -857,7 +859,7 @@ void wifi_files_stop(void) {
     if(was_active) {
         WiFi.softAPdisconnect(true);
         WiFi.mode(WIFI_OFF);
-        settings_cardputer_apply_backlight();
+        backlight_cardputer_apply();
         Serial.printf("[WiFi] off (free heap %u)\n", (unsigned)ESP.getFreeHeap());
     }
 }

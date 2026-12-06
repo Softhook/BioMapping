@@ -118,6 +118,14 @@ typedef struct {
     // device that doesn't offer those modes.
     void (*rf_snapshot)(void* ctx, float out_dbm[RF_BAND_COUNT]);
 
+    // Optional: the device's motion sensor (the Cardputer's). Fills `out`
+    // with the averages of every reading since the last call, NAN where
+    // there was none, and starts new ones. Called with the lock held, so
+    // it must be quick: once as a recording starts (the result is thrown
+    // away, so row 0 covers only its own time) and once for each row. When
+    // set, every recording has the motion columns (BIOMAP_CSV_COLS_MOTION).
+    void (*motion_take)(void* ctx, MotionRow* out);
+
     // Optional, only used with debug fields on. fill_diag() adds the
     // device's own figures (radio, SD buffer) to a row's RowDiag; called
     // with the lock held. second_diag() runs once a second with the lock

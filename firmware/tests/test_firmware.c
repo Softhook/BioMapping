@@ -26,9 +26,8 @@ typedef struct {
 
 // --- Mock Logger ---
 // Holds the last row produced by the format_gps_csv_row() or
-// format_gsr_csv_row() adapters below. Sized with margin over
-// biomap_format_gps_row()'s 300-byte production cap.
-char mock_logger_buf[320];
+// format_gsr_csv_row() adapters below.
+char mock_logger_buf[BIOMAP_ROW_MAX];
 
 // --- Functions Under Test ---
 
@@ -41,27 +40,39 @@ char mock_logger_buf[320];
 // golden-string assertions below exercise shipping code. Writes the row
 // into mock_logger_buf exactly as the production caller
 // (append_gps_csv_row in core/biomap_session.c) would hand it to the SD batch.
-static bool format_gps_csv_row(Session* s, const GpsPosition* pos,
-                               double rel, float raw,
-                               const float* rf_rssi, const RowDiag* diag) {
-    char row[300];  // same cap as append_gps_csv_row()'s buffer in production
+// `motion` is NULL for a device without a motion sensor.
+static bool format_gps_csv_row_motion(Session* s, const GpsPosition* pos,
+                                      double rel, float raw, const float* rf_rssi,
+                                      const MotionRow* motion, const RowDiag* diag) {
+    char row[BIOMAP_ROW_MAX];  // the session's row buffer
     int n = biomap_format_gps_row(row, sizeof(row), s->debug_fields_enabled,
-                                  pos, rel, raw, rf_rssi, diag);
+                                  pos, rel, raw, rf_rssi, motion, diag);
     if(n < 0) return false;
     memcpy(mock_logger_buf, row, (size_t)n + 1);  // include the NUL
     return true;
 }
 
+static bool format_gps_csv_row(Session* s, const GpsPosition* pos,
+                               double rel, float raw,
+                               const float* rf_rssi, const RowDiag* diag) {
+    return format_gps_csv_row_motion(s, pos, rel, raw, rf_rssi, NULL, diag);
+}
+
 // Same adapter over the REAL GSR-only formatter (biomap_format.c), matching
 // how batch_csv_row() in core/biomap_session.c hands the row to the SD batch.
-static bool format_gsr_csv_row(Session* s, double rel, float raw,
-                               const RowDiag* diag) {
-    char row[128];  // same cap as batch_csv_row()'s GSR-only buffer in production
+static bool format_gsr_csv_row_motion(Session* s, double rel, float raw,
+                                      const MotionRow* motion, const RowDiag* diag) {
+    char row[BIOMAP_ROW_MAX];
     int n = biomap_format_gsr_row(row, sizeof(row), s->debug_fields_enabled,
-                                  rel, raw, diag);
+                                  rel, raw, motion, diag);
     if(n < 0) return false;
     memcpy(mock_logger_buf, row, (size_t)n + 1);  // include the NUL
     return true;
+}
+
+static bool format_gsr_csv_row(Session* s, double rel, float raw,
+                               const RowDiag* diag) {
+    return format_gsr_csv_row_motion(s, rel, raw, NULL, diag);
 }
 
 
@@ -561,7 +572,7 @@ void test_gsr_csv_formatting() {
 
     // Buffer too small -> -1, never a truncated row.
     char tiny[8];
-    assert(biomap_format_gsr_row(tiny, sizeof(tiny), true, 1.25, 8345.3f, &diag) == -1);
+    assert(biomap_format_gsr_row(tiny, sizeof(tiny), true, 1.25, 8345.3f, NULL, &diag) == -1);
 
     printf("  -> Pass\n");
 }
@@ -791,6 +802,36 @@ static void test_csv_header_matches_row_column_count(void) {
         assert(header_cols == row_cols);
     }
 
+    // A device with a motion sensor: six more fields in every row, and the
+    // header's six more names. build_header() (biomap_session.c) puts the
+    // names where each _PROD line ends, so each _DEBUG line has to begin
+    // with its _PROD line.
+    MotionRow motion = {{1.0f, 2.0f, 3.0f}, {0.1f, 0.2f, 0.3f}};
+    int motion_cols = count_csv_columns(BIOMAP_CSV_COLS_MOTION) - 1;  // it starts with a comma
+    assert(motion_cols == 6);
+    for(int debug = 0; debug <= 1; debug++) {
+        s.debug_fields_enabled = (bool)debug;
+        format_gps_csv_row_motion(&s, &pos, 1.25, 8345.3f, rf_rssi, &motion, &diag);
+        int with = count_csv_columns(mock_logger_buf);
+        format_gps_csv_row(&s, &pos, 1.25, 8345.3f, rf_rssi, &diag);
+        assert(with == count_csv_columns(mock_logger_buf) + motion_cols);
+        format_gsr_csv_row_motion(&s, 1.25, 8345.3f, &motion, &diag);
+        with = count_csv_columns(mock_logger_buf);
+        format_gsr_csv_row(&s, 1.25, 8345.3f, &diag);
+        assert(with == count_csv_columns(mock_logger_buf) + motion_cols);
+    }
+    const char* pairs[][2] = {
+        {BIOMAP_CSV_COLS_GPS_GSR_PROD, BIOMAP_CSV_COLS_GPS_GSR_DEBUG},
+        {BIOMAP_CSV_COLS_GPS_GSR_RF_PROD, BIOMAP_CSV_COLS_GPS_GSR_RF_DEBUG},
+        {BIOMAP_CSV_COLS_GSR_ONLY_PROD, BIOMAP_CSV_COLS_GSR_ONLY_DEBUG},
+    };
+    for(size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {
+        size_t own = strlen(pairs[i][0]) - 1;
+        assert(pairs[i][0][own] == '\n');
+        assert(strncmp(pairs[i][0], pairs[i][1], own) == 0);
+        assert(pairs[i][1][own] == ',');
+    }
+
     printf("  -> Pass\n");
 }
 
@@ -798,8 +839,8 @@ static void test_csv_header_matches_row_column_count(void) {
 // output buffer is too small, and never write past `cap`. append_gps_csv_row()
 // in core/biomap_session.c turns that -1 into a false return so the caller can
 // count it as a batch overflow instead of committing a half-built row. The
-// three overflow guards (base row / RF suffix / debug columns) are checked
-// by shrinking `cap` to just below the length each stage needs.
+// four overflow guards (base row / RF suffix / motion suffix / debug columns)
+// are checked by shrinking `cap` to just below the length each stage needs.
 static void test_csv_row_overflow_returns_negative(void) {
     printf("Running test_csv_row_overflow_returns_negative...\n");
     GpsPosition pos = {0};
@@ -809,31 +850,34 @@ static void test_csv_row_overflow_returns_negative(void) {
     pos.speed_kts = 5.25f; pos.course_deg = 330.2f; pos.hacc = 2.4f;
     RowDiag diag = {.tick_dt_ms = 100, .gsr_hz = 987.6f, .prealloc_ms = 14};
     float rf_rssi[3] = {-91.5f, -88.0f, -90.5f};
+    MotionRow motion = {{-12.0f, 34.0f, -1027.0f}, {0.25f, -1.5f, 12.75f}};
 
     char big[512];
 
     // For each variant: measure the exact content length with a roomy
     // buffer, then a buffer of exactly that many bytes must fail (no room
     // for the NUL) and one byte more must succeed.
-    struct { bool debug; const float* rf; const char* label; } cases[] = {
-        {false, NULL,    "base"},
-        {true,  NULL,    "base+debug"},
-        {false, rf_rssi, "base+rf"},
-        {true,  rf_rssi, "base+rf+debug"},
+    struct { bool debug; const float* rf; const MotionRow* motion; const char* label; } cases[] = {
+        {false, NULL,    NULL,    "base"},
+        {true,  NULL,    NULL,    "base+debug"},
+        {false, rf_rssi, NULL,    "base+rf"},
+        {true,  rf_rssi, NULL,    "base+rf+debug"},
+        {false, NULL,    &motion, "base+motion"},
+        {true,  rf_rssi, &motion, "everything"},
     };
     for(size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         int len = biomap_format_gps_row(big, sizeof(big), cases[i].debug,
-                                        &pos, 1.25, 8345.3f, cases[i].rf, &diag);
+                                        &pos, 1.25, 8345.3f, cases[i].rf, cases[i].motion, &diag);
         assert(len > 0 && (size_t)len < sizeof(big));
 
         char tight[512];
         memset(tight, 0x7f, sizeof(tight));  // sentinel to catch any over-write
         assert(biomap_format_gps_row(tight, (size_t)len, cases[i].debug,
-                                     &pos, 1.25, 8345.3f, cases[i].rf, &diag) == -1);
+                                     &pos, 1.25, 8345.3f, cases[i].rf, cases[i].motion, &diag) == -1);
         assert(tight[len] == 0x7f);  // nothing written at or past cap
 
         assert(biomap_format_gps_row(tight, (size_t)len + 1, cases[i].debug,
-                                     &pos, 1.25, 8345.3f, cases[i].rf, &diag) == len);
+                                     &pos, 1.25, 8345.3f, cases[i].rf, cases[i].motion, &diag) == len);
         printf("  %-14s len=%d: cap=%d -> -1, cap=%d -> %d\n",
                cases[i].label, len, len, len + 1, len);
     }
@@ -841,7 +885,111 @@ static void test_csv_row_overflow_returns_negative(void) {
     // Degenerate: a buffer far too small even for the first snprintf.
     char tiny[8];
     assert(biomap_format_gps_row(tiny, sizeof(tiny), false,
-                                 &pos, 1.25, 8345.3f, NULL, &diag) == -1);
+                                 &pos, 1.25, 8345.3f, NULL, NULL, &diag) == -1);
+
+    printf("  -> Pass\n");
+}
+
+// The widest row a recording can hold, every column at once and each as
+// long as it gets in use: a day-long recording, the sensor at the ends of
+// its ranges (motion_sums.h), counters in the millions. It must fit the
+// session's row buffer, BIOMAP_ROW_MAX.
+static void test_widest_row_fits(void) {
+    printf("Running test_widest_row_fits...\n");
+    GpsPosition pos = {0};
+    pos.valid = true;
+    pos.lat = -89.9999999; pos.lon = -179.9999999;
+    pos.hdop = 99.9f; pos.pdop = 99.9f; pos.sats = 99; pos.fix_type = 3;
+    pos.speed_kts = 999.99f; pos.course_deg = 359.9f; pos.hacc = 999.9f;
+    RowDiag diag = {.tick_dt_ms = 99999, .gps_rx_drops = 9999999, .nmea_fail = 9999999,
+                    .gps_reinit_count = 9999, .gsr_hz = 9999.9f, .i2c_peak_ms = 99999,
+                    .rf_rssi_peak_ms = 99999, .rf_retune_peak_ms = 99999,
+                    .flush_peak_ms = 99999, .log_fill_bytes = 999999,
+                    .log_fill_peak_bytes = 999999, .log_overflow_count = 9999999,
+                    .log_flush_fail_count = 9999999, .pga_change_count = 999,
+                    .i2c_consec_fail = 9999999, .prealloc_ms = 99999,
+                    .gsr_spread_ns = 99999.99f};
+    float rf_rssi[3] = {-130.5f, -130.5f, -130.5f};
+    MotionRow motion = {{-16384.0f, -16384.0f, -16384.0f}, {-2000.0f, -2000.0f, -2000.0f}};
+    char row[BIOMAP_ROW_MAX];
+    int len = biomap_format_gps_row(row, sizeof(row), true, &pos, 86400.0, 99999.9f,
+                                    rf_rssi, &motion, &diag);
+    printf("  widest row: %d bytes of %d\n", len, BIOMAP_ROW_MAX);
+    assert(len > 0);
+    printf("  -> Pass\n");
+}
+
+// The six motion columns (a device with a motion sensor): after the mode's
+// own columns and the radio's, before the debug columns. Pull to 1 mg,
+// turning to 0.01 °/s, and empty where the sensor gave no reading.
+static void test_csv_motion_columns(void) {
+    printf("Running test_csv_motion_columns...\n");
+    Session s = {0};
+    GpsPosition pos = {0};
+    pos.valid = true;
+    pos.lat = 51.5557397; pos.lon = -0.0714595;
+    pos.hdop = 0.9f; pos.pdop = 1.3f; pos.sats = 16; pos.fix_type = 3;
+    pos.speed_kts = 5.25f; pos.course_deg = 330.2f; pos.hacc = 2.4f;
+    RowDiag diag = {.tick_dt_ms = 100, .gps_rx_drops = 2, .nmea_fail = 1,
+                     .gps_reinit_count = 11, .gsr_hz = 987.6f,
+                     .i2c_peak_ms = 3, .rf_rssi_peak_ms = 4, .rf_retune_peak_ms = 5,
+                     .flush_peak_ms = 6, .log_fill_bytes = 7, .log_fill_peak_bytes = 8,
+                     .log_overflow_count = 9, .log_flush_fail_count = 10,
+                     .pga_change_count = 12, .i2c_consec_fail = 13, .prealloc_ms = 14,
+                     .gsr_spread_ns = 15.25f};
+    MotionRow motion = {{-12.4f, 33.6f, -1026.9f}, {0.254f, -1.5f, 12.746f}};
+
+    s.debug_fields_enabled = false;
+    format_gps_csv_row_motion(&s, &pos, 1.25, 8345.3f, NULL, &motion, &diag);
+    assert(strcmp(mock_logger_buf, "1.25,51.5557397,-0.0714595,0.9,1.3,16,3,5.25,330.2,8345.3,2.4,"
+                                   "-12,34,-1027,0.25,-1.50,12.75\n") == 0);
+
+    s.debug_fields_enabled = true;
+    format_gps_csv_row_motion(&s, &pos, 1.25, 8345.3f, NULL, &motion, &diag);
+    assert(strcmp(mock_logger_buf, "1.25,51.5557397,-0.0714595,0.9,1.3,16,3,5.25,330.2,8345.3,2.4,"
+                                   "-12,34,-1027,0.25,-1.50,12.75,"
+                                   "100,2,1,11,987.6,3,4,5,6,7,8,9,10,12,13,14,15.25\n") == 0);
+
+    // No fix: the GPS columns empty, the motion columns still there.
+    pos.valid = false;
+    s.debug_fields_enabled = false;
+    format_gps_csv_row_motion(&s, &pos, 3.75, 8400.0f, NULL, &motion, &diag);
+    assert(strcmp(mock_logger_buf, "3.75,,,,,,,,,8400.0,,-12,34,-1027,0.25,-1.50,12.75\n") == 0);
+
+    // After the radio's columns.
+    pos.valid = true;
+    float rf_rssi[3] = {-91.5f, -88.0f, -90.5f};
+    format_gps_csv_row_motion(&s, &pos, 1.25, 8345.3f, rf_rssi, &motion, &diag);
+    assert(strcmp(mock_logger_buf, "1.25,51.5557397,-0.0714595,0.9,1.3,16,3,5.25,330.2,8345.3,2.4,"
+                                   "-91.5,-88.0,-90.5,-12,34,-1027,0.25,-1.50,12.75\n") == 0);
+
+    // GSR Only.
+    format_gsr_csv_row_motion(&s, 2.50, 8350.0f, &motion, &diag);
+    assert(strcmp(mock_logger_buf, "2.50,8350.0,-12,34,-1027,0.25,-1.50,12.75\n") == 0);
+    s.debug_fields_enabled = true;
+    format_gsr_csv_row_motion(&s, 2.50, 8350.0f, &motion, &diag);
+    assert(strcmp(mock_logger_buf, "2.50,8350.0,-12,34,-1027,0.25,-1.50,12.75,"
+                                   "7,8,9,10,12,13,14,15.25\n") == 0);
+
+    // No reading since the row before: empty fields, the same count. The
+    // pull and the turning can each be missing on their own.
+    MotionRow none = {{NAN, NAN, NAN}, {NAN, NAN, NAN}};
+    s.debug_fields_enabled = false;
+    format_gsr_csv_row_motion(&s, 2.60, 8350.0f, &none, &diag);
+    assert(strcmp(mock_logger_buf, "2.60,8350.0,,,,,,\n") == 0);
+    MotionRow no_gyro = {{1.0f, 2.0f, 3.0f}, {NAN, NAN, NAN}};
+    format_gsr_csv_row_motion(&s, 2.70, 8350.0f, &no_gyro, &diag);
+    assert(strcmp(mock_logger_buf, "2.70,8350.0,1,2,3,,,\n") == 0);
+
+    // Tiny negative readings round to 0 / 0.00 (never -0 / -0.00), and
+    // non-finite values other than NAN also become empty fields.
+    MotionRow tiny_neg = {{-0.24f, -0.0f, -0.49f}, {-0.004f, -0.0f, INFINITY}};
+    format_gsr_csv_row_motion(&s, 2.80, 8350.0f, &tiny_neg, &diag);
+    assert(strcmp(mock_logger_buf, "2.80,8350.0,0,0,0,0.00,0.00,\n") == 0);
+
+    // Too small a buffer for the motion columns: -1, never half a row.
+    char tight[24];
+    assert(biomap_format_gsr_row(tight, sizeof(tight), false, 2.50, 8350.0f, &motion, &diag) == -1);
 
     printf("  -> Pass\n");
 }
@@ -1397,6 +1545,8 @@ int main() {
     test_bias_correction_stacks_with_calibration();
     test_csv_header_matches_row_column_count();
     test_csv_row_overflow_returns_negative();
+    test_widest_row_fits();
+    test_csv_motion_columns();
     test_nmea_parsing();
 
     printf("\nAll firmware unit tests passed successfully!\n");

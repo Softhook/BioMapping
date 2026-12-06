@@ -8,11 +8,14 @@
 #include <M5Cardputer.h>
 
 #include "core_check.h"
+#include "ui_theme.h"
 
 void core_fatal(const char* msg) {
     Serial.printf("core_fatal: %s\n", msg);
     Serial.flush();
     auto& d = M5Cardputer.Display;
+    // Light the screen even if the Cardputer was face down when this happened.
+    d.setBrightness(UI_BRIGHTNESS_ON);
     d.fillScreen(TFT_RED);
     d.setTextColor(TFT_WHITE, TFT_RED);
     d.setFont(&fonts::Font2);

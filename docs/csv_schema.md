@@ -224,6 +224,9 @@ Core production schemas:
 - GPS+GSR+RF: 14 columns (`timestamp`..`hacc_m` + `rssi_815/868/915`)
 - GSR-only: 2 columns (`timestamp`,`gsr_raw`)
 
+The Cardputer adds six motion columns to each of these, after the mode's own
+columns and before any debug columns (see [Motion Columns](#motion-columns-cardputer)).
+
 Debug-only appended columns when enabled:
 
 - `tick_dt_ms`, `gps_rx_drops`, `nmea_fail`, `gps_reinit_count` (GPS-bearing modes only), `gsr_hz`
@@ -276,6 +279,50 @@ Debug-only appended columns when enabled:
 | 13 | `rssi_868` | float | dBm | SubGHz 868 MHz instantaneous RSSI peak for most recent dwell on band. |
 | 14 | `rssi_915` | float | dBm | SubGHz 915 MHz instantaneous RSSI peak for most recent dwell on band. |
 
+---
+
+## Motion Columns (Cardputer)
+
+The Cardputer has a motion sensor built in (a BMI270). Its recordings have
+six more columns, in every mode including GSR Only. They come after the
+mode's own columns (after `hacc_m`, or after `rssi_915` in `GPS + GSR + RF`)
+and before any debug columns (`BIOMAP_CSV_COLS_MOTION`,
+`core/biomap_config.h`). The Flipper has no motion sensor and writes none of
+them.
+
+| Column | Type | Unit | Notes |
+|---|---|---|---|
+| `ax_mg` | int | mg (1000 = gravity) | Average pull along the sensor's x. |
+| `ay_mg` | int | mg | Average pull along the sensor's y. |
+| `az_mg` | int | mg | Average pull along the sensor's z. +z points out of the screen, so this reads about +1000 lying face up and −1000 face down. |
+| `gx_dps` | float | degrees a second | Average turning around the sensor's x, to 0.01. |
+| `gy_dps` | float | degrees a second | Average turning around the sensor's y, to 0.01. |
+| `gz_dps` | float | degrees a second | Average turning around the sensor's z, to 0.01. |
+
+- **Each value is the average of every reading since the row before**, not
+  of "the last 100 ms". The sensor reads 200 times a second, so a row
+  usually averages 20 readings, and nothing between two rows is left out.
+- **After a hold-up, a full row can be followed by empty ones.** The
+  Cardputer writes the rows it missed straight away
+  (`cardputer/src/tick_schedule.h`). The first of them takes every reading
+  from the hold-up; the rest have nothing left, so their six columns are
+  empty. Anything that adds up turning over time should spread a full row's
+  averages over the empty rows after it.
+- **Also empty when readings were lost.** The sensor keeps about 0.85 s
+  (2 KB) of readings itself. If the main loop is held up for longer, those
+  are thrown away and the sensor starts again.
+- **No columns at all if the sensor isn't working.** If it isn't found at
+  start-up, the header doesn't list the six names and the rows don't have
+  them. The USB log says why (`[Motion] warning: …`).
+- **The sensor's own factory values.** It is read directly, not through
+  M5Unified, which shifts every reading by one taken at start-up
+  ([motion_sensing.md](motion_sensing.md), "What the main firmware should
+  save"). The pull reads a few percent high: 1,027 mg for gravity on the
+  29 Nov test walk.
+- **Which way x and y point on the case is still to be measured**
+  ([motion_sensing.md](motion_sensing.md), "Still open").
+- The visualiser doesn't use these columns yet. It reads files that have
+  them as before.
 
 ---
 
@@ -352,6 +399,7 @@ Defined in `core/gsr_sensor.h` as `GSR_VALID_MIN_NS` and `GSR_VALID_MAX_NS`. The
 | 1.14 | 2026-11-21 | Added `gsr_spread_ns` as the last debug column in all three debug variants. No production (non-debug) column changes. |
 | 1.15 | 2026-11-23 | Added `# Firmware:<device> <version> (<build>)` after `# DeviceName` on both devices, and `# HardwareAddress:<mac>` after it on the Cardputer. Flipper and Cardputer firmware versions start at 1.0.0. No data-column changes. |
 | 1.16 | 2026-11-23 | Added `# Mode:<mode>` after the device lines (the menu's name for the mode), so a `GPS + RF` file can't be mistaken for a GSR recording with a missing sensor. Live Stream packets now send an unknown `speed_kts` / `course_deg` as NaN instead of 0, and a Live Stream save leaves those cells empty. No data-column changes. |
+| 1.17 | 2026-12-06 | Cardputer only: six motion columns (`ax_mg, ay_mg, az_mg, gx_dps, gy_dps, gz_dps`) after the mode's own columns and before the debug columns, in every recording mode (see [Motion Columns](#motion-columns-cardputer)). The Flipper's columns don't change. |
 
 ---
 

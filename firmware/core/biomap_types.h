@@ -162,6 +162,17 @@ typedef struct {
     int    fix_type;   // fix_type from GSA: 1=none, 2=2D, 3=3D
 } GpsPosition;
 
+// One row's motion readings, on a device with a motion sensor (the
+// Cardputer's BMI270): the average of every reading since the row before,
+// along the sensor's own x, y and z (+z points out of the screen). NAN
+// where there was no reading in that time; those columns are left empty.
+// Turning and steps are worked out later, in the visualiser
+// (docs/motion_sensing.md, "What the main firmware should save").
+typedef struct {
+    float acc_mg[3];   // pull, mg (1000 = gravity)
+    float gyr_dps[3];  // turning, degrees a second
+} MotionRow;
+
 // Per-row contention diagnostics (from the GPS/RF mutex investigation). Built
 // by the caller (core/biomap_session.c) from real, measured sources — never
 // inferred — and threaded into biomap_format_gps_row() alongside GpsPosition so

@@ -5,10 +5,12 @@ of pull and three of turning). This page brings together what we've learnt
 about it, what the main firmware should save, what the visualiser could do
 with it, and how it could let the GPS run slower.
 
-**Status:** one test walk has been logged and analysed. Nothing is built into
-the main firmware or the visualiser yet. The next steps wait for the full
-Cardputer board with the GPS fitted properly, because they need walks with
-GPS and motion recorded together.
+**Status:** one test walk has been logged and analysed. The main firmware
+now saves the six averages on every row (see
+[Motion Columns](csv_schema.md#motion-columns-cardputer)) and turns the
+screen off face down. Nothing is built into the visualiser yet. The next
+steps wait for the full Cardputer board with the GPS fitted properly,
+because they need walks with GPS and motion recorded together.
 
 ## The short version
 
@@ -67,10 +69,12 @@ Six columns on every 100 ms row, with or without GPS:
 - **Each average covers all the time since the row before**, not "the last
   100 ms". A late row then carries its longer stretch, and nothing goes
   missing unless a row is lost. The visualiser must use the real time
-  between rows (the `ms` column).
+  between rows. In the main firmware's files, a late row is followed by
+  rows with empty motion columns, and its averages cover their time too
+  ([Motion Columns](csv_schema.md#motion-columns-cardputer)).
 - **About 1–1.5 MB more per hour.**
-- **The Cardputer still works out tilt itself** for the "turn it over"
-  alert, but doesn't save it. The visualiser can get tilt from the three
+- **The Cardputer still works out which way up it is** (to turn the
+  screen off face down), but doesn't save it. The visualiser can get tilt from the three
   pull columns.
 - **Read the sensor directly, as the motion logger does**, not through
   `M5.Imu.getAccel` / `getGyro`. At every start-up M5Unified takes one
@@ -656,8 +660,8 @@ it isn't worth changing.
 
 All of this waits for the full board.
 
-1. **Save the six averages in the main firmware.** Keep GPS at 10 a second
-   for now so nothing is lost. Suggested: also log `UBX-NAV-SAT` once a
+1. **Save the six averages in the main firmware.** Done. Keep GPS at 10 a
+   second for now so nothing is lost. Suggested: also log `UBX-NAV-SAT` once a
    second (see [method 4](#4-ask-the-chip-for-more-than-finished-positions)).
 2. **Record walks with GPS and motion together.** Several ordinary walks
    with good sky, plus some with tight corners and stops. Count steps on a

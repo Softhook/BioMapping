@@ -19,9 +19,33 @@ static int format_common_diag_tail(char* buf, size_t cap, const RowDiag* diag) {
     return (n <= 0 || (size_t)n >= cap) ? -1 : n;
 }
 
+// The six motion columns, each with its comma in front: pull to 1 mg,
+// turning to 0.01 °/s, empty where there was no reading (NAN).
+static int format_motion(char* buf, size_t cap, const MotionRow* m) {
+    const float v[6] = {m->acc_mg[0], m->acc_mg[1], m->acc_mg[2],
+                        m->gyr_dps[0], m->gyr_dps[1], m->gyr_dps[2]};
+    size_t n = 0;
+    for(int i = 0; i < 6; i++) {
+        int w;
+        if(!isfinite(v[i])) {
+            w = snprintf(buf + n, cap - n, ",");
+        } else {
+            // Round first so a tiny negative reading (-0.2 mg, -0.003 °/s)
+            // becomes 0 / 0.00 rather than -0 / -0.00.
+            float x = (i < 3) ? roundf(v[i]) : roundf(v[i] * 100.0f) * 0.01f;
+            if(x == 0.0f) x = 0.0f;
+            w = snprintf(buf + n, cap - n, ",%.*f", i < 3 ? 0 : 2, (double)x);
+        }
+        if(w <= 0 || (size_t)w >= cap - n) return -1;
+        n += (size_t)w;
+    }
+    return (int)n;
+}
+
 int biomap_format_gps_row(char* out, size_t cap, bool debug_fields,
                           const GpsPosition* pos, double rel, float raw,
-                          const float* rf_rssi, const RowDiag* diag) {
+                          const float* rf_rssi, const MotionRow* motion,
+                          const RowDiag* diag) {
     _Static_assert(RF_BAND_COUNT == 3, "update rf_rssi snprintf for RF_BAND_COUNT");
     bool gps_ok = pos->valid;
     int n;
@@ -53,6 +77,12 @@ int biomap_format_gps_row(char* out, size_t cap, bool debug_fields,
     if(n2 < 0 || (size_t)n2 >= cap - (size_t)n) return -1;
     n += n2;
 
+    if(motion) {
+        int nm = format_motion(out + n, cap - (size_t)n, motion);
+        if(nm < 0) return -1;
+        n += nm;
+    }
+
     // Debug columns are always appended at the very end so production
     // columns stay contiguous and easy to consume.
     if(!debug_fields) {
@@ -73,13 +103,22 @@ int biomap_format_gps_row(char* out, size_t cap, bool debug_fields,
 }
 
 int biomap_format_gsr_row(char* out, size_t cap, bool debug_fields,
-                          double rel, float raw, const RowDiag* diag) {
-    if(!debug_fields) {
-        int n = snprintf(out, cap, "%.2f,%.1f\n", rel, (double)raw);
-        return (n <= 0 || (size_t)n >= cap) ? -1 : n;
-    }
-    int n = snprintf(out, cap, "%.2f,%.1f,", rel, (double)raw);
+                          double rel, float raw, const MotionRow* motion,
+                          const RowDiag* diag) {
+    int n = snprintf(out, cap, "%.2f,%.1f", rel, (double)raw);
     if(n <= 0 || (size_t)n >= cap) return -1;
+    if(motion) {
+        int nm = format_motion(out + n, cap - (size_t)n, motion);
+        if(nm < 0) return -1;
+        n += nm;
+    }
+    if(!debug_fields) {
+        int nd = snprintf(out + n, cap - (size_t)n, "\n");
+        return (nd <= 0 || (size_t)nd >= cap - (size_t)n) ? -1 : n + nd;
+    }
+    int nd = snprintf(out + n, cap - (size_t)n, ",");
+    if(nd <= 0 || (size_t)nd >= cap - (size_t)n) return -1;
+    n += nd;
     int nt = format_common_diag_tail(out + n, cap - (size_t)n, diag);
     return (nt <= 0) ? -1 : n + nt;
 }

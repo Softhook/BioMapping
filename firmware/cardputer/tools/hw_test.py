@@ -227,19 +227,26 @@ def set_debug_fields(dev, on):
 # ---- tests ----
 
 def test_boot(dev):
-    """Starts cleanly: banner, settings loaded, GPS brought up, status every second."""
+    """Starts cleanly: banner, settings loaded, GPS and motion up, status every second."""
     dev.restart()
     dev.pump(4)
     lines = dev.since(0)
     read_settings_line(dev)
     check(any(l.startswith("[GPS] Wake:") for l in lines),
           "GPS wake step did not run at start-up")
+    check(any(l.startswith("[Motion] BMI270 at 0x") for l in lines),
+          "motion sensor did not start")
     bad = [l for l in lines if "error" in l.lower() or "warning" in l.lower()]
     check(not bad, "warnings at start-up: " + " | ".join(bad))
-    ts = [r["t"] for r in dev.statuses(0)]
+    statuses = dev.statuses(0)
+    ts = [r["t"] for r in statuses]
     check(len(ts) >= 4, f"only {len(ts)} status lines in ~5 s")
     gaps = [b - a for a, b in zip(ts, ts[1:])]
     check(all(g == 1 for g in gaps), f"status line skipped a second: {ts}")
+    for r in statuses[1:]:
+        mhz = r.get("motion_hz", 0)
+        check(180 <= mhz <= 220, f"motion_hz={mhz} outside 180..220")
+        check(r.get("face") in ("up", "down", "tilted"), f"unexpected face={r.get('face')!r}")
     dev.no_faults()
 
 
