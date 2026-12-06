@@ -619,6 +619,12 @@ static const float    SHAKE_G = 1.8f;
 // well under the 0.9 g allowed.
 static const float    EDGE_MAX_DOT = 0.5f;
 static const float    FLAT_MIN_DOT = 0.8f;  // closer to flat than this: still lying down
+// Turned over: judged like the audio recorder's face-down check
+// (FLIP_FACE_DOWN_G and FLIP_HOLD_MS in ../cardputer_audio). Gravity along
+// the flat-lying direction must read -0.65 g or less for 0.3 s. It need not
+// be still: face down on its keys it can rock a little.
+static const float    TURNED_G = -0.65f;
+static const uint32_t TURNED_HOLD_MS = 300;
 
 enum { MOTION_FLAT, MOTION_TURNED, MOTION_EDGE1, MOTION_EDGE2, MOTION_SHAKE };
 
@@ -629,6 +635,7 @@ struct ImuState {
     float    gyro_sum = 0.0f;
     int      n = 0;
     float    prev_mag = 0.0f;
+    uint32_t turned_since = 0;  // 0 = not turned over
     float    down[3] = {0, 0, 0};  // gravity's direction lying still, length 1
     float    edge1[3] = {0, 0, 0}; // gravity's direction on the first edge, length 1
     float    edge_g[2] = {0, 0};
@@ -701,6 +708,10 @@ static Result motion_run(int key, bool draw) {
         imu.gyro_now = gyro_mag;
         imu.g_now = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
         if(g_phase < MOTION_SHAKE) still_track(a, gyro_mag);
+        if(g_phase == MOTION_TURNED) {
+            if(dot3(a, imu.down) > TURNED_G) imu.turned_since = 0;
+            else if(!imu.turned_since) imu.turned_since = millis();
+        }
         if(g_phase == MOTION_SHAKE) {
             if(gyro_mag > imu.peak_dps) imu.peak_dps = gyro_mag;
             if(imu.g_now > imu.peak_g) imu.peak_g = imu.g_now;
@@ -722,8 +733,7 @@ static Result motion_run(int key, bool draw) {
             return finish(RES_FAIL, "never still: turning at %.0f deg/s, %.2f g", imu.gyro_now, imu.g_now);
         }
     } else if(g_phase == MOTION_TURNED) {
-        float mag, dir[3];
-        if(still_mean(&mag, dir) && dot3(dir, imu.down) < -FLAT_MIN_DOT) set_phase(MOTION_EDGE1);
+        if(imu.turned_since && millis() - imu.turned_since >= TURNED_HOLD_MS) set_phase(MOTION_EDGE1);
         if(g_phase == MOTION_TURNED && phase_ms() > SETTLE_TIMEOUT_MS) return finish(RES_FAIL, "didn't see it turn over");
     } else if(g_phase == MOTION_EDGE1 || g_phase == MOTION_EDGE2) {
         int e = g_phase == MOTION_EDGE1 ? 0 : 1;
@@ -777,7 +787,7 @@ static Result motion_run(int key, bool draw) {
         if(g_phase == MOTION_EDGE2 && imu.same_edge) {
             ui_line(y, TFT_YELLOW);
             canvas.print("That's the same edge: try an end");
-        } else if(g_phase < MOTION_SHAKE && imu.still_since) {
+        } else if(g_phase != MOTION_TURNED && g_phase < MOTION_SHAKE && imu.still_since) {
             ui_line(y, TFT_DARKGREY);
             canvas.print("still...");
         }
