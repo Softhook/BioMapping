@@ -72,6 +72,15 @@ Six columns on every 100 ms row, with or without GPS:
 - **The Cardputer still works out tilt itself** for the "turn it over"
   alert, but doesn't save it. The visualiser can get tilt from the three
   pull columns.
+- **Read the sensor directly, as the motion logger does**, not through
+  `M5.Imu.getAccel` / `getGyro`. At every start-up M5Unified takes one
+  reading and treats it as lying still: that turning reading becomes
+  "zero", and the pull is shifted so that reading is exactly 1 g. It never
+  saves a correction, so this happens on every start. If the Cardputer is
+  being handled at that moment, every turning value is off until the next
+  restart. If `M5.Imu` is used after all, call `M5.Imu.clearOffsetData()`
+  straight after start-up. Either way, every recording gets the sensor's
+  factory values and is treated the same way.
 
 Why these and not something simpler:
 
@@ -686,6 +695,14 @@ After that, in either order:
 - **Which way the sensor's x and y point.** Needs the edge test in the
   motion logger's README. Screen up/down is already known: +z comes out of
   the screen.
+- **A correction for each direction of the pull sensor, if ENMO is ever
+  wanted.** Still, it reads 1,027 mg instead of 1,000 mg (the 29 Nov
+  walk). Steps, stops, tilt and MAD don't mind, but ENMO does. The device
+  test already lays the Cardputer flat, turns it over and stands it on two
+  edges. Adding the other two edges and saving each still reading would
+  give each direction its own offset and scale. No routine is needed for
+  turning: it drifted about 0.005 °/s on the walk, and the 0.7 °/s in
+  hand-held stops was the hand moving, not sensor error.
 - **Does the drawn route match the real walk?** And what caused the five
   slow-downs (9:44, 15:44, 15:58, 17:45, 17:58)?
 - **A screen-up or forgotten carry**, to set the alert limit.
