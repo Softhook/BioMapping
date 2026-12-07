@@ -18,7 +18,7 @@ static void set_mhz(uint32_t mhz) {
 }
 
 void cpu_cardputer_set_fast(void) {
-    set_mhz(cpu_speed_target_mhz(false, true, false));
+    set_mhz(CPU_MHZ_FAST);
 }
 
 void cpu_cardputer_apply(void) {

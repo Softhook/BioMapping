@@ -301,6 +301,9 @@ bool session_cardputer_poll(void) {
         tick_schedule_ran(&g_ticks);
     }
     tick_schedule_after_run(&g_ticks, due, millis());
+    if(due > 0 && g_session.core.running && mode_has_graph(g_session.core.mode)) {
+        redraw = true;
+    }
     clock_cardputer_poll(gps);
     return redraw;
 }

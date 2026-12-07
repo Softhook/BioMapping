@@ -42,9 +42,10 @@ void status_log_cardputer_print(uint32_t key_count) {
     GpsUart* gps = open ? s.gps : nullptr;
     session_cardputer_unlock();
 
-    Serial.printf("t=%lu rec=%d ns=%.2f hz=%.0f dup=%.1f ok=%.1f i2c_peak=%lu sd_peak=%lu "
+    Serial.printf("t=%lu rec=%d cpu=%lu ns=%.2f hz=%.0f dup=%.1f ok=%.1f i2c_peak=%lu sd_peak=%lu "
                   "fails=%lu keys=%lu",
-                  (unsigned long)(millis() / 1000), recording, ns, hz, dup_pct, ok_pct,
+                  (unsigned long)(millis() / 1000), recording,
+                  (unsigned long)getCpuFrequencyMhz(), ns, hz, dup_pct, ok_pct,
                   (unsigned long)i2c_peak_ms, (unsigned long)flush_peak_ms,
                   (unsigned long)flush_fails, (unsigned long)key_count);
     if(gps) {

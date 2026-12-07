@@ -233,10 +233,12 @@ void loop() {
     if(hold_poll()) redraw = true;
     if(menu_cardputer_poll(canvas)) redraw = true;
     if(session_cardputer_poll()) redraw = true;
-    // The graph scrolls smoothly, and the hold-to-stop bar fills.
-    bool animating = session_cardputer_running() &&
-                     (mode_has_graph(g_session.core.mode) || g_hold.holding);
-    if(animating && millis() - last_anim_ms >= UI_ANIM_MS) redraw = true;
+    // The hold-to-stop bar fills at 30 FPS; the graph redraws once per 10 Hz
+    // session tick (session_cardputer_poll()) so display SPI bursts stay
+    // phase-locked to the 10 Hz GSR window at 80 MHz.
+    if(session_cardputer_running() && g_hold.holding && millis() - last_anim_ms >= UI_ANIM_MS) {
+        redraw = true;
+    }
     if(backlight_cardputer_poll()) redraw = true;  // turned face up again
     if(redraw && !backlight_cardputer_dark()) {
         last_anim_ms = millis();
