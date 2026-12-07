@@ -53,6 +53,7 @@ typedef struct GpsStatus {
     float pdop;                 // Position Dilution of Precision from GSA (chip-computed, all constellations); 99.9 = unknown
     struct minmea_time time;
     struct minmea_date date;
+    uint32_t fix_seq;           // increments once per new satellite-fix epoch (0 before first fix)
 } GpsStatus;
 
 // True when a GGA quality value is a satellite fix (1–5: GPS, DGPS, PPS,

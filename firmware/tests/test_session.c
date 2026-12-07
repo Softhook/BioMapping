@@ -1739,6 +1739,34 @@ static void test_cal_wizard_fail_paths(void) {
     assert(w.fit_cue == BioMapCueCount);
 }
 
+// Fresh GPS fixes are written once per epoch; intermediate 10 Hz rows keep
+// GSR with empty GPS columns so a 4 Hz fix isn't repeated 2-3 times.
+static void test_fresh_gps_fix_logged_once(void) {
+    printf("Running test_fresh_gps_fix_logged_once...\n");
+    start_with_modules(BioMapModeGpsGsr, settings(), 0.5f);
+    gps_fix(); // epoch 090807.00
+    session_core_key(&S, SessionKeyOk);
+
+    // Tick 0 logs the current fix; ticks 1 and 2 have no new epoch -> empty GPS.
+    tick(3);
+    assert(count_lines(F.rows, F.rows_len) == 3);
+    const char* r0 = F.rows;
+    const char* r1 = strchr(r0, '\n') + 1;
+    const char* r2 = strchr(r1, '\n') + 1;
+    assert(strncmp(r0, "0.00,51.5000000,", 16) == 0);
+    assert(strncmp(r1, "0.10,,,,,,,,,", 13) == 0);
+    assert(strncmp(r2, "0.20,,,,,,,,,", 13) == 0);
+
+    // Next 250 ms epoch arrives -> tick 3 logs the fresh fix; tick 4 is empty again.
+    gps_send("GNRMC,090807.25,A,5130.0006,N,00007.5000,W,0.5,90.0,201126,,,A");
+    tick(2);
+    assert(count_lines(F.rows, F.rows_len) == 5);
+    const char* r3 = strchr(r2, '\n') + 1;
+    const char* r4 = strchr(r3, '\n') + 1;
+    assert(strncmp(r3, "0.30,51.5000100,", 16) == 0);
+    assert(strncmp(r4, "0.40,,,,,,,,,", 13) == 0);
+}
+
 int main(void) {
     test_init_checks_platform();
     test_start_header_and_settle();
@@ -1759,6 +1787,7 @@ int main(void) {
     test_motion_columns();
     test_heartbeat_fingers_and_fix();
     test_gsr_display_and_rows();
+    test_fresh_gps_fix_logged_once();
     test_window_is_exactly_100_ms();
     test_graph_ignores_mains_hum();
     test_window_spread_shows_hum();

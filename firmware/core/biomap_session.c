@@ -105,28 +105,54 @@ static inline bool is_gps_row_tick(const SessionCore* s) {
 }
 
 // ── GpsStatus → GpsPosition ────────────────────────────────────────────
-static GpsPosition get_gps_position(const SessionCore* s) {
-    GpsPosition pos = {0};
-    pos.hdop       = GPS_UNKNOWN_DOP;
-    pos.pdop       = GPS_UNKNOWN_DOP;
-    pos.hacc       = GPS_UNKNOWN_DOP;
-    pos.fix_type   = 1;
-    pos.speed_kts  = NAN;
-    pos.course_deg = NAN;
-    if(!s->gps) return pos;
-    GpsStatus gs = gps_uart_get_status(s->gps);
-    pos.sats       = gs.satellites_tracked;
-    pos.hdop       = gs.hdop;
-    pos.fix_type   = gs.fix_type;
-    pos.speed_kts  = gs.speed;
-    pos.course_deg = gs.course;
-    pos.pdop       = gs.pdop;
-    pos.hacc       = gs.hacc;
-    if(gps_status_has_fix(&gs) && !isnan(gs.latitude) && !isnan(gs.longitude)) {
+static GpsPosition empty_gps_position(void) {
+    return (GpsPosition){
+        .hdop       = GPS_UNKNOWN_DOP,
+        .pdop       = GPS_UNKNOWN_DOP,
+        .hacc       = GPS_UNKNOWN_DOP,
+        .fix_type   = 1,
+        .speed_kts  = NAN,
+        .course_deg = NAN,
+    };
+}
+
+static GpsPosition gps_status_to_position(const GpsStatus* gs) {
+    GpsPosition pos = empty_gps_position();
+    pos.sats       = gs->satellites_tracked;
+    pos.hdop       = gs->hdop;
+    pos.fix_type   = gs->fix_type;
+    pos.speed_kts  = gs->speed;
+    pos.course_deg = gs->course;
+    pos.pdop       = gs->pdop;
+    pos.hacc       = gs->hacc;
+    if(gps_status_has_fix(gs) && !isnan(gs->latitude) && !isnan(gs->longitude)) {
         pos.valid = true;
-        pos.lat = gs.latitude;
-        pos.lon = gs.longitude;
+        pos.lat   = gs->latitude;
+        pos.lon   = gs->longitude;
     }
+    return pos;
+}
+
+static GpsPosition get_gps_position(const SessionCore* s) {
+    if(!s->gps) return empty_gps_position();
+    GpsStatus gs = gps_uart_get_status(s->gps);
+    return gps_status_to_position(&gs);
+}
+
+// ── Fresh GPS fix for CSV rows ─────────────────────────────────────────
+// Returns a valid GpsPosition only when the module has produced a new fix
+// epoch since the last row that logged GPS (fix_seq changed). Rows in between
+// get valid=false so GPS columns stay blank instead of repeating a 4 Hz fix
+// across 2–3 consecutive 10 Hz rows.
+static GpsPosition take_fresh_gps_position(SessionCore* s) {
+    if(!s->gps) return empty_gps_position();
+    GpsStatus gs = gps_uart_get_status(s->gps);
+    GpsPosition pos = gps_status_to_position(&gs);
+    if(!pos.valid) return empty_gps_position();
+    if(gs.fix_seq != 0 && gs.fix_seq == s->recording.last_logged_fix_seq) {
+        return empty_gps_position();
+    }
+    s->recording.last_logged_fix_seq = gs.fix_seq;
     return pos;
 }
 
@@ -201,7 +227,7 @@ static bool append_gps_csv_row(const SessionCore* s, const GpsPosition* pos, dou
 // The row for the GSR modes. Rows are written to the card by the flush
 // once every FLUSH_INTERVAL seconds (session_core_tick()).
 // Returns true on success, false when the row didn't fit.
-static bool batch_csv_row(const SessionCore* s, float raw, const float* rf_rssi) {
+static bool batch_csv_row(SessionCore* s, float raw, const float* rf_rssi) {
     if(!s->recording.active || !has_gsr(s->mode)) return true;
 
     double rel = pipeline_rel_seconds(s->recording.total_ticks);
@@ -216,9 +242,9 @@ static bool batch_csv_row(const SessionCore* s, float raw, const float* rf_rssi)
         return s->platform.file_append(s->platform.ctx, g_row, (size_t)n);
     }
 
-    // On the GPS row boundary, include a fresh fix; otherwise keep the
-    // GSR reading with empty GPS columns.
-    GpsPosition pos = is_gps_row_tick(s) ? get_gps_position(s) : (GpsPosition){0};
+    // On the GPS row boundary, include a fresh fix if a new epoch arrived;
+    // otherwise keep the GSR + motion reading with empty GPS columns.
+    GpsPosition pos = is_gps_row_tick(s) ? take_fresh_gps_position(s) : (GpsPosition){0};
     return append_gps_csv_row(s, &pos, rel, raw, rf_rssi, m, &diag);
 }
 
@@ -401,6 +427,7 @@ static void start_recording(SessionCore* s) {
     // and start a new file).
     s->recording.flush_fail_streak = 0;
     s->recording.write_stopped = false;
+    s->recording.last_logged_fix_seq = 0;
     // Row 0's motion averages start now, not at the last row of a
     // recording before.
     MotionRow motion;
@@ -588,7 +615,7 @@ static bool recording_tick_locked(SessionCore* s, const float* rf_rssi) {
     // ── GPS-only mode: a row on the GPS row boundary ───────────────────
     if(!has_gsr(s->mode) && has_gps(s->mode) && s->recording.active) {
         if(is_gps_row_tick(s)) {
-            GpsPosition pos = get_gps_position(s);
+            GpsPosition pos = take_fresh_gps_position(s);
             RowDiag diag = get_row_diag(s);
             MotionRow motion;
             return append_gps_csv_row(s, &pos, pipeline_rel_seconds(s->recording.total_ticks),

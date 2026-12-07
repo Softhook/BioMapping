@@ -1596,6 +1596,62 @@ static void test_wake_to_fast_and_standby(void) {
     printf("  -> Pass\n");
 }
 
+static void test_rate_4hz_and_fix_seq(void) {
+    printf("Running test_rate_4hz_and_fix_seq...\n");
+    furi_hal_mock_tx_log_reset();
+    FuriMessageQueue queue = {0};
+    GpsUart* g = gps_uart_alloc(&queue, GpsNavModelPedestrian, true);
+    assert(g != NULL);
+
+    // CFG-VALSET must ask the M10Q for 250 ms (4 Hz): key 0x30210001 LE + 0x00FA LE,
+    // and disable TIMEPULSE (CFG-TP-TP1_ENA = 0): key 0x10050007 LE + 0x00.
+    static const uint8_t want_meas[] = {0x01, 0x00, 0x21, 0x30, 0xFA, 0x00};
+    static const uint8_t want_tp_off[] = {0x07, 0x00, 0x05, 0x10, 0x00};
+    bool found_rate = false;
+    bool found_tp_off = false;
+    for(int i = 0; i < furi_hal_mock_tx_log_count(); i++) {
+        size_t len;
+        const uint8_t* d = furi_hal_mock_tx_log_get(i, &len, NULL);
+        for(size_t k = 0; k + sizeof(want_meas) <= len; k++) {
+            if(memcmp(d + k, want_meas, sizeof(want_meas)) == 0) {
+                found_rate = true;
+                break;
+            }
+        }
+        for(size_t k = 0; k + sizeof(want_tp_off) <= len; k++) {
+            if(memcmp(d + k, want_tp_off, sizeof(want_tp_off)) == 0) {
+                found_tp_off = true;
+                break;
+            }
+        }
+    }
+    assert(found_rate);
+    assert(found_tp_off);
+
+    // fix_seq starts at 0, bumps once for RMC+GGA in the same epoch, and bumps
+    // again on the next 250 ms epoch.
+    assert(gps_uart_get_status(g).fix_seq == 0);
+    furi_hal_mock_feed_string(
+        "$GNRMC,120000.00,A,5130.0000,N,00007.5000,W,2.5,90.0,071226,,,A*6A\r\n");
+    gps_uart_process_rx(g);
+    assert(gps_uart_get_status(g).fix_seq == 1);
+
+    // Same epoch GGA must not double-count.
+    furi_hal_mock_feed_string(
+        "$GNGGA,120000.00,5130.0000,N,00007.5000,W,1,10,1.0,45.0,M,47.0,M,,*54\r\n");
+    gps_uart_process_rx(g);
+    assert(gps_uart_get_status(g).fix_seq == 1);
+
+    // Next 250 ms epoch bumps fix_seq to 2.
+    furi_hal_mock_feed_string(
+        "$GNRMC,120000.25,A,5130.0001,N,00007.5000,W,2.5,90.0,071226,,,A*6C\r\n");
+    gps_uart_process_rx(g);
+    assert(gps_uart_get_status(g).fix_seq == 2);
+
+    gps_uart_free(g);
+    printf("  -> Pass\n");
+}
+
 int main(void) {
     // As at app start (biomap.c) — every GpsUart borrows the held port.
     gps_uart_port_open();
@@ -1648,6 +1704,7 @@ int main(void) {
     test_rx_stream_survives_sd_flush_ride_out_stall();
     test_rx_drain_is_chunked_not_monolithic();
     test_scheduler_mock_with_real_uart_drain_feedback();
+    test_rate_4hz_and_fix_seq();
 
     gps_uart_port_close();
     assert(furi_hal_mock_acquire_count() == 0);

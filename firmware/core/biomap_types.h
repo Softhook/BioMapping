@@ -145,6 +145,9 @@ typedef struct {
     //     session; start_recording() clears both on restart.
     uint32_t flush_fail_streak;
     bool     write_stopped;
+    // Last GpsStatus.fix_seq written to the CSV in this recording, so a
+    // 4 Hz fix isn't repeated across consecutive 10 Hz rows. 0 at start.
+    uint32_t last_logged_fix_seq;
 } RecordingState;
 
 // Extracted GPS position snapshot (returned by value from get_gps_position).

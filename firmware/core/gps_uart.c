@@ -33,6 +33,7 @@ struct GpsUart {
     bool                 ready;
     uint32_t             last_valid_nmea_ms;  // watchdog: last successful $Gx parse; 0 = disarmed
     struct minmea_time   last_epoch_time;
+    struct minmea_time   last_fix_time;       // epoch of the last valid fix (dedupes RMC + GGA)
     bool                 sbas_seen_this_second; // an SBAS satellite was in use since the last whole-second reset
     // Per-session log-once flag. Kept in the struct (not as a function-local
     // static) so it resets correctly on each gps_uart_create() call. The
@@ -119,6 +120,19 @@ static const char* nmea_field(const char* line, int n) {
     return p;
 }
 
+// Advance fix_seq once per new satellite-fix epoch so RMC and GGA from the
+// same epoch (identical UTC timestamp) count as one fix, not two.
+static void note_fix_epoch(GpsUart* g, const struct minmea_time* t) {
+    if(g->last_fix_time.hours < 0 || t->hours < 0 ||
+       t->hours        != g->last_fix_time.hours ||
+       t->minutes      != g->last_fix_time.minutes ||
+       t->seconds      != g->last_fix_time.seconds ||
+       t->microseconds != g->last_fix_time.microseconds) {
+        g->last_fix_time = *t;
+        g->status.fix_seq++;
+    }
+}
+
 // NMEA sentence dispatcher. Called with the lock held.
 static void gps_uart_parse_line(GpsUart* g, const char* line) {
     // $PUBX,00 (u-blox M10 SPG 5.10 Interface Description §2.8.2): field 9 is
@@ -179,6 +193,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
                 g->status.longitude = minmea_tocoord_double(&frame.longitude);
                 g->status.speed     = minmea_tofloat(&frame.speed);
                 g->status.course    = minmea_tofloat(&frame.course);
+                note_fix_epoch(g, &frame.time);
             } else if(gps_quality_is_gnss_fix(g->status.fix_quality)) {
                 // Don't leave a prior epoch's GGA satellite-fix quality
                 // keeping gps_status_has_fix() true until this epoch's GGA
@@ -215,6 +230,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             if(gga_ok) {
                 g->status.latitude  = minmea_tocoord_double(&frame.latitude);
                 g->status.longitude = minmea_tocoord_double(&frame.longitude);
+                note_fix_epoch(g, &frame.time);
             } else {
                 g->status.fix_valid = false;
             }
@@ -685,21 +701,32 @@ static void ubx_send_valset(const GpsUart* g, const UbxValsetPair* pairs, size_t
 
 // ── M10Q configuration values ───────────────────────────────────────────
 static void ubx_send_rate(const GpsUart* g) {
-    // 100 ms measRate = 10 Hz, which is above the module's rating. With its
-    // default four constellations the SAM-M10Q is rated for 4 Hz (datasheet
-    // Table 1); 10 Hz needs the high CPU clock, a permanent one-time (OTP)
-    // write this app does not make (integration manual §2.1.5,
-    // docs/datasheets/). The module accepts the rate anyway. The cost, per
-    // §2.1.5, is a lower fix rate when very many satellites are tracked:
-    // some ticks then repeat the previous fix, which the visualiser's filter
-    // allows for.
-    static const uint8_t meas_val[] = {0x64, 0x00}; // 100 (x 0.001s = 100ms = 10Hz)
+    // 250 ms measRate = 4 Hz — the SAM-M10Q's rated top rate with all four
+    // constellations on its standard clock (datasheet Table 1). Running at
+    // 10 Hz overloaded the module when many satellites were in view and caused
+    // repeated fixes; at 4 Hz every fix finishes cleanly, and the CSV logger
+    // writes GPS columns only when a fresh epoch arrives (leaving the 10 Hz
+    // GSR + motion rows in between blank for GPS).
+    static const uint8_t meas_val[] = {0xFA, 0x00}; // 250 (x 0.001s = 250ms = 4Hz)
     static const uint8_t nav_val[]  = {0x01, 0x00}; // 1 measurement per nav solution
     const UbxValsetPair pairs[] = {
         {0x30210001, meas_val, sizeof(meas_val)}, // CFG-RATE-MEAS
         {0x30210002, nav_val,  sizeof(nav_val)},  // CFG-RATE-NAV
     };
-    ubx_send_valset(g, pairs, GPS_COUNT_OF(pairs), "CFG-VALSET rate 10Hz");
+    ubx_send_valset(g, pairs, GPS_COUNT_OF(pairs), "CFG-VALSET rate 4Hz");
+}
+
+static void ubx_send_timepulse_off(const GpsUart* g) {
+    // Disable the module's 1 Hz TIMEPULSE (PPS) output (CFG-TP-TP1_ENA = 0).
+    // On a breakout board with a PPS fix LED powered over shared jumper wires,
+    // the 100 ms LED blink every UTC second pulls the shared 3.3 V rail down
+    // and injects a 130–350 nS 1 Hz dip into the GSR reading once GPS locks.
+    // The final printed Cardputer board has no PPS LED, so nothing needs it.
+    static const uint8_t off_val[] = {0x00};
+    const UbxValsetPair pairs[] = {
+        {0x10050007, off_val, sizeof(off_val)}, // CFG-TP-TP1_ENA
+    };
+    ubx_send_valset(g, pairs, GPS_COUNT_OF(pairs), "CFG-VALSET timepulse off");
 }
 
 static void ubx_send_nmea_output_rates(const GpsUart* g) {
@@ -957,6 +984,7 @@ GpsUart* gps_uart_create(const GpsPlatform* platform, bool have_port, bool alrea
         .fix_type  = 1,
         .pdop      = GPS_UNKNOWN_DOP,
     };
+    g->last_fix_time.hours = -1;
     // Arm watchdog at create so a botched initial baud-rate switch
     // triggers a one-shot recovery after 5 s instead of silently
     // leaving the host at 115200 while the module stays at 9600.
@@ -1175,6 +1203,7 @@ static void gps_uart_configure(GpsUart* g, bool switch_baud) {
 
     // Send configuration via CFG-VALSET, confirming each packet's ACK/NAK.
     ubx_send_rate(g);
+    ubx_send_timepulse_off(g);
     ubx_send_nmea_output_rates(g);
     ubx_send_dyn_model(g, g->nav_model);
     ubx_send_super_s(g, g->super_s);
@@ -1194,7 +1223,7 @@ static void gps_uart_configure(GpsUart* g, bool switch_baud) {
     // established the link is working (clean ACKs).
     ubx_poll_chip_id(g);
 
-    gps_log(p, false, "M10Q running at 115200 baud, 10 Hz");
+    gps_log(p, false, "M10Q running at 115200 baud, 4 Hz");
 }
 
 // ---------------------------------------------------------------------------
