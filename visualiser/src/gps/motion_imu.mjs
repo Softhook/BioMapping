@@ -1,0 +1,557 @@
+/**
+ * Accelerometer + gyroscope signal extraction for Cardputer recordings
+ * (docs/motion_sensing.md, docs/findings/motion_walk_2026_11_29.md).
+ *
+ * Turns the six 10 Hz averages (`ax_mg, ay_mg, az_mg, gx_dps, gy_dps, gz_dps`)
+ * into four physical quantities the GPS filter, track builder, and step
+ * display can use:
+ *
+ *   1. Horizontal turning rate (`yawRateRadS`, anticlockwise from above):
+ *      low-pass-smoothed gravity gives "up", and projecting the gyroscope onto
+ *      that axis isolates left/right turning regardless of how the device is
+ *      held (screen down, screen up, or tilted). Fast flips/handling are
+ *      flagged (and padded by ±FLIP_PAD_S) via `turnValid = 0` so they never
+ *      twist the track.
+ *   2. Stillness (`isStill`): 1 s spread of `|a|` below 15 mg — right for 99 %
+ *      of seconds on the real walk test, and catches stops immediately without
+ *      waiting for GPS Doppler to settle.
+ *   3. Walking steps & cadence (`steps`, `cadenceHz`, `isMoving`): band-pass
+ *      filtered `|a|` (0.6–3.0 Hz) with parabolic sub-row peak timing, filtered
+ *      to genuine walking bouts (at least MIN_WALK_STEPS consecutive steps,
+ *      ignoring bumps during device flips).
+ *   4. Self-calibrated walking speed (`speedMs`): step length learnt from
+ *      good-GPS walking stretches (median of GPS speed / cadence), falling
+ *      back to 0.72 m when there are too few good fixes.
+ *
+ * Standalone — no DOM, no Leaflet, no p5.
+ */
+
+import { GsrFilter } from '../signal/gsr_filter.mjs';
+import { GeoUtils } from './geo_utils.mjs';
+
+const DEG = Math.PI / 180;
+
+/**
+ * @typedef {object} MotionSummary
+ * @property {Uint8Array} valid - 1 where motion readings are usable
+ * @property {Uint8Array} turnValid - 1 where valid and not being flipped/handled
+ * @property {Float64Array} amagG - total acceleration magnitude |a| in g
+ * @property {Float64Array} yawRateRadS - horizontal turn rate, rad/s (anticlockwise from above)
+ * @property {Float64Array} perpRateDps - angular rate perpendicular to gravity, deg/s
+ * @property {Uint8Array} isStill - 1 when held still (1 s |a| std < STILL_STD_G)
+ * @property {Uint8Array} isMoving - 1 during steady walking bouts
+ * @property {Float64Array} cadenceHz - walking step frequency, steps/s (0 when not stepping)
+ * @property {Array<{index: number, time: number, heightG: number}>} steps
+ * @property {number} stepLengthM - calibrated (or default) step length, metres
+ * @property {boolean} stepLengthCalibrated
+ * @property {Float64Array} speedMs - IMU speed estimate (0 when still, cadence*stepLength when walking, NaN otherwise)
+ * @property {number} sampleRate
+ */
+
+export const MotionImu = {
+  /** Low-pass cut-off (Hz) separating steady gravity from walking bounce. */
+  GRAVITY_CUTOFF_HZ: 0.3,
+  /** Longest empty catch-up run (s) after a hold-up that inherits the preceding row's averages. */
+  MAX_HOLDUP_S: 1.0,
+  /** Minimum valid motion rows needed before a recording is treated as motion-bearing. */
+  MIN_VALID_ROWS: 10,
+  /** Sliding window (s) for the stillness standard-deviation check. */
+  STILL_WINDOW_S: 1.0,
+  /** 1 s std of |a| (in g) below which the device counts as still (15 mg at 10 Hz rows). */
+  STILL_STD_G: 0.015,
+  /** Walking-step band-pass edges (Hz). */
+  STEP_LO_HZ: 0.6,
+  STEP_HI_HZ: 3.0,
+  /** Minimum band-passed step peak height (g) for 10 Hz averaged rows. */
+  STEP_MIN_G: 0.08,
+  /** Shortest plausible gap between steps (s) — 200 steps/min ceiling. */
+  STEP_MIN_GAP_S: 0.3,
+  /** Longest gap between steps (s) that still counts as continuous walking. */
+  STEP_MAX_GAP_S: 1.0,
+  /** Minimum consecutive steps to count as a walking bout (filters out isolated knocks/pickups). */
+  MIN_WALK_STEPS: 3,
+  /** Default step length (m) when GPS cannot calibrate it. */
+  DEFAULT_STEP_LENGTH_M: 0.72,
+  /** Plausible human walking step-length bounds (m) for self-calibration. */
+  MIN_STEP_LENGTH_M: 0.4,
+  MAX_STEP_LENGTH_M: 1.2,
+  /** Minimum good-GPS walking rows needed to trust the self-calibrated step length. */
+  MIN_CAL_SAMPLES: 15,
+  /** Off-vertical turn rate (deg/s) above which the device is being flipped/handled. */
+  FLIP_PERP_DPS: 45,
+  /** Horizontal turn rate (deg/s) above which the device is being spun in-hand, not walked. */
+  MAX_WALK_YAW_DPS: 180,
+  /** Minimum magnitude (g) of the 0.3 Hz smoothed gravity vector; drops below this mid-flip. */
+  MIN_GRAVITY_MAG_G: 0.7,
+  /** Padding (s) either side of a flip/handling row to exclude 0.3 Hz gravity-filter transients. */
+  FLIP_PAD_S: 0.5,
+  /** Minimum fraction of valid turn samples in a fix interval to use gyro rotation. */
+  MIN_TURN_VALID_FRAC: 0.7,
+
+  /**
+   * Extract horizontal turning, stillness, steps and speed from a track's
+   * 10 Hz raw rows. Returns null when the track has no usable motion data.
+   *
+   * @param {Array<GSRRow>} raw
+   * @param {number} [sampleRate=10]
+   * @returns {MotionSummary|null}
+   */
+  analyze(raw, sampleRate = 10) {
+    const n = raw ? raw.length : 0;
+    if (n < this.MIN_VALID_ROWS) return null;
+
+    const fs = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 10;
+    const unpacked = this._unpackAndFill(raw);
+    if (!unpacked) return null;
+
+    const { ax, ay, az, gx, gy, gz, valid } = unpacked;
+    const amagG = new Float64Array(n);
+    for (let k = 0; k < n; k++) amagG[k] = Math.hypot(ax[k], ay[k], az[k]);
+
+    const { yawRateRadS, perpRateDps, turnValid } = this._computeYaw(
+      ax,
+      ay,
+      az,
+      gx,
+      gy,
+      gz,
+      valid,
+      fs,
+    );
+    const isStill = this._computeStillness(amagG, valid, fs);
+    const rawSteps = this._detectSteps(amagG, raw, valid, turnValid, fs);
+    const { steps, cadenceHz, isMoving } = this._buildWalkBouts(
+      rawSteps,
+      valid,
+      isStill,
+      n,
+    );
+    const { stepLengthM, calibrated } = this._calibrateStepLength(
+      raw,
+      cadenceHz,
+      isMoving,
+    );
+
+    const speedMs = new Float64Array(n);
+    speedMs.fill(NaN);
+    for (let k = 0; k < n; k++) {
+      if (!valid[k]) continue;
+      if (isStill[k]) {
+        speedMs[k] = 0;
+      } else if (isMoving[k] && cadenceHz[k] > 0) {
+        speedMs[k] = cadenceHz[k] * stepLengthM;
+      }
+    }
+
+    return {
+      valid,
+      turnValid,
+      amagG,
+      yawRateRadS,
+      perpRateDps,
+      isStill,
+      isMoving,
+      cadenceHz,
+      steps,
+      stepLengthM,
+      stepLengthCalibrated: calibrated,
+      speedMs,
+      sampleRate: fs,
+    };
+  },
+
+  /**
+   * Unpack motion columns into typed arrays (accel in g, gyro in deg/s) and
+   * spread short hold-up catch-up runs (docs/csv_schema.md "Motion Columns").
+   * Longer gaps (> MAX_HOLDUP_S) are sensor FIFO overflows and stay invalid.
+   * @private
+   */
+  _unpackAndFill(raw) {
+    const n = raw.length;
+    const ax = new Float64Array(n);
+    const ay = new Float64Array(n);
+    const az = new Float64Array(n);
+    const gx = new Float64Array(n);
+    const gy = new Float64Array(n);
+    const gz = new Float64Array(n);
+    const valid = new Uint8Array(n);
+
+    let rawValidCount = 0;
+    for (let i = 0; i < n; i++) {
+      const r = raw[i];
+      if (
+        Number.isFinite(r.ax_mg) &&
+        Number.isFinite(r.ay_mg) &&
+        Number.isFinite(r.az_mg) &&
+        Number.isFinite(r.gx_dps) &&
+        Number.isFinite(r.gy_dps) &&
+        Number.isFinite(r.gz_dps)
+      ) {
+        ax[i] = r.ax_mg * 0.001;
+        ay[i] = r.ay_mg * 0.001;
+        az[i] = r.az_mg * 0.001;
+        gx[i] = r.gx_dps;
+        gy[i] = r.gy_dps;
+        gz[i] = r.gz_dps;
+        valid[i] = 1;
+        rawValidCount++;
+      }
+    }
+    if (rawValidCount < this.MIN_VALID_ROWS) return null;
+
+    let i = 0;
+    while (i < n) {
+      if (valid[i]) {
+        i++;
+        continue;
+      }
+      const gapStart = i;
+      while (i < n && !valid[i]) i++;
+      const gapEnd = i;
+      const prev = gapStart - 1;
+      if (
+        prev >= 0 &&
+        gapEnd < n &&
+        raw[gapEnd].time - raw[prev].time <= this.MAX_HOLDUP_S
+      ) {
+        for (let k = gapStart; k < gapEnd; k++) {
+          ax[k] = ax[prev];
+          ay[k] = ay[prev];
+          az[k] = az[prev];
+          gx[k] = gx[prev];
+          gy[k] = gy[prev];
+          gz[k] = gz[prev];
+          valid[k] = 1;
+        }
+        continue;
+      }
+      // Longer gap or leading/trailing blanks: hold accel for filter continuity,
+      // leave gyro at 0 and valid at 0.
+      const src = prev >= 0 ? prev : gapEnd < n ? gapEnd : -1;
+      if (src >= 0) {
+        for (let k = gapStart; k < gapEnd; k++) {
+          ax[k] = ax[src];
+          ay[k] = ay[src];
+          az[k] = az[src];
+        }
+      }
+    }
+    return { ax, ay, az, gx, gy, gz, valid };
+  },
+
+  /**
+   * Project gyro onto the 0.3 Hz low-pass gravity ("up") vector for horizontal
+   * turning (rad/s, anticlockwise from above), and mask out flips/handling
+   * with ±FLIP_PAD_S padding so filter transients never leak fake yaw.
+   * @private
+   */
+  _computeYaw(ax, ay, az, gx, gy, gz, valid, fs) {
+    const n = ax.length;
+    const uxRaw = GsrFilter.applyZeroPhaseButterworth(
+      ax,
+      this.GRAVITY_CUTOFF_HZ,
+      2,
+      fs,
+    );
+    const uyRaw = GsrFilter.applyZeroPhaseButterworth(
+      ay,
+      this.GRAVITY_CUTOFF_HZ,
+      2,
+      fs,
+    );
+    const uzRaw = GsrFilter.applyZeroPhaseButterworth(
+      az,
+      this.GRAVITY_CUTOFF_HZ,
+      2,
+      fs,
+    );
+
+    const yawRateRadS = new Float64Array(n);
+    const perpRateDps = new Float64Array(n);
+    const turnValid = new Uint8Array(n);
+    const flipMask = new Uint8Array(n);
+
+    for (let k = 0; k < n; k++) {
+      if (!valid[k]) continue;
+      const mag = Math.hypot(uxRaw[k], uyRaw[k], uzRaw[k]);
+      if (!(mag > 0.2)) {
+        flipMask[k] = 1;
+        continue;
+      }
+      const ux = uxRaw[k] / mag;
+      const uy = uyRaw[k] / mag;
+      const uz = uzRaw[k] / mag;
+      const yawDps = gx[k] * ux + gy[k] * uy + gz[k] * uz;
+      const perp = Math.hypot(
+        gx[k] - yawDps * ux,
+        gy[k] - yawDps * uy,
+        gz[k] - yawDps * uz,
+      );
+      perpRateDps[k] = perp;
+      if (
+        mag < this.MIN_GRAVITY_MAG_G ||
+        perp > this.FLIP_PERP_DPS ||
+        Math.abs(yawDps) > this.MAX_WALK_YAW_DPS
+      ) {
+        flipMask[k] = 1;
+      } else {
+        yawRateRadS[k] = yawDps * DEG;
+        turnValid[k] = 1;
+      }
+    }
+
+    const flipPad = Math.max(1, Math.round(this.FLIP_PAD_S * fs));
+    for (let k = 0; k < n; k++) {
+      if (!flipMask[k]) continue;
+      const lo = Math.max(0, k - flipPad);
+      const hi = Math.min(n - 1, k + flipPad);
+      for (let j = lo; j <= hi; j++) {
+        turnValid[j] = 0;
+        yawRateRadS[j] = 0;
+      }
+    }
+
+    return { yawRateRadS, perpRateDps, turnValid };
+  },
+
+  /**
+   * Stillness mask: centred 1 s sliding standard deviation of |a| < STILL_STD_G.
+   * @private
+   */
+  _computeStillness(amagG, valid, fs) {
+    const n = amagG.length;
+    const isStill = new Uint8Array(n);
+    const halfWin = Math.max(1, Math.round((this.STILL_WINDOW_S * fs) / 2));
+    const pref = new Float64Array(n + 1);
+    const pref2 = new Float64Array(n + 1);
+    const prefValid = new Int32Array(n + 1);
+    for (let k = 0; k < n; k++) {
+      const v = valid[k] ? amagG[k] : 0;
+      pref[k + 1] = pref[k] + v;
+      pref2[k + 1] = pref2[k] + v * v;
+      prefValid[k + 1] = prefValid[k] + valid[k];
+    }
+    for (let k = 0; k < n; k++) {
+      if (!valid[k]) continue;
+      const lo = Math.max(0, k - halfWin);
+      const hi = Math.min(n, k + halfWin + 1);
+      const cnt = prefValid[hi] - prefValid[lo];
+      if (cnt < 3) continue;
+      const mean = (pref[hi] - pref[lo]) / cnt;
+      const variance = Math.max(0, (pref2[hi] - pref2[lo]) / cnt - mean * mean);
+      if (Math.sqrt(variance) < this.STILL_STD_G) isStill[k] = 1;
+    }
+    return isStill;
+  },
+
+  /**
+   * Detect candidate step peaks from |a| using a zero-phase [0.6, 3.0] Hz
+   * band-pass and parabolic sub-row peak interpolation. Peaks during device
+   * flips (`!turnValid`) are ignored so picking up / flipping the Cardputer
+   * doesn't register as footsteps.
+   * @private
+   */
+  _detectSteps(amagG, raw, valid, turnValid, fs) {
+    const n = amagG.length;
+    if (n < 5) return [];
+    const lpHi = GsrFilter.applyZeroPhaseButterworth(
+      amagG,
+      this.STEP_HI_HZ,
+      2,
+      fs,
+    );
+    const lpLo = GsrFilter.applyZeroPhaseButterworth(
+      lpHi,
+      this.STEP_LO_HZ,
+      2,
+      fs,
+    );
+    const band = new Float64Array(n);
+    for (let k = 0; k < n; k++) band[k] = lpHi[k] - lpLo[k];
+
+    const minDist = Math.max(1, Math.floor(this.STEP_MIN_GAP_S * fs));
+    const candidates = [];
+    for (let k = 1; k < n - 1; k++) {
+      if (!valid[k] || !turnValid[k]) continue;
+      const y = band[k];
+      if (y >= this.STEP_MIN_G && y >= band[k - 1] && y > band[k + 1]) {
+        candidates.push(k);
+      }
+    }
+
+    // Greedy non-maximum suppression by peak height within minDist samples
+    // (matches scipy.signal.find_peaks distance behaviour).
+    const order = candidates.slice().sort((a, b) => band[b] - band[a]);
+    const blocked = new Uint8Array(n);
+    const kept = [];
+    for (const idx of order) {
+      if (blocked[idx]) continue;
+      kept.push(idx);
+      const lo = Math.max(0, idx - minDist);
+      const hi = Math.min(n - 1, idx + minDist);
+      for (let j = lo; j <= hi; j++) blocked[j] = 1;
+    }
+    kept.sort((a, b) => a - b);
+
+    const steps = new Array(kept.length);
+    for (let s = 0; s < kept.length; s++) {
+      const k = kept[s];
+      const yL = band[k - 1];
+      const y0 = band[k];
+      const yR = band[k + 1];
+      const denom = yL - 2 * y0 + yR;
+      let delta = 0;
+      if (Math.abs(denom) > 1e-12) {
+        delta = Math.max(-0.5, Math.min(0.5, (0.5 * (yL - yR)) / denom));
+      }
+      let peakTime = raw[k].time;
+      if (delta > 0 && k + 1 < n) {
+        peakTime += delta * (raw[k + 1].time - raw[k].time);
+      } else if (delta < 0 && k - 1 >= 0) {
+        peakTime += delta * (raw[k].time - raw[k - 1].time);
+      }
+      steps[s] = { index: k, time: peakTime, heightG: y0 };
+    }
+    return steps;
+  },
+
+  /**
+   * Group candidate step peaks into genuine walking bouts (at least
+   * MIN_WALK_STEPS consecutive steps spaced within [STEP_MIN_GAP_S,
+   * STEP_MAX_GAP_S]). Drops isolated knocks or pickup bumps.
+   * @private
+   */
+  _buildWalkBouts(rawSteps, valid, isStill, n) {
+    const cadenceHz = new Float64Array(n);
+    const isMoving = new Uint8Array(n);
+    const keptSteps = [];
+
+    let start = 0;
+    while (start < rawSteps.length) {
+      let end = start + 1;
+      while (end < rawSteps.length) {
+        const dt = rawSteps[end].time - rawSteps[end - 1].time;
+        if (dt < this.STEP_MIN_GAP_S || dt > this.STEP_MAX_GAP_S) break;
+        end++;
+      }
+      if (end - start >= this.MIN_WALK_STEPS) {
+        for (let s = start; s < end; s++) keptSteps.push(rawSteps[s]);
+        for (let s = start + 1; s < end; s++) {
+          const dt = rawSteps[s].time - rawSteps[s - 1].time;
+          const cad = 1 / dt;
+          const a = rawSteps[s - 1].index;
+          const b = rawSteps[s].index;
+          for (let k = a; k <= b; k++) {
+            if (valid[k] && !isStill[k]) {
+              cadenceHz[k] = cad;
+              isMoving[k] = 1;
+            }
+          }
+        }
+      }
+      start = end;
+    }
+
+    return { steps: keptSteps, cadenceHz, isMoving };
+  },
+
+  /**
+   * Learn the walker's step length from stretches where GPS quality is good
+   * and walking steps are steady. Falls back to DEFAULT_STEP_LENGTH_M.
+   * @private
+   */
+  _calibrateStepLength(raw, cadenceHz, isMoving) {
+    const ratios = [];
+    for (let k = 0; k < raw.length; k++) {
+      if (!isMoving[k] || !(cadenceHz[k] >= 1.0)) continue;
+      const r = raw[k];
+      if (!r._isGpsFix) continue;
+      if (!Number.isFinite(r.speedKts)) continue;
+      const speedMs = r.speedKts * GeoUtils.KNOTS_TO_MS;
+      if (speedMs < 0.6 || speedMs > 3.0) continue;
+      const goodHacc = Number.isFinite(r.hacc) && r.hacc > 0 && r.hacc <= 6.0;
+      const goodHdop =
+        !Number.isFinite(r.hacc) &&
+        Number.isFinite(r.hdop) &&
+        r.hdop > 0 &&
+        r.hdop <= 2.5;
+      if (!goodHacc && !goodHdop) continue;
+      const len = speedMs / cadenceHz[k];
+      if (len >= this.MIN_STEP_LENGTH_M && len <= this.MAX_STEP_LENGTH_M) {
+        ratios.push(len);
+      }
+    }
+    if (ratios.length < this.MIN_CAL_SAMPLES) {
+      return { stepLengthM: this.DEFAULT_STEP_LENGTH_M, calibrated: false };
+    }
+    ratios.sort((a, b) => a - b);
+    return {
+      stepLengthM: ratios[ratios.length >> 1],
+      calibrated: true,
+    };
+  },
+
+  /**
+   * Integrate horizontal yaw change (radians, anticlockwise from above) across
+   * raw rows `(idxA, idxB]`. Invalid/flipped rows contribute 0 (never scaled
+   * up from valid rows, so a brief flip doesn't magnify a real turn).
+   *
+   * @param {MotionSummary} motion
+   * @param {Array<GSRRow>} raw
+   * @param {number} idxA
+   * @param {number} idxB
+   */
+  integrateYaw(motion, raw, idxA, idxB) {
+    if (!motion || idxB <= idxA) {
+      return { dTheta: 0, valid: false, validFrac: 0 };
+    }
+    let dTheta = 0;
+    let totalDt = 0;
+    let validDt = 0;
+    for (let k = idxA + 1; k <= idxB; k++) {
+      const dt = Math.max(0, raw[k].time - raw[k - 1].time);
+      totalDt += dt;
+      if (motion.turnValid[k]) {
+        dTheta += motion.yawRateRadS[k] * dt;
+        validDt += dt;
+      }
+    }
+    const validFrac = totalDt > 0 ? validDt / totalDt : 0;
+    if (validFrac < this.MIN_TURN_VALID_FRAC) {
+      return { dTheta: 0, valid: false, validFrac };
+    }
+    return { dTheta, valid: true, validFrac };
+  },
+
+  /**
+   * Attach per-fix IMU quantities (`dTheta`, `imuStill`, `imuMoving`,
+   * `imuSpeedMs`) to a list of fixes from `GpsPipeline.collectFixes`.
+   * Returns a new array; input is untouched.
+   *
+   * @param {Array<GSRFix>} fixes
+   * @param {Array<GSRRow>} raw
+   * @param {MotionSummary|null} motion
+   * @returns {Array<GSRFix>}
+   */
+  enrichFixes(fixes, raw, motion) {
+    if (!motion || !fixes || fixes.length === 0) return fixes;
+    const out = new Array(fixes.length);
+    for (let i = 0; i < fixes.length; i++) {
+      const f = fixes[i];
+      const idx = f.origIdx;
+      let dTheta = 0;
+      if (i > 0) {
+        const turn = this.integrateYaw(motion, raw, fixes[i - 1].origIdx, idx);
+        if (turn.valid) dTheta = turn.dTheta;
+      }
+      out[i] = {
+        ...f,
+        dTheta,
+        imuStill: motion.isStill[idx] === 1,
+        imuMoving: motion.isMoving[idx] === 1,
+        imuSpeedMs: motion.speedMs[idx],
+      };
+    }
+    return out;
+  },
+};

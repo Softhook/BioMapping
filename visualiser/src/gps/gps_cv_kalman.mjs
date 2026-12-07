@@ -82,6 +82,14 @@ export const GpsCvKalman = {
   COURSE_MIN_SPEED_MS: 0.6,
   /** 1σ velocity uncertainty (m/s) at the start when no Doppler is available. */
   INIT_SPEED_SIGMA_MS: 3.0,
+  /** 1σ velocity error (m/s) for an IMU zero-velocity update (ZUPT) while still. */
+  ZUPT_SIGMA_MS: 0.15,
+  /** 1σ along-track speed error (m/s) for step-derived walking speed when Doppler is absent. */
+  IMU_SPEED_SIGMA_MS: 0.35,
+  /** Cross-track 1σ (m/s) for scalar step speed — very loose so it never fights heading. */
+  IMU_SPEED_CROSS_SIGMA_MS: 5.0,
+  /** Minimum predicted speed (m/s) needed before applying a scalar step-speed update. */
+  IMU_SPEED_MIN_PRED_MS: 0.3,
   /** χ² threshold, 2 DOF at 99.73 % (the 3σ equivalent). */
   GATE_CHI2: 11.83,
   /** Time (s) of nothing but rejected position fixes after which the filter restarts. */
@@ -164,7 +172,8 @@ export const GpsCvKalman = {
    * tests and diagnostics.
    *
    * @returns {{points:Array, posRejected:number, velRejected:number,
-   *   velUsed:number, resets:number, stopsPinned:number}}
+   *   velUsed:number, zuptUsed:number, zuptRejected:number, resets:number,
+   *   stopsPinned:number}}
    */
   run(points, { maxSpeed = 3.0 } = {}) {
     const n = points ? points.length : 0;
@@ -172,6 +181,8 @@ export const GpsCvKalman = {
       posRejected: 0,
       velRejected: 0,
       velUsed: 0,
+      zuptUsed: 0,
+      zuptRejected: 0,
       resets: 0,
       stopsPinned: 0,
     };
@@ -185,20 +196,25 @@ export const GpsCvKalman = {
       GeoUtils.getGeodesicScale(lat0);
 
     // Per step: filtered state/covariance, and the prediction that led to it
-    // (the smoother needs both).
+    // (the smoother needs both). dThetas holds the gyro yaw rotation (rad,
+    // anticlockwise) for each transition so the backward RTS pass uses the
+    // exact same linear time-varying F_k as the forward pass.
     const xf = new Float64Array(4 * n);
     const Pf = new Float64Array(16 * n);
     const xp = new Float64Array(4 * n);
     const Pp = new Float64Array(16 * n);
     const dts = new Float64Array(n);
+    const dThetas = new Float64Array(n);
     const segStarts = [0];
 
     const x = new Float64Array(4);
     const P = new Float64Array(16);
     let rejectRun = 0; // consecutive rejected position fixes
     let rejectIdx = 0; // the first of them
-    let velUsedSinceReject = 0; // Doppler counts since rejectIdx
+    let velUsedSinceReject = 0; // Doppler/step-speed counts since rejectIdx
     let velRejectedSinceReject = 0;
+    let zuptUsedSinceReject = 0;
+    let zuptRejectedSinceReject = 0;
 
     // i === n is one step past the last fix: the end of the walk, where a
     // stretch of rejected fixes that is still running can restart too.
@@ -221,6 +237,8 @@ export const GpsCvKalman = {
         stats.posRejected -= rejectRun;
         stats.velUsed -= velUsedSinceReject;
         stats.velRejected -= velRejectedSinceReject;
+        stats.zuptUsed -= zuptUsedSinceReject;
+        stats.zuptRejected -= zuptRejectedSinceReject;
         i = rejectIdx;
       }
       const pt = points[i];
@@ -238,8 +256,10 @@ export const GpsCvKalman = {
         Pp.set(P, 16 * i);
       } else {
         const dt = Math.max(0, pt.time - points[i - 1].time);
+        const dTheta = Number.isFinite(pt.dTheta) ? pt.dTheta : 0;
         dts[i] = dt;
-        this._predict(x, P, dt, q);
+        dThetas[i] = dTheta;
+        this._predict(x, P, dt, q, dTheta);
         xp.set(x, 4 * i);
         Pp.set(P, 16 * i);
 
@@ -252,6 +272,8 @@ export const GpsCvKalman = {
             rejectIdx = i;
             velUsedSinceReject = 0;
             velRejectedSinceReject = 0;
+            zuptUsedSinceReject = 0;
+            zuptRejectedSinceReject = 0;
           }
           stats.posRejected++;
           rejectRun++;
@@ -267,6 +289,32 @@ export const GpsCvKalman = {
           stats.velRejected++;
           velRejectedSinceReject++;
         }
+      } else {
+        const sv = this._imuStepVelocity(pt, x);
+        if (sv) {
+          if (this._update(x, P, 2, sv.vE, sv.vN, sv.rEE, sv.rEN, sv.rNN)) {
+            stats.velUsed++;
+            velUsedSinceReject++;
+          } else {
+            stats.velRejected++;
+            velRejectedSinceReject++;
+          }
+        }
+      }
+
+      // IMU zero-velocity update (ZUPT): when the accelerometer says the
+      // device is held still, apply a tight gated [0, 0] velocity reading.
+      // Because it passes the χ² gate, smooth vehicle travel (bus/train)
+      // rejects it automatically while genuine standing stops lock in place.
+      if (pt.imuStill === true) {
+        const sz2 = this.ZUPT_SIGMA_MS ** 2;
+        if (this._update(x, P, 2, 0, 0, sz2, 0, sz2)) {
+          stats.zuptUsed++;
+          zuptUsedSinceReject++;
+        } else {
+          stats.zuptRejected++;
+          zuptRejectedSinceReject++;
+        }
       }
 
       xf.set(x, 4 * i);
@@ -277,7 +325,17 @@ export const GpsCvKalman = {
     const xs = new Float64Array(xf);
     segStarts.push(n);
     for (let s = 0; s < segStarts.length - 1; s++) {
-      this._smooth(xs, xf, Pf, xp, Pp, dts, segStarts[s], segStarts[s + 1]);
+      this._smooth(
+        xs,
+        xf,
+        Pf,
+        xp,
+        Pp,
+        dts,
+        dThetas,
+        segStarts[s],
+        segStarts[s + 1],
+      );
     }
 
     const out = new Array(n);
@@ -302,7 +360,7 @@ export const GpsCvKalman = {
     let out = points;
     let i = 0;
     while (i < points.length) {
-      if (!(hasSpeed(points[i]) && points[i].speedKts <= this.STOP_SPEED_KTS)) {
+      if (!this._isStopped(points[i], this.STOP_SPEED_KTS)) {
         i++;
         continue;
       }
@@ -339,7 +397,7 @@ export const GpsCvKalman = {
     let j = start + 1;
     for (; j < points.length; j++) {
       const pt = points[j];
-      if (!hasSpeed(pt) || pt.speedKts > this.STOP_EXIT_KTS) break;
+      if (!this._isStopped(pt, this.STOP_EXIT_KTS)) break;
       const m = j - start;
       const away = Math.hypot(
         (pt.lon - sumLon / m) * mLon,
@@ -356,6 +414,54 @@ export const GpsCvKalman = {
       sumLon += pt.lon;
     }
     return { end: j, next: j };
+  },
+
+  /** Whether a fix counts as stopped (GPS Doppler below speedThreshold, refined by IMU when present). */
+  _isStopped(pt, speedThreshold) {
+    if (pt.imuMoving === true) return false;
+    if (
+      pt.imuStill === true &&
+      (!hasSpeed(pt) || pt.speedKts <= this.STOP_EXIT_KTS)
+    ) {
+      return true;
+    }
+    return hasSpeed(pt) && pt.speedKts <= speedThreshold;
+  },
+
+  /**
+   * Build the 4×4 transition matrix F(dt, dTheta) into `out`:
+   *   [ I_2  B(dt, dTheta) ]
+   *   [  0   R(dTheta)     ]
+   * where R rotates velocity anticlockwise by dTheta and B = ∫_0^dt R(ωs) ds.
+   * At dTheta = 0 this reduces identically to [I  dt·I; 0  I].
+   */
+  _fillF(out, dt, dTheta) {
+    let c = 1;
+    let s = 0;
+    let b0 = dt;
+    let b1 = 0;
+    if (Math.abs(dTheta) > 1e-6) {
+      c = Math.cos(dTheta);
+      s = Math.sin(dTheta);
+      b0 = (dt * s) / dTheta;
+      b1 = (dt * (1 - c)) / dTheta;
+    }
+    out[0] = 1;
+    out[1] = 0;
+    out[2] = b0;
+    out[3] = -b1;
+    out[4] = 0;
+    out[5] = 1;
+    out[6] = b1;
+    out[7] = b0;
+    out[8] = 0;
+    out[9] = 0;
+    out[10] = c;
+    out[11] = -s;
+    out[12] = 0;
+    out[13] = 0;
+    out[14] = s;
+    out[15] = c;
   },
 
   /**
@@ -376,23 +482,59 @@ export const GpsCvKalman = {
     P[15] = s2;
   },
 
-  /** x ← F·x, P ← F·P·Fᵀ + Q (white-noise acceleration, see header). */
-  _predict(x, P, dt, q) {
-    x[0] += dt * x[2];
-    x[1] += dt * x[3];
-    // F·P·Fᵀ with F = [I dt·I; 0 I] and P = [A B; Bᵀ D] in 2×2 blocks
-    // (pos-pos, pos-vel, vel-vel) is [A + dt(B+Bᵀ) + dt²D, B + dt·D; Bᵀ + dt·D, D].
-    const P0 = _P0;
-    P0.set(P);
-    for (let a = 0; a < 2; a++) {
-      for (let b = 0; b < 2; b++) {
-        const D = P0[(a + 2) * 4 + b + 2];
-        P[a * 4 + b] =
-          P0[a * 4 + b] +
-          dt * (P0[a * 4 + b + 2] + P0[(a + 2) * 4 + b]) +
-          dt * dt * D;
-        P[a * 4 + b + 2] = P0[a * 4 + b + 2] + dt * D;
-        P[(a + 2) * 4 + b] = P0[(a + 2) * 4 + b] + dt * D;
+  /** x ← F·x, P ← F·P·Fᵀ + Q (white-noise acceleration, with optional gyro yaw rotation dTheta). */
+  _predict(x, P, dt, q, dTheta = 0) {
+    if (Math.abs(dTheta) <= 1e-6) {
+      x[0] += dt * x[2];
+      x[1] += dt * x[3];
+      // F·P·Fᵀ with F = [I dt·I; 0 I] and P = [A B; Bᵀ D] in 2×2 blocks
+      // (pos-pos, pos-vel, vel-vel) is [A + dt(B+Bᵀ) + dt²D, B + dt·D; Bᵀ + dt·D, D].
+      const P0 = _P0;
+      P0.set(P);
+      for (let a = 0; a < 2; a++) {
+        for (let b = 0; b < 2; b++) {
+          const D = P0[(a + 2) * 4 + b + 2];
+          P[a * 4 + b] =
+            P0[a * 4 + b] +
+            dt * (P0[a * 4 + b + 2] + P0[(a + 2) * 4 + b]) +
+            dt * dt * D;
+          P[a * 4 + b + 2] = P0[a * 4 + b + 2] + dt * D;
+          P[(a + 2) * 4 + b] = P0[(a + 2) * 4 + b] + dt * D;
+        }
+      }
+    } else {
+      const F = _F;
+      this._fillF(F, dt, dTheta);
+      const x0 = x[0],
+        x1 = x[1],
+        x2 = x[2],
+        x3 = x[3];
+      x[0] = x0 + F[2] * x2 + F[3] * x3;
+      x[1] = x1 + F[6] * x2 + F[7] * x3;
+      x[2] = F[10] * x2 + F[11] * x3;
+      x[3] = F[14] * x2 + F[15] * x3;
+
+      const FP = _FP;
+      for (let r = 0; r < 4; r++) {
+        const ro = r * 4;
+        for (let c = 0; c < 4; c++) {
+          FP[ro + c] =
+            F[ro] * P[c] +
+            F[ro + 1] * P[4 + c] +
+            F[ro + 2] * P[8 + c] +
+            F[ro + 3] * P[12 + c];
+        }
+      }
+      for (let r = 0; r < 4; r++) {
+        const ro = r * 4;
+        for (let c = 0; c < 4; c++) {
+          const co = c * 4;
+          P[ro + c] =
+            FP[ro] * F[co] +
+            FP[ro + 1] * F[co + 1] +
+            FP[ro + 2] * F[co + 2] +
+            FP[ro + 3] * F[co + 3];
+        }
       }
     }
     const qpp = (q * dt * dt * dt) / 3;
@@ -490,23 +632,63 @@ export const GpsCvKalman = {
   },
 
   /**
+   * Step-derived scalar walking speed projected along the filter's current
+   * predicted heading (used only when Doppler velocity is absent). Tight
+   * along-track variance, very loose cross-track variance so it constrains
+   * speed without pulling heading.
+   */
+  _imuStepVelocity(pt, x) {
+    if (!(Number.isFinite(pt.imuSpeedMs) && pt.imuSpeedMs > 0)) return null;
+    const predSpd = Math.hypot(x[2], x[3]);
+    if (predSpd < this.IMU_SPEED_MIN_PRED_MS) return null;
+    const ue = x[2] / predSpd;
+    const un = x[3] / predSpd;
+    const sa2 = this.IMU_SPEED_SIGMA_MS ** 2;
+    const sc2 = this.IMU_SPEED_CROSS_SIGMA_MS ** 2;
+    return {
+      vE: pt.imuSpeedMs * ue,
+      vN: pt.imuSpeedMs * un,
+      rEE: sa2 * ue * ue + sc2 * un * un,
+      rEN: (sa2 - sc2) * ue * un,
+      rNN: sa2 * un * un + sc2 * ue * ue,
+    };
+  },
+
+  /**
    * RTS smoother over steps [start, end): x̂ₖ = xfₖ + Cₖ·(x̂ₖ₊₁ − xpₖ₊₁),
-   * Cₖ = Pfₖ·Fᵀ·Ppₖ₊₁⁻¹. Only the mean is needed, so the smoothed covariance
+   * Cₖ = Pfₖ·Fₖ₊₁ᵀ·Ppₖ₊₁⁻¹. Only the mean is needed, so the smoothed covariance
    * is not propagated.
    */
-  _smooth(xs, xf, Pf, xp, Pp, dts, start, end) {
+  _smooth(xs, xf, Pf, xp, Pp, dts, dThetas, start, end) {
     const PfFt = new Float64Array(16);
     const inv = new Float64Array(16);
     const C = new Float64Array(16);
+    const F = _F;
     for (let k = end - 2; k >= start; k--) {
       const dt = dts[k + 1];
-      // (Pf·Fᵀ)[r][c] = Pf[r][c] + dt·Pf[r][c+2] for the position columns c < 2.
-      for (let r = 0; r < 4; r++) {
-        const o = 16 * k + r * 4;
-        PfFt[r * 4] = Pf[o] + dt * Pf[o + 2];
-        PfFt[r * 4 + 1] = Pf[o + 1] + dt * Pf[o + 3];
-        PfFt[r * 4 + 2] = Pf[o + 2];
-        PfFt[r * 4 + 3] = Pf[o + 3];
+      const dTheta = dThetas[k + 1];
+      if (Math.abs(dTheta) <= 1e-6) {
+        // (Pf·Fᵀ)[r][c] = Pf[r][c] + dt·Pf[r][c+2] for the position columns c < 2.
+        for (let r = 0; r < 4; r++) {
+          const o = 16 * k + r * 4;
+          PfFt[r * 4] = Pf[o] + dt * Pf[o + 2];
+          PfFt[r * 4 + 1] = Pf[o + 1] + dt * Pf[o + 3];
+          PfFt[r * 4 + 2] = Pf[o + 2];
+          PfFt[r * 4 + 3] = Pf[o + 3];
+        }
+      } else {
+        this._fillF(F, dt, dTheta);
+        for (let r = 0; r < 4; r++) {
+          const o = 16 * k + r * 4;
+          for (let c = 0; c < 4; c++) {
+            const co = c * 4;
+            PfFt[r * 4 + c] =
+              Pf[o] * F[co] +
+              Pf[o + 1] * F[co + 1] +
+              Pf[o + 2] * F[co + 2] +
+              Pf[o + 3] * F[co + 3];
+          }
+        }
       }
       if (!invert4(Pp, 16 * (k + 1), inv)) continue;
       for (let r = 0; r < 4; r++) {
@@ -535,6 +717,8 @@ export const GpsCvKalman = {
 // Scratch space for _predict, _update and invert4, reused at every step:
 // allocating them per step was most of the filter's run time.
 const _P0 = new Float64Array(16);
+const _F = new Float64Array(16);
+const _FP = new Float64Array(16);
 const _K = new Float64Array(8);
 const _HP = new Float64Array(8);
 const _AUG = new Float64Array(32);

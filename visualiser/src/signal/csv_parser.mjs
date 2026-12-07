@@ -712,6 +712,7 @@ export const GSRCSVParser = {
    *   sampleRate: number,
    *   hasRfData: boolean,
    *   rfPeakIndices: Set<number>,
+   *   hasMotionData: boolean,
    *   hasGpsData: boolean,
    *   hasGsrData: boolean,
    *   recordingMode: string|null,
@@ -810,6 +811,13 @@ export const GSRCSVParser = {
       headers.indexOf('em_fog') !== -1
         ? headers.indexOf('em_fog')
         : headers.indexOf('subghz_em_fog');
+    const motionCols = GSR_CONST.MOTION_COLUMNS.map((c) => c.field);
+    const motionColIdx = {};
+    let hasAnyMotion = false;
+    for (const field of motionCols) {
+      motionColIdx[field] = headers.indexOf(field);
+      if (motionColIdx[field] !== -1) hasAnyMotion = true;
+    }
     const presentEnvCols = [
       ...GSRCSVParser.OSM_COLUMNS,
       ...GSRCSVParser.NDVI_COLUMNS,
@@ -829,6 +837,9 @@ export const GSRCSVParser = {
       activeRfBands,
       emFogColIdx,
       hasAnyRf: activeRfBands.length > 0 || emFogColIdx !== -1,
+      motionCols,
+      motionColIdx,
+      hasAnyMotion,
       presentEnvCols,
     };
   },
@@ -1086,6 +1097,9 @@ export const GSRCSVParser = {
       activeRfBands,
       emFogColIdx,
       hasAnyRf,
+      motionCols,
+      motionColIdx,
+      hasAnyMotion,
       presentEnvCols,
     } = GSRCSVParser._detectColumns(headers);
     const tickDts = tickDtColIdx !== -1 ? [] : null;
@@ -1096,6 +1110,8 @@ export const GSRCSVParser = {
     // This row's band readings (dBm), refilled per row; NaN = no reading.
     const rfRow = {};
     for (const band of RF_BANDS) rfRow[band] = NaN;
+    const motionRow = {};
+    for (const field of motionCols) motionRow[field] = NaN;
 
     // The device ends every row with a newline. A recording that lost power
     // or its card mid-write can end part-way through a row: a cut-off number
@@ -1225,6 +1241,14 @@ export const GSRCSVParser = {
           ? parseFloat(cols[colIndices.course_deg])
           : NaN;
 
+      if (hasAnyMotion) {
+        for (const field of motionCols) {
+          const idx = motionColIdx[field];
+          motionRow[field] =
+            idx !== -1 && cols[idx] ? parseFloat(cols[idx]) : NaN;
+        }
+      }
+
       // Genuine-fix marker: prefer the explicit re-imported column when present
       let isGpsFixVal = !isNaN(latVal) && !isNaN(lonVal);
       if (
@@ -1283,6 +1307,12 @@ export const GSRCSVParser = {
         // The recording's calibrated per-band noise floors (shared object),
         // carried on the row so map points built from it keep them.
         bandFloors: bandFloors,
+        ax_mg: motionRow.ax_mg,
+        ay_mg: motionRow.ay_mg,
+        az_mg: motionRow.az_mg,
+        gx_dps: motionRow.gx_dps,
+        gy_dps: motionRow.gy_dps,
+        gz_dps: motionRow.gz_dps,
         // Every OSM_COLUMNS / NDVI_COLUMNS field, empty; filled just below.
         // Listed here rather than added in that loop: building each row with
         // all its fields at once keeps one object shape for the whole track,
@@ -1422,6 +1452,9 @@ export const GSRCSVParser = {
     const rfPeakIndices = hasRfData
       ? detectRfPeakIndices(rawDataList, activeRfBands)
       : new Set();
+    const hasMotionData = hasAnyMotion
+      ? rawDataList.some((r) => motionCols.some((f) => !isNaN(r[f])))
+      : false;
     const hasGpsData = rawDataList.some((r) => r.hasGps);
 
     // Check if imported CSV is already enriched
@@ -1452,6 +1485,7 @@ export const GSRCSVParser = {
       sampleRate: sampleRate,
       hasRfData: hasRfData,
       rfPeakIndices: rfPeakIndices,
+      hasMotionData: hasMotionData,
       hasGpsData: hasGpsData,
       hasGsrData: !noGsr,
       recordingMode: recordingMode,

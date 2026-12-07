@@ -245,6 +245,18 @@ export const GSR_CONST = {
     'hacc_m',
   ],
 
+  // Optional Cardputer BMI270 motion columns (docs/csv_schema.md "Motion Columns"):
+  // 3-axis accelerometer averages in mg (1000 ≈ 1 g, +z out of screen) and
+  // 3-axis gyroscope averages in deg/s. Absent on Flipper recordings.
+  MOTION_COLUMNS: [
+    { field: 'ax_mg', digits: 0 },
+    { field: 'ay_mg', digits: 0 },
+    { field: 'az_mg', digits: 0 },
+    { field: 'gx_dps', digits: 2 },
+    { field: 'gy_dps', digits: 2 },
+    { field: 'gz_dps', digits: 2 },
+  ],
+
   // ── Unit conversion thresholds ──────────────────────────────────────────
   RESISTANCE_MIN_AVG: 50000, // Average above this → resistance (Ohms)
   MICROSIEMENS_MIN_AVG: 100, // Average above this but ≤ threshold → µS/1000

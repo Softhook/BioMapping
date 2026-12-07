@@ -482,22 +482,30 @@ export const HeartRate = {
    * @param {ArrayLike<number>} vals - GSR in µS
    * @param {ArrayLike<number>} times - seconds
    * @param {number} fs - rows a second
-   * @param {{speedMps?: ArrayLike<number>|null}} [opts] - per-sample GPS
-   *   speed, NaN where unknown; windows whose median known speed is over
-   *   MOVING_MPS are read as steps, all others as pulse.
+   * @param {{speedMps?: ArrayLike<number>|null, motion?: import('../gps/motion_imu.mjs').MotionSummary|null}} [opts] -
+   *   `speedMps`: per-sample GPS speed, NaN where unknown; windows whose median
+   *   known speed is over MOVING_MPS are read as steps, all others as pulse.
+   *   `motion`: Cardputer accelerometer/gyro summary (MotionImu.analyze); when
+   *   present, real accelerometer steps drive `steps` (rate, beats, summary) and
+   *   directly separate walking from still windows for the pulse finder even
+   *   indoors without GPS.
    * @returns {{
-   *   pulse: Float64Array, bpm: Float64Array, beats: Array<{index:number,time:number,bpm:number}>,
+   *   pulse: Float64Array, bpm: Float64Array, beats: Array<{index:number,time:number}>,
    *   summary: {bpm:number, foundSec:number, totalSec:number, movingSec:number, noSpeedSec:number},
-   *   steps: {bpm: Float64Array, beats: Array<{index:number,time:number,bpm:number}>,
-   *     summary: {bpm:number, foundSec:number}}
+   *   steps: {bpm: Float64Array, beats: Array<{index:number,time:number}>,
+   *     summary: {bpm:number, foundSec:number, stepCount?:number, source?:'motion'|'gsr'}}
    * }}
    *   bpm/beats/summary are the pulse; noSpeedSec = pulse time with no GPS
-   *   speed to show the walker was still. steps = the same for footsteps,
-   *   only where GPS speed says the walker is moving.
+   *   speed (or motion data) to show the walker was still. steps = footsteps
+   *   from the motion sensor when present, else from the GSR ripple where GPS
+   *   says the walker is moving.
    */
   analyse(vals, times, fs, opts = {}) {
     const H = HeartRate;
     const n = vals.length;
+    const motion =
+      opts.motion && opts.motion.valid?.length === n ? opts.motion : null;
+    const motionSteps = motion ? H._motionSteps(motion, times, fs) : null;
     const noSteps = () => ({
       bpm: new Float64Array(n).fill(NaN),
       beats: [],
@@ -511,10 +519,10 @@ export const HeartRate = {
         bpm: NaN,
         foundSec: 0,
         totalSec: n / (fs || 1),
-        movingSec: 0,
+        movingSec: motionSteps ? motionSteps.summary.foundSec : 0,
         noSpeedSec: 0,
       },
-      steps: noSteps(),
+      steps: motionSteps || noSteps(),
     };
     if (
       !(fs >= H.MIN_SAMPLE_RATE) ||
@@ -525,50 +533,80 @@ export const HeartRate = {
     const x = H.pulseWave(vals, fs);
     const speed =
       opts.speedMps && opts.speedMps.length === n ? opts.speedMps : null;
-    // Whether GPS says the walker is moving over samples [a, b), worked out
-    // once per window and shared by the pulse and steps passes.
+    // Whether the walker is moving over samples [a, b): prefer the motion
+    // sensor when at least half the window has valid accelerometer data (works
+    // indoors with no GPS), otherwise fall back to GPS speed.
     const movingMemo = new Map();
+    const hasMotionInWindow = (a, b) => {
+      if (!motion) return false;
+      let validCnt = 0;
+      for (let i = a; i < b; i++) if (motion.valid[i]) validCnt++;
+      return validCnt >= (b - a) * 0.5;
+    };
     const isMoving = (a, b) => {
       let m = movingMemo.get(a);
       if (m === undefined) {
-        const known = [];
-        for (let i = a; i < b; i++)
-          if (Number.isFinite(speed[i])) known.push(speed[i]);
-        m = known.length > 0 && H._median(known) > H.MOVING_MPS;
+        if (hasMotionInWindow(a, b)) {
+          let validCnt = 0;
+          let moveCnt = 0;
+          for (let i = a; i < b; i++) {
+            if (motion.valid[i]) {
+              validCnt++;
+              if (motion.isMoving[i]) moveCnt++;
+            }
+          }
+          m = validCnt > 0 && moveCnt / validCnt >= 0.2;
+        } else if (speed) {
+          const known = [];
+          for (let i = a; i < b; i++)
+            if (Number.isFinite(speed[i])) known.push(speed[i]);
+          m = known.length > 0 && H._median(known) > H.MOVING_MPS;
+        } else {
+          m = false;
+        }
         movingMemo.set(a, m);
       }
       return m;
     };
-    const win = H.analyseWindows(x, fs, speed ? isMoving : undefined);
+    const win = H.analyseWindows(x, fs, motion || speed ? isMoving : undefined);
     if (win.length === 0) return { ...empty, pulse: x };
     const pulse = H._rhythm(x, times, fs, win);
     let movingCount = 0;
     for (const m of movingMemo.values()) if (m) movingCount++;
-    const steps = movingCount
-      ? H._rhythm(
-          x,
-          times,
-          fs,
-          H.analyseWindows(x, fs, (a, b) => !isMoving(a, b)),
-        )
-      : null;
+    const steps = motionSteps
+      ? null
+      : movingCount
+        ? H._rhythm(
+            x,
+            times,
+            fs,
+            H.analyseWindows(x, fs, (a, b) => !isMoving(a, b)),
+          )
+        : null;
 
-    // Pulse windows with no GPS speed in them: walking can't be ruled out
-    // there, and footsteps beat at about the same rate as a pulse.
+    // Pulse windows with neither motion data nor GPS speed: walking can't be
+    // ruled out there, and footsteps beat at about the same rate as a pulse.
     const hop = Math.max(1, Math.round(H.HOP_SEC * fs));
     const W = Math.round(H.WINDOW_SEC * fs);
     let noSpeedCount = 0;
     for (let f = 0; f < win.length; f++) {
       if (!pulse.found[f]) continue;
-      let known = false;
-      if (speed) {
-        const s0 = Math.round(win[f].centre - (W - 1) / 2);
+      const s0 = Math.round(win[f].centre - (W - 1) / 2);
+      let known = hasMotionInWindow(s0, s0 + W);
+      if (!known && speed) {
         for (let i = s0; i < s0 + W && !known; i++)
           if (Number.isFinite(speed[i])) known = true;
       }
       if (!known) noSpeedCount++;
     }
     const hopSec = hop / fs;
+    const totalSec = win.length * hopSec;
+    if (motionSteps) {
+      motionSteps.summary.foundSec = Math.min(
+        motionSteps.summary.foundSec,
+        totalSec,
+      );
+    }
     return {
       pulse: x,
       bpm: pulse.bpm,
@@ -576,17 +614,88 @@ export const HeartRate = {
       summary: {
         bpm: pulse.typical,
         foundSec: pulse.foundSec,
-        totalSec: win.length * hopSec,
+        totalSec,
         movingSec: movingCount * hopSec,
         noSpeedSec: noSpeedCount * hopSec,
       },
-      steps: steps
-        ? {
-            bpm: steps.bpm,
-            beats: steps.beats,
-            summary: { bpm: steps.typical, foundSec: steps.foundSec },
-          }
-        : noSteps(),
+      steps: motionSteps
+        ? motionSteps
+        : steps
+          ? {
+              bpm: steps.bpm,
+              beats: steps.beats,
+              summary: { bpm: steps.typical, foundSec: steps.foundSec },
+            }
+          : noSteps(),
+    };
+  },
+
+  /**
+   * Build the step rate curve (steps/min), step beats, and summary directly
+   * from the Cardputer's accelerometer steps (`MotionImu.analyze`).
+   * Smooths step intervals with a ±3 s centred median (same window as
+   * `draw_route.py`) so the graph reads as a steady pace curve.
+   * @param {import('../gps/motion_imu.mjs').MotionSummary} motion
+   * @param {ArrayLike<number>} times
+   * @param {number} fs
+   * @private
+   */
+  _motionSteps(motion, times, fs) {
+    const H = HeartRate;
+    const n = times.length;
+    const bpm = new Float64Array(n).fill(NaN);
+    const rawSteps = motion.steps || [];
+
+    // Valid walking step intervals (0.3–1.0 s = 60–200 steps/min).
+    const intervals = [];
+    for (let s = 1; s < rawSteps.length; s++) {
+      const dt = rawSteps[s].time - rawSteps[s - 1].time;
+      if (dt >= 0.3 && dt <= 1.0) {
+        intervals.push({
+          a: rawSteps[s - 1].index,
+          b: rawSteps[s].index,
+          midTime: 0.5 * (rawSteps[s - 1].time + rawSteps[s].time),
+          rate: 60 / dt,
+        });
+      }
+    }
+
+    const winHalfS = 3.0;
+    const allRates = [];
+    let lo = 0;
+    let hi = 0;
+    const buf = [];
+    for (let k = 0; k < intervals.length; k++) {
+      const tMid = intervals[k].midTime;
+      while (lo < intervals.length && intervals[lo].midTime < tMid - winHalfS)
+        lo++;
+      while (hi < intervals.length && intervals[hi].midTime <= tMid + winHalfS)
+        hi++;
+      buf.length = 0;
+      for (let j = lo; j < hi; j++) buf.push(intervals[j].rate);
+      const smoothed = H._median(buf);
+      const { a, b } = intervals[k];
+      for (let i = a; i <= b; i++) {
+        if (motion.valid[i] && !motion.isStill[i]) bpm[i] = smoothed;
+      }
+      allRates.push(smoothed);
+    }
+
+    let foundRows = 0;
+    for (let i = 0; i < n; i++) if (Number.isFinite(bpm[i])) foundRows++;
+    const foundSec = fs > 0 ? foundRows / fs : 0;
+    const typical = allRates.length > 0 ? H._median(allRates) : NaN;
+    const beats = rawSteps.map((s) => ({ index: s.index, time: s.time }));
+
+    return {
+      bpm,
+      beats,
+      summary: {
+        bpm: typical,
+        foundSec,
+        stepCount: rawSteps.length,
+        source: /** @type {'motion'} */ ('motion'),
+      },
     };
   },
 

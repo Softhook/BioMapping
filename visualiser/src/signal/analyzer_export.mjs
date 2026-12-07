@@ -8,6 +8,7 @@
  * GSRAnalyzer keeps a thin instance wrapper (`exportToCSV`) that builds
  * `state` from `this.*` and delegates here.
  */
+import { GSR_CONST } from '../core/constants.mjs';
 import { GSRCSVParser } from './csv_parser.mjs';
 import { SUB_GHZ_BANDS } from './em_fog.mjs';
 
@@ -74,6 +75,12 @@ export const AnalyzerExport = {
     );
     const hasEmFog = raw.some((d) => !isNaN(d.em_fog));
     const hasRf = activeBands.length > 0 || hasEmFog;
+    const motionCols = GSR_CONST.MOTION_COLUMNS;
+    const hasMotion = raw.some((d) =>
+      motionCols.some(
+        (c) => typeof d[c.field] === 'number' && !isNaN(d[c.field]),
+      ),
+    );
     const hasNdvi = raw.some(
       (d) =>
         (typeof d.ndvi === 'number' && !isNaN(d.ndvi)) ||
@@ -112,6 +119,9 @@ export const AnalyzerExport = {
     if (hasRf) {
       for (const b of activeBands) csv += `,${b.prop}`;
       if (hasEmFog) csv += ',em_fog';
+    }
+    if (hasMotion) {
+      for (const c of motionCols) csv += `,${c.field}`;
     }
     // Environment columns (see GSRCSVParser.OSM_COLUMNS / NDVI_COLUMNS).
     const envCols = [
@@ -255,6 +265,14 @@ export const AnalyzerExport = {
         for (const b of activeBands)
           csv += `,${!isNaN(r[b.prop]) ? r[b.prop].toFixed(1) : ''}`;
         if (hasEmFog) csv += `,${!isNaN(r.em_fog) ? r.em_fog.toFixed(1) : ''}`;
+      }
+
+      if (hasMotion) {
+        const r = raw[i];
+        for (const c of motionCols) {
+          const v = r[c.field];
+          csv += `,${typeof v === 'number' && !isNaN(v) ? v.toFixed(c.digits) : ''}`;
+        }
       }
 
       for (const c of envCols) csv += `,${envCell(c, raw[i][c.field])}`;

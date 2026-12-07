@@ -267,9 +267,19 @@ export const StatsPanelUI = {
       );
     }
     if (stepsFound) {
-      lines.push(
-        `Steps: ${Math.round(st.bpm)} a minute, the typical step rate from the footstep ripple in the GSR, found in ${share(st.foundSec)}% of the recording (only where GPS says you were moving).`,
-      );
+      if (st.source === 'motion') {
+        const countPart =
+          st.stepCount > 0 ? ` (${st.stepCount.toLocaleString()} steps)` : '';
+        lines.push(
+          `Steps: ${Math.round(st.bpm)} a minute${countPart}, from the motion sensor, walking for ${share(st.foundSec)}% of the recording.`,
+        );
+      } else {
+        lines.push(
+          `Steps: ${Math.round(st.bpm)} a minute, the typical step rate from the footstep ripple in the GSR, found in ${share(st.foundSec)}% of the recording (only where GPS says you were moving).`,
+        );
+      }
+    } else if (st?.source === 'motion') {
+      lines.push('Steps: none detected by the motion sensor.');
     } else if (s.movingSec > 0) {
       lines.push(
         `Steps: none clear in the ${Math.round(s.movingSec / 60)} min GPS says you were moving.`,

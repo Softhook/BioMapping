@@ -26,6 +26,14 @@ interface GSRRow {
   em_fog: number;
   /** The recording's per-band radio noise floors, shared by every row. */
   bandFloors: Record<string, number> | null;
+  /** Cardputer BMI270 accelerometer average along sensor x/y/z, mg (NaN when absent). */
+  ax_mg: number;
+  ay_mg: number;
+  az_mg: number;
+  /** Cardputer BMI270 gyroscope average around sensor x/y/z, deg/s (NaN when absent). */
+  gx_dps: number;
+  gy_dps: number;
+  gz_dps: number;
   osm_road_class: string | null;
   osm_dist_major_road: number;
   osm_in_park: number;
@@ -148,6 +156,14 @@ interface GSRFix {
   fixType: number;
   /** Index of the row it came from. */
   origIdx: number;
+  /** Integrated horizontal yaw change from the previous fix, radians anticlockwise (optional, IMU). */
+  dTheta?: number;
+  /** Whether the IMU says the walker was standing still at this fix (optional). */
+  imuStill?: boolean;
+  /** Whether the IMU detected steady walking steps at this fix (optional). */
+  imuMoving?: boolean;
+  /** Step-derived walking speed, m/s (optional, NaN when unavailable). */
+  imuSpeedMs?: number;
 }
 
 /** A road-snapped position (gps/map_match.mjs); NaN lat/lon where a row

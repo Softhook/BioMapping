@@ -1,0 +1,756 @@
+/**
+ * Accelerometer & gyroscope CSV reading, MotionImu extraction, gyro-aided
+ * LTV Kalman + RTS smoother, ZUPT, and IMU dead-reckoning gap bridging.
+ *
+ * Run: node --test tests/test_motion_imu_kalman.js
+ */
+
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const { GSR_CONST } = require('../src/core/constants.mjs');
+const { GSRCSVParser } = require('../src/signal/csv_parser.mjs');
+const { GSRAnalyzer } = require('../src/signal/analyzer.mjs');
+const { GeoUtils } = require('../src/gps/geo_utils.mjs');
+const { GpsCvKalman } = require('../src/gps/gps_cv_kalman.mjs');
+const { GpsPipeline } = require('../src/gps/gps_pipeline.mjs');
+const { MotionImu } = require('../src/gps/motion_imu.mjs');
+
+const LAT0 = 51.55;
+const LON0 = -0.07;
+const { degToMeterLat: M_LAT, degToMeterLon: M_LON } =
+  GeoUtils.getGeodesicScale(LAT0);
+const MS_TO_KTS = 1 / GeoUtils.KNOTS_TO_MS;
+const DEG = Math.PI / 180;
+
+function rng(seed) {
+  let a = seed >>> 0;
+  const u = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return () =>
+    Math.sqrt(-2 * Math.log(u() + 1e-12)) * Math.cos(2 * Math.PI * u());
+}
+
+function solve(A, b) {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++)
+      if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+    [M[c], M[p]] = [M[p], M[c]];
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = M[r][c] / M[c][c];
+      for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+    }
+  }
+  return M.map((row, i) => row[n] / row[i]);
+}
+
+function inv(A) {
+  const n = A.length;
+  return A.map((_, j) =>
+    solve(
+      A,
+      A.map((_, i) => (i === j ? 1 : 0)),
+    ),
+  ).reduce(
+    (acc, col, j) => {
+      for (let i = 0; i < n; i++) acc[i][j] = col[i];
+      return acc;
+    },
+    A.map(() => new Array(n).fill(0)),
+  );
+}
+
+function toEN(p) {
+  return { e: (p.lon - LON0) * M_LON, n: (p.lat - LAT0) * M_LAT };
+}
+
+function makeMotionCsv(rows) {
+  const header =
+    'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m,ax_mg,ay_mg,az_mg,gx_dps,gy_dps,gz_dps';
+  const lines = [header];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.t.toFixed(2),
+        Number.isFinite(r.lat) ? r.lat.toFixed(7) : '',
+        Number.isFinite(r.lon) ? r.lon.toFixed(7) : '',
+        Number.isFinite(r.hdop) ? r.hdop.toFixed(1) : '',
+        Number.isFinite(r.pdop) ? r.pdop.toFixed(1) : '',
+        r.sats ?? '',
+        r.fixType ?? '',
+        Number.isFinite(r.speedKts) ? r.speedKts.toFixed(2) : '',
+        Number.isFinite(r.course) ? r.course.toFixed(1) : '',
+        (r.gsr ?? 5000).toFixed(1),
+        Number.isFinite(r.hacc) ? r.hacc.toFixed(1) : '',
+        Number.isFinite(r.ax) ? Math.round(r.ax) : '',
+        Number.isFinite(r.ay) ? Math.round(r.ay) : '',
+        Number.isFinite(r.az) ? Math.round(r.az) : '',
+        Number.isFinite(r.gx) ? r.gx.toFixed(2) : '',
+        Number.isFinite(r.gy) ? r.gy.toFixed(2) : '',
+        Number.isFinite(r.gz) ? r.gz.toFixed(2) : '',
+      ].join(','),
+    );
+  }
+  return lines.join('\n');
+}
+
+// ── 1. CSV parsing & export round-trip ───────────────────────────────────────
+
+test('CSV parser reads Cardputer motion columns and handles empty hold-up rows', () => {
+  const csv = makeMotionCsv([
+    {
+      t: 0.0,
+      lat: LAT0,
+      lon: LON0,
+      hdop: 1.2,
+      sats: 10,
+      fixType: 3,
+      ax: -20,
+      ay: 15,
+      az: -998,
+      gx: 0.12,
+      gy: -0.34,
+      gz: 12.5,
+    },
+    {
+      t: 0.1,
+      lat: LAT0,
+      lon: LON0,
+      hdop: 1.2,
+      sats: 10,
+      fixType: 3,
+      ax: NaN,
+      ay: NaN,
+      az: NaN,
+      gx: NaN,
+      gy: NaN,
+      gz: NaN,
+    },
+    {
+      t: 0.2,
+      lat: LAT0,
+      lon: LON0,
+      hdop: 1.2,
+      sats: 10,
+      fixType: 3,
+      ax: -18,
+      ay: 14,
+      az: -1001,
+      gx: 0.1,
+      gy: -0.2,
+      gz: 11.75,
+    },
+  ]);
+
+  const parsed = GSRCSVParser.parse(csv);
+  assert.strictEqual(parsed.hasMotionData, true);
+  assert.strictEqual(parsed.raw.length, 3);
+  assert.strictEqual(parsed.raw[0].ax_mg, -20);
+  assert.strictEqual(parsed.raw[0].az_mg, -998);
+  assert.strictEqual(parsed.raw[0].gz_dps, 12.5);
+  assert.ok(Number.isNaN(parsed.raw[1].ax_mg));
+  assert.ok(Number.isNaN(parsed.raw[1].gz_dps));
+  assert.strictEqual(parsed.raw[2].gz_dps, 11.75);
+});
+
+test('CSV without motion columns sets hasMotionData = false and NaN fields', () => {
+  const csv = 'timestamp,gsr_raw\n0.0,5000\n0.1,5010\n0.2,5020\n';
+  const parsed = GSRCSVParser.parse(csv);
+  assert.strictEqual(parsed.hasMotionData, false);
+  assert.ok(Number.isNaN(parsed.raw[0].ax_mg));
+  assert.ok(Number.isNaN(parsed.raw[0].gz_dps));
+});
+
+test('processed CSV export preserves motion columns on reload and second save is byte-identical', () => {
+  const rows = [];
+  for (let i = 0; i < 60; i++) {
+    const t = i * 0.1;
+    rows.push({
+      t,
+      lat: LAT0 + (i * 0.14) / M_LAT,
+      lon: LON0,
+      hdop: 1.2,
+      pdop: 2.0,
+      hacc: 2.0,
+      sats: 12,
+      fixType: 3,
+      speedKts: 1.4 * MS_TO_KTS,
+      course: 0,
+      gsr: 5000 + 200 * Math.sin(t * 0.5),
+      ax: i === 15 ? NaN : -15 + (i % 5),
+      ay: i === 15 ? NaN : 10,
+      az: i === 15 ? NaN : -1000 + 180 * Math.sin(2 * Math.PI * 1.8 * t),
+      gx: i === 15 ? NaN : 0.25,
+      gy: i === 15 ? NaN : -0.15,
+      gz: i === 15 ? NaN : -1.5,
+    });
+  }
+  const a = new GSRAnalyzer();
+  a.parseCSV(makeMotionCsv(rows));
+  assert.strictEqual(a.hasMotionData, true);
+  a.analyze({ ...GSR_CONST.GSR_DEFAULT });
+  GpsPipeline.ensureFilteredGps(a, { ...GSR_CONST.GPS_DEFAULT });
+  const exported1 = a.exportToCSV(
+    { ...GSR_CONST.GSR_DEFAULT },
+    { ...GSR_CONST.GPS_DEFAULT },
+  );
+  assert.ok(exported1.includes(',ax_mg,ay_mg,az_mg,gx_dps,gy_dps,gz_dps'));
+
+  const b = new GSRAnalyzer();
+  b.parseCSV(exported1);
+  assert.strictEqual(b.hasMotionData, true);
+  for (let i = 0; i < a.raw.length; i++) {
+    for (const { field } of GSR_CONST.MOTION_COLUMNS) {
+      const want = a.raw[i][field];
+      const got = b.raw[i][field];
+      if (Number.isNaN(want)) {
+        assert.ok(Number.isNaN(got), `row ${i} ${field} stays NaN`);
+      } else {
+        assert.ok(Math.abs(got - want) < 1e-6, `row ${i} ${field}`);
+      }
+    }
+  }
+  b.analyze({ ...GSR_CONST.GSR_DEFAULT });
+  GpsPipeline.ensureFilteredGps(b, { ...GSR_CONST.GPS_DEFAULT });
+  const exported2 = b.exportToCSV(
+    { ...GSR_CONST.GSR_DEFAULT },
+    { ...GSR_CONST.GPS_DEFAULT },
+  );
+  assert.strictEqual(exported2, exported1);
+});
+
+// ── 2. MotionImu extraction ──────────────────────────────────────────────────
+
+test('MotionImu: gravity-projected yaw has the same sign screen-up, screen-down, and tilted', () => {
+  // Turning anticlockwise at 30 deg/s around world UP:
+  //   screen-up:   a = (0, 0, +1000), g = (0, 0, +30)   -> yaw = +30 deg/s
+  //   screen-down: a = (0, 0, -1000), g = (0, 0, -30)   -> yaw = +30 deg/s
+  //   tilted 30°:  u = (0, sin30, -cos30), g = 30 * u   -> yaw = +30 deg/s
+  const cases = [
+    { name: 'screen-up', ux: 0, uy: 0, uz: 1 },
+    { name: 'screen-down', ux: 0, uy: 0, uz: -1 },
+    { name: 'tilted-30', ux: 0, uy: 0.5, uz: -Math.sqrt(3) / 2 },
+  ];
+  for (const c of cases) {
+    const raw = [];
+    for (let i = 0; i < 60; i++) {
+      raw.push({
+        time: i * 0.1,
+        ax_mg: c.ux * 1000,
+        ay_mg: c.uy * 1000,
+        az_mg: c.uz * 1000,
+        gx_dps: c.ux * 30,
+        gy_dps: c.uy * 30,
+        gz_dps: c.uz * 30,
+      });
+    }
+    const m = MotionImu.analyze(raw, 10);
+    assert.ok(m, c.name);
+    const midYawDps = m.yawRateRadS[30] / DEG;
+    assert.ok(
+      Math.abs(midYawDps - 30) < 0.2,
+      `${c.name}: expected +30 deg/s, got ${midYawDps.toFixed(2)}`,
+    );
+    assert.strictEqual(m.turnValid[30], 1, `${c.name}: turnValid`);
+  }
+});
+
+test('MotionImu: fast device flip sets turnValid = 0, short hold-up preserves yaw integral', () => {
+  const raw = [];
+  for (let i = 0; i < 80; i++) {
+    const isBlankHoldUp = i >= 21 && i <= 23; // 0.3 s catch-up burst
+    const isFlip = i >= 50 && i <= 54;
+    raw.push({
+      time: i * 0.1,
+      ax_mg: isBlankHoldUp ? NaN : 0,
+      ay_mg: isBlankHoldUp ? NaN : 0,
+      az_mg: isBlankHoldUp ? NaN : -1000,
+      gx_dps: isBlankHoldUp ? NaN : isFlip ? 120 : 0,
+      gy_dps: isBlankHoldUp ? NaN : 0,
+      gz_dps: isBlankHoldUp ? NaN : -20, // +20 deg/s anticlockwise (screen-down)
+    });
+  }
+  const m = MotionImu.analyze(raw, 10);
+  // Hold-up rows 21..23 are filled from row 20, so integrating 15..30 (1.5 s)
+  // gives 30 deg = 0.5236 rad cleanly.
+  const turn = MotionImu.integrateYaw(m, raw, 15, 30);
+  assert.strictEqual(turn.valid, true);
+  assert.ok(
+    Math.abs(turn.dTheta / DEG - 30) < 0.5,
+    `hold-up yaw integral: expected 30 deg, got ${(turn.dTheta / DEG).toFixed(2)}`,
+  );
+  // Flip rows 50..54 have perpRate = 120 deg/s > 45 deg/s -> turnValid = 0.
+  for (let k = 50; k <= 54; k++) {
+    assert.strictEqual(m.turnValid[k], 0, `row ${k} flagged as flip`);
+  }
+  // A brief flip inside an interval must NOT scale up real turning elsewhere
+  // in that interval (validFrac < 1 must not divide dTheta by validFrac).
+  const turnAcrossFlip = MotionImu.integrateYaw(m, raw, 0, 79);
+  assert.strictEqual(turnAcrossFlip.valid, true);
+  assert.ok(
+    turnAcrossFlip.dTheta / DEG < 160,
+    `partial flip must not inflate yaw: got ${(turnAcrossFlip.dTheta / DEG).toFixed(1)} deg`,
+  );
+});
+
+test('MotionImu: isolated pickup/knock bumps do not count as walking steps', () => {
+  const raw = [];
+  for (let i = 0; i < 100; i++) {
+    // Two isolated bumps 0.5 s apart (fewer than MIN_WALK_STEPS = 3).
+    const bump = i === 30 || i === 35 ? 350 : 0;
+    raw.push({
+      time: i * 0.1,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000 + bump,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: 0,
+    });
+  }
+  const m = MotionImu.analyze(raw, 10);
+  assert.ok(m);
+  assert.strictEqual(m.steps.length, 0);
+  assert.ok(m.isMoving.every((v) => v === 0));
+});
+
+test('MotionImu: detects steps, stillness, and self-calibrates step length from good GPS', () => {
+  // 10 s still, then 20 s walking at 1.8 steps/s with true speed 1.35 m/s
+  // (true step length = 1.35 / 1.8 = 0.75 m).
+  const raw = [];
+  for (let i = 0; i < 300; i++) {
+    const t = i * 0.1;
+    const walking = t >= 10;
+    const bounce = walking ? 250 * Math.sin(2 * Math.PI * 1.8 * t) : 0;
+    raw.push({
+      time: t,
+      _isGpsFix: true,
+      hacc: 2.0,
+      hdop: 1.2,
+      speedKts: walking ? 1.35 * MS_TO_KTS : 0.02,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000 + bounce,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: 0,
+    });
+  }
+  const m = MotionImu.analyze(raw, 10);
+  assert.ok(m);
+  // Mid-still stretch is marked still, not moving.
+  assert.strictEqual(m.isStill[50], 1);
+  assert.strictEqual(m.isMoving[50], 0);
+  assert.strictEqual(m.speedMs[50], 0);
+  // Mid-walking stretch is marked moving, not still.
+  assert.strictEqual(m.isStill[200], 0);
+  assert.strictEqual(m.isMoving[200], 1);
+  assert.strictEqual(m.stepLengthCalibrated, true);
+  assert.ok(
+    Math.abs(m.stepLengthM - 0.75) < 0.04,
+    `expected calibrated step length ~0.75 m, got ${m.stepLengthM.toFixed(3)} m`,
+  );
+});
+
+// ── 3. Exact LTV gyro-aided Kalman + RTS smoother proof ──────────────────────
+
+test('gyro-aided RTS smoother equals the brute-force least-squares solution of the LTV model', () => {
+  const noise = rng(42);
+  const times = [0, 1, 2.5, 3, 4.5, 6, 7.5];
+  const dThetas = [0, 0.25, 0.6, -0.4, 0.8, 0.15, -0.5];
+  const pts = [];
+  let e = 0;
+  let n = 0;
+  let vE = 1.4;
+  let vN = 0.0;
+  for (let i = 0; i < times.length; i++) {
+    if (i > 0) {
+      const dt = times[i] - times[i - 1];
+      const th = dThetas[i];
+      const b0 = Math.abs(th) > 1e-6 ? (dt * Math.sin(th)) / th : dt;
+      const b1 = Math.abs(th) > 1e-6 ? (dt * (1 - Math.cos(th))) / th : 0;
+      const c = Math.cos(th);
+      const s = Math.sin(th);
+      e += b0 * vE - b1 * vN;
+      n += b1 * vE + b0 * vN;
+      const nvE = c * vE - s * vN;
+      const nvN = s * vE + c * vN;
+      vE = nvE;
+      vN = nvN;
+    }
+    const spd = Math.hypot(vE, vN);
+    const course = ((Math.atan2(vE, vN) * 180) / Math.PI + 360) % 360;
+    pts.push({
+      time: times[i],
+      lat: LAT0 + (n + 0.5 * noise()) / M_LAT,
+      lon: LON0 + (e + 0.5 * noise()) / M_LON,
+      hacc: 3,
+      dTheta: dThetas[i],
+      ...(i === 3 ? {} : { speedKts: spd * MS_TO_KTS, course }),
+    });
+  }
+
+  const K = GpsCvKalman;
+  const q = K.ACCEL_PSD_WALK;
+  const res = K.run(pts, { maxSpeed: 3 });
+  assert.strictEqual(res.posRejected + res.velRejected + res.resets, 0);
+
+  // Build exact normal equations for the LTV system with F_k(dt_k, dTheta_k).
+  const N = pts.length * 4;
+  const A = Array.from({ length: N }, () => new Array(N).fill(0));
+  const b = new Array(N).fill(0);
+  const addBlock = (rows, z, Rcov) => {
+    const W = inv(Rcov);
+    const m = rows.length;
+    for (let a = 0; a < m; a++) {
+      for (let c = 0; c < m; c++) {
+        for (const [ia, ca] of rows[a]) {
+          b[ia] += ca * W[a][c] * z[c];
+          for (const [ic, cc] of rows[c]) A[ia][ic] += ca * W[a][c] * cc;
+        }
+      }
+    }
+  };
+
+  const en = pts.map(toEN);
+  const r0 = K.measurementVarianceM2(pts[0]);
+  const s0 = K.INIT_SPEED_SIGMA_MS ** 2;
+  addBlock(
+    [[[0, 1]], [[1, 1]]],
+    [en[0].e, en[0].n],
+    [
+      [r0, 0],
+      [0, r0],
+    ],
+  );
+  addBlock(
+    [[[2, 1]], [[3, 1]]],
+    [0, 0],
+    [
+      [s0, 0],
+      [0, s0],
+    ],
+  );
+
+  const F = new Float64Array(16);
+  for (let i = 0; i < pts.length; i++) {
+    const o = 4 * i;
+    if (i > 0) {
+      const dt = pts[i].time - pts[i - 1].time;
+      K._fillF(F, dt, pts[i].dTheta);
+      const qpp = (q * dt ** 3) / 3;
+      const qpv = (q * dt ** 2) / 2;
+      const qvv = q * dt;
+      const Q4 = [
+        [qpp, 0, qpv, 0],
+        [0, qpp, 0, qpv],
+        [qpv, 0, qvv, 0],
+        [0, qpv, 0, qvv],
+      ];
+      const p = o - 4;
+      const dynRows = [];
+      for (let r = 0; r < 4; r++) {
+        const terms = [[o + r, 1]];
+        for (let c = 0; c < 4; c++) {
+          if (F[r * 4 + c] !== 0) terms.push([p + c, -F[r * 4 + c]]);
+        }
+        dynRows.push(terms);
+      }
+      addBlock(dynRows, [0, 0, 0, 0], Q4);
+
+      const r = K.positionVarianceM2(pts, i);
+      addBlock(
+        [[[o, 1]], [[o + 1, 1]]],
+        [en[i].e, en[i].n],
+        [
+          [r, 0],
+          [0, r],
+        ],
+      );
+    }
+    const v = K._dopplerVelocity(pts[i]);
+    if (v) {
+      addBlock(
+        [[[o + 2, 1]], [[o + 3, 1]]],
+        [v.vE, v.vN],
+        [
+          [v.rEE, v.rEN],
+          [v.rEN, v.rNN],
+        ],
+      );
+    }
+  }
+
+  const xs = solve(A, b);
+  for (let i = 0; i < pts.length; i++) {
+    const got = toEN(res.points[i]);
+    assert.ok(
+      Math.abs(got.e - xs[4 * i]) < 1e-6 &&
+        Math.abs(got.n - xs[4 * i + 1]) < 1e-6,
+      `fix ${i}: smoother (${got.e}, ${got.n}) vs least squares (${xs[4 * i]}, ${xs[4 * i + 1]})`,
+    );
+  }
+});
+
+// ── 4. Practical GPS improvements with IMU ───────────────────────────────────
+
+test('gyro-aided Kalman tracks a sharp 90° street corner more accurately than GPS alone', () => {
+  // Walk east for 20 s at 1.4 m/s, make a sharp 90° left turn over 2 s, then
+  // walk north for 20 s, with realistic urban-canyon GPS noise (6 m) across
+  // 10 seeds so the comparison reflects the model, not single-seed luck.
+  let sumPlainSq = 0;
+  let sumGyroSq = 0;
+  let totalCnt = 0;
+
+  for (let seed = 1; seed <= 10; seed++) {
+    const noise = rng(100 + seed);
+    const truth = [];
+    const plainFixes = [];
+    const gyroFixes = [];
+    let e = 0;
+    let n = 0;
+    let heading = 0; // east
+    for (let t = 0; t <= 42; t++) {
+      let dTheta = 0;
+      if (t > 20 && t <= 22) dTheta = Math.PI / 2 / 2; // 45°/s for 2 s
+      if (t > 0) {
+        const hMid = heading + 0.5 * dTheta;
+        e += 1.4 * Math.cos(hMid);
+        n += 1.4 * Math.sin(hMid);
+        heading += dTheta;
+      }
+      truth.push([e, n]);
+      const lat = LAT0 + (n + 6 * noise()) / M_LAT;
+      const lon = LON0 + (e + 6 * noise()) / M_LON;
+      plainFixes.push({ time: t, lat, lon, hacc: 6 });
+      gyroFixes.push({ time: t, lat, lon, hacc: 6, dTheta });
+    }
+
+    const outPlain = GpsCvKalman.apply(plainFixes);
+    const outGyro = GpsCvKalman.apply(gyroFixes);
+
+    // Measure corner accuracy in [19..24] s around the 90° turn.
+    for (let t = 19; t <= 24; t++) {
+      const pp = toEN(outPlain[t]);
+      const pg = toEN(outGyro[t]);
+      sumPlainSq += (pp.e - truth[t][0]) ** 2 + (pp.n - truth[t][1]) ** 2;
+      sumGyroSq += (pg.e - truth[t][0]) ** 2 + (pg.n - truth[t][1]) ** 2;
+      totalCnt++;
+    }
+  }
+
+  const rmsPlain = Math.sqrt(sumPlainSq / totalCnt);
+  const rmsGyro = Math.sqrt(sumGyroSq / totalCnt);
+  assert.ok(
+    rmsGyro < rmsPlain * 0.85,
+    `gyro corner RMS (${rmsGyro.toFixed(2)} m) should beat plain CV (${rmsPlain.toFixed(2)} m)`,
+  );
+});
+
+test('IMU ZUPT locks a drifting stop even without Doppler, and rejects on a smooth bus ride', () => {
+  // 1. Standing still for 25 s with slow GPS wander (~2 m total, < 2 m per 5 s)
+  // and NO Doppler speed — plain GPS-only cannot pin stops without speed.
+  const stopPts = [];
+  for (let t = 0; t < 25; t++) {
+    stopPts.push({
+      time: t,
+      lat: LAT0 + (1.8 * Math.sin(t / 8)) / M_LAT,
+      lon: LON0 + (1.8 * Math.cos(t / 10)) / M_LON,
+      hacc: 3,
+      imuStill: true,
+    });
+  }
+  const stopRes = GpsCvKalman.run(stopPts);
+  assert.strictEqual(stopRes.stopsPinned, 1);
+  assert.ok(stopRes.zuptUsed > 0);
+  // Every smoothed point stays tightly clustered at the stop mean.
+  const p0 = toEN(stopRes.points[0]);
+  for (const pt of stopRes.points) {
+    const p = toEN(pt);
+    assert.ok(Math.hypot(p.e - p0.e, p.n - p0.n) < 0.05);
+  }
+
+  // 2. Smooth bus ride at 10 m/s east with flat accelerometer (imuStill = true):
+  // χ² gate must reject ZUPT and never pin the track.
+  const busPts = [];
+  for (let t = 0; t < 20; t++) {
+    busPts.push({
+      time: t,
+      lat: LAT0,
+      lon: LON0 + (10 * t) / M_LON,
+      hacc: 3,
+      speedKts: 10 * MS_TO_KTS,
+      course: 90,
+      imuStill: true,
+    });
+  }
+  const busRes = GpsCvKalman.run(busPts, { maxSpeed: 12 });
+  assert.strictEqual(busRes.stopsPinned, 0);
+  assert.ok(busRes.zuptRejected >= 15);
+  const endBus = toEN(busRes.points[busRes.points.length - 1]);
+  assert.ok(Math.abs(endBus.e - 190) < 2, `bus end E=${endBus.e.toFixed(1)}`);
+});
+
+test('GpsPipeline bridges a 10 s GPS dropout around a 90° corner using 10 Hz IMU dead-reckoning', () => {
+  // Walk east for 15 s (10 Hz fixes), then 10 s GPS dropout during which the
+  // walker continues east 5 s, turns 90° left over 1 s, and walks north 4 s,
+  // then 15 s of GPS fixes walking north.
+  const raw = [];
+  const truth = [];
+  let e = 0;
+  let n = 0;
+  let heading = 0;
+  for (let i = 0; i <= 400; i++) {
+    const t = i * 0.1;
+    let yawDps = 0;
+    if (t > 20.0 && t <= 21.0) yawDps = 90; // 90° left turn inside the GPS gap
+    if (i > 0) {
+      const dYaw = yawDps * DEG * 0.1;
+      const hMid = heading + 0.5 * dYaw;
+      e += 1.4 * 0.1 * Math.cos(hMid);
+      n += 1.4 * 0.1 * Math.sin(hMid);
+      heading += dYaw;
+    }
+    truth.push([e, n]);
+    const inGap = t > 15.0 && t < 25.0;
+    const bounce = 250 * Math.sin(2 * Math.PI * 1.8 * t);
+    const course = (90 - heading / DEG + 360) % 360;
+    raw.push({
+      time: t,
+      val: 5.0,
+      lat: inGap ? NaN : LAT0 + n / M_LAT,
+      lon: inGap ? NaN : LON0 + e / M_LON,
+      hdop: inGap ? NaN : 1.0,
+      pdop: inGap ? NaN : 1.6,
+      hacc: inGap ? NaN : 1.5,
+      sats: inGap ? 0 : 14,
+      fixType: inGap ? 0 : 3,
+      speedKts: inGap ? NaN : 1.4 * MS_TO_KTS,
+      course: inGap ? NaN : course,
+      hasGps: !inGap,
+      _isGpsFix: !inGap,
+      // Screen-down carry: +up = -z, so anticlockwise yaw = -gz_dps.
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000 + bounce,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: -yawDps,
+    });
+  }
+
+  const analyzerWithImu = { raw, sampleRate: 10, hasMotionData: true };
+  GpsPipeline.ensureFilteredGps(analyzerWithImu, {
+    maxHdop: 3.0,
+    maxSpeed: 3.0,
+  });
+
+  const analyzerNoImu = { raw, sampleRate: 10, hasMotionData: false };
+  GpsPipeline.ensureFilteredGps(analyzerNoImu, { maxHdop: 3.0, maxSpeed: 3.0 });
+
+  // Check error right at the corner apex (t = 20.5 s, index 205).
+  const pImu = toEN(analyzerWithImu.filteredGps[205]);
+  const pNoImu = toEN(analyzerNoImu.filteredGps[205]);
+  const [te, tn] = truth[205];
+  const errImu = Math.hypot(pImu.e - te, pImu.n - tn);
+  const errNoImu = Math.hypot(pNoImu.e - te, pNoImu.n - tn);
+  assert.ok(
+    errImu < 1.5 && errImu < errNoImu * 0.5,
+    `corner error inside GPS gap: IMU ${errImu.toFixed(2)} m vs no-IMU ${errNoImu.toFixed(2)} m`,
+  );
+});
+
+// ── 5. Motion-driven step display (HeartRate + GSRAnalyzer) ──────────────────
+
+test('GSRAnalyzer uses motion sensor steps for stepRate/stepSummary even without GPS', () => {
+  // 40 s indoor recording (no GPS): 15 s still, then 25 s walking at 108 steps/min (1.8 Hz).
+  const rows = [];
+  for (let i = 0; i < 400; i++) {
+    const t = i * 0.1;
+    const walking = t >= 15;
+    const bounce = walking ? 250 * Math.sin(2 * Math.PI * 1.8 * t) : 0;
+    rows.push({
+      t,
+      lat: NaN,
+      lon: NaN,
+      gsr: 5000 + 20 * Math.sin(t * 0.3),
+      ax: 0,
+      ay: 0,
+      az: -1000 + bounce,
+      gx: 0,
+      gy: 0,
+      gz: 0,
+    });
+  }
+  const a = new GSRAnalyzer();
+  a.parseCSV(makeMotionCsv(rows));
+  a.analyze({ ...GSR_CONST.GSR_DEFAULT });
+
+  const st = a.stepSummary;
+  assert.ok(st);
+  assert.strictEqual(st.source, 'motion');
+  assert.ok(
+    Math.abs(st.bpm - 108) < 3,
+    `expected ~108 steps/min from motion sensor, got ${st.bpm}`,
+  );
+  assert.ok(st.stepCount >= 40, `expected >=40 steps, got ${st.stepCount}`);
+  assert.ok(st.foundSec > 15, `expected >15 s walking, got ${st.foundSec}`);
+  assert.strictEqual(a.stepBeats.length, st.stepCount);
+  // Still stretch has NaN stepRate; walking stretch has finite stepRate ~108.
+  assert.ok(Number.isNaN(a.stepRate[50].val));
+  assert.ok(Math.abs(a.stepRate[280].val - 108) < 3);
+  // Motion data proves stillness indoors, so noSpeedSec stays 0.
+  assert.strictEqual(a.heartSummary.noSpeedSec, 0);
+});
+
+// ── 6. Real Cardputer recording check (when tracks/ is present locally) ──────
+
+const REAL_TRACK = path.join(
+  __dirname,
+  '..',
+  '..',
+  'tracks',
+  'biomap_0031_2026-12-06_18-20-22.csv',
+);
+
+test('real Cardputer GPS+motion recording parses cleanly and pins stationary drift', {
+  skip: !fs.existsSync(REAL_TRACK),
+}, () => {
+  const csv = fs.readFileSync(REAL_TRACK, 'utf8');
+  const a = new GSRAnalyzer();
+  a.parseCSV(csv);
+  assert.strictEqual(a.hasMotionData, true);
+  assert.strictEqual(a.hasGpsData, true);
+  assert.strictEqual(a.raw.length, 1082);
+
+  const motion = MotionImu.analyze(a.raw, a.sampleRate);
+  assert.ok(motion);
+  // Most of this desk/hand test is still, and the screen flip is flagged.
+  let stillCount = 0;
+  let flipCount = 0;
+  for (let i = 0; i < motion.valid.length; i++) {
+    if (motion.isStill[i]) stillCount++;
+    if (motion.valid[i] && !motion.turnValid[i]) flipCount++;
+  }
+  assert.ok(stillCount > 700, `expected >700 still rows, got ${stillCount}`);
+  assert.ok(flipCount > 0, 'expected screen-flip rows to be flagged');
+
+  GpsPipeline.ensureFilteredGps(a, { ...GSR_CONST.GPS_DEFAULT });
+  assert.strictEqual(a.filteredGps.length, a.raw.length);
+  assert.ok(
+    a.filteredGps.every(
+      (p) => Number.isFinite(p.lat) && Number.isFinite(p.lon),
+    ),
+  );
+});

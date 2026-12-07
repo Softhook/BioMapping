@@ -233,11 +233,12 @@ export const RendererHeart = {
       parts.push([p, colorHeart]);
     }
     if (st && Number.isFinite(st.bpm) && st.foundSec > 0 && s?.totalSec > 0) {
-      const share = Math.round((100 * st.foundSec) / s.totalSec);
-      parts.push([
-        `Steps ${Math.round(st.bpm)}/min · ${share}% of the recording`,
-        colorSteps,
-      ]);
+      const share = Math.min(100, Math.round((100 * st.foundSec) / s.totalSec));
+      const label =
+        st.source === 'motion' && st.stepCount > 0
+          ? `Steps ${Math.round(st.bpm)}/min · ${st.stepCount.toLocaleString()} steps · ${share}% of the recording`
+          : `Steps ${Math.round(st.bpm)}/min · ${share}% of the recording`;
+      parts.push([label, colorSteps]);
     }
     if (parts.length && !anyFound) parts.push(['none here', colorMuted]);
     if (!parts.length)

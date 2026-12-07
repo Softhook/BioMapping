@@ -17,6 +17,7 @@
  */
 import { GeoUtils } from './geo_utils.mjs';
 import { GpsCvKalman } from './gps_cv_kalman.mjs';
+import { MotionImu } from './motion_imu.mjs';
 
 /** @import { GSRAnalyzer } from '../signal/analyzer.mjs' */
 
@@ -51,7 +52,135 @@ const IMPOSSIBLE_JUMP_MIN_DIST_M = 50;
 // curve's local speed spike well above what either endpoint measured.
 const HERMITE_TANGENT_CLAMP_K = 1.0;
 
+// Minimum time gap (s) between adjacent GPS anchors before we use the 10 Hz
+// IMU gyro+step dead-reckoning bridge instead of cubic Hermite interpolation.
+const IMU_BRIDGE_MIN_GAP_S = 0.5;
+// Minimum fraction of rows in a gap with valid (non-flipped) gyro readings
+// required to use the IMU dead-reckoning bridge.
+const IMU_BRIDGE_MIN_VALID_FRAC = 0.8;
+
 export const GpsPipeline = {
+  /**
+   * Return (and cache on `analyzer`) the extracted IMU motion summary for
+   * `data`, or null when the track carries no usable motion columns.
+   */
+  _getMotion(analyzer, data) {
+    if (!data || data.length === 0) return null;
+    if (analyzer && analyzer.hasMotionData === false) return null;
+    if (
+      analyzer &&
+      analyzer._motionRaw === data &&
+      analyzer._motionLen === data.length
+    ) {
+      return analyzer._motionSummary;
+    }
+    const summary = MotionImu.analyze(data, analyzer?.sampleRate || 10);
+    if (analyzer) {
+      analyzer._motionRaw = data;
+      analyzer._motionLen = data.length;
+      analyzer._motionSummary = summary;
+    }
+    return summary;
+  },
+
+  /**
+   * Build fill-in points across a multi-second GPS gap using 10 Hz gyroscope
+   * yaw integration + IMU speed dead-reckoning, with linear endpoint closure
+   * so the bridge lands exactly on `cB` while preserving corners and stops
+   * inside the gap. Returns null when the motion data is incomplete or no
+   * initial heading is available (caller falls back to Hermite / lerp).
+   */
+  _buildImuBridgeSegment(data, motion, idxA, idxB, cA, cB, timeGap) {
+    if (!motion || idxB - idxA <= 1 || timeGap < IMU_BRIDGE_MIN_GAP_S) {
+      return null;
+    }
+    let validCount = 0;
+    const steps = idxB - idxA;
+    for (let i = idxA + 1; i <= idxB; i++) {
+      if (motion.turnValid[i]) validCount++;
+    }
+    if (validCount / steps < IMU_BRIDGE_MIN_VALID_FRAC) return null;
+
+    const scale = GeoUtils.getGeodesicScale((cA.lat + cB.lat) / 2);
+    const targetE = (cB.lon - cA.lon) * scale.degToMeterLon;
+    const targetN = (cB.lat - cA.lat) * scale.degToMeterLat;
+    const chordM = Math.hypot(targetE, targetN);
+
+    const spdA =
+      Number.isFinite(cA.velE) && Number.isFinite(cA.velN)
+        ? Math.hypot(cA.velE, cA.velN)
+        : NaN;
+    const spdB =
+      Number.isFinite(cB.velE) && Number.isFinite(cB.velN)
+        ? Math.hypot(cB.velE, cB.velN)
+        : NaN;
+
+    const fallbackSpdA = Number.isFinite(spdA) ? spdA : chordM / timeGap;
+    const fallbackSpdB = Number.isFinite(spdB) ? spdB : chordM / timeGap;
+
+    // Integrate in an arbitrary local frame (starting at heading 0) first;
+    // then rotate by the known entry heading (when moving at cA) or align the
+    // dead-reckoned displacement vector with the cA->cB chord (when starting
+    // from a stop so turns inside the gap still orient the shape properly).
+    const rawE = new Float64Array(steps);
+    const rawN = new Float64Array(steps);
+    let e = 0;
+    let n = 0;
+    let relTheta = 0;
+    for (let k = 0; k < steps; k++) {
+      const i = idxA + 1 + k;
+      const dt = Math.max(0, data[i].time - data[i - 1].time);
+      const dYaw = motion.turnValid[i] ? motion.yawRateRadS[i] * dt : 0;
+      const thetaMid = relTheta + 0.5 * dYaw;
+      const tFrac = (data[i].time - data[idxA].time) / timeGap;
+      const spd = Number.isFinite(motion.speedMs[i])
+        ? motion.speedMs[i]
+        : fallbackSpdA + tFrac * (fallbackSpdB - fallbackSpdA);
+      e += spd * dt * Math.cos(thetaMid);
+      n += spd * dt * Math.sin(thetaMid);
+      relTheta += dYaw;
+      rawE[k] = e;
+      rawN[k] = n;
+    }
+
+    let theta0;
+    if (spdA >= 0.4) {
+      theta0 = Math.atan2(cA.velN, cA.velE);
+    } else if (chordM >= 0.5) {
+      const rawDist = Math.hypot(e, n);
+      theta0 =
+        rawDist >= 0.5
+          ? Math.atan2(targetN, targetE) - Math.atan2(n, e)
+          : Math.atan2(targetN, targetE);
+    } else {
+      return null;
+    }
+
+    const c0 = Math.cos(theta0);
+    const s0 = Math.sin(theta0);
+    const endE = c0 * e - s0 * n;
+    const endN = s0 * e + c0 * n;
+
+    // Distribute endpoint closure error linearly in time so the bridge starts
+    // at cA and ends at cB while preserving the dead-reckoned shape.
+    const errE = targetE - endE;
+    const errN = targetN - endN;
+    const pts = new Array(steps - 1);
+    for (let k = 0; k < steps - 1; k++) {
+      const i = idxA + 1 + k;
+      const ratio =
+        timeGap > 0
+          ? (data[i].time - data[idxA].time) / timeGap
+          : (k + 1) / steps;
+      const rotE = c0 * rawE[k] - s0 * rawN[k];
+      const rotN = s0 * rawE[k] + c0 * rawN[k];
+      pts[k] = {
+        lat: cA.lat + (rotN + ratio * errN) / scale.degToMeterLat,
+        lon: cA.lon + (rotE + ratio * errE) / scale.degToMeterLon,
+      };
+    }
+    return pts;
+  },
   /**
    * Velocity vector (degrees/sec) from the filter's smoothed east/north
    * velocity (m/s, GpsCvKalman's velE/velN), or null when the point has none
@@ -247,10 +376,19 @@ export const GpsPipeline = {
    * @param {Array<object>} fixes - from collectFixes
    * @param {{maxHdop:number, maxSpeed:number}} p
    * @param {object|null} [snappedGps] - analyzer.snappedGps
+   * @param {Array<GSRRow>|null} [raw] - full 10 Hz rows (required when `motion` is supplied)
+   * @param {import('./motion_imu.mjs').MotionSummary|null} [motion] - extracted IMU summary
    */
-  filterFixes(fixes, { maxHdop, maxSpeed }, snappedGps = null) {
+  filterFixes(
+    fixes,
+    { maxHdop, maxSpeed },
+    snappedGps = null,
+    raw = null,
+    motion = null,
+  ) {
     let pts = GpsPipeline.applyHdopGate(fixes, maxHdop);
     pts = GpsPipeline.applyFixTypeGate(pts);
+    if (motion && raw) pts = MotionImu.enrichFixes(pts, raw, motion);
     pts = GpsCvKalman.apply(pts, { maxSpeed });
     if (snappedGps) pts = GpsPipeline.applySnapCorrection(pts, snappedGps);
     return pts;
@@ -313,7 +451,13 @@ export const GpsPipeline = {
    *   to a straight line; where the path is broken altogether is decided by
    *   isImpossibleJump alone.
    */
-  reconstructFilteredGps(analyzer, data, gpsPoints, maxSpeed = 3.0) {
+  reconstructFilteredGps(
+    analyzer,
+    data,
+    gpsPoints,
+    maxSpeed = 3.0,
+    motion = null,
+  ) {
     const filteredGps = new Array(data.length);
     if (gpsPoints.length === 0) {
       for (let i = 0; i < data.length; i++)
@@ -358,6 +502,44 @@ export const GpsPipeline = {
           filteredGps[i] = { lat: NaN, lon: NaN };
         }
       } else {
+        // Across a multi-second GPS gap (dropout or slower GPS rate), prefer
+        // 10 Hz gyro + step dead-reckoning when motion data is available so
+        // corners and stops inside the gap are preserved instead of cut across.
+        let bridgePts =
+          motion && idxB - idxA > 1 && timeGap >= IMU_BRIDGE_MIN_GAP_S
+            ? GpsPipeline._buildImuBridgeSegment(
+                data,
+                motion,
+                idxA,
+                idxB,
+                cA,
+                cB,
+                timeGap,
+              )
+            : null;
+        if (
+          bridgePts &&
+          !GpsPipeline._hermiteSegmentIsPlausible(
+            data,
+            idxA,
+            idxB,
+            cA,
+            bridgePts,
+            cB,
+            maxSpeed,
+            gapSpeedMult,
+          )
+        ) {
+          bridgePts = null;
+        }
+
+        if (bridgePts) {
+          for (let i = idxA + 1; i < idxB; i++) {
+            filteredGps[i] = bridgePts[i - idxA - 1];
+          }
+          continue;
+        }
+
         // Cubic Hermite through the two anchors' velocities, as smoothed
         // by the Kalman filter — a straight chord ignores heading entirely
         // and cuts corners; the Hermite tangents bend the fill-in points to
@@ -446,13 +628,25 @@ export const GpsPipeline = {
   /**
    * Cached version of reconstructFilteredGps.
    */
-  reconstructFilteredGpsCached(analyzer, data, gpsPoints, maxSpeed = 3.0) {
+  reconstructFilteredGpsCached(
+    analyzer,
+    data,
+    gpsPoints,
+    maxSpeed = 3.0,
+    motion = null,
+  ) {
     const n = gpsPoints.length;
     if (n === 0) {
       // Also when a path was built before (every fix now fails the gates):
       // the old path must not stay behind as if it were still the current one.
       if (analyzer._filteredGpsCacheKey !== 'empty') {
-        GpsPipeline.reconstructFilteredGps(analyzer, data, gpsPoints, maxSpeed);
+        GpsPipeline.reconstructFilteredGps(
+          analyzer,
+          data,
+          gpsPoints,
+          maxSpeed,
+          motion,
+        );
         analyzer._filteredGpsCacheKey = 'empty';
       }
       return;
@@ -467,10 +661,16 @@ export const GpsPipeline = {
       hash = (Math.imul(hash, 31) + Math.round(p.lat * 1e7)) | 0;
       hash = (Math.imul(hash, 31) + Math.round(p.lon * 1e7)) | 0;
     }
-    const key = `${hash}|${n}|${maxSpeed}`;
+    const key = `${hash}|${n}|${maxSpeed}|${motion ? 1 : 0}`;
     if (analyzer._filteredGpsCacheKey === key) return;
 
-    GpsPipeline.reconstructFilteredGps(analyzer, data, gpsPoints, maxSpeed);
+    GpsPipeline.reconstructFilteredGps(
+      analyzer,
+      data,
+      gpsPoints,
+      maxSpeed,
+      motion,
+    );
     analyzer._filteredGpsCacheKey = key;
   },
 
@@ -538,12 +738,15 @@ export const GpsPipeline = {
     }
 
     const fixes = GpsPipeline.collectFixes(data);
+    const motion = GpsPipeline._getMotion(analyzer, data);
     let gpsPoints = [];
     if (fixes.length > 0) {
       gpsPoints = GpsPipeline.filterFixes(
         fixes,
         { maxHdop, maxSpeed },
         analyzer.snappedGps,
+        data,
+        motion,
       );
       // Back onto the 10 Hz grid (analyzer.filteredGps).
       GpsPipeline.reconstructFilteredGpsCached(
@@ -551,6 +754,7 @@ export const GpsPipeline = {
         data,
         gpsPoints,
         maxSpeed,
+        motion,
       );
     }
     analyzer._pathKey = key;
@@ -583,13 +787,15 @@ export const GpsPipeline = {
     }
     let path = [];
     const fixes = GpsPipeline.collectFixes(data);
+    const motion = GpsPipeline._getMotion(analyzer, data);
     if (fixes.length > 0) {
       const scratch = { snappedGps: null };
       GpsPipeline.reconstructFilteredGps(
         scratch,
         data,
-        GpsPipeline.filterFixes(fixes, params, null),
+        GpsPipeline.filterFixes(fixes, params, null, data, motion),
         params.maxSpeed,
+        motion,
       );
       path = scratch.filteredGps;
     }

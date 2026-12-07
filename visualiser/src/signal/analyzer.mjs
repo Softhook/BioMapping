@@ -136,6 +136,7 @@ export class GSRAnalyzer {
     this.sampleRate = 10; // In Hz, auto-detected
     this.isResistance = false; // Whether original CSV was resistance (Ohms)
     this.hasGpsData = false; // Whether raw signal contains valid GPS coordinates
+    this.hasMotionData = false; // Whether raw signal contains Cardputer IMU motion columns
     // False for a GPS + RF recording, or one whose every GSR reading is 0
     // (the sensor wasn't found); see GSRCSVParser.parse().
     this.hasGsrData = true;
@@ -203,6 +204,13 @@ export class GSRAnalyzer {
     this._unsnappedRaw = undefined;
     /** @type {Array<LatLon>|undefined} */
     this._unsnappedPath = undefined;
+    // Cached IMU motion summary (gps/gps_pipeline.mjs):
+    /** @type {Array<GSRRow>|undefined} */
+    this._motionRaw = undefined;
+    /** @type {number|undefined} */
+    this._motionLen = undefined;
+    /** @type {import('../gps/motion_imu.mjs').MotionSummary|null|undefined} */
+    this._motionSummary = undefined;
     // Peak object -> its index in peaks (render/renderer_markers.mjs):
     /** @type {Map<GSRPeak, number>|undefined} */
     this._peakIndexMap = undefined;
@@ -666,6 +674,7 @@ export class GSRAnalyzer {
     this.sampleRate = result.sampleRate;
     this.hasRfData = result.hasRfData;
     this.rfPeakIndices = result.rfPeakIndices;
+    this.hasMotionData = result.hasMotionData;
     this.hasGpsData = result.hasGpsData;
     this.hasGsrData = result.hasGsrData;
     this.recordingMode = result.recordingMode;
@@ -1879,8 +1888,12 @@ export class GSRAnalyzer {
       speed[i] = Number.isFinite(kts) ? kts * GeoUtils.KNOTS_TO_MS : NaN;
       if (Number.isFinite(speed[i])) anySpeed = true;
     }
+    const motion = this.hasMotionData
+      ? GpsPipeline._getMotion(this, this.raw)
+      : null;
     const r = HeartRate.analyse(rawInputVals, times, this.sampleRate, {
       speedMps: anySpeed ? speed : null,
+      motion,
     });
     const heartPulse = new Array(n);
     const heartRate = new Array(n);
