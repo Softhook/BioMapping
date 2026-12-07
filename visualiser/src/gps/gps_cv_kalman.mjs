@@ -12,7 +12,7 @@
  *              measurementVarianceM2) and the chip's Doppler speed +
  *              course as a velocity vector.
  *
- * The chip logs 10 fixes a second, already smoothed by its own navigation
+ * The chip logs 4 fixes a second, already smoothed by its own navigation
  * filter, so neighbouring fixes share most of their error. Treating each as
  * independent makes the filter far too sure of itself: it then gates out the
  * chip's own corrections and has to restart. Each fix's noise is therefore

@@ -29,10 +29,11 @@ extern "C" {
 #define ZOOM_MAX         16.0f
 #define GPS_UNKNOWN_DOP  99.9f   // sentinel for unknown HDOP / PDOP / hAcc
 
-// GPS logging rate — rows per second in the CSV.
-// 10 Hz = 100 ms between fixes; matches TICK_HZ so every tick logs GPS+GSR
-// (tick_counter % 1 == 0 always).  With the M10Q at 10 Hz each row gets a
-// fresh fix.
+// GPS row rate — how often a CSV row may carry GPS. Matches TICK_HZ, so
+// every tick is a GPS row (tick_counter % 1 == 0 always). The M10Q runs at
+// 4 Hz, so a row carries GPS only when a new fix has arrived since the last
+// row that did (take_fresh_gps_position() in biomap_session.c); the rows
+// between leave the GPS columns empty.
 #define GPS_CSV_HZ       10
 #define SMOOTH_IIR_A     0.848f  // α for 3 Hz post-decimation smoothing IIR at 10 Hz
 #define SMOOTH_IIR_B     (1.0f - SMOOTH_IIR_A)

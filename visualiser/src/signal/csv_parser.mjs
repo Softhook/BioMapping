@@ -434,7 +434,8 @@ export const GSRCSVParser = {
 
   /**
    * Interpolate GPS coordinates across a dense 10 Hz row list, filling the
-   * rows between fixes (dropouts, and the ~3 Hz live-stream export).
+   * rows between fixes (the device's 4 Hz fixes, dropouts, and the ~3 Hz
+   * live-stream export).
    * Mutates rawDataList in-place:
    *
    * 1. Mark genuine fix rows (hasGps = true) and clear sentinel (0, 0) rows.

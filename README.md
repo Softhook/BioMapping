@@ -40,7 +40,7 @@ The device is a Flipper Zero running the Bio Mapping app, wired to a custom skin
 | Stream | Sensor | Notes |
 |---|---|---|
 | **Galvanic Skin Response (GSR)** | Transimpedance amplifier + 16-bit ADS1115 ADC | Skin conductance in nanosiemens (nS) |
-| **Location** | u-blox SAM-M10Q GNSS | About 1.5 m in open sky (datasheet); worse in streets with tall buildings. Up to 10 Hz (GPS + Galileo + GLONASS + BeiDou) |
+| **Location** | u-blox SAM-M10Q GNSS | About 1.5 m in open sky (datasheet); worse in streets with tall buildings. 4 fixes a second (GPS + Galileo + GLONASS + BeiDou) |
 | **Environmental RF** | Flipper SubGHz radio | Band activity at 815 / 868 / 915 MHz |
 
 Everything is logged to `/ext/biomapping/*.csv` at 10 Hz. A Live Stream mode sends GPS + GSR over Bluetooth instead of recording.
@@ -79,7 +79,7 @@ Accuracy zones by the fraction of real-world track data that falls inside them:
 
 **Core boards**
 * **[Flipper Zero](https://flipperzero.one/)**
-* **SparkFun u-blox SAM-M10Q GNSS Breakout** — GPS positioning. Integrated 15×15 mm ceramic patch antenna, 10 Hz updates.
+* **SparkFun u-blox SAM-M10Q GNSS Breakout** — GPS positioning. Integrated 15×15 mm ceramic patch antenna, 4 Hz updates with all four satellite systems.
 * **Flipper Zero Prototyping Board** — mounts the ADS1115 and op-amp circuit.
 * **ADS1115 Breakout Board** — 16-bit I²C ADC.
 
@@ -120,7 +120,7 @@ The onboard firmware (written in C in `firmware/`) runs as an external applicati
 Looking at other open-source and maker EDA devices whose firmware is available to inspect, almost none implement auto-ranging in firmware.
 
 - **50/60 Hz Mains Hum Rejection:** Ambulatory electrodes pick up AC mains hum from power lines. The ADC uses a background thread to compute a 100 ms boxcar average to null 50 Hz, 60 Hz, and their harmonics (100 Hz, 120 Hz).
-- **Multi-Sensor Synchronisation:**  Parses 10 Hz GNSS sentences from the u-blox SAM-M10Q over UART, paces SubGHz RF RSSI snapshots across 815/868/915 MHz without blocking biometric sampling, and streams over Bluetooth or writes to SD.
+- **Multi-Sensor Synchronisation:**  Parses 4 Hz GNSS sentences from the u-blox SAM-M10Q over UART, paces SubGHz RF RSSI snapshots across 815/868/915 MHz without blocking biometric sampling, and streams over Bluetooth or writes to SD.
 
 ## Installing the App
 

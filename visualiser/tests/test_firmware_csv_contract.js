@@ -455,7 +455,8 @@ function runContractTests() {
       gpsMotionHdr +
       '0.00,51.5074000,-0.1278000,0.9,1.3,12,3,2.50,180.0,4200.0,2.4,-12,34,-1027,0.25,-1.50,12.75,' +
       '100,0,0,0,998.5,2,0,0,15,512,1024,0,0,1,0,22,4.50\n' +
-      // Catch-up row after a stall: empty GPS and empty motion cells.
+      // A row with no new GPS fix, after the motion sensor's memory
+      // overflowed: empty GPS and empty motion cells.
       '0.10,,,,,,,,,4210.0,,,,,,,,0,0,0,0,998.5,2,0,0,15,600,1024,0,0,1,0,22,4.50\n';
     const gpsParsed = GSRCSVParser.parse(gpsCsv);
     assert.strictEqual(gpsParsed.raw.length, 2);

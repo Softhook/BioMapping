@@ -51,8 +51,6 @@ const DEG = Math.PI / 180;
 export const MotionImu = {
   /** Low-pass cut-off (Hz) separating steady gravity from walking bounce. */
   GRAVITY_CUTOFF_HZ: 0.3,
-  /** Longest empty catch-up run (s) after a hold-up that inherits the preceding row's averages. */
-  MAX_HOLDUP_S: 1.0,
   /** Minimum valid motion rows needed before a recording is treated as motion-bearing. */
   MIN_VALID_ROWS: 10,
   /** Sliding window (s) for the stillness standard-deviation check. */
@@ -161,9 +159,12 @@ export const MotionImu = {
   },
 
   /**
-   * Unpack motion columns into typed arrays (accel in g, gyro in deg/s) and
-   * spread short hold-up catch-up runs (docs/csv_schema.md "Motion Columns").
-   * Longer gaps (> MAX_HOLDUP_S) are sensor FIFO overflows and stay invalid.
+   * Unpack motion columns into typed arrays (accel in g, gyro in deg/s).
+   * Rows with empty motion cells (the sensor's memory overflowed during a
+   * hold-up; docs/csv_schema.md "Motion Columns") stay invalid: those
+   * readings are lost, so nothing is copied in. Their accel is held from the
+   * nearest valid row only so the gravity and step filters run on without a
+   * jump; gyro stays 0.
    * @private
    */
   _unpackAndFill(raw) {
@@ -208,26 +209,7 @@ export const MotionImu = {
       const gapStart = i;
       while (i < n && !valid[i]) i++;
       const gapEnd = i;
-      const prev = gapStart - 1;
-      if (
-        prev >= 0 &&
-        gapEnd < n &&
-        raw[gapEnd].time - raw[prev].time <= this.MAX_HOLDUP_S
-      ) {
-        for (let k = gapStart; k < gapEnd; k++) {
-          ax[k] = ax[prev];
-          ay[k] = ay[prev];
-          az[k] = az[prev];
-          gx[k] = gx[prev];
-          gy[k] = gy[prev];
-          gz[k] = gz[prev];
-          valid[k] = 1;
-        }
-        continue;
-      }
-      // Longer gap or leading/trailing blanks: hold accel for filter continuity,
-      // leave gyro at 0 and valid at 0.
-      const src = prev >= 0 ? prev : gapEnd < n ? gapEnd : -1;
+      const src = gapStart > 0 ? gapStart - 1 : gapEnd < n ? gapEnd : -1;
       if (src >= 0) {
         for (let k = gapStart; k < gapEnd; k++) {
           ax[k] = ax[src];

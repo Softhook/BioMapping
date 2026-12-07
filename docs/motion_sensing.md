@@ -69,8 +69,9 @@ Six columns on every 100 ms row, with or without GPS:
 - **Each average covers all the time since the row before**, not "the last
   100 ms". A late row then carries its longer stretch, and nothing goes
   missing unless a row is lost. The visualiser must use the real time
-  between rows. In the main firmware's files, a late row is followed by
-  rows with empty motion columns, and its averages cover their time too
+  between rows. In the main firmware's files, the readings from a hold-up
+  are split between the rows written to catch up; only rows whose readings
+  were lost (a hold-up over about 0.85 s) have empty motion columns
   ([Motion Columns](csv_schema.md#motion-columns-cardputer)).
 - **About 1–1.5 MB more per hour.**
 - **The Cardputer still works out which way up it is** (to turn the
@@ -262,19 +263,20 @@ by at least a third, the combined route isn't worth its complexity.
 
 ### How the GPS is set up now
 
-- Every time the firmware starts the GPS, it asks for 10 positions a second
+- Every time the firmware starts the GPS, it asks for 4 positions a second
   ([gps_uart.c](../firmware/core/gps_uart.c), `ubx_send_rate`). The request
-  only lasts until power-off and is sent again on every start.
+  only lasts until power-off and is sent again on every start. A row gets
+  GPS only when a new position has arrived, so about 4 rows in 10 have one.
 - The chip also has a permanent setting that makes its processor run
   faster, so it can keep up with 10 a second. It can only be written once
   and can't be undone. We have never written it, on purpose.
-- So the chip runs at 10 a second on its normal, slower clock. The SAM-M10Q
-  datasheet (Table 1) gives **4 a second** as its top rate on this clock
-  with all four satellite systems on. u-blox allows going faster, but warns
-  the chip may not keep up when it sees a lot of satellites.
-- When it falls behind, it sends the previous position again. On some
-  walks, 7–17% of moving rows repeat the position before when more than
-  20 satellites are in view
+- The SAM-M10Q datasheet (Table 1) gives **4 a second** as its top rate on
+  the normal clock with all four satellite systems on.
+- Recordings before 2026-12-07 asked for 10 a second on that clock. u-blox
+  allows it, but warns the chip may not keep up when it sees a lot of
+  satellites, and then it sends the previous position again. On some of
+  those walks, 7–17% of moving rows repeat the position before when more
+  than 20 satellites are in view
   ([gps_filtering_pipeline.md](gps_filtering_pipeline.md)).
 
 ### Why 10 a second doesn't show turns well
@@ -658,11 +660,12 @@ it isn't worth changing.
 
 ## The order of work
 
-All of this waits for the full board.
+This was planned to wait for the full board. Steps 1, 3 and 6 are done
+already, 6 ahead of 4 and 5.
 
-1. **Save the six averages in the main firmware.** Done. Keep GPS at 10 a
-   second for now so nothing is lost. Suggested: also log `UBX-NAV-SAT` once a
-   second (see [method 4](#4-ask-the-chip-for-more-than-finished-positions)).
+1. **Save the six averages in the main firmware.** Done. Suggested: also
+   log `UBX-NAV-SAT` once a second (see
+   [method 4](#4-ask-the-chip-for-more-than-finished-positions)).
 2. **Record walks with GPS and motion together.** Several ordinary walks
    with good sky, plus some with tight corners and stops. Count steps on a
    phone on at least one.
@@ -670,17 +673,20 @@ All of this waits for the full board.
    and stops, with step length learnt from the GPS. This is the big piece
    of work, and the same walks show which way of finding "down" is right.
    Measure the GPS delay first (method 3), and try step length that
-   changes with pace (method 2).
+   changes with pace (method 2). Done in a first form, without those two
+   ([gps_filtering_pipeline.md](gps_filtering_pipeline.md) §3.2).
 4. **Test slower GPS rates on the computer.** Thin the 10-a-second GPS
    from step 2 down to 4, 2 and 1 a second, feed each into step 3, and see
    where the route starts getting worse. This needs no new walks. It's a
    cautious test, because a chip actually set to 2 a second may do slightly
-   better than thinned 10-a-second data.
+   better than thinned 10-a-second data. Not done yet.
 5. **Check with real walks.** Carry one device at the chosen rate next to
    one at 10 a second on the same walk. Two devices at once are needed
    because GPS error changes a lot from one walk to the next, so separate
-   walks can't be compared fairly.
-6. **Pick the rate and change the firmware.** My guess is 2–4 a second.
+   walks can't be compared fairly. Not done yet.
+6. **Pick the rate and change the firmware.** Done: 4 a second, the
+   module's rated rate with all four satellite systems. Steps 4 and 5 are
+   still the way to show it loses nothing against 10.
 
 After that, in either order:
 

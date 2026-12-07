@@ -1209,8 +1209,8 @@ static void gps_uart_configure(GpsUart* g, bool switch_baud) {
     ubx_send_super_s(g, g->super_s);
     ubx_send_assistnow(g);
     // Enable $PUBX,00 for live hAcc in metres, on UART1 once per navigation
-    // solution (the rate field counts solutions, not seconds) — so 10 Hz,
-    // with every fix: the logs show hAcc changing within 0.1–0.9 s. Proprietary
+    // solution (the rate field counts solutions, not seconds) — so 4 Hz,
+    // with every fix, and hAcc can change from one fix to the next. Proprietary
     // NMEA-PUBX-RATE (spec §2.8.3) — still current in SPG 5.10 (unlike
     // CFG-MSG), and there's no VALSET key for a proprietary PUBX sentence,
     // so this ASCII command is the only mechanism for it.

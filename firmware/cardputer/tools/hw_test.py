@@ -390,7 +390,7 @@ def test_gps_reset_in_session(dev):
     open_main(dev, "GPS + GSR")
     dev.wait_for(r"M10Q running at 115200", 10)
     dev.pump(2)
-    dev.restart()                       # GPS left awake at 115200, 10 Hz
+    dev.restart()                       # GPS left awake at 115200, 4 Hz
     dev.pump(1)
     lines = dev.since(0)
     check(any(l.startswith("[GPS] Wake: no reply at 9600") for l in lines),

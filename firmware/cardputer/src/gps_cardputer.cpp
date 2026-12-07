@@ -16,9 +16,9 @@ static HardwareSerial& port = Serial1;
 static const uart_port_t GPS_UART_NUM = UART_NUM_1;  // Serial1
 
 // Bytes the serial driver keeps until the main loop reads them. The
-// module sends a few KB a second at 10 Hz; this covers a pause of about
-// 2 s (the slowest SD write seen so far took 433 ms). The Flipper's
-// buffer is 5 KB.
+// module sends about 2 KB a second at 4 Hz (RMC, GGA, four GSA and PUBX
+// per fix); this covers a pause of about 4 s (the slowest SD write seen so
+// far took 433 ms). The Flipper's buffer is 5 KB.
 static const size_t RX_BUFFER_BYTES = 8192;
 
 // The serial chip hands bytes to the driver once it holds this many, or

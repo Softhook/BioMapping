@@ -107,7 +107,7 @@ function makeMotionCsv(rows) {
 
 // ── 1. CSV parsing & export round-trip ───────────────────────────────────────
 
-test('CSV parser reads Cardputer motion columns and handles empty hold-up rows', () => {
+test('CSV parser reads Cardputer motion columns and handles empty motion rows', () => {
   const csv = makeMotionCsv([
     {
       t: 0.0,
@@ -266,29 +266,34 @@ test('MotionImu: gravity-projected yaw has the same sign screen-up, screen-down,
   }
 });
 
-test('MotionImu: fast device flip sets turnValid = 0, short hold-up preserves yaw integral', () => {
+test('MotionImu: fast device flip sets turnValid = 0, empty motion rows add no turning', () => {
   const raw = [];
   for (let i = 0; i < 80; i++) {
-    const isBlankHoldUp = i >= 21 && i <= 23; // 0.3 s catch-up burst
+    const isEmpty = i >= 21 && i <= 23; // readings lost (sensor memory overflowed)
     const isFlip = i >= 50 && i <= 54;
     raw.push({
       time: i * 0.1,
-      ax_mg: isBlankHoldUp ? NaN : 0,
-      ay_mg: isBlankHoldUp ? NaN : 0,
-      az_mg: isBlankHoldUp ? NaN : -1000,
-      gx_dps: isBlankHoldUp ? NaN : isFlip ? 120 : 0,
-      gy_dps: isBlankHoldUp ? NaN : 0,
-      gz_dps: isBlankHoldUp ? NaN : -20, // +20 deg/s anticlockwise (screen-down)
+      ax_mg: isEmpty ? NaN : 0,
+      ay_mg: isEmpty ? NaN : 0,
+      az_mg: isEmpty ? NaN : -1000,
+      gx_dps: isEmpty ? NaN : isFlip ? 120 : 0,
+      gy_dps: isEmpty ? NaN : 0,
+      gz_dps: isEmpty ? NaN : -20, // +20 deg/s anticlockwise (screen-down)
     });
   }
   const m = MotionImu.analyze(raw, 10);
-  // Hold-up rows 21..23 are filled from row 20, so integrating 15..30 (1.5 s)
-  // gives 30 deg = 0.5236 rad cleanly.
+  // Empty rows 21..23 stay invalid: nothing is copied in from row 20.
+  for (let k = 21; k <= 23; k++) {
+    assert.strictEqual(m.valid[k], 0, `row ${k} stays invalid`);
+    assert.strictEqual(m.turnValid[k], 0, `row ${k} adds no turning`);
+  }
+  // Integrating 15..30 (1.5 s) counts only the 12 rows with readings:
+  // 12 × 0.1 s × 20 deg/s = 24 deg, not the 30 deg a copied row would give.
   const turn = MotionImu.integrateYaw(m, raw, 15, 30);
   assert.strictEqual(turn.valid, true);
   assert.ok(
-    Math.abs(turn.dTheta / DEG - 30) < 0.5,
-    `hold-up yaw integral: expected 30 deg, got ${(turn.dTheta / DEG).toFixed(2)}`,
+    Math.abs(turn.dTheta / DEG - 24) < 0.5,
+    `yaw across empty rows: expected 24 deg, got ${(turn.dTheta / DEG).toFixed(2)}`,
   );
   // Flip rows 50..54 have perpRate = 120 deg/s > 45 deg/s -> turnValid = 0.
   for (let k = 50; k <= 54; k++) {

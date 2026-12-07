@@ -265,8 +265,8 @@ Debug-only appended columns when enabled:
 | # | Column | Type | Unit | Sentinel / Notes |
 |---|---|---|---|---|
 | 1 | `timestamp` | float | seconds (relative) | Seconds since recording start. Resolution = 0.1 s (TICK_HZ = 10). |
-| 2 | `lat` | float | decimal degrees | **Empty string** if no valid GPS fix this tick. Only satellite fixes count: the receiver's own estimates after losing the satellites (GGA quality 6 / RMC mode `E`) are left empty. |
-| 3 | `lon` | float | decimal degrees | **Empty string** if no valid GPS fix. |
+| 2 | `lat` | float | decimal degrees | **Empty string** unless a new GPS fix has arrived since the last row that had one (see [GPS Column Sentinel Behaviour](#gps-column-sentinel-behaviour)). Only satellite fixes count: the receiver's own estimates after losing the satellites (GGA quality 6 / RMC mode `E`) are left empty. |
+| 3 | `lon` | float | decimal degrees | **Empty string** whenever `lat` is. |
 | 4 | `hdop` | float | dimensionless | `99.9` = no fix or no GSA sentence yet. |
 | 5 | `pdop` | float | dimensionless | `99.9` = no GSA sentence received. Chip-computed across all constellations. |
 | 6 | `sats` | int | count | Satellites used in the position fix, all constellations (PUBX 00 `numSvs`; not capped at 12 like GGA). `0` = none used. |
@@ -274,7 +274,7 @@ Debug-only appended columns when enabled:
 | 8 | `speed_kts` | float | knots | Doppler-derived speed from RMC. More accurate than position-derived. **Empty string** if unavailable. Logged even when `course_deg` is empty. |
 | 9 | `course_deg` | float | degrees (true north) | True course over ground from RMC. **Empty string** if unavailable — including when nearly still, where the receiver stops reporting course but still reports speed. |
 | 10 | `gsr_raw` | float | nanosiemens (nS) | Skin conductance: the average of every ADC reading in the 100 ms before the row (about 50 on the Flipper, 100 on the Cardputer), with the measured bias (`# GSR Bias`) and any calibration (`# GSR Calibration`) applied. "Raw" means not smoothed or filtered. `0.0` on every row in `GPS + RF` mode (see `# Mode`), and while the GSR sensor can't be reached. |
-| 11 | `hacc_m` | float | meters | Horizontal accuracy from `$PUBX,00` Field 9. **Empty string** if no valid fix. `99.9` = no `$PUBX,00`. M10Q-only. |
+| 11 | `hacc_m` | float | meters | Horizontal accuracy from `$PUBX,00` Field 9. **Empty string** whenever `lat` is. `99.9` = no `$PUBX,00`. M10Q-only. |
 | 12 | `rssi_815` | float | dBm | SubGHz 815 MHz instantaneous RSSI peak for most recent dwell on band. |
 | 13 | `rssi_868` | float | dBm | SubGHz 868 MHz instantaneous RSSI peak for most recent dwell on band. |
 | 14 | `rssi_915` | float | dBm | SubGHz 915 MHz instantaneous RSSI peak for most recent dwell on band. |
@@ -302,15 +302,16 @@ them.
 - **Each value is the average of every reading since the row before**, not
   of "the last 100 ms". The sensor reads 200 times a second, so a row
   usually averages 20 readings, and nothing between two rows is left out.
-- **After a hold-up, a full row can be followed by empty ones.** The
+- **After a hold-up, each caught-up row still gets its own share.** The
   Cardputer writes the rows it missed straight away
-  (`cardputer/src/tick_schedule.h`). The first of them takes every reading
-  from the hold-up; the rest have nothing left, so their six columns are
-  empty. Anything that adds up turning over time should spread a full row's
-  averages over the empty rows after it.
-- **Also empty when readings were lost.** The sensor keeps about 0.85 s
-  (2 KB) of readings itself. If the main loop is held up for longer, those
-  are thrown away and the sensor starts again.
+  (`cardputer/src/tick_schedule.h`), and the readings the sensor kept
+  during the hold-up are split evenly between them, so each row covers
+  about its own 100 ms.
+- **Empty when readings were lost.** The sensor keeps about 0.85 s (2 KB)
+  of readings itself. If the main loop is held up for longer, those are
+  thrown away and the sensor starts again, so the caught-up rows have
+  empty motion columns. Treat them as missing: nothing is known about that
+  time.
 - **No columns at all if the sensor isn't working.** If it isn't found at
   start-up, the header doesn't list the six names and the rows don't have
   them. The USB log says why (`[Motion] warning: …`).
@@ -321,8 +322,9 @@ them.
   29 Nov test walk.
 - **Which way x and y point on the case is still to be measured**
   ([motion_sensing.md](motion_sensing.md), "Still open").
-- The visualiser doesn't use these columns yet. It reads files that have
-  them as before.
+- The visualiser uses them for turning, stops and walking speed in the GPS
+  filter ([gps_filtering_pipeline.md](gps_filtering_pipeline.md) §3.2), and
+  for the step count.
 
 ---
 
@@ -352,7 +354,7 @@ Parsed client-side by `visualiser/src/live/live_binary_parser.mjs` (`GSRLiveBina
 
 ## GPS Column Sentinel Behaviour
 
-`lat` and `lon` are **empty strings** (not `0.0`) when no fix exists. All other GPS columns use numeric sentinels. When parsing, check `row.get('lat', '').strip()` to test for GPS presence.
+`lat` and `lon` are **empty strings** (not `0.0`) on every row without a new fix. The GPS module works out 4 fixes a second and rows come 10 a second, so a row has GPS only when a fix has arrived since the last row that had one: on a good walk, about 4 rows in 10. Those rows, and every row while there is no fix at all, leave all the GPS cells empty (`lat` to `course_deg`, and `hacc_m`). So an empty `lat` doesn't by itself mean the fix was lost; a lost fix shows as a longer run of rows without one. When parsing, check `row.get('lat', '').strip()` to find the rows with a fix.
 
 ---
 
@@ -400,6 +402,7 @@ Defined in `core/gsr_sensor.h` as `GSR_VALID_MIN_NS` and `GSR_VALID_MAX_NS`. The
 | 1.15 | 2026-11-23 | Added `# Firmware:<device> <version> (<build>)` after `# DeviceName` on both devices, and `# HardwareAddress:<mac>` after it on the Cardputer. Flipper and Cardputer firmware versions start at 1.0.0. No data-column changes. |
 | 1.16 | 2026-11-23 | Added `# Mode:<mode>` after the device lines (the menu's name for the mode), so a `GPS + RF` file can't be mistaken for a GSR recording with a missing sensor. Live Stream packets now send an unknown `speed_kts` / `course_deg` as NaN instead of 0, and a Live Stream save leaves those cells empty. No data-column changes. |
 | 1.17 | 2026-12-06 | Cardputer only: six motion columns (`ax_mg, ay_mg, az_mg, gx_dps, gy_dps, gz_dps`) after the mode's own columns and before the debug columns, in every recording mode (see [Motion Columns](#motion-columns-cardputer)). The Flipper's columns don't change. |
+| 1.18 | 2026-12-07 | GPS at 4 fixes a second instead of 10. A row has GPS cells only when a new fix has arrived since the last row that had one; the rows between leave them empty, as rows without a fix always have (see [GPS Column Sentinel Behaviour](#gps-column-sentinel-behaviour)). Cardputer: after a hold-up, the motion readings are split between the caught-up rows; only rows whose readings were lost have empty motion columns. No column changes. |
 
 ---
 
