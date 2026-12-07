@@ -53,20 +53,23 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     - Need clear GSR trigger rules: rise threshold, post-spike hold/tail duration,
       and merging nearby spikes into one clip instead of creating fragmented files.
 
-- **Cardputer battery life (80 MHz CPU + auto screen-off when face down)** — try
-  this in the existing Arduino firmware *before* considering an ESP-IDF port:
+- **Cardputer battery life (80 MHz CPU + auto screen-off when face down)** — both
+  built in the existing Arduino firmware *before* considering an ESP-IDF port
+  (still to measure real walk current draw on battery):
   - **Screen off when carried face down:** *Built* (`backlight_cardputer.cpp`,
     `orientation.c`). Automatically turns the screen backlight off (and skips
     `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down for
     0.3 s, saving ~30–60 mA on its own.
-  - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** keeps the ESP32-S3's 80 MHz APB
-    peripheral bus intact (so GPS UART, GSR I2C, SD SPI, I2S audio, USB, and BLE
-    clocks all stay normal) while cutting active CPU draw roughly in half, and
-    still works when the microphone is running continuously (unlike Light Sleep).
-  - **Keep 240 MHz only where it helps:** boot splash (`splash_cardputer.cpp`),
-    `Wi-Fi Files` (faster downloads so the Wi-Fi radio shuts off sooner), and
-    optionally `GSR Audio` (48 kHz live synth). Only switch CPU speed at clean
-    mode boundaries when no SD/UART/I2C transfer is in flight.
+  - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** *Built* (`cpu_cardputer.cpp`,
+    `cpu_speed.h`). Drops from 240 MHz to 80 MHz right after the start-up
+    animation, keeping the ESP32-S3's 80 MHz APB peripheral bus intact (so GPS
+    UART, GSR I2C, SD SPI, I2S audio, USB, and BLE clocks all stay normal) while
+    cutting active CPU draw roughly in half, and still works when the microphone
+    is running continuously (unlike Light Sleep).
+  - **Keep 240 MHz only where it helps:** *Built.* Boot splash
+    (`splash_cardputer.cpp`), `Wi-Fi Files` (faster downloads so the Wi-Fi radio
+    shuts off sooner), and `GSR Audio` (48 kHz live synth), switching only at
+    clean mode boundaries when no SD/UART/I2C/speaker transfer is in flight.
 
 - **Cardputer ESP-IDF port (Stage 0 Arduino tuning → pure ESP-IDF if needed)** — see
   [cardputer_espidf_plan.md](cardputer_espidf_plan.md). NimBLE is already active in

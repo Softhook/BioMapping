@@ -173,7 +173,7 @@ The shared code never starts a thread. It works step by step: "here is a new rea
 
 ### What runs at the same time on the Cardputer
 
-The ESP32-S3 has two 240 MHz cores and 512 KB of memory (no extra PSRAM chip). The Flipper does the same job on one 64 MHz core with 256 KB.
+The ESP32-S3 has two 240 MHz cores and 512 KB of memory (no extra PSRAM chip). After the start-up animation it drops to 80 MHz on menus, recordings and `Live Stream` to save battery, raising back to 240 MHz only while `Wi-Fi Files` or `GSR Audio` is open ([cpu_cardputer.cpp](../firmware/cardputer/src/cpu_cardputer.cpp)). The Flipper does the same job on one 64 MHz core with 256 KB.
 
 - **The main loop** (core 1): keys, menus, the motion sensor, the session and its 10 Hz tick, the GPS bytes, and the screen (skipped while face down).
 - **The GSR thread** (`gsr`, core 1, above the main loop): the shared "one pass" function, then a 1 ms pause. It reads about 1,000 times a second. The ADS1115 only makes 860 new readings a second, so about 14 % of reads fetch a reading already taken. That is harmless: it counts that reading twice in the 100 ms average.

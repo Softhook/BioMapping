@@ -45,7 +45,7 @@ Only the thin hardware glue files (`*_cardputer.cpp`) touch Arduino or M5 librar
 ## Stage 0: Optimize & Measure in the Current Arduino Build First
 
 Before committing to any ESP-IDF migration:
-1. **Battery:** Implement face-down auto screen-off (~30–60 mA) and `setCpuFrequencyMhz(80)` (~15–20 mA saved; keeping 240 MHz only for boot splash and `Wi-Fi Files`) in the existing Arduino firmware — see `docs/todo.md`. Measure real walk current draw (mA) on battery.
+1. **Battery:** Face-down auto screen-off (`backlight_cardputer.cpp`, ~30–60 mA) and `setCpuFrequencyMhz(80)` (`cpu_cardputer.cpp`, ~15–20 mA saved; keeping 240 MHz only for boot splash, `Wi-Fi Files`, and `GSR Audio`) are now built in the Arduino firmware — see `docs/todo.md`. Measure real walk current draw (mA) on battery.
 2. **RAM:** Measure actual free heap and largest contiguous block across all modes (`GPS + GSR`, `Live Stream`, `Wi-Fi Files`, `GSR Audio`) using the existing USB serial logs (`heartbeat heap:free=... min=...` in `session_cardputer.cpp`, plus `[BLE]` / `[WiFi]` / `[Audio]` lines) and `heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)`.
    - Note: `main.cpp` already uses an 8-bit `M5Canvas` sprite (~32 KB saved), leaving ~180–220 KB free during a normal walk. A 2-second audio pre-roll as 4-bit IMA ADPCM (~16 KB) or raw 16-bit PCM (64 KB) may already fit comfortably without leaving Arduino.
 

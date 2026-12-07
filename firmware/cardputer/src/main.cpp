@@ -24,6 +24,7 @@
 
 #include "backlight_cardputer.h"
 #include "clock_cardputer.h"
+#include "cpu_cardputer.h"
 #include "cues_cardputer.h"
 #include "gps_cardputer.h"
 #include "hold_to_stop.h"
@@ -213,6 +214,7 @@ void setup() {
     if(g_boot_utc_ok) {
         clock_cardputer_set_from_gps_rtc(&g_boot_utc);
     }
+    cpu_cardputer_apply();
     motion_cardputer_begin();
 
     settings_cardputer_log_in_use();

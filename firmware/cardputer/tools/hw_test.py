@@ -234,6 +234,8 @@ def test_boot(dev):
     read_settings_line(dev)
     check(any(l.startswith("[GPS] Wake:") for l in lines),
           "GPS wake step did not run at start-up")
+    check(any(l == "[CPU] 80 MHz" for l in lines),
+          "processor did not drop to 80 MHz after start-up")
     check(any(l.startswith("[Motion] BMI270 at 0x") for l in lines),
           "motion sensor did not start")
     bad = [l for l in lines if "error" in l.lower() or "warning" in l.lower()]
@@ -413,12 +415,14 @@ def test_wifi_files_cycles(dev, cycles=5):
     for i in range(cycles):
         if i:
             dev.press(OK)               # main menu still has Wi-Fi Files selected
+        dev.wait_for(r"\[CPU\] 240 MHz", 5)
         dev.wait_for(r"\[WiFi\] on: ap=BioMapping-[0-9A-F]{4} ip=192\.168\.4\.1", 5)
         dev.pump(1.5)
         last = dev.statuses(0)[-1]
         check(last.get("wifi") == 1, "no wifi=1 status field while Wi-Fi Files is open")
         dev.press(BACK)
         off = dev.wait_for(r"\[WiFi\] off \(free heap \d+\)", 5)
+        dev.wait_for(r"\[CPU\] 80 MHz", 3)
         heaps_off.append(int(re.search(r"free heap (\d+)", off).group(1)))
         dev.pump(0.8)
     per = (heaps_off[1] - heaps_off[-1]) / max(1, cycles - 2)
@@ -568,6 +572,7 @@ def test_gsr_audio(dev, cycles=4):
     for i in range(cycles):
         if i:
             dev.press(OK)
+        dev.wait_for(r"\[CPU\] 240 MHz", 3)
         dev.wait_for(r"\[Audio\] on: mode=(DRONE|BREATH|CHORD|BOWLS|RAIN) rate=48000", 3)
         m = dev.mark()
         dev.pump(3.5)
@@ -593,6 +598,7 @@ def test_gsr_audio(dev, cycles=4):
             dev.wait_for(r"\[Audio\] mode=DRONE", 2)
         dev.press(BACK)
         off = dev.wait_for(r"\[Audio\] off \(free heap \d+\)", 3)
+        dev.wait_for(r"\[CPU\] 80 MHz", 3)
         heaps_off.append(int(re.search(r"free heap (\d+)", off).group(1)))
         dev.pump(1.2)
         last = dev.statuses(0)[-1]

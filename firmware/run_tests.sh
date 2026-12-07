@@ -182,7 +182,7 @@ gcc -Wall -Wextra -Werror -I . -I tests/shims -o build/test_cues \
 ./build/test_cues
 
 echo
-echo "== test_cardputer_rules (Cardputer: clock, wake-up byte, tick schedule, local time, Wi-Fi/ZIP, write queue, GSR audio, hold to stop, orientation, motion sums) =="
+echo "== test_cardputer_rules (Cardputer: clock, wake-up byte, tick schedule, local time, Wi-Fi/ZIP, write queue, GSR audio, hold to stop, orientation, motion sums, CPU speed) =="
 gcc -Wall -Wextra -Werror -I . -I core -I vendor/minmea -o build/test_cardputer_rules \
     tests/test_cardputer_rules.c cardputer/src/clock_rule.c cardputer/src/wake_watch.c \
     cardputer/src/tick_schedule.c cardputer/src/clock_local.c \

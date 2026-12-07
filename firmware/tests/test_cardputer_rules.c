@@ -15,6 +15,7 @@
 //   cardputer/src/hold_to_stop.c      the long press that stops a recording
 //   cardputer/src/orientation.c       face up, face down or tilted
 //   cardputer/src/motion_sums.c       the motion sensor's bytes into row averages
+//   cardputer/src/cpu_speed.h         when the processor runs at 80 or 240 MHz
 
 #include <assert.h>
 #include <math.h>
@@ -37,6 +38,7 @@
 #include "cardputer/src/hold_to_stop.h"
 #include "cardputer/src/orientation.h"
 #include "cardputer/src/motion_sums.h"
+#include "cardputer/src/cpu_speed.h"
 #include "core/biomap_pipeline.h"
 #include "minmea.h"
 
@@ -1735,6 +1737,19 @@ static void test_motion_sums_add(void) {
     printf("  motion sums: one drain added to the row: ok\n");
 }
 
+// ── Processor speed ─────────────────────────────────────────────────────
+
+static void test_cpu_speed_rule(void) {
+    assert(CPU_MHZ_NORMAL == 80u);
+    assert(CPU_MHZ_FAST == 240u);
+    assert(cpu_speed_target_mhz(false, false, false) == 80u);
+    assert(cpu_speed_target_mhz(true,  false, false) == 240u);
+    assert(cpu_speed_target_mhz(false, true,  false) == 240u);
+    assert(cpu_speed_target_mhz(false, false, true)  == 240u);
+    assert(cpu_speed_target_mhz(true,  true,  true)  == 240u);
+    printf("  processor speed: 240 MHz for splash, Wi-Fi Files and GSR Audio, 80 MHz otherwise: ok\n");
+}
+
 int main(void) {
     setenv("TZ", CLOCK_UK_TZ, 1);
     tzset();
@@ -1803,6 +1818,8 @@ int main(void) {
     test_motion_sums_average_and_take();
     test_motion_sums_markers_left_out();
     test_motion_sums_add();
+    printf("Processor speed:\n");
+    test_cpu_speed_rule();
     printf("All Cardputer rule tests passed.\n");
     return 0;
 }

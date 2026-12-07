@@ -1,0 +1,32 @@
+#pragma once
+
+// Which processor speed (in MHz) the Cardputer should run at right now.
+// Plain C, so the host tests can check the rule (tests/test_cardputer_rules.c).
+//
+// Both 80 MHz and 240 MHz keep the ESP32-S3's 80 MHz peripheral clock
+// unchanged, so the GPS serial port, GSR and keyboard/motion I2C wires,
+// SD card SPI, USB, Bluetooth and speaker clocks stay at their normal rates:
+//   - 240 MHz during the start-up animation, while Wi-Fi Files is open
+//     (faster downloads so the Wi-Fi radio goes off sooner), and while
+//     GSR Audio renders live 48 kHz soundscapes;
+//   - 80 MHz everywhere else: menus, Options, calibration, recordings
+//     (GPS + GSR, GSR Only) and Live Stream, cutting the processor's own
+//     power draw roughly in half on walks.
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define CPU_MHZ_NORMAL 80u
+#define CPU_MHZ_FAST   240u
+
+static inline uint32_t cpu_speed_target_mhz(bool startup_splash, bool wifi_files, bool gsr_audio) {
+    return (startup_splash || wifi_files || gsr_audio) ? CPU_MHZ_FAST : CPU_MHZ_NORMAL;
+}
+
+#ifdef __cplusplus
+}
+#endif

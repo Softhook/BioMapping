@@ -7,6 +7,7 @@
 #include "biomap_format.h"
 #include "cal_wizard_cardputer.h"
 #include "clock_cardputer.h"
+#include "cpu_cardputer.h"
 #include "cues_cardputer.h"
 #include "gps_cardputer.h"
 #include "gsr_audio_cardputer.h"
@@ -141,10 +142,12 @@ static void open_wifi_files(M5Canvas& canvas) {
     }
     show_busy_banner(canvas, "Wi-Fi Files", "Starting hotspot...", TFT_YELLOW);
     gps_cardputer_sleep();
+    cpu_cardputer_set_fast();
     if(wifi_files_start(canvas)) {
         play_cue(BioMapCueConfirm);
         g_screen = ScreenId::WifiFiles;
     } else {
+        cpu_cardputer_apply();
         play_cue(BioMapCueError);
     }
 }
@@ -152,6 +155,7 @@ static void open_wifi_files(M5Canvas& canvas) {
 // Esc, or no device for 10 minutes.
 static void close_wifi_files(void) {
     wifi_files_stop();
+    cpu_cardputer_apply();
     play_cue(BioMapCueBack);
     g_screen = ScreenId::MainMenu;
 }
@@ -159,16 +163,19 @@ static void close_wifi_files(void) {
 static void open_gsr_audio(M5Canvas& canvas) {
     show_busy_banner(canvas, "GSR Audio", "Starting sensor...", TFT_CYAN);
     gps_cardputer_sleep();
+    cpu_cardputer_set_fast();
     if(gsr_audio_cardputer_start()) {
         play_cue(BioMapCueConfirm);
         g_screen = ScreenId::GsrAudio;
     } else {
+        cpu_cardputer_apply();
         play_cue(BioMapCueError);
     }
 }
 
 static void close_gsr_audio(void) {
     gsr_audio_cardputer_stop();
+    cpu_cardputer_apply();
     play_cue(BioMapCueBack);
     g_screen = ScreenId::MainMenu;
 }
