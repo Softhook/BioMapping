@@ -325,9 +325,7 @@ bool session_cardputer_key(SessionKey key) {
         // sound, settle). That wait isn't a stall: clear the motion FIFO
         // readings from that wait, and schedule row 0 one tick from now
         // rather than as a catch-up burst.
-        motion_cardputer_drain();
-        MotionRow discard;
-        motion_cardputer_take(&discard);
+        motion_cardputer_reset_row();
         tick_schedule_restart(&g_ticks, millis());
     }
     return redraw;

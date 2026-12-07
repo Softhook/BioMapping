@@ -44,9 +44,9 @@ bool motion_cardputer_ok(void);
 // Call every pass of the main loop: empties the FIFO every MOTION_DRAIN_MS.
 void motion_cardputer_poll(void);
 
-// Empties the FIFO right now into the running sums (called when a recording
-// starts so row 0 begins fresh).
-void motion_cardputer_drain(void);
+// Empties the FIFO right now (keeping orientation and rate up to date) and
+// discards the running row sums so row 0 of a new recording begins fresh.
+void motion_cardputer_reset_row(void);
 
 // Drains the slice of the FIFO belonging to tick k of `due` (k from 1).
 // On a normal tick (due == 1) or the final caught-up tick (k == due), empties

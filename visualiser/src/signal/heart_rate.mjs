@@ -77,6 +77,16 @@ export const HeartRate = {
   // Warn that the rate may be footsteps when at least this share of the
   // found time had no GPS speed: enough to move the typical rate.
   FOOTSTEP_WARN_SHARE: 0.2,
+  // Motion-sensor window rules (Cardputer IMU): a window trusts the sensor
+  // when at least half its rows are valid, and counts as moving when at least
+  // a fifth of those valid rows are inside a walking bout.
+  MOTION_MIN_VALID_FRAC: 0.5,
+  MOTION_MOVING_FRAC: 0.2,
+  // Plausible walking step intervals (0.3–1.0 s = 60–200 steps/min) and
+  // smoothing half-window (±3 s median) for the motion-sensor step curve.
+  MOTION_STEP_MIN_GAP_S: 0.3,
+  MOTION_STEP_MAX_GAP_S: 1.0,
+  MOTION_STEP_SMOOTH_HALF_S: 3.0,
 
   /**
    * Fast part of the signal (the "fast ripple"), in the input's units.
@@ -537,25 +547,31 @@ export const HeartRate = {
     // sensor when at least half the window has valid accelerometer data (works
     // indoors with no GPS), otherwise fall back to GPS speed.
     const movingMemo = new Map();
-    const hasMotionInWindow = (a, b) => {
-      if (!motion) return false;
+    const motionWindowStats = (a, b) => {
+      if (!motion) return { hasMotion: false, moving: false };
       let validCnt = 0;
-      for (let i = a; i < b; i++) if (motion.valid[i]) validCnt++;
-      return validCnt >= (b - a) * 0.5;
+      let moveCnt = 0;
+      for (let i = a; i < b; i++) {
+        if (motion.valid[i]) {
+          validCnt++;
+          if (motion.isMoving[i]) moveCnt++;
+        }
+      }
+      const hasMotion = validCnt >= (b - a) * H.MOTION_MIN_VALID_FRAC;
+      return {
+        hasMotion,
+        moving:
+          hasMotion &&
+          validCnt > 0 &&
+          moveCnt / validCnt >= H.MOTION_MOVING_FRAC,
+      };
     };
     const isMoving = (a, b) => {
       let m = movingMemo.get(a);
       if (m === undefined) {
-        if (hasMotionInWindow(a, b)) {
-          let validCnt = 0;
-          let moveCnt = 0;
-          for (let i = a; i < b; i++) {
-            if (motion.valid[i]) {
-              validCnt++;
-              if (motion.isMoving[i]) moveCnt++;
-            }
-          }
-          m = validCnt > 0 && moveCnt / validCnt >= 0.2;
+        const mw = motionWindowStats(a, b);
+        if (mw.hasMotion) {
+          m = mw.moving;
         } else if (speed) {
           const known = [];
           for (let i = a; i < b; i++)
@@ -592,7 +608,7 @@ export const HeartRate = {
     for (let f = 0; f < win.length; f++) {
       if (!pulse.found[f]) continue;
       const s0 = Math.round(win[f].centre - (W - 1) / 2);
-      let known = hasMotionInWindow(s0, s0 + W);
+      let known = motionWindowStats(s0, s0 + W).hasMotion;
       if (!known && speed) {
         for (let i = s0; i < s0 + W && !known; i++)
           if (Number.isFinite(speed[i])) known = true;
@@ -646,11 +662,11 @@ export const HeartRate = {
     const bpm = new Float64Array(n).fill(NaN);
     const rawSteps = motion.steps || [];
 
-    // Valid walking step intervals (0.3–1.0 s = 60–200 steps/min).
+    // Valid walking step intervals (60–200 steps/min).
     const intervals = [];
     for (let s = 1; s < rawSteps.length; s++) {
       const dt = rawSteps[s].time - rawSteps[s - 1].time;
-      if (dt >= 0.3 && dt <= 1.0) {
+      if (dt >= H.MOTION_STEP_MIN_GAP_S && dt <= H.MOTION_STEP_MAX_GAP_S) {
         intervals.push({
           a: rawSteps[s - 1].index,
           b: rawSteps[s].index,
@@ -660,7 +676,7 @@ export const HeartRate = {
       }
     }
 
-    const winHalfS = 3.0;
+    const winHalfS = H.MOTION_STEP_SMOOTH_HALF_S;
     const allRates = [];
     let lo = 0;
     let hi = 0;

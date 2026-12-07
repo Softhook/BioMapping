@@ -64,7 +64,7 @@ export const GpsPipeline = {
    * Return (and cache on `analyzer`) the extracted IMU motion summary for
    * `data`, or null when the track carries no usable motion columns.
    */
-  _getMotion(analyzer, data) {
+  getMotion(analyzer, data) {
     if (!data || data.length === 0) return null;
     if (analyzer && analyzer.hasMotionData === false) return null;
     if (
@@ -249,13 +249,14 @@ export const GpsPipeline = {
   },
 
   /**
-   * Whether every consecutive pair in a candidate Hermite segment (anchors
-   * included) is itself a plausible gap. A curve whose endpoint tangents
-   * undershoot the chord's average velocity has to speed up mid-segment to
-   * still land on cB — this catches that local overshoot even though both
-   * anchors, and the chord as a whole, look fine.
+   * Whether every consecutive pair in a candidate fill-in segment (IMU
+   * dead-reckoning bridge or cubic Hermite curve, anchors included) is itself
+   * a plausible gap. A curve whose endpoint tangents undershoot the chord's
+   * average velocity has to speed up mid-segment to still land on cB — this
+   * catches that local overshoot even though both anchors, and the chord as a
+   * whole, look fine.
    */
-  _hermiteSegmentIsPlausible(
+  _segmentIsPlausible(
     data,
     idxA,
     idxB,
@@ -289,8 +290,8 @@ export const GpsPipeline = {
 
   /**
    * Is a step between two points something a walk at up to maxSpeed could
-   * plausibly make? Used to check each step of a Hermite fill-in curve
-   * (_hermiteSegmentIsPlausible); the looser isImpossibleJump decides where
+   * plausibly make? Used to check each step of a fill-in curve
+   * (_segmentIsPlausible); the looser isImpossibleJump decides where
    * the path is actually broken.
    *
    * @param {number} distM - straight-line distance between the two points (m)
@@ -443,6 +444,131 @@ export const GpsPipeline = {
   },
 
   /**
+   * Fill the rows strictly between two GPS anchors `(idxA, idxB)` into
+   * `filteredGps`, choosing the best plausible curve:
+   *   1. 10 Hz IMU gyro + step dead-reckoning bridge (across gaps >= 0.5 s)
+   *   2. Cubic Hermite through the Kalman-smoothed endpoint velocities
+   *   3. Straight-line time interpolation when neither curve is available or
+   *      locally plausible.
+   */
+  _fillSegment(
+    filteredGps,
+    data,
+    motion,
+    idxA,
+    idxB,
+    cA,
+    cB,
+    timeGap,
+    maxSpeed,
+    gapSpeedMult,
+  ) {
+    // Across a multi-second GPS gap (dropout or slower GPS rate), prefer
+    // 10 Hz gyro + step dead-reckoning when motion data is available so
+    // corners and stops inside the gap are preserved instead of cut across.
+    let curvePts =
+      motion && idxB - idxA > 1 && timeGap >= IMU_BRIDGE_MIN_GAP_S
+        ? GpsPipeline._buildImuBridgeSegment(
+            data,
+            motion,
+            idxA,
+            idxB,
+            cA,
+            cB,
+            timeGap,
+          )
+        : null;
+    if (
+      curvePts &&
+      !GpsPipeline._segmentIsPlausible(
+        data,
+        idxA,
+        idxB,
+        cA,
+        curvePts,
+        cB,
+        maxSpeed,
+        gapSpeedMult,
+      )
+    ) {
+      curvePts = null;
+    }
+
+    if (!curvePts) {
+      // Cubic Hermite through the two anchors' velocities, as smoothed
+      // by the Kalman filter — a straight chord ignores heading entirely
+      // and cuts corners; the Hermite tangents bend the fill-in points to
+      // follow the direction of travel at each end. The filter's velocity
+      // rather than the chip's raw Doppler so the fill-in follows the same
+      // motion as the drawn fixes, and so fixes without a Doppler reading
+      // still get one; on the u-blox walks the two were indistinguishable
+      // (docs/findings/gps_filter_review.md §5). Plain lerp when either anchor
+      // has none.
+      const scale = GeoUtils.getGeodesicScale((cA.lat + cB.lat) / 2);
+      const v0 = GpsPipeline._velocityDegPerSec(cA.velE, cA.velN, scale);
+      const v1 = GpsPipeline._velocityDegPerSec(cB.velE, cB.velN, scale);
+      const chordMagDeg = Math.hypot(cB.lat - cA.lat, cB.lon - cA.lon);
+
+      curvePts =
+        v0 && v1 && chordMagDeg > 0
+          ? GpsPipeline._buildHermiteSegment(
+              data,
+              idxA,
+              idxB,
+              cA,
+              cB,
+              v0,
+              v1,
+              chordMagDeg,
+              timeGap,
+            )
+          : null;
+      // A curve whose endpoint tangents are much slower than the chord's
+      // own average velocity has to speed up through the middle to still land
+      // on cB at t=1 — which can push a local sub-step past maxSpeed even
+      // though both anchors and the chord average are fine. The plain lerp
+      // can never do that (its fastest sub-step is always the chord average),
+      // so fall back to it rather than hand the renderer a locally-implausible
+      // curve.
+      if (
+        curvePts &&
+        !GpsPipeline._segmentIsPlausible(
+          data,
+          idxA,
+          idxB,
+          cA,
+          curvePts,
+          cB,
+          maxSpeed,
+          gapSpeedMult,
+        )
+      ) {
+        curvePts = null;
+      }
+    }
+
+    if (curvePts) {
+      for (let i = idxA + 1; i < idxB; i++) {
+        filteredGps[i] = curvePts[i - idxA - 1];
+      }
+      return;
+    }
+
+    // By time, like the Hermite fill-in above and the parser's own fill-in
+    // (rows are not always evenly spaced).
+    for (let i = idxA + 1; i < idxB; i++) {
+      const ratio =
+        timeGap > 0
+          ? (data[i].time - data[idxA].time) / timeGap
+          : (i - idxA) / (idxB - idxA);
+      filteredGps[i] = {
+        lat: cA.lat + ratio * (cB.lat - cA.lat),
+        lon: cA.lon + ratio * (cB.lon - cA.lon),
+      };
+    }
+  },
+
+  /**
    * Reconstruct full 10 Hz filtered GPS path.
    *
    * @param {number} [maxSpeed] - plausible speed ceiling (m/s), the same
@@ -502,115 +628,18 @@ export const GpsPipeline = {
           filteredGps[i] = { lat: NaN, lon: NaN };
         }
       } else {
-        // Across a multi-second GPS gap (dropout or slower GPS rate), prefer
-        // 10 Hz gyro + step dead-reckoning when motion data is available so
-        // corners and stops inside the gap are preserved instead of cut across.
-        let bridgePts =
-          motion && idxB - idxA > 1 && timeGap >= IMU_BRIDGE_MIN_GAP_S
-            ? GpsPipeline._buildImuBridgeSegment(
-                data,
-                motion,
-                idxA,
-                idxB,
-                cA,
-                cB,
-                timeGap,
-              )
-            : null;
-        if (
-          bridgePts &&
-          !GpsPipeline._hermiteSegmentIsPlausible(
-            data,
-            idxA,
-            idxB,
-            cA,
-            bridgePts,
-            cB,
-            maxSpeed,
-            gapSpeedMult,
-          )
-        ) {
-          bridgePts = null;
-        }
-
-        if (bridgePts) {
-          for (let i = idxA + 1; i < idxB; i++) {
-            filteredGps[i] = bridgePts[i - idxA - 1];
-          }
-          continue;
-        }
-
-        // Cubic Hermite through the two anchors' velocities, as smoothed
-        // by the Kalman filter — a straight chord ignores heading entirely
-        // and cuts corners; the Hermite tangents bend the fill-in points to
-        // follow the direction of travel at each end. The filter's velocity
-        // rather than the chip's raw Doppler so the fill-in follows the same
-        // motion as the drawn fixes, and so fixes without a Doppler reading
-        // still get one; on the u-blox walks the two were indistinguishable
-        // (docs/findings/gps_filter_review.md §5). Plain lerp when either anchor has
-        // none.
-        const scale = GeoUtils.getGeodesicScale((cA.lat + cB.lat) / 2);
-        const v0 = GpsPipeline._velocityDegPerSec(cA.velE, cA.velN, scale);
-        const v1 = GpsPipeline._velocityDegPerSec(cB.velE, cB.velN, scale);
-        const chordMagDeg = Math.hypot(cB.lat - cA.lat, cB.lon - cA.lon);
-
-        let hermitePts =
-          v0 && v1 && chordMagDeg > 0
-            ? GpsPipeline._buildHermiteSegment(
-                data,
-                idxA,
-                idxB,
-                cA,
-                cB,
-                v0,
-                v1,
-                chordMagDeg,
-                timeGap,
-              )
-            : null;
-        // A curve whose endpoint tangents are much slower than the chord's
-        // own average velocity (e.g. real fixes dropped by the HDOP/fix-type
-        // gate mid-segment, so the anchors sit further apart than either
-        // anchor's own instantaneous speed implies) has to speed up through
-        // the middle to still land on cB at t=1 — which can push a local
-        // sub-step past maxSpeed even though both anchors and the chord
-        // average are fine. The plain lerp can never do that (its fastest
-        // sub-step is always the chord average), so fall back to it rather
-        // than hand the renderer a locally-implausible curve.
-        if (
-          hermitePts &&
-          !GpsPipeline._hermiteSegmentIsPlausible(
-            data,
-            idxA,
-            idxB,
-            cA,
-            hermitePts,
-            cB,
-            maxSpeed,
-            gapSpeedMult,
-          )
-        ) {
-          hermitePts = null;
-        }
-
-        if (hermitePts) {
-          for (let i = idxA + 1; i < idxB; i++) {
-            filteredGps[i] = hermitePts[i - idxA - 1];
-          }
-        } else {
-          // By time, like the Hermite fill-in above and the parser's own
-          // fill-in (rows are not always evenly spaced).
-          for (let i = idxA + 1; i < idxB; i++) {
-            const ratio =
-              timeGap > 0
-                ? (data[i].time - data[idxA].time) / timeGap
-                : (i - idxA) / (idxB - idxA);
-            filteredGps[i] = {
-              lat: cA.lat + ratio * (cB.lat - cA.lat),
-              lon: cA.lon + ratio * (cB.lon - cA.lon),
-            };
-          }
-        }
+        GpsPipeline._fillSegment(
+          filteredGps,
+          data,
+          motion,
+          idxA,
+          idxB,
+          cA,
+          cB,
+          timeGap,
+          maxSpeed,
+          gapSpeedMult,
+        );
       }
     }
 
@@ -738,7 +767,7 @@ export const GpsPipeline = {
     }
 
     const fixes = GpsPipeline.collectFixes(data);
-    const motion = GpsPipeline._getMotion(analyzer, data);
+    const motion = GpsPipeline.getMotion(analyzer, data);
     let gpsPoints = [];
     if (fixes.length > 0) {
       gpsPoints = GpsPipeline.filterFixes(
@@ -787,7 +816,7 @@ export const GpsPipeline = {
     }
     let path = [];
     const fixes = GpsPipeline.collectFixes(data);
-    const motion = GpsPipeline._getMotion(analyzer, data);
+    const motion = GpsPipeline.getMotion(analyzer, data);
     if (fixes.length > 0) {
       const scratch = { snappedGps: null };
       GpsPipeline.reconstructFilteredGps(

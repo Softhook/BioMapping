@@ -206,11 +206,14 @@ static void update_rate(uint32_t now) {
     g_rate_since_ms = now;
 }
 
-void motion_cardputer_drain(void) {
-    if(!g_ok) return;
-    uint32_t now = millis();
-    drain(now);
-    update_rate(now);
+void motion_cardputer_reset_row(void) {
+    g_slice_left = 0;
+    if(g_ok) {
+        uint32_t now = millis();
+        drain(now);
+        update_rate(now);
+    }
+    g_row = {};
 }
 
 void motion_cardputer_drain_slice(uint32_t due, uint32_t k) {

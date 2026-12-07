@@ -1889,7 +1889,7 @@ export class GSRAnalyzer {
       if (Number.isFinite(speed[i])) anySpeed = true;
     }
     const motion = this.hasMotionData
-      ? GpsPipeline._getMotion(this, this.raw)
+      ? GpsPipeline.getMotion(this, this.raw)
       : null;
     const r = HeartRate.analyse(rawInputVals, times, this.sampleRate, {
       speedMps: anySpeed ? speed : null,

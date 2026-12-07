@@ -280,7 +280,7 @@ export const GpsCvKalman = {
         }
       }
 
-      const v = this._dopplerVelocity(pt);
+      const v = this._dopplerVelocity(pt) || this._imuStepVelocity(pt, x);
       if (v) {
         if (this._update(x, P, 2, v.vE, v.vN, v.rEE, v.rEN, v.rNN)) {
           stats.velUsed++;
@@ -288,17 +288,6 @@ export const GpsCvKalman = {
         } else {
           stats.velRejected++;
           velRejectedSinceReject++;
-        }
-      } else {
-        const sv = this._imuStepVelocity(pt, x);
-        if (sv) {
-          if (this._update(x, P, 2, sv.vE, sv.vN, sv.rEE, sv.rEN, sv.rNN)) {
-            stats.velUsed++;
-            velUsedSinceReject++;
-          } else {
-            stats.velRejected++;
-            velRejectedSinceReject++;
-          }
         }
       }
 
@@ -440,7 +429,7 @@ export const GpsCvKalman = {
     let s = 0;
     let b0 = dt;
     let b1 = 0;
-    if (Math.abs(dTheta) > 1e-6) {
+    if (Math.abs(dTheta) > MIN_YAW_RAD) {
       c = Math.cos(dTheta);
       s = Math.sin(dTheta);
       b0 = (dt * s) / dTheta;
@@ -484,7 +473,7 @@ export const GpsCvKalman = {
 
   /** x ← F·x, P ← F·P·Fᵀ + Q (white-noise acceleration, with optional gyro yaw rotation dTheta). */
   _predict(x, P, dt, q, dTheta = 0) {
-    if (Math.abs(dTheta) <= 1e-6) {
+    if (Math.abs(dTheta) <= MIN_YAW_RAD) {
       x[0] += dt * x[2];
       x[1] += dt * x[3];
       // F·P·Fᵀ with F = [I dt·I; 0 I] and P = [A B; Bᵀ D] in 2×2 blocks
@@ -618,17 +607,13 @@ export const GpsCvKalman = {
     }
     if (!Number.isFinite(pt.course)) return null;
     const c = pt.course * DEG; // clockwise from north
-    const ue = Math.sin(c);
-    const un = Math.cos(c);
-    const sc2 = (s * this.COURSE_SIGMA_RAD) ** 2;
-    // R = σa²·u·uᵀ + σc²·w·wᵀ with w = (un, −ue) perpendicular to u.
-    return {
-      vE: s * ue,
-      vN: s * un,
-      rEE: sa2 * ue * ue + sc2 * un * un,
-      rEN: (sa2 - sc2) * ue * un,
-      rNN: sa2 * un * un + sc2 * ue * ue,
-    };
+    return velocityMeasurement(
+      s,
+      Math.sin(c),
+      Math.cos(c),
+      this.SPEED_SIGMA_MS,
+      s * this.COURSE_SIGMA_RAD,
+    );
   },
 
   /**
@@ -641,17 +626,13 @@ export const GpsCvKalman = {
     if (!(Number.isFinite(pt.imuSpeedMs) && pt.imuSpeedMs > 0)) return null;
     const predSpd = Math.hypot(x[2], x[3]);
     if (predSpd < this.IMU_SPEED_MIN_PRED_MS) return null;
-    const ue = x[2] / predSpd;
-    const un = x[3] / predSpd;
-    const sa2 = this.IMU_SPEED_SIGMA_MS ** 2;
-    const sc2 = this.IMU_SPEED_CROSS_SIGMA_MS ** 2;
-    return {
-      vE: pt.imuSpeedMs * ue,
-      vN: pt.imuSpeedMs * un,
-      rEE: sa2 * ue * ue + sc2 * un * un,
-      rEN: (sa2 - sc2) * ue * un,
-      rNN: sa2 * un * un + sc2 * ue * ue,
-    };
+    return velocityMeasurement(
+      pt.imuSpeedMs,
+      x[2] / predSpd,
+      x[3] / predSpd,
+      this.IMU_SPEED_SIGMA_MS,
+      this.IMU_SPEED_CROSS_SIGMA_MS,
+    );
   },
 
   /**
@@ -660,14 +641,14 @@ export const GpsCvKalman = {
    * is not propagated.
    */
   _smooth(xs, xf, Pf, xp, Pp, dts, dThetas, start, end) {
-    const PfFt = new Float64Array(16);
-    const inv = new Float64Array(16);
-    const C = new Float64Array(16);
+    const PfFt = _PfFt;
+    const inv = _INV;
+    const C = _C;
     const F = _F;
     for (let k = end - 2; k >= start; k--) {
       const dt = dts[k + 1];
       const dTheta = dThetas[k + 1];
-      if (Math.abs(dTheta) <= 1e-6) {
+      if (Math.abs(dTheta) <= MIN_YAW_RAD) {
         // (Pf·Fᵀ)[r][c] = Pf[r][c] + dt·Pf[r][c+2] for the position columns c < 2.
         for (let r = 0; r < 4; r++) {
           const o = 16 * k + r * 4;
@@ -714,14 +695,38 @@ export const GpsCvKalman = {
   },
 };
 
-// Scratch space for _predict, _update and invert4, reused at every step:
-// allocating them per step was most of the filter's run time.
+// Below this yaw angle (rad), sin(θ)/θ ≈ 1 to ~1e-12, so use the plain
+// constant-velocity transition matrix without trig calls.
+const MIN_YAW_RAD = 1e-6;
+
+// Scratch space for _predict, _update, _smooth and invert4, reused at every
+// step: allocating them per step was most of the filter's run time.
 const _P0 = new Float64Array(16);
 const _F = new Float64Array(16);
 const _FP = new Float64Array(16);
+const _PfFt = new Float64Array(16);
+const _INV = new Float64Array(16);
+const _C = new Float64Array(16);
 const _K = new Float64Array(8);
 const _HP = new Float64Array(8);
 const _AUG = new Float64Array(32);
+
+/**
+ * Build a 2-D velocity measurement along unit direction `(ue, un)` with
+ * anisotropic noise covariance R = σ_along²·u·uᵀ + σ_cross²·w·wᵀ, where
+ * w = (un, −ue) is perpendicular to u.
+ */
+function velocityMeasurement(speed, ue, un, alongSigma, crossSigma) {
+  const sa2 = alongSigma * alongSigma;
+  const sc2 = crossSigma * crossSigma;
+  return {
+    vE: speed * ue,
+    vN: speed * un,
+    rEE: sa2 * ue * ue + sc2 * un * un,
+    rEN: (sa2 - sc2) * ue * un,
+    rNN: sa2 * un * un + sc2 * ue * ue,
+  };
+}
 
 /** Whether a fix carries a Doppler speed (older walks have none at stops). */
 function hasSpeed(pt) {
