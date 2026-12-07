@@ -1755,11 +1755,11 @@ static void test_motion_sums_average_and_take(void) {
     make_frame(f, (const int16_t[]){4096, 0, 0}, (const int16_t[]){4096, -1024, -2048});
     motion_sums_add_frame(&s, f);
     MotionRow r;
-    motion_sums_take(&s, &r);
+    motion_sums_take(&s, 0, &r);
     assert(r.acc_mg[0] == 1500.0f && r.acc_mg[1] == -250.0f && r.acc_mg[2] == -1000.0f);
     assert(r.gyr_dps[0] == 250.0f && r.gyr_dps[1] == -250.0f && r.gyr_dps[2] == 0.0f);
     // Taken: the next row starts from nothing.
-    motion_sums_take(&s, &r);
+    motion_sums_take(&s, 0, &r);
     for(int k = 0; k < 3; k++) assert(isnan(r.acc_mg[k]) && isnan(r.gyr_dps[k]));
     printf("  motion sums: averages in mg and dps, empty after a take: ok\n");
 }
@@ -1777,12 +1777,12 @@ static void test_motion_sums_markers_left_out(void) {
     motion_sums_add_frame(&s, f);
     assert(s.acc_n == 2 && s.gyr_n == 1);
     MotionRow r;
-    motion_sums_take(&s, &r);
+    motion_sums_take(&s, 0, &r);
     assert(r.acc_mg[0] == 500.0f && r.gyr_dps[0] == -250.0f && r.gyr_dps[2] == 250.0f);
     // Only markers: no reading of either kind.
     make_frame(f, NULL, NULL);
     motion_sums_add_frame(&s, f);
-    motion_sums_take(&s, &r);
+    motion_sums_take(&s, 0, &r);
     assert(isnan(r.acc_mg[2]) && isnan(r.gyr_dps[2]));
     printf("  motion sums: \"no new reading\" markers left out: ok\n");
 }
@@ -1796,9 +1796,49 @@ static void test_motion_sums_add(void) {
     motion_sums_add(&row, &batch);
     assert(row.acc_n == 2 && row.gyr_n == 2 && row.acc[0] == -4096);
     MotionRow r;
-    motion_sums_take(&row, &r);
+    motion_sums_take(&row, 0, &r);
     assert(r.acc_mg[0] == -1000.0f);
     printf("  motion sums: one drain added to the row: ok\n");
+}
+
+static void test_motion_gyr_cas(void) {
+    // The stored byte: bits 6:0, bit 6 the sign; bit 7 isn't part of it.
+    assert(motion_gyr_cas_zx(0x00) == 0);
+    assert(motion_gyr_cas_zx(0x01) == 1);
+    assert(motion_gyr_cas_zx(0x3F) == 63);
+    assert(motion_gyr_cas_zx(0x40) == -64);
+    assert(motion_gyr_cas_zx(0x7F) == -1);
+    assert(motion_gyr_cas_zx(0x7D) == -3);
+    assert(motion_gyr_cas_zx(0x85) == 5);
+    assert(motion_gyr_cas_zx(0xFD) == -3);
+
+    // x loses factor/512 of z; y and z are left alone, and x doesn't leak
+    // back into z. 8192 counts = 500 °/s; 8 * 500 / 512 = 7.8125.
+    MotionSums s = {0};
+    uint8_t f[MOTION_FRAME_BYTES];
+    make_frame(f, (const int16_t[]){4096, 4096, 8192}, (const int16_t[]){2048, 0, 0});
+    motion_sums_add_frame(&s, f);
+    MotionRow r;
+    motion_sums_take(&s, 8, &r);
+    assert(r.gyr_dps[0] == 250.0f - 7.8125f);
+    assert(r.gyr_dps[1] == 250.0f && r.gyr_dps[2] == 500.0f);
+    assert(r.acc_mg[0] == 1000.0f);
+    // A negative factor adds: -64 * 250 / 512 = -31.25.
+    make_frame(f, (const int16_t[]){0, 0, 4096}, (const int16_t[]){0, 0, 0});
+    motion_sums_add_frame(&s, f);
+    motion_sums_take(&s, -64, &r);
+    assert(r.gyr_dps[0] == 31.25f && r.gyr_dps[2] == 250.0f);
+    // No turning around z: x unchanged.
+    make_frame(f, (const int16_t[]){-4096, 0, 0}, (const int16_t[]){0, 0, 0});
+    motion_sums_add_frame(&s, f);
+    motion_sums_take(&s, 63, &r);
+    assert(r.gyr_dps[0] == -250.0f);
+    // No gyroscope readings: x stays missing.
+    make_frame(f, NULL, (const int16_t[]){0, 0, 0});
+    motion_sums_add_frame(&s, f);
+    motion_sums_take(&s, 5, &r);
+    assert(isnan(r.gyr_dps[0]) && isnan(r.gyr_dps[2]));
+    printf("  motion sums: gyroscope x correction: ok\n");
 }
 
 // ── Processor speed ─────────────────────────────────────────────────────
@@ -1883,6 +1923,7 @@ int main(void) {
     test_motion_sums_average_and_take();
     test_motion_sums_markers_left_out();
     test_motion_sums_add();
+    test_motion_gyr_cas();
     printf("Processor speed:\n");
     test_cpu_speed_rule();
     printf("All Cardputer rule tests passed.\n");

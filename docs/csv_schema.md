@@ -295,7 +295,7 @@ them.
 | `ax_mg` | int | mg (1000 = gravity) | Average pull along the sensor's x. |
 | `ay_mg` | int | mg | Average pull along the sensor's y. |
 | `az_mg` | int | mg | Average pull along the sensor's z. +z points out of the screen, so this reads about +1000 lying face up and −1000 face down. |
-| `gx_dps` | float | degrees a second | Average turning around the sensor's x, to 0.01. |
+| `gx_dps` | float | degrees a second | Average turning around the sensor's x, to 0.01, with the sensor's own correction applied (below). |
 | `gy_dps` | float | degrees a second | Average turning around the sensor's y, to 0.01. |
 | `gz_dps` | float | degrees a second | Average turning around the sensor's z, to 0.01. |
 
@@ -320,6 +320,12 @@ them.
   ([motion_sensing.md](motion_sensing.md), "What the main firmware should
   save"). The pull reads a few percent high: 1,027 mg for gravity on the
   29 Nov test walk.
+- **`gx_dps` has one correction.** A little of the turning around z shows
+  up in the sensor's x reading. Each sensor stores how much, and Bosch asks
+  for that share of z to be taken off x (BMI270 datasheet §4.6.10, in
+  `docs/datasheets/`). The firmware reads the share at start-up, prints it
+  in the USB log (`… gyro x correction <n>/512 of z`), and takes it off
+  every row's `gx_dps`. `gy_dps` and `gz_dps` need none.
 - **Which way x and y point on the case is still to be measured**
   ([motion_sensing.md](motion_sensing.md), "Still open").
 - The visualiser uses them for turning, stops and walking speed in the GPS
@@ -403,6 +409,7 @@ Defined in `core/gsr_sensor.h` as `GSR_VALID_MIN_NS` and `GSR_VALID_MAX_NS`. The
 | 1.16 | 2026-11-23 | Added `# Mode:<mode>` after the device lines (the menu's name for the mode), so a `GPS + RF` file can't be mistaken for a GSR recording with a missing sensor. Live Stream packets now send an unknown `speed_kts` / `course_deg` as NaN instead of 0, and a Live Stream save leaves those cells empty. No data-column changes. |
 | 1.17 | 2026-12-06 | Cardputer only: six motion columns (`ax_mg, ay_mg, az_mg, gx_dps, gy_dps, gz_dps`) after the mode's own columns and before the debug columns, in every recording mode (see [Motion Columns](#motion-columns-cardputer)). The Flipper's columns don't change. |
 | 1.18 | 2026-12-07 | GPS at 4 fixes a second instead of 10. A row has GPS cells only when a new fix has arrived since the last row that had one; the rows between leave them empty, as rows without a fix always have (see [GPS Column Sentinel Behaviour](#gps-column-sentinel-behaviour)). Cardputer: after a hold-up, the motion readings are split between the caught-up rows; only rows whose readings were lost have empty motion columns. No column changes. |
+| 1.19 | 2026-12-07 | Cardputer: `gx_dps` now has the motion sensor's own correction for turning around z that shows up in x (see [Motion Columns](#motion-columns-cardputer)). No column changes. |
 
 ---
 

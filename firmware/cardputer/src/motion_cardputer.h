@@ -10,7 +10,8 @@
 // M5Unified takes one reading as "lying still" and shifts every later
 // reading by it, so a Cardputer handled while it starts would read wrong
 // until the next restart (docs/motion_sensing.md). Here every recording
-// gets the sensor's own factory values.
+// gets the sensor's own factory values, plus the one correction Bosch asks
+// for on the gyroscope's x (motion_sums.h), whose size the sensor stores.
 //
 // The sensor keeps its readings in its own memory (its 2 KB FIFO, about
 // 0.85 s at 200 a second with M5Unified's standard BMI270 set-up file).

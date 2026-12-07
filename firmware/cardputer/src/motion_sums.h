@@ -46,9 +46,17 @@ void motion_sums_add_frame(MotionSums* s, const uint8_t frame[MOTION_FRAME_BYTES
 // Adds everything in `more` to `s`.
 void motion_sums_add(MotionSums* s, const MotionSums* more);
 
+// The gyroscope's x needs one correction (BMI270 datasheet §4.6.10,
+// GYR_CAS): a little of the turning around z shows up in x. Each sensor
+// stores how much, in 512ths of the z reading, as a 7-bit signed number;
+// motion_cardputer.cpp reads it at start-up. This turns the stored byte
+// (bits 6:0, bit 6 the sign) into that number, -64 to 63.
+int8_t motion_gyr_cas_zx(uint8_t raw);
+
 // The averages of everything added since the last take, in mg and °/s, NAN
-// where nothing was; then empties `s`.
-void motion_sums_take(MotionSums* s, MotionRow* out);
+// where nothing was, with the gyroscope's x corrected by `gyr_cas_zx`
+// (above); then empties `s`.
+void motion_sums_take(MotionSums* s, int8_t gyr_cas_zx, MotionRow* out);
 
 #ifdef __cplusplus
 }

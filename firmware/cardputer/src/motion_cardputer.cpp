@@ -5,12 +5,15 @@
 #include "motion_sums.h"
 #include "tick_schedule.h"
 
-// Registers and values from Bosch's BMI270 driver (bmi2_defs.h).
+// Registers and values from Bosch's BMI270 driver (bmi2_defs.h) and its
+// datasheet (docs/datasheets/bmi270_datasheet.pdf).
 enum : uint8_t {
     REG_CHIP_ID = 0x00,
     REG_INT_STATUS_1 = 0x1D,     // bit 0: FIFO full (cleared when read)
     REG_INTERNAL_STATUS = 0x21,  // bits 3:0 = 1: set-up file loaded, sensor running
     REG_FIFO_DATA = 0x26,
+    REG_FEAT_PAGE = 0x2F,
+    REG_GYR_CAS = 0x3C,          // on feature page 0; bits 6:0 (motion_sums.h)
     REG_ACC_CONF = 0x40,
     REG_ACC_RANGE = 0x41,
     REG_GYR_CONF = 0x42,
@@ -25,9 +28,12 @@ static const uint8_t ADDRESSES[] = {0x68, 0x69};
 static const uint8_t BMI270_CHIP_ID = 0x24;
 static const uint8_t INIT_OK = 0x01;
 static const uint8_t PWR_TEMP_ACC_GYR = 0x0E;
-// 200 readings a second, as the motion logger. Bit 7: high-performance
-// filter; bits 5:4 = 2: normal bandwidth (average of 4); the gyroscope's
-// bit 6: low-noise mode.
+// 200 readings a second, as the motion logger. Bit 7: performance filter;
+// filter setting 2 (bits 6:4 for the accelerometer, 5:4 for the
+// gyroscope): the normal filter, which keeps up to about 89 Hz (pull) and
+// 77 Hz (turning) at 200 a second; the gyroscope's bit 6: low-noise mode.
+// ("Average of 4" in the datasheet's name for setting 2 is only for the
+// power-saving filter, with bit 7 off.)
 static const uint8_t ODR_200HZ = 0x09;
 static const uint8_t ACC_CONF = 0x80 | 0x20 | ODR_200HZ;
 static const uint8_t GYR_CONF = 0x80 | 0x40 | 0x20 | ODR_200HZ;
@@ -42,6 +48,7 @@ static const size_t FRAMES_PER_READ = 20;
 
 static uint8_t     g_addr = 0;
 static bool        g_ok = false;
+static int8_t      g_gyr_cas_zx = 0;  // the gyroscope's x correction, in 512ths
 static MotionSums  g_row = {};  // since the last take
 static Orientation g_side = {};
 static uint32_t    g_last_drain_ms = 0;
@@ -83,6 +90,17 @@ bool motion_cardputer_begin(void) {
         return false;
     }
 
+    // The gyroscope's x correction, stored in the sensor. Read as the whole
+    // 16-bit word, as the feature registers are laid out. If it can't be
+    // read, x is left as it comes.
+    uint8_t cas[2] = {0, 0};
+    g_gyr_cas_zx = 0;
+    if(reg_write(REG_FEAT_PAGE, 0) && reg_read(REG_GYR_CAS, cas, sizeof(cas))) {
+        g_gyr_cas_zx = motion_gyr_cas_zx(cas[0]);
+    } else {
+        Serial.println("[Motion] warning: gyroscope x correction not read; x left as it comes");
+    }
+
     const uint8_t want[][2] = {
         {REG_PWR_CTRL, PWR_TEMP_ACC_GYR},
         {REG_ACC_CONF, ACC_CONF},
@@ -111,7 +129,8 @@ bool motion_cardputer_begin(void) {
     fifo_flush();
     g_ok = true;
     g_last_drain_ms = g_rate_since_ms = millis();
-    Serial.printf("[Motion] BMI270 at 0x%02X: 200 Hz, +-16 g, +-2000 dps\n", g_addr);
+    Serial.printf("[Motion] BMI270 at 0x%02X: 200 Hz, +-16 g, +-2000 dps, gyro x correction %d/512 of z\n",
+                  g_addr, g_gyr_cas_zx);
     return true;
 }
 
@@ -121,7 +140,9 @@ bool motion_cardputer_ok(void) {
 
 // Reads INT_STATUS_1..FIFO_LENGTH_1 and returns the number of complete frames
 // waiting in the FIFO. If the FIFO is full/near-full (loop stalled > ~0.85 s),
-// flushes it and returns 0 rather than risk reading a partial frame.
+// readings have been lost or are about to be, so it flushes the FIFO and
+// returns 0: the rows those readings belonged to stay empty rather than get
+// the wrong ones.
 static uint32_t read_fifo_frames(void) {
     uint8_t st[9];
     if(!reg_read(REG_INT_STATUS_1, st, sizeof(st))) return 0;
@@ -146,8 +167,9 @@ static bool drain_n(uint32_t now, uint32_t frames) {
         size_t n = frames < FRAMES_PER_READ ? frames : FRAMES_PER_READ;
         uint8_t buf[FRAMES_PER_READ * MOTION_FRAME_BYTES];
         if(!reg_read(REG_FIFO_DATA, buf, n * MOTION_FRAME_BYTES)) {
-            // How much a failed read took out of the FIFO is unknown, so
-            // the next frame may not start where it should.
+            // The sensor sends a half-read frame again whole, so the frames
+            // stay lined up, but how many whole frames this read took out
+            // is unknown: start again from empty.
             fifo_flush();
             ok = false;
             break;
@@ -223,7 +245,7 @@ void motion_cardputer_poll(void) {
 }
 
 void motion_cardputer_take(MotionRow* out) {
-    motion_sums_take(&g_row, out);
+    motion_sums_take(&g_row, g_gyr_cas_zx, out);
 }
 
 OrientationSide motion_cardputer_side(void) {

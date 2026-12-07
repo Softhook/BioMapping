@@ -42,10 +42,18 @@ static float average(int64_t sum, uint32_t n, float per_count) {
     return (float)((double)sum / (double)n) * per_count;
 }
 
-void motion_sums_take(MotionSums* s, MotionRow* out) {
+int8_t motion_gyr_cas_zx(uint8_t raw) {
+    int v = raw & 0x7F;
+    return (int8_t)(v >= 0x40 ? v - 0x80 : v);
+}
+
+void motion_sums_take(MotionSums* s, int8_t gyr_cas_zx, MotionRow* out) {
     for(int k = 0; k < 3; k++) {
         out->acc_mg[k] = average(s->acc[k], s->acc_n, MOTION_ACC_MG_PER_COUNT);
         out->gyr_dps[k] = average(s->gyr[k], s->gyr_n, MOTION_GYR_DPS_PER_COUNT);
     }
+    // Bosch's rule is for each reading: x - factor * z / 512. It is a plain
+    // subtraction, so applying it to the averages gives the same result.
+    out->gyr_dps[0] -= (float)gyr_cas_zx * out->gyr_dps[2] / 512.0f;
     memset(s, 0, sizeof(*s));
 }
