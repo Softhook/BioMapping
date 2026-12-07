@@ -12,9 +12,9 @@
 // (EVENT_QUEUE_DEPTH), about 6 s of ticks. Only after a longer stall does
 // the grid start again from now.
 //
-// The GPS bytes that came in during a stall are parsed a slice at a time
-// between the caught-up ticks, so each row gets about the position of its
-// own moment rather than all getting the same one.
+// The GPS bytes and BMI270 motion frames that came in during a stall are
+// sliced across the caught-up ticks, so each row gets the position and motion
+// of its own moment rather than piling everything onto one row.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -50,6 +50,13 @@ void tick_schedule_after_run(TickSchedule* t, uint32_t due, uint32_t now_ms);
 // GPS bytes to leave unparsed. The waiting bytes run up to now, so before
 // tick k all but (due - k) / due of them are parsed; before the last, all.
 int tick_schedule_gps_bytes_left(int waiting, uint32_t due, uint32_t k);
+
+// Before a caught-up tick with `ticks_left` ticks still to run (due - k + 1):
+// how many of the `queued` BMI270 FIFO frames to drain now, given `existing`
+// frames already accumulated in the current row's sum before the stall.
+// Spreads `existing + queued` evenly across the remaining ticks; on the last
+// tick (`ticks_left == 1`) returns all `queued` frames.
+uint32_t tick_schedule_motion_frames(uint32_t queued, uint32_t existing, uint32_t ticks_left);
 
 #ifdef __cplusplus
 }

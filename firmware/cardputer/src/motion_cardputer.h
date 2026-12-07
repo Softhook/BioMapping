@@ -15,11 +15,12 @@
 // The sensor keeps its readings in its own memory (its 2 KB FIFO, about
 // 0.85 s at 200 a second with M5Unified's standard BMI270 set-up file).
 // The main loop empties it every MOTION_DRAIN_MS into a running sum, and
-// right before each recording tick (motion_cardputer_drain()), so each row
-// takes every reading since the row before. A late row covers the longer
-// time; a catch-up row after it with nothing left to take has empty motion
-// columns. The sensor shares the internal bus with the keyboard, and both
-// are read only from the main loop, so they never wait for each other.
+// right before each recording tick (motion_cardputer_drain_slice()), so each
+// row takes every reading since the row before. After a short stall (under
+// ~0.85 s), the buffered FIFO frames are sliced across the caught-up ticks;
+// only if the FIFO overflowed do caught-up rows stay empty. The sensor shares
+// the internal bus with the keyboard, and both are read only from the main
+// loop, so they never wait for each other.
 //
 // Everything here runs on the main loop.
 
@@ -42,9 +43,15 @@ bool motion_cardputer_ok(void);
 // Call every pass of the main loop: empties the FIFO every MOTION_DRAIN_MS.
 void motion_cardputer_poll(void);
 
-// Empties the FIFO right now into the running sums (called before a
-// session tick, and when a recording starts so row 0 begins fresh).
+// Empties the FIFO right now into the running sums (called when a recording
+// starts so row 0 begins fresh).
 void motion_cardputer_drain(void);
+
+// Drains the slice of the FIFO belonging to tick k of `due` (k from 1).
+// On a normal tick (due == 1) or the final caught-up tick (k == due), empties
+// the whole FIFO up to now; on earlier caught-up ticks, drains that tick's
+// share so each row gets its own 100 ms window.
+void motion_cardputer_drain_slice(uint32_t due, uint32_t k);
 
 // The averages since the last call, then starts new ones (the session's
 // SessionPlatform.motion_take).

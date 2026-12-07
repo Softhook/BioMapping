@@ -280,19 +280,16 @@ bool session_cardputer_poll(void) {
     }
 
     uint32_t due = tick_schedule_due(&g_ticks, millis());
-    if(due > 0) {
-        // Empty the motion FIFO right before the tick(s), so a normal row
-        // covers up to this moment and catch-up rows after the first stay empty.
-        motion_cardputer_drain();
-    }
     if(due <= 1) {
         gps_cardputer_poll(gps);
     }
-    // After a pause, the GPS bytes that came in during it are parsed a
-    // slice at a time between the caught-up ticks (tick_schedule.h).
+    // After a pause, the GPS bytes and BMI270 FIFO frames that came in during
+    // it are sliced across the caught-up ticks (tick_schedule.h), so each row
+    // gets the position and motion of its own moment.
     int waiting = (gps && due > 1) ? gps_cardputer_waiting_bytes() : 0;
     for(uint32_t k = 1; k <= due; k++) {
         if(due > 1) gps_cardputer_parse_down_to(gps, tick_schedule_gps_bytes_left(waiting, due, k));
+        motion_cardputer_drain_slice(due, k);
         uint32_t prev_ticks = g_session.core.pipeline.graph.ticks;
         if(session_core_tick(&g_session.core)) redraw = true;
         if(g_session.core.pipeline.graph.ticks != prev_ticks) {

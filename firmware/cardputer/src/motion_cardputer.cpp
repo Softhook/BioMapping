@@ -3,6 +3,7 @@
 #include <M5Cardputer.h>
 
 #include "motion_sums.h"
+#include "tick_schedule.h"
 
 // Registers and values from Bosch's BMI270 driver (bmi2_defs.h).
 enum : uint8_t {
@@ -47,6 +48,7 @@ static uint32_t    g_last_drain_ms = 0;
 static uint32_t    g_rate = 0;
 static uint32_t    g_rate_count = 0;
 static uint32_t    g_rate_since_ms = 0;
+static uint32_t    g_slice_left = 0;
 
 static bool reg_read(uint8_t reg, uint8_t* buf, size_t len) {
     return M5.In_I2C.readRegister(g_addr, reg, buf, len, I2C_HZ);
@@ -117,36 +119,41 @@ bool motion_cardputer_ok(void) {
     return g_ok;
 }
 
-// Empties the FIFO into the row sums, and tells the orientation which way
-// the pull pointed meanwhile.
-static void drain(uint32_t now) {
-    g_last_drain_ms = now;
-    // One read from INT_STATUS_1 (0x1D) to FIFO_LENGTH_1 (0x25): the full
-    // flag and the length together. The registers between are only read.
+// Reads INT_STATUS_1..FIFO_LENGTH_1 and returns the number of complete frames
+// waiting in the FIFO. If the FIFO is full/near-full (loop stalled > ~0.85 s),
+// flushes it and returns 0 rather than risk reading a partial frame.
+static uint32_t read_fifo_frames(void) {
     uint8_t st[9];
-    if(!reg_read(REG_INT_STATUS_1, st, sizeof(st))) return;
+    if(!reg_read(REG_INT_STATUS_1, st, sizeof(st))) return 0;
     size_t len = st[7] | ((size_t)(st[8] & 0x3F) << 8);
-    // The flag is the sensor's own; the length backs it up. Full means the
-    // main loop was held up for over 0.85 s (Wi-Fi starting, say) and the
-    // oldest readings are being overwritten: start again from an empty
-    // FIFO rather than risk reading part of a frame.
     if((st[0] & 0x01) || len + 2 * MOTION_FRAME_BYTES > FIFO_BYTES) {
         fifo_flush();
-        return;
+        return 0;
     }
+    return (uint32_t)(len / MOTION_FRAME_BYTES);
+}
+
+// Reads `frames` complete frames from the FIFO into the row sums, and tells
+// the orientation which way the pull pointed meanwhile. Returns false (and
+// flushes the FIFO) if an I2C read fails.
+static bool drain_n(uint32_t now, uint32_t frames) {
+    g_last_drain_ms = now;
+    if(frames == 0) return true;
 
     MotionSums batch = {};
-    for(size_t frames = len / MOTION_FRAME_BYTES; frames > 0;) {
+    bool ok = true;
+    while(frames > 0) {
         size_t n = frames < FRAMES_PER_READ ? frames : FRAMES_PER_READ;
         uint8_t buf[FRAMES_PER_READ * MOTION_FRAME_BYTES];
         if(!reg_read(REG_FIFO_DATA, buf, n * MOTION_FRAME_BYTES)) {
             // How much a failed read took out of the FIFO is unknown, so
             // the next frame may not start where it should.
             fifo_flush();
+            ok = false;
             break;
         }
         for(size_t i = 0; i < n; i++) motion_sums_add_frame(&batch, buf + i * MOTION_FRAME_BYTES);
-        frames -= n;
+        frames -= (uint32_t)n;
     }
     motion_sums_add(&g_row, &batch);
     g_rate_count += batch.acc_n;
@@ -154,6 +161,18 @@ static void drain(uint32_t now) {
     if(batch.acc_n > 0) {
         orientation_feed(&g_side, (float)batch.acc[0], (float)batch.acc[1], (float)batch.acc[2],
                          now);
+    }
+    return ok;
+}
+
+// Empties the FIFO into the row sums, and tells the orientation which way
+// the pull pointed meanwhile.
+static void drain(uint32_t now) {
+    uint32_t frames = read_fifo_frames();
+    if(frames > 0) {
+        drain_n(now, frames);
+    } else {
+        g_last_drain_ms = now;
     }
 }
 
@@ -169,6 +188,29 @@ void motion_cardputer_drain(void) {
     if(!g_ok) return;
     uint32_t now = millis();
     drain(now);
+    update_rate(now);
+}
+
+void motion_cardputer_drain_slice(uint32_t due, uint32_t k) {
+    if(!g_ok || due == 0) return;
+    uint32_t now = millis();
+    if(due == 1 || k >= due) {
+        g_slice_left = 0;
+        drain(now);
+    } else {
+        if(k == 1) g_slice_left = read_fifo_frames();
+        if(g_slice_left > 0) {
+            uint32_t pending = g_row.acc_n > g_row.gyr_n ? g_row.acc_n : g_row.gyr_n;
+            uint32_t n = tick_schedule_motion_frames(g_slice_left, pending, due - k + 1);
+            if(n > 0) {
+                if(drain_n(now, n)) {
+                    g_slice_left -= n;
+                } else {
+                    g_slice_left = 0;
+                }
+            }
+        }
+    }
     update_rate(now);
 }
 

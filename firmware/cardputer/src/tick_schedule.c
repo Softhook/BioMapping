@@ -27,3 +27,12 @@ int tick_schedule_gps_bytes_left(int waiting, uint32_t due, uint32_t k) {
     if(waiting <= 0 || due == 0 || k >= due) return 0;
     return (int)((int64_t)waiting * (due - k) / due);
 }
+
+uint32_t tick_schedule_motion_frames(uint32_t queued, uint32_t existing, uint32_t ticks_left) {
+    if(queued == 0 || ticks_left == 0) return 0;
+    if(ticks_left == 1) return queued;
+    uint32_t want = (uint32_t)(((uint64_t)queued + existing) / ticks_left);
+    if(want <= existing) return 0;
+    uint32_t need = want - existing;
+    return need > queued ? queued : need;
+}

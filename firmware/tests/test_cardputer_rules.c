@@ -500,6 +500,70 @@ static void test_gps_slices(void) {
     printf("  GPS slices between caught-up ticks: ok\n");
 }
 
+static void test_motion_slices(void) {
+    // 120 frames queued (~600 ms at 200 Hz) across 6 caught-up ticks: 20 each.
+    uint32_t left = 120;
+    for(uint32_t k = 1; k <= 6; k++) {
+        uint32_t n = tick_schedule_motion_frames(left, 0, 6 - k + 1);
+        assert(n == 20);
+        left -= n;
+    }
+    assert(left == 0);
+
+    // 8 frames already accumulated before the stall + 112 in FIFO across 6 ticks:
+    // tick 1 drains 12 (8 + 12 = 20), ticks 2..6 drain 20 each.
+    left = 112;
+    uint32_t pending = 8;
+    for(uint32_t k = 1; k <= 6; k++) {
+        uint32_t n = tick_schedule_motion_frames(left, pending, 6 - k + 1);
+        assert(pending + n == 20);
+        left -= n;
+        pending = 0;
+    }
+    assert(left == 0);
+
+    // Existing frames already exceed the per-tick share: tick 1 drains 0 and
+    // leaves all queued frames for the remaining tick(s).
+    assert(tick_schedule_motion_frames(10, 16, 2) == 0);
+    assert(tick_schedule_motion_frames(10, 0, 1) == 10);
+
+    // Non-divisible count: 122 across 6 ticks gives 20 or 21 each, summing to 122.
+    left = 122;
+    uint32_t sum = 0;
+    for(uint32_t k = 1; k <= 6; k++) {
+        uint32_t n = tick_schedule_motion_frames(left, 0, 6 - k + 1);
+        assert(n == 20 || n == 21);
+        sum += n;
+        left -= n;
+    }
+    assert(sum == 122 && left == 0);
+
+    // Sweep: every queued frame is drained exactly once, never overdrawn.
+    for(uint32_t due = 2; due <= 10; due++) {
+        for(uint32_t queued = 0; queued <= 170; queued += 17) {
+            for(uint32_t ex = 0; ex <= 20; ex += 10) {
+                uint32_t rem = queued;
+                uint32_t p = ex;
+                uint32_t drained = 0;
+                for(uint32_t k = 1; k <= due; k++) {
+                    uint32_t n = tick_schedule_motion_frames(rem, p, due - k + 1);
+                    assert(n <= rem);
+                    rem -= n;
+                    drained += n;
+                    p = 0;
+                }
+                assert(rem == 0 && drained == queued);
+            }
+        }
+    }
+
+    // Degenerate inputs.
+    assert(tick_schedule_motion_frames(0, 5, 4) == 0);
+    assert(tick_schedule_motion_frames(50, 0, 0) == 0);
+    assert(tick_schedule_motion_frames(50, 10, 1) == 50);
+    printf("  BMI270 FIFO slices between caught-up ticks: ok\n");
+}
+
 // ── Local time ──────────────────────────────────────────────────────────
 
 static int64_t utc(uint16_t y, uint8_t mo, uint8_t d, uint8_t h, uint8_t mi) {
@@ -1780,6 +1844,7 @@ int main(void) {
     test_ticks_after_long_stall();
     test_ticks_across_wrap();
     test_gps_slices();
+    test_motion_slices();
     printf("Local time:\n");
     test_local_time_and_offset();
     test_offset_kept_across_clock_change();
