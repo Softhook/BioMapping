@@ -1,6 +1,8 @@
 #include "keys.h"
 
+#include "backlight_cardputer.h"
 #include "key_map.h"
+#include "motion_cardputer.h"
 
 // ── A keyboard that stops ──────────────────────────────────────────────
 // The ADV's keyboard chip (TCA8418) holds G11 low while it has key events
@@ -77,9 +79,20 @@ bool keys_serial_read_char(int* out_ch) {
 }
 
 bool keys_poll_back_escape(void) {
+    static bool wait_release = false;
     M5Cardputer.update();
     keys_unstick_poll();
-    if(M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed()) {
+    motion_cardputer_poll();
+    backlight_cardputer_poll();
+    bool change = M5Cardputer.Keyboard.isChange();
+    bool pressed = M5Cardputer.Keyboard.isPressed() > 0;
+    bool face_down = motion_cardputer_side() == OrientationFaceDown;
+    if(!pressed) {
+        wait_release = false;
+    } else if(face_down) {
+        wait_release = true;
+    }
+    if(change && pressed && !face_down && !wait_release) {
         SessionKey key;
         if(keys_to_session(M5Cardputer.Keyboard.keysState(), &key) && key == SessionKeyBack) {
             return true;

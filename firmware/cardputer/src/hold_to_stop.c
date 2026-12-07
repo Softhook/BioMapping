@@ -37,12 +37,21 @@ void hold_to_stop_cancel(HoldToStop* h) {
     h->holding = false;
 }
 
-void hold_to_stop_keys(HoldToStop* h, bool any_down) {
-    if(!any_down) h->wait_release = false;
+void hold_to_stop_keys(HoldToStop* h, bool any_down, bool face_down) {
+    h->face_down = face_down;
+    if(!any_down) {
+        h->wait_release = false;
+    } else if(face_down) {
+        h->wait_release = true;
+    }
+    if(face_down) {
+        h->holding = false;
+        h->hint = false;
+    }
 }
 
 bool hold_to_stop_blocks_keys(const HoldToStop* h) {
-    return h->holding || h->wait_release;
+    return h->face_down || h->holding || h->wait_release;
 }
 
 float hold_to_stop_progress(const HoldToStop* h, uint32_t now_ms) {

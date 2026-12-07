@@ -152,12 +152,14 @@ Now, while a recording runs:
   Cardputer is busy for a moment after a tap, the let-go is still seen,
   and nothing stops.
 
-Two more guards arrive with the later steps:
+Two more guards work alongside it:
 
-- **Face down, the stop keys do nothing at all.** You can't see the screen
+- **Face down, the keyboard does nothing at all.** You can't see the screen
   then, so any press is almost certainly an accident. A hand gripping a key
-  for 2 seconds is possible, so this is a second guard.
-- **No stopping while a note box is open** (see above).
+  for 2 seconds is possible, so turning face down also drops any hold in
+  progress, and keeps the keyboard quiet after turning over until every held
+  key is let go.
+- **No stopping while a note box is open** (see above, still to build).
 
 The timing is in
 [firmware/cardputer/src/hold_to_stop.c](../firmware/cardputer/src/hold_to_stop.c),
@@ -219,8 +221,8 @@ off.
    on the screen, the README. Still needs checking on the Cardputer.
 2. **Telling face up from face down.** *Built:* `orientation.c` with tests
    (including a made-up bumpy walk where a bump never counts), fed by
-   `motion_cardputer.cpp`; the screen goes off face down. Still to add:
-   the "stop keys do nothing face down" guard.
+   `motion_cardputer.cpp`; face down, the screen goes off and the keyboard
+   does nothing.
 3. **The note box and the note line.** A plain-C note box with tests
    (start, type, delete, save, throw away, an empty note isn't saved). A
    function in `core/biomap_format.c` writes the `# Note:` line, with tests

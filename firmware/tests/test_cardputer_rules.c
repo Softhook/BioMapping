@@ -1470,23 +1470,77 @@ static void test_hold_to_stop_waits_for_keys_up(void) {
     assert(hold_to_stop_blocks_keys(&h));
     assert(hold_to_stop_poll(&h, true, HOLD_TO_STOP_MS) == HoldDone);
     assert(hold_to_stop_blocks_keys(&h));
-    hold_to_stop_keys(&h, true);   // Enter still down, another key moves
+    hold_to_stop_keys(&h, true, false);   // Enter still down, another key moves
     assert(hold_to_stop_blocks_keys(&h));
-    hold_to_stop_keys(&h, false);  // every key up
+    hold_to_stop_keys(&h, false, false);  // every key up
     assert(!hold_to_stop_blocks_keys(&h));
 
     hold_to_stop_press(&h, SessionKeyBack, 5000);
     hold_to_stop_cancel(&h);
     assert(hold_to_stop_blocks_keys(&h));
-    hold_to_stop_keys(&h, false);
+    hold_to_stop_keys(&h, false, false);
     assert(!hold_to_stop_blocks_keys(&h));
-    hold_to_stop_cancel(&h);       // not holding: nothing to wait for
+    hold_to_stop_cancel(&h);              // not holding: nothing to wait for
     assert(!hold_to_stop_blocks_keys(&h));
 
     hold_to_stop_press(&h, SessionKeyOk, 9000);
     assert(hold_to_stop_poll(&h, false, 9100) == HoldLetGo);
     assert(!hold_to_stop_blocks_keys(&h));
     printf("  hold to stop: keys ignored until all are up after a stop: ok\n");
+}
+
+// Face down: all keys are ignored, an active hold is dropped without a hint,
+// and a key held across turning back over stays ignored until every key is up.
+static void test_hold_to_stop_face_down(void) {
+    HoldToStop h = {0};
+
+    // Turned face down and back up with no keys touched: blocked face down,
+    // works straight away once turned back over.
+    hold_to_stop_keys(&h, false, true);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, false, false);
+    assert(!hold_to_stop_blocks_keys(&h));
+
+    // Pressed and let go while face down: still ready as soon as it turns up.
+    hold_to_stop_keys(&h, true, true);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, false, true);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, true, false);   // fresh press on the turn-up pass
+    assert(!hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, false, false);
+
+    // Held while face down and still held as it turns face up: stays blocked
+    // until all keys are let go.
+    hold_to_stop_keys(&h, true, true);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, true, false);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, false, false);
+    assert(!hold_to_stop_blocks_keys(&h));
+
+    // A hold started face up is dropped if turned face down mid-hold: never
+    // stops in the dark, shows no hint, and waits for let-go if still held.
+    hold_to_stop_press(&h, SessionKeyOk, 1000);
+    assert(hold_to_stop_poll(&h, true, 1500) == HoldWaiting);
+    hold_to_stop_keys(&h, true, true);
+    assert(!h.holding);
+    assert(hold_to_stop_progress(&h, 1500) == 0.0f);
+    assert(hold_to_stop_poll(&h, true, 1000 + HOLD_TO_STOP_MS + 500) == HoldIdle);
+    assert(!hold_to_stop_hint_shown(&h, 1000 + HOLD_TO_STOP_MS + 500));
+    hold_to_stop_keys(&h, true, false);
+    assert(hold_to_stop_blocks_keys(&h));
+    hold_to_stop_keys(&h, false, false);
+    assert(!hold_to_stop_blocks_keys(&h));
+
+    // A hint showing when turned face down is cleared too.
+    hold_to_stop_press(&h, SessionKeyBack, 5000);
+    assert(hold_to_stop_poll(&h, false, 5050) == HoldLetGo);
+    assert(hold_to_stop_hint_shown(&h, 5100));
+    hold_to_stop_keys(&h, false, true);
+    assert(!hold_to_stop_hint_shown(&h, 5100));
+    assert(hold_to_stop_poll(&h, false, 5050 + HOLD_TO_STOP_HINT_MS) == HoldIdle);
+    printf("  hold to stop: face down blocks keys and drops any hold: ok\n");
 }
 
 // Which keys need the hold: OK and Back only while recording; in Live
@@ -1740,6 +1794,7 @@ int main(void) {
     test_hold_to_stop_cancel_and_wrap();
     test_hold_to_stop_tap_then_pause();
     test_hold_to_stop_waits_for_keys_up();
+    test_hold_to_stop_face_down();
     printf("Orientation:\n");
     test_orientation_hold();
     test_orientation_walk_never_flips();

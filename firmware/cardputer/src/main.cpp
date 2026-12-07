@@ -11,11 +11,12 @@
 //   Esc/Del  → Back (leave submenu or end recording session)
 //
 // While a recording runs, Enter and Esc/Del only stop it when held for
-// 2 s, and in Live Stream so does Esc/Del (hold_to_stop.h).
+// 2 s, and in Live Stream so does Esc/Del (hold_to_stop.h). While face
+// down, the keyboard does nothing at all.
 //
 // The same keys also work when typed into a serial monitor over USB
 // (`pio device monitor`), with Enter as OK and Esc or ` as Back. Those
-// act at once, recording or not.
+// act at once, recording or not, face down or not.
 
 #include <M5Cardputer.h>
 #include <driver/gpio.h>
@@ -112,12 +113,12 @@ static bool hold_poll(void) {
 static bool keys_poll(void) {
     bool change = M5Cardputer.Keyboard.isChange();
     bool pressed = M5Cardputer.Keyboard.isPressed() > 0;
-    hold_to_stop_keys(&g_hold, pressed);
+    hold_to_stop_keys(&g_hold, pressed, motion_cardputer_side() == OrientationFaceDown);
     if(!change || !pressed) return false;
-    key_count++;
-    // Ignored while a stop key is held, and after a hold until every key
-    // is up (hold_to_stop.h).
+    // Ignored face down, while a stop key is held, and after either until
+    // every key is up (hold_to_stop.h).
     if(hold_to_stop_blocks_keys(&g_hold)) return false;
+    key_count++;
     const auto& st = M5Cardputer.Keyboard.keysState();
     if(st.tab && on_char('\t')) return true;
     if(!st.word.empty() && on_char(st.word.back())) return true;

@@ -21,14 +21,20 @@
 // without this a hand still on Enter would start a new recording the
 // moment another key moved.
 //
+// While the Cardputer is face down (orientation.h), the screen is off and
+// the keyboard does nothing at all: new presses are ignored, any hold in
+// progress is dropped without a hint, and a key held while face down keeps
+// the keyboard quiet after turning over until all keys are up.
+//
 // Live Stream has no file, but the visualiser on the phone or computer is
 // recording what it sends, so Back (which ends the stream) needs the same
 // hold there, connected or not. OK does nothing in Live Stream.
 //
-// Only the keyboard needs the hold. Keys typed over the USB cable (a serial
-// monitor, tools/hw_test.py) still act at once: a cable can't be pressed by
-// accident, and a serial monitor can't hold a key. With no recording
-// running, a tap still starts one or leaves the screen.
+// Only the keyboard is gated here. Keys typed over the USB cable (a serial
+// monitor, tools/hw_test.py) still act at once, face down or not: a cable
+// can't be pressed by accident, and a serial monitor can't hold a key.
+// With no recording running and the screen up, a tap still starts one or
+// leaves the screen.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -49,6 +55,7 @@ typedef struct {
     bool       hint;           // the "Hold to stop" hint is showing
     uint32_t   hint_since_ms;  // when the hint came up
     bool       wait_release;   // ignore every key until all are up
+    bool       face_down;      // carried face down: keyboard does nothing
 } HoldToStop;
 
 typedef enum {
@@ -74,12 +81,14 @@ HoldEvent hold_to_stop_poll(HoldToStop* h, bool still_down, uint32_t now_ms);
 // Keys stay ignored until all are up, as after HoldDone.
 void hold_to_stop_cancel(HoldToStop* h);
 
-// Call every pass with whether any key is down; clears the wait for all
-// keys to be up.
-void hold_to_stop_keys(HoldToStop* h, bool any_down);
+// Call every pass with whether any key is down and whether the Cardputer
+// is face down; drops any hold when turned face down, and clears the wait
+// once every key is up.
+void hold_to_stop_keys(HoldToStop* h, bool any_down, bool face_down);
 
-// Whether a newly pressed key should be ignored: a stop key is being held,
-// or a finished hold is waiting for every key to be up.
+// Whether a newly pressed key should be ignored: the Cardputer is face
+// down, a stop key is being held, or keys held during either haven't all
+// been let go yet.
 bool hold_to_stop_blocks_keys(const HoldToStop* h);
 
 // How far the hold has got, 0 to 1 (0 when not holding).
