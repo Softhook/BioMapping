@@ -711,12 +711,115 @@ test('GSRAnalyzer uses motion sensor steps for stepRate/stepSummary even without
   );
   assert.ok(st.stepCount >= 40, `expected >=40 steps, got ${st.stepCount}`);
   assert.ok(st.foundSec > 15, `expected >15 s walking, got ${st.foundSec}`);
+  assert.ok(
+    Math.abs(st.totalSec - 40) < 0.01,
+    `expected ~40 s totalSec, got ${st.totalSec}`,
+  );
+  const share = st.foundSec / st.totalSec;
+  assert.ok(
+    share > 0.5 && share < 0.7,
+    `expected walking share near 62.5%, got ${(share * 100).toFixed(1)}%`,
+  );
   assert.strictEqual(a.stepBeats.length, st.stepCount);
   // Still stretch has NaN stepRate; walking stretch has finite stepRate ~108.
   assert.ok(Number.isNaN(a.stepRate[50].val));
   assert.ok(Math.abs(a.stepRate[280].val - 108) < 3);
   // Motion data proves stillness indoors, so noSpeedSec stays 0.
   assert.strictEqual(a.heartSummary.noSpeedSec, 0);
+
+  // Motion graph series exposes dynamic acceleration in mg, and LOWER_GRAPH_MODES has motion (not heartPulse).
+  assert.ok(GSR_CONST.LOWER_GRAPH_MODES.motion);
+  assert.strictEqual(GSR_CONST.LOWER_GRAPH_MODES.heartPulse, undefined);
+  assert.strictEqual(a.motion.length, 400);
+  assert.ok(Math.abs(a.motion[50].val) < 1);
+  assert.ok(
+    a.motion.slice(200, 350).some((d) => Math.abs(d.val) > 150),
+    'expected walking bounce in analyzer.motion',
+  );
+
+  // Loading a non-motion CSV into the same analyzer drops the cached motion summary.
+  a.parseCSV(
+    [
+      'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
+      '0.00,51.5,-0.07,1.0,1.5,10,3,0.0,,5000,3.0',
+      '0.10,,,,,,,,,5010,',
+    ].join('\n'),
+  );
+  assert.strictEqual(a.hasMotionData, false);
+  assert.strictEqual(a._motionSummary, undefined);
+  assert.strictEqual(a._motionRaw, undefined);
+  assert.deepStrictEqual(a.motion, []);
+});
+
+test('HeartRate: skips non-still fidgeting/handling for pulse, not just steady walking', () => {
+  // 45 s indoor recording (no GPS) with a clean 75/min (1.25 Hz) GSR ripple
+  // throughout, while the device is fidgeted with (40 mg jitter, so neither
+  // still nor a walking bout). Pulse must be suppressed; the same GSR ripple
+  // while held still is found.
+  const makeRows = (fidget) => {
+    const rows = [];
+    for (let i = 0; i < 450; i++) {
+      const t = i * 0.1;
+      const gsr =
+        5000 +
+        3 * Math.sin(2 * Math.PI * 1.25 * t) +
+        1.5 * Math.sin(2 * Math.PI * 2.5 * t);
+      const jitter = fidget ? 40 * Math.sin(2 * Math.PI * 4.1 * t) : 0;
+      rows.push({
+        t,
+        lat: NaN,
+        lon: NaN,
+        gsr,
+        ax: 0,
+        ay: 0,
+        az: -1000 + jitter,
+        gx: 0,
+        gy: 0,
+        gz: 0,
+      });
+    }
+    return rows;
+  };
+
+  const fidgetAnalyzer = new GSRAnalyzer();
+  fidgetAnalyzer.parseCSV(makeMotionCsv(makeRows(true)));
+  fidgetAnalyzer.analyze({ ...GSR_CONST.GSR_DEFAULT });
+  assert.strictEqual(fidgetAnalyzer.stepSummary.stepCount, 0);
+  assert.strictEqual(fidgetAnalyzer.heartSummary.foundSec, 0);
+
+  const stillAnalyzer = new GSRAnalyzer();
+  stillAnalyzer.parseCSV(makeMotionCsv(makeRows(false)));
+  stillAnalyzer.analyze({ ...GSR_CONST.GSR_DEFAULT });
+  assert.ok(stillAnalyzer.heartSummary.foundSec >= 15);
+  assert.ok(Math.abs(stillAnalyzer.heartSummary.bpm - 75) < 2);
+});
+
+test('MotionImu: interior missing-motion gap bridged smoothly without fake steps', () => {
+  // 20 s held still: first half face up (+1 g), 1 s missing-motion gap,
+  // second half tilted (1 g along x). Holding the old value would inject a
+  // step jump at the end of the gap; linear bridging keeps the filters calm.
+  const rows = [];
+  for (let i = 0; i < 200; i++) {
+    const inGap = i >= 95 && i < 105;
+    const afterGap = i >= 105;
+    rows.push({
+      time: i * 0.1,
+      ax_mg: inGap ? NaN : afterGap ? 1000 : 0,
+      ay_mg: inGap ? NaN : 0,
+      az_mg: inGap ? NaN : afterGap ? 0 : 1000,
+      gx_dps: inGap ? NaN : 0,
+      gy_dps: inGap ? NaN : 0,
+      gz_dps: inGap ? NaN : 0,
+      _isGpsFix: false,
+    });
+  }
+  const m = MotionImu.analyze(rows, 10);
+  assert.ok(m);
+  assert.strictEqual(m.steps.length, 0);
+  for (let i = 95; i < 105; i++) {
+    assert.strictEqual(m.valid[i], 0);
+    assert.strictEqual(m.turnValid[i], 0);
+  }
 });
 
 // ── 6. Real Cardputer recording check (when tracks/ is present locally) ──────

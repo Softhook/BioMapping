@@ -291,9 +291,27 @@ export const RendererInteraction = {
     );
     const colorFiltered = this.getThemeColor('--color-filtered', '#005bc4');
     const colorSteps = this.getThemeColor('--color-steps', '#2563eb');
-    const colorLower = onSteps
+    const textSec = this.getThemeColor('--text-secondary', '#444444');
+    let colorLower = onSteps
       ? colorSteps
       : this.getThemeColor(lowerCfg.colorVar, lowerCfg.colorDefault);
+    let motionState = null;
+    if (lowerMode === 'motion') {
+      const m = AppState.analyzer.motionSummary;
+      const idx = AppState.hoveredIndex;
+      if (!m?.valid[idx] || !Number.isFinite(dLower.val)) {
+        colorLower = textSec;
+      } else if (MovementJolts.isMotionJolt(m, idx)) {
+        motionState = 'handling';
+        colorLower = this.getThemeColor('--warning', '#cf7900');
+      } else if (m.isMoving[idx]) {
+        motionState = 'walking';
+        colorLower = colorSteps;
+      } else {
+        motionState = m.isStill[idx] ? 'still' : 'moving';
+        colorLower = textSec;
+      }
+    }
 
     stroke(scrubberColor);
     strokeWeight(1);
@@ -364,7 +382,6 @@ export const RendererInteraction = {
               ? ' (ISCR)'
               : '') +
             ':';
-    const textSec = this.getThemeColor('--text-secondary', '#444444');
     let extraValStr = `${dLower.val.toFixed(lowerCfg.decimals)} ${lowerCfg.unit}`;
     let extraColor = colorLower;
     if (lowerMode === 'responseDynamics') {
@@ -375,27 +392,23 @@ export const RendererInteraction = {
       extraValStr = tip.valueStr;
       extraColor = tip.color;
     }
-    // Heart views: say so where neither a pulse nor steps were found, and
-    // give the rate alongside the ripple.
-    let heartRateRow = null;
-    if (lowerMode === 'heartRate' || lowerMode === 'heartPulse') {
+    // Motion view: show dynamic acceleration in mg and movement state.
+    if (lowerMode === 'motion') {
+      if (!motionState) {
+        extraValStr = 'no data';
+      } else {
+        const sign = dLower.val > 0 ? '+' : '';
+        extraValStr = `${sign}${Math.round(dLower.val)} mg (${motionState})`;
+      }
+    }
+    // Pulse & Steps view: say so where neither a pulse nor steps were found.
+    if (lowerMode === 'heartRate') {
       const r = AppState.analyzer.heartRate?.[AppState.hoveredIndex]?.val;
       const st = dSteps?.val;
-      const row = Number.isFinite(r)
-        ? { label: 'Heart rate:', color: colorLower, rate: r }
-        : Number.isFinite(st)
-          ? { label: 'Steps:', color: colorSteps, rate: st }
-          : { label: 'Heart rate:', color: colorLower, rate: NaN };
-      const rateStr = Number.isFinite(row.rate)
-        ? `${Math.round(row.rate)}/min`
+      const rate = Number.isFinite(r) ? r : Number.isFinite(st) ? st : NaN;
+      extraValStr = Number.isFinite(rate)
+        ? `${Math.round(rate)}/min`
         : 'no clear pulse or steps';
-      if (lowerMode === 'heartRate') extraValStr = rateStr;
-      else
-        heartRateRow = {
-          label: row.label,
-          color: row.color,
-          valueStr: rateStr,
-        };
     }
     const extraMetric =
       lowerMode !== 'phasic'
@@ -419,7 +432,6 @@ export const RendererInteraction = {
       placeTime >= A.raw[0].time ? A.raw[A.findClosestIndex(placeTime)] : null;
     const extraRows = [];
     if (extraMetric) extraRows.push(extraMetric);
-    if (heartRateRow) extraRows.push(heartRateRow);
     // Movement jolts are skin data, so they're read at the hovered reading's time.
     if (MovementJolts.spanAt(A.movementJolts, dRaw.time))
       extraRows.push({

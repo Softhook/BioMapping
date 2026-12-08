@@ -154,6 +154,7 @@ export const GSRUI = {
       Controllers.events.syncDetectorDependentControls();
       GSRUI.syncPhasicAUCLabels();
       GSRUI.syncGraphViewDetectorOptions();
+      GSRUI.syncGraphViewMotionOption();
       GSRUI.syncResponseDynamicsOptions();
       GSRUI.syncMapPanelForSpatialData();
       if (AppState.viewMode === 'single') redraw();

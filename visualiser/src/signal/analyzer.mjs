@@ -204,13 +204,15 @@ export class GSRAnalyzer {
     this._unsnappedRaw = undefined;
     /** @type {Array<LatLon>|undefined} */
     this._unsnappedPath = undefined;
-    // Cached IMU motion summary (gps/gps_pipeline.mjs):
+    // Cached IMU motion summary (gps/gps_pipeline.mjs) and graph series:
     /** @type {Array<GSRRow>|undefined} */
     this._motionRaw = undefined;
     /** @type {number|undefined} */
     this._motionLen = undefined;
     /** @type {import('../gps/motion_imu.mjs').MotionSummary|null|undefined} */
     this._motionSummary = undefined;
+    /** @type {{raw: Array<GSRRow>, series: Array<{time: number, val: number}>}|null} */
+    this._motionSeriesCache = null;
     // Peak object -> its index in peaks (render/renderer_markers.mjs):
     /** @type {Map<GSRPeak, number>|undefined} */
     this._peakIndexMap = undefined;
@@ -675,6 +677,10 @@ export class GSRAnalyzer {
     this.hasRfData = result.hasRfData;
     this.rfPeakIndices = result.rfPeakIndices;
     this.hasMotionData = result.hasMotionData;
+    this._motionRaw = undefined;
+    this._motionLen = undefined;
+    this._motionSummary = undefined;
+    this._motionSeriesCache = null;
     this.hasGpsData = result.hasGpsData;
     this.hasGsrData = result.hasGsrData;
     this.recordingMode = result.recordingMode;
@@ -1793,6 +1799,33 @@ export class GSRAnalyzer {
     this._lazyOverrides.stepSummary = val;
   }
 
+  get motionSummary() {
+    if (!this.hasMotionData || !this.raw || this.raw.length === 0) return null;
+    return GpsPipeline.getMotion(this, this.raw);
+  }
+
+  /**
+   * Per-sample dynamic acceleration `(|a| - 1 g) * 1000` in mg for the Motion
+   * graph view (NaN where motion readings are missing). Cached on raw identity.
+   */
+  get motion() {
+    if (!this.hasMotionData || !this.raw || this.raw.length === 0) return [];
+    const cache = this._motionSeriesCache;
+    if (cache && cache.raw === this.raw) return cache.series;
+    const summary = GpsPipeline.getMotion(this, this.raw);
+    if (!summary) return [];
+    const n = this.raw.length;
+    const series = new Array(n);
+    for (let i = 0; i < n; i++) {
+      series[i] = {
+        time: this.raw[i].time,
+        val: summary.valid[i] ? (summary.amagG[i] - 1) * 1000 : NaN,
+      };
+    }
+    this._motionSeriesCache = { raw: this.raw, series };
+    return series;
+  }
+
   get movementJolts() {
     if (this._lazyOverrides && 'movementJolts' in this._lazyOverrides) {
       return this._lazyOverrides.movementJolts;
@@ -1931,19 +1964,30 @@ export class GSRAnalyzer {
       cache &&
       cache.raw === this.raw &&
       cache.n === n &&
-      cache.vals === rawInputVals
+      cache.vals === rawInputVals &&
+      cache.hasMotion === this.hasMotionData
     ) {
       return cache.spans;
     }
     const times = new Float64Array(n);
     for (let i = 0; i < n; i++) times[i] = this.raw[i].time;
+    const motion = this.hasMotionData
+      ? GpsPipeline.getMotion(this, this.raw)
+      : null;
     const spans = MovementJolts.find(
       rawInputVals,
       times,
       this.sampleRate,
       this.gsrConnectedMask,
+      motion,
     );
-    this._movementJoltsCache = { raw: this.raw, n, vals: rawInputVals, spans };
+    this._movementJoltsCache = {
+      raw: this.raw,
+      n,
+      vals: rawInputVals,
+      hasMotion: this.hasMotionData,
+      spans,
+    };
     return spans;
   }
 

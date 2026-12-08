@@ -168,10 +168,7 @@ export const GpsPipeline = {
     const pts = new Array(steps - 1);
     for (let k = 0; k < steps - 1; k++) {
       const i = idxA + 1 + k;
-      const ratio =
-        timeGap > 0
-          ? (data[i].time - data[idxA].time) / timeGap
-          : (k + 1) / steps;
+      const ratio = (data[i].time - data[idxA].time) / timeGap;
       const rotE = c0 * rawE[k] - s0 * rawN[k];
       const rotN = s0 * rawE[k] + c0 * rawN[k];
       pts[k] = {

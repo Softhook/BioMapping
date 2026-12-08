@@ -167,17 +167,15 @@ const _LOWER_GRID_PRESETS = {
     defaultStep: 0.02,
     unit: ' \u03bcS\u00b2',
   },
-  heartPulse: {
+  motion: {
     steps: [
-      [2, 0.2],
-      [5, 0.5],
-      [10, 1],
-      [25, 2],
-      [50, 5],
-      [100, 10],
+      [250, 50],
+      [600, 100],
+      [1500, 250],
+      [3000, 500],
     ],
-    defaultStep: 50,
-    unit: ' nS',
+    defaultStep: 1000,
+    unit: ' mg',
   },
   heartRate: {
     steps: [
@@ -255,7 +253,7 @@ export function draw() {
   _refreshForceIndices();
   _drawContextBands(frame);
   if (frame.view === 'signal') _drawSignalView(frame);
-  else if (frame.view === 'heartPulse' || frame.view === 'heartRate')
+  else if (frame.view === 'motion' || frame.view === 'heartRate')
     _drawHeartView(frame);
   else _drawMetricView(frame);
 

@@ -119,6 +119,60 @@ test('works at a slower row rate (live recordings, ~3.3 rows a second)', () => {
   assert.strictEqual(spans[0].count, 6);
 });
 
+test('motion sensor corroborates an isolated GSR snap-back, flags flips/knocks, ignores clean walking', () => {
+  const n = 100 * FS;
+  const makeMotion = () => ({
+    valid: new Uint8Array(n).fill(1),
+    turnValid: new Uint8Array(n).fill(1),
+    isStill: new Uint8Array(n).fill(1),
+    isMoving: new Uint8Array(n),
+    amagG: new Float64Array(n).fill(1.0),
+  });
+
+  // 1. Normal walking with clean GSR -> zero amber spans.
+  {
+    const { vals, times } = flat(100);
+    const m = makeMotion();
+    m.isStill.fill(0);
+    m.isMoving.fill(1);
+    for (let i = 0; i < n; i++) m.amagG[i] = 1 + 0.25 * Math.sin(i * 0.6);
+    assert.deepStrictEqual(MovementJolts.find(vals, times, FS, null, m), []);
+  }
+
+  // 2. Single GSR snap-back while still -> NOT flagged; same snap-back while moving -> flagged!
+  {
+    const { vals, times } = flat(100);
+    addSnaps(vals, [50], 0.15);
+    const stillMotion = makeMotion();
+    assert.deepStrictEqual(
+      MovementJolts.find(vals, times, FS, null, stillMotion),
+      [],
+    );
+
+    const movingMotion = makeMotion();
+    movingMotion.isStill.fill(0, 48 * FS, 52 * FS);
+    const spans = MovementJolts.find(vals, times, FS, null, movingMotion);
+    assert.strictEqual(spans.length, 1);
+    assert.ok(spans[0].tStart <= 50 && spans[0].tEnd >= 50);
+  }
+
+  // 3. Device flip (!turnValid) and hard knock (|a - 1 g| >= 0.8 g) flag spans when connected,
+  //    and are ignored when cuffs are off.
+  {
+    const { vals, times } = flat(100);
+    const m = makeMotion();
+    m.turnValid.fill(0, 20 * FS, 22 * FS);
+    m.amagG[70 * FS] = 2.0; // +1.0 g knock
+    const spans = MovementJolts.find(vals, times, FS, null, m);
+    assert.strictEqual(spans.length, 2);
+    assert.ok(spans[0].tStart <= 20 && spans[0].tEnd >= 21.9);
+    assert.ok(spans[1].tStart <= 70 && spans[1].tEnd >= 70);
+
+    const off = new Uint8Array(n);
+    assert.deepStrictEqual(MovementJolts.find(vals, times, FS, off, m), []);
+  }
+});
+
 // ── Real recordings ─────────────────────────────────────────────────────
 
 const TRACKS = path.join(__dirname, '../../tracks');

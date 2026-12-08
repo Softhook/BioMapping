@@ -75,6 +75,26 @@ export const StatsPanelUI = {
   },
 
   /**
+   * The 'motion' graph view plots Cardputer accelerometer data, which is only
+   * present on recordings with motion columns. Disable the option otherwise and
+   * fall back to 'signal' when switching to a non-motion recording.
+   */
+  syncGraphViewMotionOption() {
+    const sel =
+      AppState.sliders?.graphView ||
+      (typeof document !== 'undefined' && document.getElementById('graphView'));
+    if (!sel || typeof sel.querySelector !== 'function') return;
+    const opt = sel.querySelector('option[value="motion"]');
+    if (!opt) return;
+    const hasMotion = !!AppState.analyzer?.hasMotionData;
+    opt.disabled = !hasMotion;
+    if (!hasMotion && sel.value === 'motion') {
+      sel.value = 'signal';
+      Controllers.events?.applyGraphView();
+    }
+  },
+
+  /**
    * The 'responseDynamics' graph view and map coloring metric plot the continuous
    * rise-speed factor computed for SparsEDA peaks (see ResponseDynamics).
    * Enable the dropdown option in both #graphView and #mapColoringMetric only when
@@ -179,7 +199,6 @@ export const StatsPanelUI = {
       a.raw.length >= 2000 &&
       typeof a.hasHeartRateReady === 'function' &&
       !a.hasHeartRateReady() &&
-      AppState.graphView !== 'heartPulse' &&
       AppState.graphView !== 'heartRate';
 
     if (deferPulse) {
@@ -270,8 +289,12 @@ export const StatsPanelUI = {
       if (st.source === 'motion') {
         const countPart =
           st.stepCount > 0 ? ` (${st.stepCount.toLocaleString()} steps)` : '';
+        const stepShare = Math.min(
+          100,
+          Math.round((100 * st.foundSec) / (st.totalSec || s.totalSec)),
+        );
         lines.push(
-          `Steps: ${Math.round(st.bpm)} a minute${countPart}, from the motion sensor, walking for ${share(st.foundSec)}% of the recording.`,
+          `Steps: ${Math.round(st.bpm)} a minute${countPart}, from the motion sensor, walking for ${stepShare}% of the recording.`,
         );
       } else {
         lines.push(

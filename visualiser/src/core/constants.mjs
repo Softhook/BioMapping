@@ -431,19 +431,20 @@ export const GSR_CONST = {
       showPeakOverlay: false,
       allowNegative: false,
     },
-    // The heartbeat (or footstep) ripple in the GSR (HeartRate,
-    // src/signal/heart_rate.mjs): the fast part of the signal in nS, and the
-    // rates found from it. Steps where GPS says the walker is moving (drawn
-    // in --color-steps), pulse everywhere else; blank where neither is clear.
-    heartPulse: {
-      label: 'Fast ripple',
-      unit: 'nS',
-      decimals: 2,
-      colorVar: '--color-heart',
-      colorDefault: '#be123c',
+    // Cardputer BMI270 motion sensor (MotionImu, src/gps/motion_imu.mjs):
+    // dynamic acceleration (|a| − 1 g, in mg), coloured by walking / handling /
+    // still state with step markers when zoomed in. Disabled on non-motion files.
+    motion: {
+      label: 'Motion',
+      unit: 'mg',
+      decimals: 0,
+      colorVar: '--color-steps',
+      colorDefault: '#2563eb',
       showPeakOverlay: false,
       allowNegative: true,
     },
+    // Pulse and step rates (HeartRate, src/signal/heart_rate.mjs). Steps come
+    // from the motion sensor when present, or from the GSR ripple otherwise.
     heartRate: {
       label: 'Pulse & steps',
       unit: '/min',

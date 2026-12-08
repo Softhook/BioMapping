@@ -78,10 +78,13 @@ export const HeartRate = {
   // found time had no GPS speed: enough to move the typical rate.
   FOOTSTEP_WARN_SHARE: 0.2,
   // Motion-sensor window rules (Cardputer IMU): a window trusts the sensor
-  // when at least half its rows are valid, and counts as moving when at least
-  // a fifth of those valid rows are inside a walking bout.
+  // when at least half its rows are valid, and is treated as still (eligible
+  // for pulse detection) when at least 60% of those valid rows are still
+  // (`motion.isStill`). That skips walking, shuffling, and continuous handling
+  // while still tolerating a brief wrist shift when sitting still with the
+  // device in hand.
   MOTION_MIN_VALID_FRAC: 0.5,
-  MOTION_MOVING_FRAC: 0.2,
+  MOTION_STILL_FRAC: 0.6,
   // Plausible walking step intervals (0.3–1.0 s = 60–200 steps/min) and
   // smoothing half-window (±3 s median) for the motion-sensor step curve.
   MOTION_STEP_MIN_GAP_S: 0.3,
@@ -503,7 +506,7 @@ export const HeartRate = {
    *   pulse: Float64Array, bpm: Float64Array, beats: Array<{index:number,time:number}>,
    *   summary: {bpm:number, foundSec:number, totalSec:number, movingSec:number, noSpeedSec:number},
    *   steps: {bpm: Float64Array, beats: Array<{index:number,time:number}>,
-   *     summary: {bpm:number, foundSec:number, stepCount?:number, source?:'motion'|'gsr'}}
+   *     summary: {bpm:number, foundSec:number, totalSec?:number, stepCount?:number, source?:'motion'|'gsr'}}
    * }}
    *   bpm/beats/summary are the pulse; noSpeedSec = pulse time with no GPS
    *   speed (or motion data) to show the walker was still. steps = footsteps
@@ -543,27 +546,35 @@ export const HeartRate = {
     const x = H.pulseWave(vals, fs);
     const speed =
       opts.speedMps && opts.speedMps.length === n ? opts.speedMps : null;
-    // Whether the walker is moving over samples [a, b): prefer the motion
-    // sensor when at least half the window has valid accelerometer data (works
-    // indoors with no GPS), otherwise fall back to GPS speed.
+    // Whether the walker is moving (not still) over samples [a, b): prefer the
+    // motion sensor when at least half the window has valid accelerometer data
+    // (works indoors with no GPS) and require the device to actually be still
+    // (`motion.isStill`) rather than merely "not in a walking bout" so device
+    // handling, fidgeting, and shuffling are skipped too. Fall back to GPS
+    // speed when motion data is absent. Prefix sums keep each query O(1).
+    let motionValidPref = null;
+    let motionStillPref = null;
+    if (motion) {
+      motionValidPref = new Int32Array(n + 1);
+      motionStillPref = new Int32Array(n + 1);
+      for (let i = 0; i < n; i++) {
+        const v = motion.valid[i] ? 1 : 0;
+        motionValidPref[i + 1] = motionValidPref[i] + v;
+        motionStillPref[i + 1] =
+          motionStillPref[i] + (v && motion.isStill[i] ? 1 : 0);
+      }
+    }
     const movingMemo = new Map();
     const motionWindowStats = (a, b) => {
-      if (!motion) return { hasMotion: false, moving: false };
-      let validCnt = 0;
-      let moveCnt = 0;
-      for (let i = a; i < b; i++) {
-        if (motion.valid[i]) {
-          validCnt++;
-          if (motion.isMoving[i]) moveCnt++;
-        }
-      }
+      if (!motionValidPref) return { hasMotion: false, moving: false };
+      const validCnt = motionValidPref[b] - motionValidPref[a];
+      const stillCnt = motionStillPref[b] - motionStillPref[a];
       const hasMotion = validCnt >= (b - a) * H.MOTION_MIN_VALID_FRAC;
       return {
         hasMotion,
         moving:
           hasMotion &&
-          validCnt > 0 &&
-          moveCnt / validCnt >= H.MOTION_MOVING_FRAC,
+          (validCnt === 0 || stillCnt / validCnt < H.MOTION_STILL_FRAC),
       };
     };
     const isMoving = (a, b) => {
@@ -617,12 +628,6 @@ export const HeartRate = {
     }
     const hopSec = hop / fs;
     const totalSec = win.length * hopSec;
-    if (motionSteps) {
-      motionSteps.summary.foundSec = Math.min(
-        motionSteps.summary.foundSec,
-        totalSec,
-      );
-    }
     return {
       pulse: x,
       bpm: pulse.bpm,
@@ -700,6 +705,7 @@ export const HeartRate = {
     let foundRows = 0;
     for (let i = 0; i < n; i++) if (Number.isFinite(bpm[i])) foundRows++;
     const foundSec = fs > 0 ? foundRows / fs : 0;
+    const totalSec = fs > 0 ? n / fs : 0;
     const typical = allRates.length > 0 ? H._median(allRates) : NaN;
     const beats = rawSteps.map((s) => ({ index: s.index, time: s.time }));
 
@@ -709,6 +715,7 @@ export const HeartRate = {
       summary: {
         bpm: typical,
         foundSec,
+        totalSec,
         stepCount: rawSteps.length,
         source: /** @type {'motion'} */ ('motion'),
       },

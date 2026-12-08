@@ -209,12 +209,25 @@ export const MotionImu = {
       const gapStart = i;
       while (i < n && !valid[i]) i++;
       const gapEnd = i;
-      const src = gapStart > 0 ? gapStart - 1 : gapEnd < n ? gapEnd : -1;
-      if (src >= 0) {
+      if (gapStart > 0 && gapEnd < n) {
+        // Linearly bridge interior gaps so the 0.3 Hz gravity filter and
+        // 0.6–3.0 Hz step band-pass see no artificial step jump at gapEnd.
+        const a0 = gapStart - 1;
+        const span = gapEnd - a0;
         for (let k = gapStart; k < gapEnd; k++) {
-          ax[k] = ax[src];
-          ay[k] = ay[src];
-          az[k] = az[src];
+          const t = (k - a0) / span;
+          ax[k] = ax[a0] + t * (ax[gapEnd] - ax[a0]);
+          ay[k] = ay[a0] + t * (ay[gapEnd] - ay[a0]);
+          az[k] = az[a0] + t * (az[gapEnd] - az[a0]);
+        }
+      } else {
+        const src = gapStart > 0 ? gapStart - 1 : gapEnd < n ? gapEnd : -1;
+        if (src >= 0) {
+          for (let k = gapStart; k < gapEnd; k++) {
+            ax[k] = ax[src];
+            ay[k] = ay[src];
+            az[k] = az[src];
+          }
         }
       }
     }
@@ -308,7 +321,8 @@ export const MotionImu = {
     const pref2 = new Float64Array(n + 1);
     const prefValid = new Int32Array(n + 1);
     for (let k = 0; k < n; k++) {
-      const v = valid[k] ? amagG[k] : 0;
+      // Shift around 1 g before squaring so prefix sums stay small on long walks.
+      const v = valid[k] ? amagG[k] - 1 : 0;
       pref[k + 1] = pref[k] + v;
       pref2[k + 1] = pref2[k] + v * v;
       prefValid[k + 1] = prefValid[k] + valid[k];
