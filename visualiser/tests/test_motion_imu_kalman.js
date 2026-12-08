@@ -720,7 +720,7 @@ test('GSRAnalyzer uses motion sensor steps for stepRate/stepSummary even without
     share > 0.5 && share < 0.7,
     `expected walking share near 62.5%, got ${(share * 100).toFixed(1)}%`,
   );
-  assert.strictEqual(a.stepBeats.length, st.stepCount);
+  assert.strictEqual(a.motionSummary.steps.length, st.stepCount);
   // Still stretch has NaN stepRate; walking stretch has finite stepRate ~108.
   assert.ok(Number.isNaN(a.stepRate[50].val));
   assert.ok(Math.abs(a.stepRate[280].val - 108) < 3);

@@ -162,9 +162,10 @@ export const MotionImu = {
    * Unpack motion columns into typed arrays (accel in g, gyro in deg/s).
    * Rows with empty motion cells (the sensor's memory overflowed during a
    * hold-up; docs/csv_schema.md "Motion Columns") stay invalid: those
-   * readings are lost, so nothing is copied in. Their accel is held from the
-   * nearest valid row only so the gravity and step filters run on without a
-   * jump; gyro stays 0.
+   * readings are lost, so nothing is copied in. Their accel is filled only so
+   * the gravity and step filters run on without a jump: a straight line
+   * between the valid rows either side, or the nearest valid row's value at
+   * the start or end of the recording. Gyro stays 0.
    * @private
    */
   _unpackAndFill(raw) {

@@ -13,9 +13,14 @@
  * footstep, or a tug on the lead. These stretches turn up on walks but not
  * on still recordings.
  *
- * One snap-back on its own is not marked, because a sharp real response
- * can look like one. Only a run of them is: at least MIN_COUNT, each within
- * MAX_GAP_SEC of the one before.
+ * One snap-back on its own is not marked from the GSR alone, because a
+ * sharp real response can look like one. A run of them is: at least
+ * MIN_COUNT, each within MAX_GAP_SEC of the one before. On a Cardputer
+ * recording the motion sensor gives a second opinion, so a lone snap-back
+ * is marked too when the device was moving at that moment
+ * (docs/motion_sensing.md, "Telling jolts from reactions"). Movement with
+ * no jump in the reading is never marked: these stretches are about the
+ * reading, not the device.
  *
  * Context only: nothing else in the analysis reads these stretches, and
  * they say nothing about whether sweat responses happened at the same time.
@@ -30,16 +35,14 @@ export const MovementJolts = {
   MIN_COUNT: 5,
   MAX_GAP_SEC: 10,
   PAD_SEC: 0.5, // drawn this far either side of the first and last snap-back
-  // When motion-sensor data is present:
-  // - Hard knock / impact threshold (deviation of |a| from 1 g, in g). Normal
-  //   walking on 10 Hz averaged rows stays around 0.2–0.55 g, so 0.8 g catches
-  //   sharp knocks, stumbles, or drops without flagging ordinary walking.
-  MOTION_KNOCK_G: 0.8,
-  // - Window (±s) around a GSR snap-back to check whether the motion sensor
-  //   confirms movement, letting even an isolated snap-back be flagged.
+  // A lone snap-back is marked when the motion sensor shows the device
+  // wasn't still within this many seconds either side of it.
   MOTION_CORROBORATE_SEC: 0.5,
-  // - Merge nearby/overlapping spans within this gap (s) into one amber bar.
+  // Marked stretches this close (s) are drawn as one.
   MERGE_GAP_SEC: 1.0,
+  // Motion view only (isMotionJolt): a knock, as a difference of |a| from
+  // 1 g, in g. Walking on the 10 Hz averaged rows stays around 0.2–0.55 g.
+  MOTION_KNOCK_G: 0.8,
 
   /**
    * The snap-backs: rows that sit well above the readings just before
@@ -83,8 +86,8 @@ export const MovementJolts = {
 
   /**
    * Whether row `i` of a Cardputer motion summary is a device flip/handling
-   * event or a hard knock (not ordinary walking). Shared by MovementJolts,
-   * the Motion graph view, and its hover tooltip.
+   * event or a hard knock (not ordinary walking). Used by the Motion graph
+   * view and its hover tooltip to colour handling.
    *
    * @param {import('../gps/motion_imu.mjs').MotionSummary|null|undefined} motion
    * @param {number} i
@@ -99,14 +102,11 @@ export const MovementJolts = {
 
   /**
    * Stretches where movement jolted the reading:
-   *   1. Runs of repeated GSR snap-backs (MIN_COUNT within MAX_GAP_SEC) —
-   *      works on every recording, including Flipper and desk finger-flexing.
-   *   2. When motion-sensor data (`motion`) is supplied:
-   *      - Isolated GSR snap-backs (outside a MIN_COUNT run) are flagged if the
-   *        motion sensor shows the device wasn't still within ±MOTION_CORROBORATE_SEC.
-   *      - Direct device flips/handling (`!turnValid`) and hard knocks
-   *        (`| |a| - 1 g | >= MOTION_KNOCK_G`) while the cuffs are connected.
-   * Overlapping or nearby spans are merged in time order.
+   *   1. Runs of snap-backs (MIN_COUNT, each within MAX_GAP_SEC), on every
+   *      recording.
+   *   2. With motion-sensor data (`motion`), each snap-back outside a run
+   *      when the device wasn't still within ±MOTION_CORROBORATE_SEC.
+   * Stretches within MERGE_GAP_SEC of each other are joined.
    *
    * @param {ArrayLike<number>} vals - GSR in µS
    * @param {ArrayLike<number>} times - seconds
@@ -141,51 +141,23 @@ export const MovementJolts = {
       first = k;
     }
 
-    if (motion && motion.valid?.length === n) {
-      const corHalf = Math.max(1, Math.round(C.MOTION_CORROBORATE_SEC * fs));
-      // 1. Corroborated isolated GSR snap-backs: even one snap-back counts when
-      //    the motion sensor confirms the device was moving at that moment.
-      for (const idx of isolatedSnaps) {
-        const lo = Math.max(0, idx - corHalf);
-        const hi = Math.min(n - 1, idx + corHalf);
-        let movingNearby = false;
-        for (let j = lo; j <= hi; j++) {
-          if (motion.valid[j] && !motion.isStill[j]) {
-            movingNearby = true;
-            break;
-          }
-        }
-        if (movingNearby) {
-          spans.push({
-            tStart: Math.max(times[0], times[idx] - C.PAD_SEC),
-            tEnd: Math.min(times[n - 1], times[idx] + C.PAD_SEC),
-            count: 1,
-          });
-        }
-      }
+    if (!motion || motion.valid?.length !== n || isolatedSnaps.length === 0)
+      return spans;
 
-      // 2. Hard knocks or device flips/handling while cuffs are connected.
-      //    Flips (!turnValid) are already padded by ±FLIP_PAD_S in MotionImu,
-      //    so only pad runs shorter than 2*PAD_SEC (e.g. single-row knocks).
-      let runStart = -1;
-      for (let i = 0; i <= n; i++) {
-        const isJolt =
-          i < n &&
-          (!connected || connected[i] === 1) &&
-          C.isMotionJolt(motion, i);
-        if (isJolt && runStart < 0) {
-          runStart = i;
-        } else if (!isJolt && runStart >= 0) {
-          const t0 = times[runStart];
-          const t1 = times[i - 1];
-          const pad = t1 - t0 < 2 * C.PAD_SEC ? C.PAD_SEC : 0;
-          spans.push({
-            tStart: Math.max(times[0], t0 - pad),
-            tEnd: Math.min(times[n - 1], t1 + pad),
-            count: i - runStart,
-          });
-          runStart = -1;
-        }
+    const corHalf = Math.max(1, Math.round(C.MOTION_CORROBORATE_SEC * fs));
+    for (const idx of isolatedSnaps) {
+      const lo = Math.max(0, idx - corHalf);
+      const hi = Math.min(n - 1, idx + corHalf);
+      let movingNearby = false;
+      for (let j = lo; j <= hi && !movingNearby; j++) {
+        movingNearby = motion.valid[j] === 1 && !motion.isStill[j];
+      }
+      if (movingNearby) {
+        spans.push({
+          tStart: Math.max(times[0], times[idx] - C.PAD_SEC),
+          tEnd: Math.min(times[n - 1], times[idx] + C.PAD_SEC),
+          count: 1,
+        });
       }
     }
 

@@ -1743,28 +1743,12 @@ export class GSRAnalyzer {
     return cache ? cache[field] : fallback;
   }
 
-  get heartPulse() {
-    return this._ensureHeartCacheField('heartPulse', []);
-  }
-  set heartPulse(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.heartPulse = val;
-  }
-
   get heartRate() {
     return this._ensureHeartCacheField('heartRate', []);
   }
   set heartRate(val) {
     if (!this._lazyOverrides) this._lazyOverrides = {};
     this._lazyOverrides.heartRate = val;
-  }
-
-  get heartBeats() {
-    return this._ensureHeartCacheField('heartBeats', []);
-  }
-  set heartBeats(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.heartBeats = val;
   }
 
   get heartSummary() {
@@ -1781,14 +1765,6 @@ export class GSRAnalyzer {
   set stepRate(val) {
     if (!this._lazyOverrides) this._lazyOverrides = {};
     this._lazyOverrides.stepRate = val;
-  }
-
-  get stepBeats() {
-    return this._ensureHeartCacheField('stepBeats', []);
-  }
-  set stepBeats(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.stepBeats = val;
   }
 
   get stepSummary() {
@@ -1893,11 +1869,13 @@ export class GSRAnalyzer {
     return edasymp;
   }
   /**
-   * Heartbeat ripple, pulse rate and step rate (HeartRate, heart_rate.mjs).
-   * Reads the same disconnect-repaired input as EDASymp, for the same
-   * reason: a dropout's step would swamp the spectrum. Where GPS speed says
-   * the walker is moving, the ripple is read as footsteps; everywhere else
-   * as the pulse. Cached on raw identity + length + input array.
+   * Pulse rate and step rate (HeartRate, heart_rate.mjs). Reads the same
+   * disconnect-repaired input as EDASymp, for the same reason: a dropout's
+   * step would swamp the spectrum. With the Cardputer's motion sensor, steps
+   * come from it and the pulse is looked for only where the device was
+   * still; without it, GPS speed decides, and the ripple is read as
+   * footsteps where the walker is moving and as the pulse everywhere else.
+   * Cached on raw identity + length + input array.
    * @private
    */
   _computeHeartRate(rawInputVals) {
@@ -1928,11 +1906,9 @@ export class GSRAnalyzer {
       speedMps: anySpeed ? speed : null,
       motion,
     });
-    const heartPulse = new Array(n);
     const heartRate = new Array(n);
     const stepRate = new Array(n);
     for (let i = 0; i < n; i++) {
-      heartPulse[i] = { time: times[i], val: r.pulse[i] * 1000 };
       heartRate[i] = { time: times[i], val: r.bpm[i] };
       stepRate[i] = { time: times[i], val: r.steps.bpm[i] };
     }
@@ -1940,12 +1916,9 @@ export class GSRAnalyzer {
       raw: this.raw,
       n,
       vals: rawInputVals,
-      heartPulse,
       heartRate,
-      heartBeats: r.beats,
       heartSummary: r.summary,
       stepRate,
-      stepBeats: r.steps.beats,
       stepSummary: r.steps.summary,
     };
     return this._heartCache;

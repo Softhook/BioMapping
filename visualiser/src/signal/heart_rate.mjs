@@ -572,9 +572,7 @@ export const HeartRate = {
       const hasMotion = validCnt >= (b - a) * H.MOTION_MIN_VALID_FRAC;
       return {
         hasMotion,
-        moving:
-          hasMotion &&
-          (validCnt === 0 || stillCnt / validCnt < H.MOTION_STILL_FRAC),
+        moving: hasMotion && stillCnt / validCnt < H.MOTION_STILL_FRAC,
       };
     };
     const isMoving = (a, b) => {

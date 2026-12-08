@@ -8,7 +8,10 @@ with it, and how it could let the GPS run slower.
 **Status:** one test walk has been logged and analysed. The main firmware
 now saves the six averages on every row (see
 [Motion Columns](csv_schema.md#motion-columns-cardputer)) and turns the
-screen off face down. Nothing is built into the visualiser yet. The next
+screen off face down. The visualiser reads them: turning, stops and step
+speed help the GPS filter, steps come from the motion sensor, the pulse is
+only looked for while the device is still, a Motion graph view shows the
+movement, and movement jolts under the GSR graph use it too. The next
 steps wait for the full Cardputer board with the GPS fitted properly,
 because they need walks with GPS and motion recorded together.
 
@@ -694,8 +697,11 @@ After that, in either order:
   motion walks down the same streets.
 - **A short MEASX test log**, to see whether working out our own
   positions is worth it (method 4).
-- **Jolt marking on the graph**, once there are walks with GSR and motion
-  together, plus a deliberate-jolt recording to set how big a knock counts
+- **Jolt marking on the graph.** Started: a single snap-back in the GSR is
+  now marked when the motion sensor shows the device moving at the same
+  moment; movement with no jump in the reading isn't marked. A
+  deliberate-jolt recording is still needed to check it and to see which
+  jolts the sensor picks up
   (see [Telling jolts from reactions](#what-the-visualiser-could-do-with-it)).
 - **A DAN-F10N side-by-side test**, at any point: it needs only a
   breakout and the walks (see [A different GPS chip: the DAN-F10N](#a-different-gps-chip-the-dan-f10n)).

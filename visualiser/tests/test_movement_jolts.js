@@ -119,7 +119,7 @@ test('works at a slower row rate (live recordings, ~3.3 rows a second)', () => {
   assert.strictEqual(spans[0].count, 6);
 });
 
-test('motion sensor corroborates an isolated GSR snap-back, flags flips/knocks, ignores clean walking', () => {
+test('motion sensor corroborates an isolated GSR snap-back; movement without a jump is not marked', () => {
   const n = 100 * FS;
   const makeMotion = () => ({
     valid: new Uint8Array(n).fill(1),
@@ -156,20 +156,36 @@ test('motion sensor corroborates an isolated GSR snap-back, flags flips/knocks, 
     assert.ok(spans[0].tStart <= 50 && spans[0].tEnd >= 50);
   }
 
-  // 3. Device flip (!turnValid) and hard knock (|a - 1 g| >= 0.8 g) flag spans when connected,
-  //    and are ignored when cuffs are off.
+  // 3. A device flip (!turnValid) or a hard knock with a steady reading is
+  //    not marked; a snap-back during the flip is, and not with the cuffs off.
   {
     const { vals, times } = flat(100);
     const m = makeMotion();
     m.turnValid.fill(0, 20 * FS, 22 * FS);
+    m.isStill.fill(0, 20 * FS, 22 * FS);
     m.amagG[70 * FS] = 2.0; // +1.0 g knock
+    m.isStill[70 * FS] = 0;
+    assert.deepStrictEqual(MovementJolts.find(vals, times, FS, null, m), []);
+
+    addSnaps(vals, [21], 0.15);
     const spans = MovementJolts.find(vals, times, FS, null, m);
-    assert.strictEqual(spans.length, 2);
-    assert.ok(spans[0].tStart <= 20 && spans[0].tEnd >= 21.9);
-    assert.ok(spans[1].tStart <= 70 && spans[1].tEnd >= 70);
+    assert.strictEqual(spans.length, 1);
+    assert.ok(spans[0].tStart <= 21 && spans[0].tEnd >= 21);
 
     const off = new Uint8Array(n);
     assert.deepStrictEqual(MovementJolts.find(vals, times, FS, off, m), []);
+  }
+
+  // 4. Two lone snap-backs close together while moving are drawn as one.
+  {
+    const { vals, times } = flat(100);
+    addSnaps(vals, [40, 41], 0.15);
+    const m = makeMotion();
+    m.isStill.fill(0, 39 * FS, 43 * FS);
+    const spans = MovementJolts.find(vals, times, FS, null, m);
+    assert.strictEqual(spans.length, 1);
+    assert.strictEqual(spans[0].count, 2);
+    assert.ok(spans[0].tStart <= 40 && spans[0].tEnd >= 41);
   }
 });
 
