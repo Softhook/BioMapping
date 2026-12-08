@@ -58,6 +58,10 @@ const IMU_BRIDGE_MIN_GAP_S = 0.5;
 // Minimum fraction of rows in a gap with valid (non-flipped) gyro readings
 // required to use the IMU dead-reckoning bridge.
 const IMU_BRIDGE_MIN_VALID_FRAC = 0.8;
+// Below this much time (s) not held still across a gap, the bridge spreads
+// its end-point correction over all of the gap's time instead (see
+// _buildImuBridgeSegment).
+const IMU_BRIDGE_MIN_UNSTILL_S = 0.5;
 
 export const GpsPipeline = {
   /**
@@ -85,10 +89,16 @@ export const GpsPipeline = {
 
   /**
    * Build fill-in points across a multi-second GPS gap using 10 Hz gyroscope
-   * yaw integration + IMU speed dead-reckoning, with linear endpoint closure
-   * so the bridge lands exactly on `cB` while preserving corners and stops
-   * inside the gap. Returns null when the motion data is incomplete or no
-   * initial heading is available (caller falls back to Hermite / lerp).
+   * yaw integration + IMU speed dead-reckoning, bent to land exactly on `cB`
+   * while preserving corners and stops inside the gap. The end-point error
+   * is spread over the gap's time, skipping rows where the motion sensor
+   * says the device was held still, so a stop inside the gap stays in one
+   * place. (Spreading it by distance walked instead did worse on real walks:
+   * rows that are neither clear walking nor clear stillness only have a
+   * guessed speed.) When nearly the whole gap is still (under
+   * IMU_BRIDGE_MIN_UNSTILL_S of other time) it is spread over all of it.
+   * Returns null when the motion data is incomplete or no initial heading is
+   * available (caller falls back to Hermite / lerp).
    */
   _buildImuBridgeSegment(data, motion, idxA, idxB, cA, cB, timeGap) {
     if (!motion || idxB - idxA <= 1 || timeGap < IMU_BRIDGE_MIN_GAP_S) {
@@ -124,8 +134,10 @@ export const GpsPipeline = {
     // from a stop so turns inside the gap still orient the shape properly).
     const rawE = new Float64Array(steps);
     const rawN = new Float64Array(steps);
+    const unstill = new Float64Array(steps);
     let e = 0;
     let n = 0;
+    let unstillS = 0;
     let relTheta = 0;
     for (let k = 0; k < steps; k++) {
       const i = idxA + 1 + k;
@@ -138,9 +150,11 @@ export const GpsPipeline = {
         : fallbackSpdA + tFrac * (fallbackSpdB - fallbackSpdA);
       e += spd * dt * Math.cos(thetaMid);
       n += spd * dt * Math.sin(thetaMid);
+      if (!motion.isStill[i]) unstillS += dt;
       relTheta += dYaw;
       rawE[k] = e;
       rawN[k] = n;
+      unstill[k] = unstillS;
     }
 
     let theta0;
@@ -161,14 +175,17 @@ export const GpsPipeline = {
     const endE = c0 * e - s0 * n;
     const endN = s0 * e + c0 * n;
 
-    // Distribute endpoint closure error linearly in time so the bridge starts
-    // at cA and ends at cB while preserving the dead-reckoned shape.
+    // Spread the end-point error along the bridge (see above) so it starts
+    // at cA and ends at cB while keeping the dead-reckoned shape.
     const errE = targetE - endE;
     const errN = targetN - endN;
+    const skipStill = unstillS >= IMU_BRIDGE_MIN_UNSTILL_S;
     const pts = new Array(steps - 1);
     for (let k = 0; k < steps - 1; k++) {
       const i = idxA + 1 + k;
-      const ratio = (data[i].time - data[idxA].time) / timeGap;
+      const ratio = skipStill
+        ? unstill[k] / unstillS
+        : (data[i].time - data[idxA].time) / timeGap;
       const rotE = c0 * rawE[k] - s0 * rawN[k];
       const rotN = s0 * rawE[k] + c0 * rawN[k];
       pts[k] = {

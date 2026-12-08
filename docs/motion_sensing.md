@@ -721,6 +721,10 @@ After that, in either order:
   hand-held stops was the hand moving, not sensor error.
 - **Does the drawn route match the real walk?** And what caused the five
   slow-downs (9:44, 15:44, 15:58, 17:45, 17:58)?
+- **How the GPS path uses the motion sensor**, to check again once there
+  are more walks: stops inside GPS gaps, whether the gyro helps inside the
+  filter, and the GPS direction running about 0.6 s late. See
+  [motion_gps_review.md](findings/motion_gps_review.md).
 - **A screen-up or forgotten carry**, to set the alert limit.
 - **A deliberate-jolt recording**, to set how big a knock counts and to
   see which jolts (tap, squeeze, cable tug) the Cardputer's sensor picks up.

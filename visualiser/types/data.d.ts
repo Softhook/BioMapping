@@ -162,8 +162,6 @@ interface GSRFix {
   imuStill?: boolean;
   /** Whether the IMU detected steady walking steps at this fix (optional). */
   imuMoving?: boolean;
-  /** Step-derived walking speed, m/s (optional, NaN when unavailable). */
-  imuSpeedMs?: number;
 }
 
 /** A road-snapped position (gps/map_match.mjs); NaN lat/lon where a row

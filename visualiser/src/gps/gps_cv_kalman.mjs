@@ -12,6 +12,17 @@
  *              measurementVarianceM2) and the chip's Doppler speed +
  *              course as a velocity vector.
  *
+ * On Cardputer recordings the motion sensor adds two things (motion_imu.mjs
+ * attaches them to each fix):
+ *   - turning: the gyro's turn since the previous fix (dTheta) rotates the
+ *     predicted velocity, and the position follows the matching arc, so F
+ *     becomes [I  B; 0  R] (_fillF). With no turn it is the F above. The
+ *     smoother uses the same F.
+ *   - stillness: while the device is held still, a tight zero velocity
+ *     (ZUPT_SIGMA_MS) is applied after the Doppler reading. It passes the
+ *     same gate, so on a smooth bus ride, where Doppler says moving, it is
+ *     rejected.
+ *
  * The chip logs 4 fixes a second, already smoothed by its own navigation
  * filter, so neighbouring fixes share most of their error. Treating each as
  * independent makes the filter far too sure of itself: it then gates out the
@@ -62,7 +73,10 @@
  *     slow walking is never pinned in short steps.
  * Values chosen on the u-blox walks: none changed the street distance;
  * exiting at 3× pinned real walking, 1.5 m / 5 s split real stops.
- * Fixes without a speed are never pinned.
+ * With the motion sensor, a fix taken during walking steps never counts as
+ * stopped, and one taken while the device is held still counts as stopped
+ * up to STOP_EXIT_KTS, or with no speed at all. Without it, fixes without a
+ * speed are never pinned.
  */
 
 import { GeoUtils } from './geo_utils.mjs';
@@ -84,12 +98,6 @@ export const GpsCvKalman = {
   INIT_SPEED_SIGMA_MS: 3.0,
   /** 1σ velocity error (m/s) for an IMU zero-velocity update (ZUPT) while still. */
   ZUPT_SIGMA_MS: 0.15,
-  /** 1σ along-track speed error (m/s) for step-derived walking speed when Doppler is absent. */
-  IMU_SPEED_SIGMA_MS: 0.35,
-  /** Cross-track 1σ (m/s) for scalar step speed — very loose so it never fights heading. */
-  IMU_SPEED_CROSS_SIGMA_MS: 5.0,
-  /** Minimum predicted speed (m/s) needed before applying a scalar step-speed update. */
-  IMU_SPEED_MIN_PRED_MS: 0.3,
   /** χ² threshold, 2 DOF at 99.73 % (the 3σ equivalent). */
   GATE_CHI2: 11.83,
   /** Time (s) of nothing but rejected position fixes after which the filter restarts. */
@@ -211,7 +219,7 @@ export const GpsCvKalman = {
     const P = new Float64Array(16);
     let rejectRun = 0; // consecutive rejected position fixes
     let rejectIdx = 0; // the first of them
-    let velUsedSinceReject = 0; // Doppler/step-speed counts since rejectIdx
+    let velUsedSinceReject = 0; // Doppler counts since rejectIdx
     let velRejectedSinceReject = 0;
     let zuptUsedSinceReject = 0;
     let zuptRejectedSinceReject = 0;
@@ -280,7 +288,7 @@ export const GpsCvKalman = {
         }
       }
 
-      const v = this._dopplerVelocity(pt) || this._imuStepVelocity(pt, x);
+      const v = this._dopplerVelocity(pt);
       if (v) {
         if (this._update(x, P, 2, v.vE, v.vN, v.rEE, v.rEN, v.rNN)) {
           stats.velUsed++;
@@ -613,25 +621,6 @@ export const GpsCvKalman = {
       Math.cos(c),
       this.SPEED_SIGMA_MS,
       s * this.COURSE_SIGMA_RAD,
-    );
-  },
-
-  /**
-   * Step-derived scalar walking speed projected along the filter's current
-   * predicted heading (used only when Doppler velocity is absent). Tight
-   * along-track variance, very loose cross-track variance so it constrains
-   * speed without pulling heading.
-   */
-  _imuStepVelocity(pt, x) {
-    if (!(Number.isFinite(pt.imuSpeedMs) && pt.imuSpeedMs > 0)) return null;
-    const predSpd = Math.hypot(x[2], x[3]);
-    if (predSpd < this.IMU_SPEED_MIN_PRED_MS) return null;
-    return velocityMeasurement(
-      pt.imuSpeedMs,
-      x[2] / predSpd,
-      x[3] / predSpd,
-      this.IMU_SPEED_SIGMA_MS,
-      this.IMU_SPEED_CROSS_SIGMA_MS,
     );
   },
 

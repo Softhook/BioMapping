@@ -676,6 +676,63 @@ test('GpsPipeline bridges a 10 s GPS dropout around a 90° corner using 10 Hz IM
   );
 });
 
+test('a stop inside a long GPS gap stays in one place on the drawn path', () => {
+  // Walk east at 1.4 m/s with GPS, then 60 s without GPS (as inside a
+  // shop): 10 s walking with shorter steps (1.1 m/s at the same cadence, so
+  // the step speed is 27 % too high), 40 s standing still, 10 s walking;
+  // then GPS again. The bridge must land on the next fix, but the
+  // correction for the wrong step length must not move the stop.
+  const raw = [];
+  let e = 0;
+  for (let i = 0; i <= 1000; i++) {
+    const t = i * 0.1;
+    const inGap = t > 20 && t < 80;
+    const still = t >= 30 && t < 70;
+    const v = still ? 0 : inGap ? 1.1 : 1.4;
+    if (i > 0) e += v * 0.1;
+    const fix = !inGap && (i % 2 === 0 || i % 5 === 0);
+    const bounce = still ? 0 : 250 * Math.sin(2 * Math.PI * 1.8 * t);
+    raw.push({
+      time: t,
+      val: 5.0,
+      lat: fix ? LAT0 : NaN,
+      lon: fix ? LON0 + e / M_LON : NaN,
+      hdop: 1.0,
+      pdop: 1.5,
+      hacc: fix ? 1.5 : NaN,
+      fixType: fix ? 3 : 0,
+      speedKts: fix ? v * MS_TO_KTS : NaN,
+      course: fix ? 90 : NaN,
+      hasGps: fix,
+      _isGpsFix: fix,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000 + bounce,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: 0,
+    });
+  }
+  const an = { raw, sampleRate: 10, hasMotionData: true };
+  GpsPipeline.ensureFilteredGps(an, { maxHdop: 3.0, maxSpeed: 3.0 });
+
+  // Rows 310..690: the stop, less the half second at each end before the
+  // motion sensor's 1 s stillness window has settled.
+  const stopE = [];
+  for (let i = 310; i <= 690; i++) stopE.push(toEN(an.filteredGps[i]).e);
+  const spread = Math.max(...stopE) - Math.min(...stopE);
+  assert.ok(spread < 0.05, `stop moved ${spread.toFixed(2)} m`);
+  // It is drawn where the walker stood (38.9 m), give or take the step
+  // length error of the 10 s before it, and the bridge still runs into the
+  // first fix after the gap (row 800) without a jump.
+  assert.ok(
+    Math.abs(stopE[0] - 38.9) < 1.5,
+    `stop at ${stopE[0].toFixed(1)} m`,
+  );
+  const join = toEN(an.filteredGps[800]).e - toEN(an.filteredGps[799]).e;
+  assert.ok(join > 0 && join < 0.3, `step into the fix ${join.toFixed(2)} m`);
+});
+
 // ── 5. Motion-driven step display (HeartRate + GSRAnalyzer) ──────────────────
 
 test('GSRAnalyzer uses motion sensor steps for stepRate/stepSummary even without GPS', () => {

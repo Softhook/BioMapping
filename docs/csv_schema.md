@@ -328,8 +328,9 @@ them.
   every row's `gx_dps`. `gy_dps` and `gz_dps` need none.
 - **Which way x and y point on the case is still to be measured**
   ([motion_sensing.md](motion_sensing.md), "Still open").
-- The visualiser uses them for turning, stops and walking speed in the GPS
-  filter ([gps_filtering_pipeline.md](gps_filtering_pipeline.md) §3.2), for
+- The visualiser uses them for turning and stops in the GPS filter, for
+  walking speed across GPS gaps
+  ([gps_filtering_pipeline.md](gps_filtering_pipeline.md) §3.2), for
   the step count, to look for the pulse only while the device is still, for
   the Motion graph view, and to help mark movement jolts under the GSR
   graph.

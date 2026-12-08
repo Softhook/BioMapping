@@ -521,8 +521,8 @@ export const MotionImu = {
   },
 
   /**
-   * Attach per-fix IMU quantities (`dTheta`, `imuStill`, `imuMoving`,
-   * `imuSpeedMs`) to a list of fixes from `GpsPipeline.collectFixes`.
+   * Attach per-fix IMU quantities (`dTheta`, `imuStill`, `imuMoving`) to a
+   * list of fixes from `GpsPipeline.collectFixes`.
    * Returns a new array; input is untouched.
    *
    * @param {Array<GSRFix>} fixes
@@ -546,7 +546,6 @@ export const MotionImu = {
         dTheta,
         imuStill: motion.isStill[idx] === 1,
         imuMoving: motion.isMoving[idx] === 1,
-        imuSpeedMs: motion.speedMs[idx],
       };
     }
     return out;
