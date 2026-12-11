@@ -5,14 +5,15 @@
 // Two versions, chosen by `process` below:
 //   nylon: for a print service in Nylon 12 (SLS or MJF). The long screw posts
 //          copy M5Stack's: 4 mm across, from the floor up to the rim.
-//   fdm:   for a filament printer in PC-ABS (or ABS). Below the board every
-//          post is thicker (at least 2 mm of wall) and has a rounded foot
-//          where it meets the floor. Above it, the long posts are the same
-//          4 mm tubes as the nylon version's. The long screws are countersunk:
-//          each head sits in a 45 degree cone at the top of its hole, which
-//          prints with nothing in mid-air and leaves the hole open right
-//          through. No lettering on the outside (a filament printer's first
-//          layer blurs it), and 3.0 mm insert holes.
+//   fdm:   for a filament printer in PC-ABS (or ABS). Above the board the long
+//          posts stop: the nylon version's 4 mm chimneys have a 0.8 mm wall,
+//          too thin to print well in filament. Each long screw runs on up to
+//          the Cardputer on its own, or through an optional bought M2 nylon
+//          spacer, 4 mm across, standing in a socket in the post's top, which
+//          keeps it upright and centred over the screw hole. Below the board
+//          every post is thicker (at least 2 mm of wall) and has a rounded
+//          foot where it meets the floor. No lettering on the outside (a
+//          filament printer's first layer blurs it), and 3.0 mm insert holes.
 //          cardputer_back_fdm_v1.stl is its first print, kept for comparison.
 // Everything else is the same in both.
 //
@@ -21,7 +22,7 @@
 // open this file in OpenSCAD, change a choice below, render (F6) and export.
 //
 // Print it floor down, open side up. No supports needed. The long screws'
-// holes are open right through in both versions: nothing to drill.
+// holes are open right through: nothing to drill.
 //
 // The top 6.5 mm (the rim and battery layer) copies M5Stack's own back, as
 // measured from M5Stack's 3D model of the Cardputer ADV (MIT licence,
@@ -49,7 +50,7 @@ floor_t = 2.0;
 board_gap = 0.5;
 // Shelf round the inside of the wall that the board's edge rests on, measured from the wall: the board sits on this less board_gap
 ledge = 1.2;
-// Length of the two long M2 screws into the Cardputer (FDM: countersunk, whose length includes the head)
+// Length of the two long M2 screws into the Cardputer
 screw_len = 16;
 // How far they go into the Cardputer's inserts: M5Stack's own screw length less 6 (README, measurement 1)
 screw_engage = 3;
@@ -100,24 +101,23 @@ fdm = process == "fdm";
 // the long screw posts under the board: the ledge it rests on. FDM: 9 mm, for 2.3 mm of wall round
 // the head hole (7 mm leaves 1.3). The board's parts limit it: at 9 mm, C5 is 0.85 mm from H4's and R6 1.0 mm
 ledge_post_d = fdm ? 9 : 7;
-head_d = 4.4;                      // the hole each long screw's head goes up: room for a cap head (3.8), pan head (4.0) or countersunk head (3.8)
+head_d = 4.4;                      // room for an M2 screw head (cap head 3.8, pan head 4.0)
 screw_hole = 2.4;                  // their holes: a printed 2.2 mm hole comes out about 2.0, and the screw would thread into it
-// FDM: the long screws are countersunk (M2, 90 degrees, head 3.8 mm across, cross head: DIN 965 or ISO 7046, whose
-// length includes the head). Each head sits in a 45 degree cone up to the screw's hole. A filament printer
-// builds the cone with no layer in mid-air, and the head presses on all of it. Nylon: a cap or pan head on a flat ring
-countersunk = fdm;
-// The cone is drawn from the head's own size, not from head_d: csk_d is how wide an M2 countersunk head's
-// cone would be at its flat face if its edge were sharp (ISO 7046), so that face sits at z_seat. A real
-// head's edge stops at 3.5-3.8 mm, so it can sit up to about 0.4 mm higher (README, "The long screws")
-csk_d = 4.4;
 board_post_d = fdm ? 7.5 : 6;      // posts under the board's two M2 screws. FDM: 2.15 mm of wall round the insert's hole
 foot_r = 2;                        // FDM: the rounded foot where each post meets the floor
 near_shelf = 2;                    // FDM: a board post nearer the shelf than this joins it, leaving no narrow slot between
+// FDM: a socket in each long post's top for an optional spacer, so the spacer stands upright, centred
+// over the screw hole (loose in the board's 4.8 mm hole, the screw's tip could catch its edge). 4.3 mm
+// prints about 4.1, a snug fit for a 4 mm spacer. 2 mm deep, so a 10 mm spacer ends just under the rim
+socket = [4.3, 2.0];               // diameter, depth
+spacer_d = 4.0;                    // the spacer: as wide as M5Stack's post, no wider
 pilot_d = 1.7; pilot_depth = 6;    // for an M2 screw to cut its own thread
-// or for an M2 heat-set insert (up to 4 mm long). FDM: 3.0 mm, because a printed 3.2 mm hole held
-// the inserts too loosely; a hole that prints tight is opened with a 3.2 mm drill. Each hole goes
-// insert_spare deeper than the insert: room for the plastic the hot insert pushes ahead of it
-insert_d = fdm ? 3.0 : 3.2; insert_depth = 4; insert_spare = 1.0;
+// or for an M2 heat-set insert, 3 mm long. FDM: 3.0 mm across, because a printed 3.2 mm hole held
+// the inserts too loosely; a hole that prints tight is opened with a 3.2 mm drill. The hole is
+// insert_depth deep, so an insert pressed down until it stops ends 0.2 mm under the post's top.
+// Below that, a narrower hole (screw_hole) goes on to insert_tip, for the tip of the board's screw
+insert_d = fdm ? 3.0 : 3.2; insert_depth = 3.2; insert_tip = 4.0;
+board_screw_len = 5;               // the board's two M2 screws (H1, H2), from under the head
 cuff_h = 6.0;                      // window in the end wall for the cuff plug, below the board:
 cuff_w = cuff_socket[2] + 0.6;     // as wide as the socket, and this tall ...
 cuff_up = 0.5;                     // ... plus this much above the board's face, so a sagging top can't rub the plug
@@ -143,9 +143,9 @@ part_h = max([for (p = parts_B) p[4]]);        // the tallest part on the board'
 z_board_B = floor_t + part_h + gps_gap;          // the board's outer face
 z_board_F = z_board_B + board_t;                 // its inner face, where M5Stack's floor was
 H = z_board_F + batt_d;                          // the rim
-z_seat = H - (screw_len - screw_engage);         // where the long screws' heads sit (a countersunk head's flat face)
-z_cone = z_seat + (csk_d - screw_hole) / 2;      // FDM: the top of the countersunk head's cone
-z_cone_from = z_seat - (head_d - csk_d) / 2;     // FDM: where that cone meets the head's hole (z_seat while head_d = csk_d)
+z_seat = H - (screw_len - screw_engage);         // where the long screws' heads sit
+z_socket = z_board_B - socket[1];                // FDM: the bottom of the spacers' sockets
+spacer_len = floor(H - z_socket);                // FDM: the longest whole-mm spacer that stays under the rim
 
 assert(z_seat > 1, str("the long screws are too short: ", screw_len, " mm reaches only ", screw_len - screw_engage,
                          " of the ", H, " mm to the rim"));
@@ -154,8 +154,14 @@ assert(gps_floor_min >= min_floor, str("the floor over the GPS would be only ", 
                                        min_floor, " mm)"));
 assert(!gps_pocket || gps_floor <= floor_t, "gps_floor must not be thicker than floor_t");
 assert(z_seat < z_board_B - 2, "the long screws are too long: their heads would sit above the board's ledge");
-assert(!countersunk || z_cone < z_board_B - 2, "the long screws are too long: their heads' cones would reach the board");
-assert(!countersunk || head_d >= 4.0, "head_d is too small for a countersunk head (3.8 mm) to pass up its hole");
+assert(!fdm || H - z_socket - spacer_len <= 0.3, str("the ", spacer_len, " mm spacers would end ",
+       H - z_socket - spacer_len, " mm under the rim: change the socket's depth so a whole-mm spacer ",
+       "ends within 0.3 mm of it, or the screw has nothing firm to tighten against"));
+assert(!fdm || z_socket > z_seat + 1, "the spacer's socket would reach down to the screw head's hole");
+assert(!board_screw_inserts || insert_tip >= board_screw_len - board_t + 0.3,
+       str("the board's M2 x ", board_screw_len, " screws reach ", board_screw_len - board_t,
+           " mm into their posts: make insert_tip at least 0.3 mm more"));
+assert(!board_screw_inserts || insert_tip > insert_depth, "insert_tip must be deeper than insert_depth");
 
 // ── shapes ──
 
@@ -219,13 +225,11 @@ module posts() {
     }
 }
 
-// FDM posts: thicker under the board, each with a rounded foot. A board post near the shelf is
-// joined to it (H1, beside the corner on the GPS side), so no narrow slot is left between them.
-// Kept inside the walls' inner faces beside the board, so nothing reaches the outside. Above the
-// board the long posts go on up to the rim as 4 mm tubes, as in the nylon version: the screw
-// tightens against them, and they cover its thread beside the battery's wires
+// FDM posts: all four stop under the board. The long posts' chimneys above it are left out; an
+// optional bought nylon spacer can take their place (README). Each post has a rounded foot. A board post near
+// the shelf is joined to it (H1, beside the corner on the GPS side), so no narrow slot is left
+// between them. Kept inside the walls' inner faces beside the board, so nothing reaches the outside
 module fdm_posts() {
-    for (p = long_posts) translate([p[0], p[1], 0]) cylinder(d = post_d, h = H);
     bx = [min([for (q = board_outline) q[0]]), max([for (q = board_outline) q[0]])];
     by = [min([for (q = board_outline) q[1]]), max([for (q = board_outline) q[1]])];
     shelf_in = ledge - board_gap;                  // the shelf's edge, in from the board's edge
@@ -255,18 +259,16 @@ module foot(d) translate([0, 0, floor_t - eps]) rotate_extrude() translate([d / 
 
 module holes() {
     for (p = long_posts) translate([p[0], p[1], 0]) {
-        if (!countersunk) translate([0, 0, z_seat - eps]) cylinder(d = screw_hole, h = H);
-        translate([0, 0, -1]) cylinder(d = head_d, h = (countersunk ? z_cone_from : z_seat) + 1);
-        if (countersunk) {
-            // the head's 45 degree cone (see countersunk), then the round hole
-            translate([0, 0, z_cone_from - eps]) cylinder(d1 = head_d + 2 * eps, d2 = screw_hole, h = z_cone - z_cone_from + eps);
-            translate([0, 0, z_cone - eps]) cylinder(d = screw_hole, h = H);
-        }
+        // the screw's hole starts straight above the head's, so it is open right through
+        translate([0, 0, z_seat - eps]) cylinder(d = screw_hole, h = H);
+        translate([0, 0, -1]) cylinder(d = head_d, h = z_seat + 1);
+        if (fdm) translate([0, 0, z_socket]) cylinder(d = socket[0], h = H);
     }
     for (p = board_screws) translate([p[0], p[1], 0])
-        if (board_screw_inserts)
-            translate([0, 0, z_board_B - insert_depth - insert_spare]) cylinder(d = insert_d, h = insert_depth + insert_spare + 1);
-        else
+        if (board_screw_inserts) {
+            translate([0, 0, z_board_B - insert_depth]) cylinder(d = insert_d, h = insert_depth + 1);
+            translate([0, 0, z_board_B - insert_tip]) cylinder(d = screw_hole, h = insert_tip - insert_depth + eps);
+        } else
             translate([0, 0, z_board_B - pilot_depth]) cylinder(d = pilot_d, h = pilot_depth + 1);
     // the EXT socket's opening, as in M5Stack's back (the socket's body fills it)
     translate([ext_open[0], -1, H - ext_open[2]]) cube([ext_open[1] - ext_open[0], batt_in[1] + 1.5, ext_open[2] + 1]);
@@ -344,6 +346,8 @@ module plugs3d() {
     translate([cuff_socket[0] - 1, cuff_socket[1] - 3.3, z_board_B - 5.0]) cube([L - cuff_socket[0] + 6, 6.6, 4.8]);
     // the heads of the board's two screws, on the inner face
     for (p = board_screws) translate([p[0], p[1], z_board_F + t]) cylinder(d = 4.0, h = 1.6);
+    // FDM: the optional spacers in their sockets
+    if (fdm) for (p = long_posts) translate([p[0], p[1], z_socket + t]) cylinder(d = spacer_d, h = spacer_len - 2 * t);
 }
 // the board on its way in: dropped in from above the rim
 module board_path() translate([0, 0, z_board_B + t]) linear_extrude(H - z_board_B + 1) difference() {
@@ -372,8 +376,9 @@ module rim_test() {
 echo(str(process, ": rim to floor ", H, " mm (M5Stack's back: 8 mm); the Cardputer becomes ",
          round((19.6 - 8 + H) * 10) / 10, " mm thick (19.6 today). Long screws M2 x ", screw_len, ", heads ", z_seat,
          " mm up from the floor."));
-if (countersunk) echo(str(process, ": the long screws are countersunk (M2 x ", screw_len, ", 90 degrees, head 3.8 mm ",
-                          "across at most); each head's cone runs from ", z_seat, " to ", z_cone, " mm up from the floor."));
+if (fdm) echo(str("fdm: the long posts stop under the board. An optional M2 nylon spacer, 4 mm across at most, ",
+                  spacer_len, " mm long, fits a ", socket[0], " mm socket ", socket[1], " mm deep in each post's top, ",
+                  "and ends ", round((H - z_socket - spacer_len) * 100) / 100, " mm under the rim."));
 
 mirror([0, 1, 0]) {
     if (part == "back") back_raw();
