@@ -39,7 +39,7 @@ seconds.
 | **CHECKING** | Measuring, just after start-up or a change | Stays on |
 | **ON BATTERY** | The battery is running it. Also shown when a cable is in but no power comes through it | After 20 s |
 | **CHARGING** | USB (computer or wall plug) is powering it, and the battery is charging | After 20 s |
-| **FULL** | On USB power, and nearly or fully charged. It saw the switch on earlier, so it can't be off | After 20 s |
+| **FULL** | On USB power, reading 4.08 V or more. It saw the switch on earlier, so it can't be off. Says this too early, while still charging: see [Limits](#limits) | After 20 s |
 | **FULL?** | On USB power, reading high. Either full, or the switch is off: it can't tell which | After 60 s |
 | **SWITCH OFF** | The reading jumped up while on USB power: the switch has just been turned off. Not charging | Stays on |
 | **SWITCH OFF?** | Started on USB power reading high, but the battery was last seen low on its own, so it can't be full. Not charging | After 60 s |
@@ -186,6 +186,13 @@ charge even when plugged in while running.
 
 ## Limits
 
+- **FULL comes too early.** It says FULL once the reading passes 4.08 V on
+  USB power. While charging, that is only about four-fifths full: the
+  charging current lifts the reading about 0.09 V above the battery's own
+  level, and the charger carries on to 4.2 V. The screen also wakes for
+  this change. A fix is planned: see
+  [FULL comes too early](../../docs/findings/cardputer_charge_detection_2026_12_11.md#full-comes-too-early-to-fix)
+  in the findings note.
 - **FULL or switch off.** On USB power with a high reading, it can only tell
   the two apart if it saw the change happen, or saw the battery low earlier.
 - **The direction needs quiet.** It needs 2 minutes with the screen staying

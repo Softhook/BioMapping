@@ -35,6 +35,10 @@ show that on the screen, then turn the screen off for the night?
 - **One gap remains:** on USB power with a high reading, a full battery and
   a switch that is off look the same. The firmware can only tell them apart
   if it saw the switch go off, or saw the battery low earlier.
+- **FULL comes too early.** It says FULL once the reading passes 4.08 V on
+  USB power, but while charging that happens at about four-fifths full. A
+  fix is planned: see
+  [FULL comes too early](#full-comes-too-early-to-fix).
 - **A surprise:** plugged in while it is already running on its battery,
   the Cardputer doesn't charge at all, and a computer can't see it.
   Switching off and on again fixes it. So the way to charge is: **switch
@@ -80,6 +84,52 @@ runs logger 0.1 (the old slow test). Both said CHARGING before they were
 left. In the morning, their logs will show how charging ended on each: the
 top voltage, and whether the reading levelled off smoothly or stopped and
 started.
+
+During the night, BioMapping-9158's screen came on saying FULL at 4.08 V,
+then went off again. It was still charging (see the next section). It isn't
+clear whether the screen woke by itself, because the answer changed, or from
+a knock on the keyboard. The log's `screen` and `verdict` columns will show
+which.
+
+### FULL comes too early (to fix)
+
+On USB power, the logger says CHARGING below 4.08 V and FULL above it. The
+line was chosen from only two readings: a half-charged battery read about
+3.93 V while charging, and the switch off read about 4.15 V. No charge had
+yet been watched up to the top.
+
+But while charging, the reading sits about 0.09 V above the battery's own
+level. So 4.08 V on the screen means about 4.0 V in the battery, which is
+roughly four-fifths full. The charger carries on until the battery reaches
+4.2 V, then stops by itself. What the screen says has no effect on it.
+Loggers 0.1 and 0.3 both use this rule.
+
+The planned change, once the overnight logs have been read:
+
+- **Above 4.08 V, keep saying CHARGING while the reading is still rising.**
+  Say FULL only once the reading is high and has stopped rising. Until the
+  direction is known (it needs 2 minutes with the screen unchanged), keep
+  the last answer. The checks for the switch being off (the jump up, and the
+  battery last seen low) stay as they are.
+- **Don't wake the screen when CHARGING turns into FULL.** Nothing needs
+  doing then. Keep waking it for answers that need something done, such as
+  ON BATTERY and SWITCH OFF.
+
+What to look for in the overnight logs first, to set the numbers:
+
+- **The highest reading while charging.** Probably close to 4.2 V.
+- **How the end of the charge looks.** Near the top, the charger holds the
+  battery at 4.2 V while the current slowly falls. So the reading may sit
+  flat for a while before the charger stops, and "stopped rising" may come
+  a little before the real end. When the charger stops, the reading may
+  fall back a little, which could mark the real end better. Or the charger
+  may stop and start again.
+- **How slowly it rises just before it levels off.** The rule must not
+  mistake a slow rise for "stopped": at 4.01 V, the first Cardputer rose
+  only 2.3 mV a minute.
+- **How often the answer flipped** between charging and full as the reading
+  passed 4.08 V. Each flip wakes the screen, and small wobbles in the
+  reading could cause several.
 
 ### Open questions
 
@@ -216,7 +266,9 @@ The dips are for the LED and the core together.
 | Computer, charging, then switch off | 4.15 V, dip 2.0–2.2 mV | 4.16 V, dip 1.1–2.2 mV | SWITCH OFF |
 
 - **The voltages match.** Switch off on USB reads 4.15–4.16 V on both;
-  charging reads 3.93 V on both. The 4.08 V line works for both.
+  charging reads 3.93 V on both. The 4.08 V line tells these two apart on
+  both. (A charge near the top passes it too: see
+  [FULL comes too early](#full-comes-too-early-to-fix).)
 - **The battery dips match** (13–21 mV), and the screen turned itself off
   20 s after CHARGING, as on the first.
 - **The plug-in problem is the same.** Plugged into the Mac while running,
@@ -409,8 +461,10 @@ of the run left at each voltage is the percentage at that voltage.
 ## Next
 
 1. Read the two overnight logs and compare how charging ended.
-2. A full discharge run, to get each Cardputer's battery curve.
-3. Measure 5VI on battery.
-4. Put logger 0.3 on the first Cardputer, and try it with the Bio Mapping
+2. From what they show, change when it says FULL, and stop the screen waking
+   for it (see [FULL comes too early](#full-comes-too-early-to-fix)).
+3. A full discharge run, to get each Cardputer's battery curve.
+4. Measure 5VI on battery.
+5. Put logger 0.3 on the first Cardputer, and try it with the Bio Mapping
    board fitted.
-5. Only then, decide what goes into the main firmware.
+6. Only then, decide what goes into the main firmware.
