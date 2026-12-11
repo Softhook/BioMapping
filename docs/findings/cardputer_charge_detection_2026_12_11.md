@@ -44,6 +44,87 @@ show that on the screen, then turn the screen off for the night?
   on each side. In both cases whether the reading was rising or falling
   still told the truth, so the direction is now the third clue.
 
+## Where things stand (evening of 11 December)
+
+### The firmware
+
+Battery logger 0.3, in
+[firmware/cardputer_battery/](../../firmware/cardputer_battery/). It is a
+separate test firmware: nothing is in the main Bio Mapping firmware yet.
+
+- The screen says ON BATTERY, CHARGING, FULL, FULL?, SWITCH OFF or
+  SWITCH OFF?, then turns itself off.
+- It answers about 3 s after start-up, and within a few seconds of plugging
+  in, unplugging or the switch. Each test takes 1.2 s.
+- It saves a row every 10 s to `/sd/biomapping/battery_NNNN.csv`, a new file
+  each power-on, for each Cardputer's own battery curves.
+
+### What has been shown
+
+On two Cardputers (BioMapping-2C6C and BioMapping-9158, neither with the
+Bio Mapping board), on a Mac, a USB hub and a wall charger:
+
+- With the switch off on USB, the reading is the charger's own output,
+  4.15–4.16 V, on both.
+- The dip tells the battery (13–21 mV) from USB power (usually 1–5 mV).
+- Once it had settled after each change, every answer the logger gave in
+  the tests was right.
+- Plugged in while running, neither Cardputer charges and a computer can't
+  see it. To charge: switch off, plug in, switch on.
+
+### Running now
+
+An overnight charge. Both Cardputers are on the same Apple two-port USB-C
+charger: BioMapping-9158 runs logger 0.3 (the fast test), BioMapping-2C6C
+runs logger 0.1 (the old slow test). Both said CHARGING before they were
+left. In the morning, their logs will show how charging ended on each: the
+top voltage, and whether the reading levelled off smoothly or stopped and
+started.
+
+### Open questions
+
+- **Does the load test cut charging short?** On a supply that struggles a
+  little (the USB hub gave dips of 6–7 mV while charging), each load step
+  takes some charging current. Near full, the charger chip might take that
+  as "full" and stop early, at about 4.1 V instead of 4.2 V. Not seen yet;
+  the overnight logs will show it. If it happens, the fix is to skip the
+  test on USB power above 4.1 V, where the level alone gives the answer.
+- **The direction rule has never had to decide.** It needs 2 minutes with the
+  screen unchanged, and every test so far had key presses. A long run with
+  the screen off will show it working.
+- **Why plugging in while running fails** is still a theory (power leaking
+  backwards onto the USB 5 V wire). Measuring 5VI to GND on battery, with
+  nothing plugged in, would confirm or rule it out.
+- **Full, or switch off?** On USB power with a high reading, it can only tell
+  them apart if it saw the change happen, or saw the battery low earlier. A
+  wire from the battery's + pad to a spare input would close this gap.
+- **The battery percentage** needs each Cardputer's own curve, from a full
+  discharge run.
+- **The fast test has run on one Cardputer only.** The first still runs
+  logger 0.1.
+- **Testing without someone there** needs a USB hub that really switches
+  its ports' power. The hub tried only cuts the data.
+
+### Before any of it goes into the main firmware
+
+- Check the GSR readings with the test running. A load switching five times
+  a second could show up as a small ripple. Or run the test only when not
+  recording.
+- On battery, the GPS draws current four times a second, which could blur a
+  test that runs five times a second by a mV or two.
+
+### Charging overnight: safety
+
+- Charging is done entirely by the charger chip (TP4057). Neither firmware
+  can change it: nothing connects the processor to that chip. It charges at
+  about 300 mA (a gentle rate for the 1750 mAh battery), holds 4.2 V near
+  full, then stops.
+- The charger doesn't check the battery's temperature, and the board has no
+  separate battery-protection chip. So the usual LiPo care applies: charge
+  on a hard surface that won't burn, not covered, and check it says
+  CHARGING before leaving it (if it says ON BATTERY it would run itself flat
+  instead). Warm is normal; too hot to hold means unplug.
+
 ## What the circuit allows
 
 From M5Stack's circuit diagram for the Cardputer ADV
@@ -327,14 +408,9 @@ of the run left at each voltage is the percentage at that voltage.
 
 ## Next
 
-- Measure 5VI on battery, to confirm why plugging in while it's on doesn't
-  charge.
-- A full discharge run with the battery logger, then a full charge, to get
-  this Cardputer's two curves.
-- A long run with the screen off (overnight charge or discharge) to see the
-  direction rule decide, and how slowly the reading rises near full.
-- Put logger 0.3 on the first Cardputer too (it still runs 0.1), and try the
-  short test with the Bio Mapping board fitted.
-- If unattended testing is wanted: a USB hub that really switches its ports'
-  power.
-- Only then, decide what goes into the main firmware.
+1. Read the two overnight logs and compare how charging ended.
+2. A full discharge run, to get each Cardputer's battery curve.
+3. Measure 5VI on battery.
+4. Put logger 0.3 on the first Cardputer, and try it with the Bio Mapping
+   board fitted.
+5. Only then, decide what goes into the main firmware.
