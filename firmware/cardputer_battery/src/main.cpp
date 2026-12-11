@@ -44,7 +44,7 @@
 #define BATTERY_GIT_REV "unknown"
 #endif
 
-static const char* const FIRMWARE = "battery-logger 0.2 (" BATTERY_GIT_REV ")";
+static const char* const FIRMWARE = "battery-logger 0.3 (" BATTERY_GIT_REV ")";
 
 // ── Pins ────────────────────────────────────────────────────────────────
 // G10: the battery reading, through a 100k/100k divider, so the pin sees half.
@@ -54,29 +54,32 @@ static const int BAT_PIN = 10;
 static const gpio_num_t IR_PIN = GPIO_NUM_44;
 
 // ── Measuring ───────────────────────────────────────────────────────────
-// A cycle is three windows: rest, loaded (LED and core), rest. Each window
-// waits SETTLE_MS after the load changes, then averages readings 1 ms apart
-// for MEASURE_MS. The dip is the mean of the two rest windows minus the
-// loaded window, so a battery slowly rising or falling doesn't count as a
-// dip. A cycle takes about 5.4 s.
-static const uint32_t SETTLE_MS = 300;
-static const uint32_t MEASURE_MS = 1500;
+// A cycle is one test: the load (LED and core) off for HALF_MS, then on for
+// HALF_MS, TEST_REPS times over, 1.2 s in all. In each half the reading is
+// taken every 1 ms from SKIP_MS on. On battery, nine tenths of the dip has
+// arrived 12 ms after the load comes on (measured), so the rest of the half
+// sits at the new level. The dip is the mean of the "off" readings minus the
+// mean of the "on" readings; because they take turns, a battery slowly rising
+// or falling doesn't count as a dip.
+static const uint32_t HALF_MS = 100;
+static const uint32_t SKIP_MS = 16;
+static const int TEST_REPS = 6;
 static const uint32_t CYCLE_MS = 10000;      // once settled, a cycle starts every 10 s
-static const uint32_t FAST_CYCLE_MS = 6000;  // while checking, cycles run back to back
+static const uint32_t FAST_CYCLE_MS = 1500;  // while checking, cycles run back to back
 // Between cycles, a quick reading this often. If it has moved STEP_MV from
 // the last cycle, something changed (switch, cable), so a cycle starts now.
 static const uint32_t WATCH_MS = 500;
 static const int WATCH_READINGS = 32;
 
 // ── Deciding ────────────────────────────────────────────────────────────
-// From the tests on two Cardputers (see the findings note), with the LED and
-// core together: on battery the dip was 13-21 mV; on USB power usually
-// 1-7 mV, but up to 10.4 mV on a wall charger that couldn't quite keep up.
-// Plugged in while running (not charging) gave 9.4-11.2 mV. So a dip at or
-// under DIP_USB_MV is USB power, at or over DIP_BATTERY_MV is the battery,
-// and in between the direction of the reading decides.
+// From the tests on two Cardputers (see the findings note): on battery the
+// dip was 13-21 mV with a slower test and 13.6-15.3 mV with this one; on USB
+// power usually 1-5 mV, but up to 10.4 mV on a wall charger that couldn't
+// quite keep up. Plugged in while running (not charging) gave 9.4-11.2 mV.
+// So a dip at or under DIP_USB_MV is USB power, at or over DIP_BATTERY_MV is
+// the battery, and in between the direction of the reading decides.
 static const float DIP_USB_MV = 7.0f;
-static const float DIP_BATTERY_MV = 13.0f;
+static const float DIP_BATTERY_MV = 12.0f;
 // In between: rising at least this fast means charging. Charging rose
 // 4-12 mV a minute at a half-full battery; on battery the reading is flat
 // or falls.
@@ -94,8 +97,8 @@ static const float STEP_MV = 30.0f;
 // A jump up this big while on USB power is the switch going off: the battery
 // leaves, and the charger's own output is left.
 static const float JUMP_MV = 100.0f;
-// A cycle only counts if its two rest windows agree this closely. They don't
-// just after start-up, or when the switch or cable changes mid-cycle.
+// A cycle only counts if the "off" readings of its first and second half
+// agree this closely. They don't when the switch or cable changes mid-cycle.
 static const float SPREAD_MV = 15.0f;
 // At start-up on USB and already at FULL_MV or more: if the battery was last
 // seen below this on its own, it can't be full yet, so the switch is off.
@@ -172,7 +175,10 @@ struct TrendPoint {
     uint32_t ms;
     float mv;
 };
-static const int TREND_N = 48;  // SLOPE_WINDOW_MS at the fastest cycle, with room to spare
+// At most one point every TREND_GAP_MS, so the ring always spans
+// SLOPE_WINDOW_MS, however fast the cycles run.
+static const uint32_t TREND_GAP_MS = 5000;
+static const int TREND_N = 49;
 static TrendPoint g_trend[TREND_N];
 static int g_trend_count = 0;
 static int g_trend_head = 0;
@@ -291,40 +297,44 @@ static void poll_keys(void) {
 
 // ── Measuring ───────────────────────────────────────────────────────────
 
-static float window(bool loaded) {
+struct Sum {
+    double mv = 0;
+    uint32_t n = 0;
+    float mean(void) const { return n ? (float)(2.0 * mv / n) : NAN; }  // x2: the divider halves it
+};
+
+// One half of the test: the load on or off for HALF_MS, reading every 1 ms
+// once SKIP_MS has passed.
+static void half(bool loaded, Sum* sum) {
     set_load(loaded);
     uint32_t t0 = millis();
-    while(millis() - t0 < SETTLE_MS) {
-        poll_keys();
-        delay(2);
-    }
-    double sum = 0;
-    uint32_t n = 0;
-    t0 = millis();
     uint32_t last_keys = t0;
-    while(millis() - t0 < MEASURE_MS) {
-        sum += analogReadMilliVolts(BAT_PIN);
-        n++;
+    while(millis() - t0 < HALF_MS) {
+        if(millis() - t0 >= SKIP_MS) {
+            sum->mv += analogReadMilliVolts(BAT_PIN);
+            sum->n++;
+        }
         if(millis() - last_keys >= 20) {
             last_keys = millis();
             poll_keys();
         }
         delayMicroseconds(1000);
     }
-    return n ? (float)(2.0 * sum / n) : NAN;
 }
 
 static void run_cycle(void) {
     g_in_cycle = true;
     g_disturbed = false;
-    float before = window(false);
-    float loaded = window(true);
-    float after = window(false);
+    Sum rest_first, rest_second, loaded;
+    for(int r = 0; r < TEST_REPS; r++) {
+        half(false, r < TEST_REPS / 2 ? &rest_first : &rest_second);
+        half(true, &loaded);
+    }
     set_load(false);
     g_in_cycle = false;
-    g_level = (before + after) / 2.0f;
-    g_dip = g_level - loaded;
-    g_spread = fabsf(before - after);
+    g_level = (rest_first.mean() + rest_second.mean()) / 2.0f;
+    g_dip = g_level - loaded.mean();
+    g_spread = fabsf(rest_first.mean() - rest_second.mean());
 }
 
 // A short reading between cycles, with no extra load.
@@ -364,6 +374,7 @@ static void push_dip(float dip) {
 
 static void push_trend(uint32_t ms, float level) {
     if(g_trend_count > 0 && g_trend_screen != g_screen_on) g_trend_count = 0;
+    if(g_trend_count > 0 && ms - g_trend[(g_trend_head + TREND_N - 1) % TREND_N].ms < TREND_GAP_MS) return;
     g_trend_screen = g_screen_on;
     g_trend[g_trend_head] = {ms, level};
     g_trend_head = (g_trend_head + 1) % TREND_N;
@@ -548,14 +559,15 @@ static void open_log(void) {
              "# HardwareAddress:%02X:%02X:%02X:%02X:%02X:%02X\n"
              "# Start:reset=%s,last_battery_mv=%s\n"
              "# Clock:none; ms counts from power-on\n"
-             "# Cycle:three windows (rest, IR LED and one core busy, rest), each %lu ms settle then %lu ms of "
-             "readings 1 ms apart; every %lu ms once settled, every %lu ms while checking, and at once when a "
-             "quick reading between cycles has moved %.0f mV\n"
+             "# Cycle:one test, the load (IR LED and one core busy) off %lu ms then on %lu ms, %d times, reading "
+             "every 1 ms from %lu ms into each half; every %lu ms once settled, every %lu ms while checking, and "
+             "at once when a quick reading between cycles has moved %.0f mV\n"
              "# why = what started the cycle: start, timer, fast (checking) or step (the reading moved)\n"
-             "# batt_mv = battery reading (G10, the charger's side of the power switch), mean of the two rest windows\n"
+             "# batt_mv = battery reading (G10, the charger's side of the power switch), mean of the load-off readings\n"
              "# dip_mv = how far the reading fell under the load; big when the battery feeds the Cardputer, "
              "small on USB power\n"
-             "# spread_mv = how far apart the two rest windows were; used = 1 if the cycle counted "
+             "# spread_mv = how far apart the load-off readings of the test's first and second half were; "
+             "used = 1 if the cycle counted "
              "(spread under %.0f and no key or screen change during it)\n"
              "# slope_mv_min = direction of batt_mv over up to %lu s of counted cycles, blank until it covers %lu s; "
              "emptied when the screen turns on or off\n"
@@ -567,7 +579,7 @@ static void open_log(void) {
              "# screen = 1 if the screen was on at the end of the cycle\n"
              "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,usb_link,screen,used,verdict\n",
              FIRMWARE, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()), last,
-             (unsigned long)SETTLE_MS, (unsigned long)MEASURE_MS, (unsigned long)CYCLE_MS,
+             (unsigned long)HALF_MS, (unsigned long)HALF_MS, TEST_REPS, (unsigned long)SKIP_MS, (unsigned long)CYCLE_MS,
              (unsigned long)FAST_CYCLE_MS, STEP_MV, SPREAD_MV, (unsigned long)(SLOPE_WINDOW_MS / 1000),
              (unsigned long)(SLOPE_SPAN_MS / 1000), DIP_KEEP, DIP_USB_MV, DIP_BATTERY_MV, RISE_MV_PER_MIN, FULL_MV,
              STEP_MV, JUMP_MV);
@@ -687,7 +699,7 @@ static void verdict_text(const char** title, const char** line, uint16_t* col) {
         return;
     default:
         *title = "CHECKING";
-        *line = "Measuring, about 20 s";
+        *line = "Measuring, a few seconds";
         *col = TFT_LIGHTGREY;
         return;
     }
@@ -798,10 +810,13 @@ void loop() {
     static uint32_t last_draw_ms = 0;
     static uint32_t last_watch_ms = 0;
     uint32_t now = millis();
-    uint32_t period = g_power == POWER_UNKNOWN ? FAST_CYCLE_MS : CYCLE_MS;
+    // Fast until it has an answer, or has three dips and is waiting for the
+    // direction (which takes minutes, so fast cycles wouldn't help).
+    bool fast = g_power == POWER_UNKNOWN && g_ndips < DIP_KEEP;
+    uint32_t period = fast ? FAST_CYCLE_MS : CYCLE_MS;
     const char* why = nullptr;
     if(g_cycle == 0) why = "start";
-    else if(now - g_cycle_start_ms >= period) why = g_power == POWER_UNKNOWN ? "fast" : "timer";
+    else if(now - g_cycle_start_ms >= period) why = fast ? "fast" : "timer";
     else if(now - last_watch_ms >= WATCH_MS) {
         last_watch_ms = now;
         if(level_moved()) why = "step";

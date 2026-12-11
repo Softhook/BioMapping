@@ -31,7 +31,7 @@ show that on the screen, then turn the screen off for the night?
 - **Together they give a clear answer** in almost every case: on battery,
   charging, or switch off. A test firmware now shows this on the screen and
   logs it ([firmware/cardputer_battery/](../../firmware/cardputer_battery/)).
-  It answers within about 15 s of a change.
+  It answers within a few seconds of a change.
 - **One gap remains:** on USB power with a high reading, a full battery and
   a switch that is off look the same. The firmware can only tell them apart
   if it saw the switch go off, or saw the battery low earlier.
@@ -209,6 +209,52 @@ and switching off ("step" in the log). Every answer was right.
   4.01 V, rose 23 mV in 10 minutes (2.3 mV a minute), against 4–12 mV a
   minute at about 3.93 V.
 
+## Test 6: a 1.2 s test (logger 0.3)
+
+To see how short the test could be, a temporary version recorded the shape of
+the dip: the load off for 200 ms then on for 200 ms, eight times, the reading
+taken every 1 ms and averaged. It ran on the second Cardputer on USB power
+(switch off, then charging) and for a minute on battery.
+
+- **On battery the dip arrives almost at once:** about two fifths of it in
+  the first 4 ms after the load comes on, nine tenths by 12 ms. The rest of
+  the time the reading sits at its new level.
+- **A test using only 100 ms halves** (skipping the first 16 ms of each)
+  separates the two as well as the slow test did:
+
+| Power | Dip, 100 ms halves |
+|---|---|
+| USB, switch off | 1.4–3.0 mV |
+| USB, charging | 1.7–4.6 mV |
+| Battery | 13.6–15.3 mV |
+
+So logger 0.3 uses one test of 1.2 s: the load off 100 ms, then on 100 ms,
+six times over. While checking, tests run every 1.5 s; once settled, every
+10 s. The battery line moved from 13 to 12 mV, because this test reads the
+battery dip about 1 mV lower; the cases that gave 9–11 mV before still land
+in between, where the direction decides.
+
+On the second Cardputer:
+
+- **Start-up while charging:** CHARGING 3.3 s after start-up (12 s with
+  logger 0.2).
+- **Unplugged:** ON BATTERY "after a few seconds", as seen on the screen.
+- **Wall charger** (switch off, plug in, switch on): CHARGING "really
+  quick", as seen on the screen.
+- **On a USB hub, charging with the screen off,** the dip was 6.2–7.0 mV,
+  close to the 7 mV line. The hub's port seems to struggle a little to
+  supply both, as the wall charger did once. Above 7 mV the logger keeps
+  its last answer and lets the direction decide.
+
+### Testing without unplugging by hand
+
+A USB hub whose ports can be switched off from the computer would let the
+unplug-and-replug tests run without anyone there. The hub tried (VIA Labs
+VL813) says it can, and `uhubctl` turned its port "off", but the Cardputer
+kept running with its switch off: only the data was cut, not the 5 V. Many
+hubs are like this. The `uhubctl` project lists hubs that really switch the
+power.
+
 ## Plugging in while it's on
 
 Every time the Cardputer was already running on its battery when the cable
@@ -287,4 +333,8 @@ of the run left at each voltage is the percentage at that voltage.
   this Cardputer's two curves.
 - A long run with the screen off (overnight charge or discharge) to see the
   direction rule decide, and how slowly the reading rises near full.
+- Put logger 0.3 on the first Cardputer too (it still runs 0.1), and try the
+  short test with the Bio Mapping board fitted.
+- If unattended testing is wanted: a USB hub that really switches its ports'
+  power.
 - Only then, decide what goes into the main firmware.

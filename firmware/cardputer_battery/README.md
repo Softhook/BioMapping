@@ -30,9 +30,9 @@ screen then keeps saying ON BATTERY, which is true.
 
 ## The screen
 
-It starts on CHECKING and gives its first answer after about 12 s. After a
-change (plugging in, unplugging, the switch) it answers again within about
-15 s.
+It starts on CHECKING and gives its first answer after about 3 s. After a
+change (plugging in, unplugging, the switch) it answers again within a few
+seconds.
 
 | Shows | Means | Screen goes off |
 |---|---|---|
@@ -51,7 +51,7 @@ CHECKING). Below the answer:
   (on, or off) for 2 minutes, also which way it is going, in mV a minute.
   On a charger it should rise.
 - **Dip** — how far the reading fell under the extra load (see below).
-  Under 7 mV means USB power; over 13 mV means the battery.
+  7 mV or less means USB power; 12 mV or more means the battery.
 - The log file's name and how many rows it has.
 - On ON BATTERY, a reminder of how to charge.
 
@@ -73,8 +73,8 @@ clues stand in for them.
   reading. The extra load is the IR LED on the top edge (invisible to the
   eye, and lit steadily, so remote controls ignore it) and one busy
   processor core. On battery, the battery feeds that load and the reading
-  dips by 13–21 mV. On USB power, USB feeds it and the battery isn't in that
-  path, so the reading usually moves only 1–7 mV.
+  dips by about 14–15 mV. On USB power, USB feeds it and the battery isn't in
+  that path, so the reading usually moves only 1–5 mV.
 - **The direction.** Charging makes the reading rise, by 2–12 mV a minute
   in the tests. On battery it is flat or falls.
 
@@ -82,7 +82,7 @@ So:
 
 - **Dip 7 mV or less:** USB power. Below 4.08 V that is **CHARGING**,
   otherwise **FULL** or **SWITCH OFF**.
-- **Dip 13 mV or more:** **ON BATTERY**.
+- **Dip 12 mV or more:** **ON BATTERY**.
 - **In between:** the direction decides. Rising at 1.5 mV a minute or more
   means USB power; flat or falling means the battery. The direction needs
   2 minutes of readings with the screen staying the same (the screen's own
@@ -94,13 +94,21 @@ It uses the middle one of the last three dips, and needs at least two.
 
 ### Cycles
 
-A cycle is three windows of 1.8 s each: rest, extra load, rest. The dip is
-the average of the two rest windows minus the loaded one. A cycle only
-counts if its two rest windows agree within 15 mV: they don't just after
-start-up, or when the switch or cable changes part-way through.
+A cycle is one test of 1.2 s: the extra load off for a tenth of a second,
+then on for a tenth, six times over. In each tenth it reads the battery every
+thousandth of a second, after skipping the first 16 thousandths while the
+reading moves to its new level. (On battery, nine tenths of the dip has
+arrived 12 thousandths of a second after the load comes on.) The dip is the
+average "off" reading minus the average "on" reading. Because they take
+turns, a battery that is slowly rising or falling doesn't count as a dip.
+
+A cycle only counts if the "off" readings of its first and second half agree
+within 15 mV: they don't when the switch or cable changes part-way through.
 
 - Once it has an answer, a cycle starts every 10 s.
-- While CHECKING, cycles run back to back (every 6 s).
+- While CHECKING, cycles run back to back (every 1.5 s), until it has an
+  answer or three dips. With three dips in between and no direction yet, it
+  waits at the normal pace: the direction takes minutes anyway.
 - Between cycles it takes a quick reading every half second. If the reading
   has moved 30 mV or more from the last cycle (the switch, or a cable going
   in or out), a cycle starts at once and the check starts again.
@@ -111,7 +119,7 @@ start-up, or when the switch or cable changes part-way through.
 
 - Files go to `/sd/biomapping/`, for example `battery_0004.csv`, a new
   number each power-on. Nothing is overwritten.
-- One row every 10 s (every 6 s while checking), about 500 KB a day. Each
+- One row every 10 s (every 1.5 s while checking), about 500 KB a day. Each
   row is saved at once, so a flat battery loses nothing.
 - There is no clock: `ms` counts from power-on.
 
@@ -129,7 +137,7 @@ Or flash the main firmware and use **Wi-Fi Files**, as for the
 
 ```
 # Battery test log
-# Firmware:battery-logger 0.2 (<commit>)
+# Firmware:battery-logger 0.3 (<commit>)
 # HardwareAddress:9C:CC:01:E2:91:58
 # Start:reset=power on,last_battery_mv=3863
 # Clock:none; ms counts from power-on
@@ -145,11 +153,11 @@ cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,usb_link,screen,used,verdict
 | `why` | What started it: `start`, `timer` (every 10 s), `fast` (while checking) or `step` (the reading moved between cycles) |
 | `batt_mv` | The battery reading in mV (the charger's side of the switch) |
 | `dip_mv` | How far the reading fell under the extra load |
-| `spread_mv` | How far apart the two rest windows were |
+| `spread_mv` | How far apart the "off" readings of the test's first and second half were |
 | `slope_mv_min` | Which way the reading is going, in mV a minute. Blank until there are 2 minutes of it |
 | `usb_link` | 1 while a computer is talking to it over USB. A wall plug gives 0 |
 | `screen` | 1 if the screen was on at the end of the cycle |
-| `used` | 1 if the cycle counted: rest windows within 15 mV, and no key or screen change during it |
+| `used` | 1 if the cycle counted: spread under 15 mV, and no key or screen change during it |
 | `verdict` | What the screen showed: `checking`, `battery`, `charging`, `full`, `full_or_switch_off`, `switch_off` |
 
 `last_battery_mv` in the header is the battery level it last saw on its own
@@ -186,9 +194,15 @@ charge even when plugged in while running.
   4.01 V on one Cardputer), so a dip in between near full could be read as
   the battery.
 - **Thresholds from two Cardputers.** BioMapping-2C6C and BioMapping-9158,
-  neither with the Bio Mapping board, on one Mac and one wall charger.
-- **Not the main firmware's load.** The extra load is on about a fifth of
-  the time (a third while checking), there is no GPS or GSR, and the screen
+  neither with the Bio Mapping board, on one Mac, a USB hub and one wall
+  charger. The short test has so far been tried on BioMapping-9158 only.
+- **A weak USB port comes close to the 7 mV line.** On the hub, charging
+  with the screen off, the dip was 6.2–7.0 mV. Above 7 mV it keeps its last
+  answer and lets the direction decide, so it should stay CHARGING, but
+  this hasn't been seen yet.
+- **Not the main firmware's load.** The extra load is on about 6% of the
+  time (40% while checking, which lasts a few seconds), there is no GPS or
+  GSR, and the screen
   is mostly off. So a discharge run here gives the shape of the curve, not
   the main firmware's run time. With the Bio Mapping board fitted, its GPS
   draws power too; note that when comparing runs.
