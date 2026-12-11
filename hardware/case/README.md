@@ -13,7 +13,7 @@ An outside review of the case and board (24 November) was acted on the same day.
 
 Since the review, J1 has moved 3.1 mm towards the EXT socket (now centred at x 59.5), away from the headphone socket. [viewer.html](https://softhook.github.io/BioMapping/hardware/case/viewer.html) shows the case and board in 3D in a browser.
 
-Still to do before printing: measurement 1 (it sets the long screws) and measurement 7 (the cuff plug). Before ordering the board: measurement 2. Test 1 passed on 25 November. See "What is still open".
+Still to do before the next print: measurement 7 (the cuff plug). Measurement 1 is no longer needed: the first print was held on with M2 × 16 socket cap screws, and they worked well. Before ordering the board: measurement 2. Test 1 passed on 25 November. See "What is still open".
 
 **First FDM print (11 December).** The FDM version was printed once, and it came out well. It was assembled without spacers: each long screw simply runs on up through the case to the Cardputer. A new print means sending it away, so the drawing keeps as close as it can to that print. Only these things have changed:
 
@@ -110,11 +110,11 @@ How thick the Cardputer becomes (19.6 mm today):
 ## The long screws
 
 - They go into the same two places as M5Stack's screws.
-- **Length:** measure M5Stack's screws first (measurement 1). Each passes through 6 mm of the old back, so the old screw's length less 6 mm is how far a screw may go into the Cardputer. Set that as `screw_engage`, and the length you buy as `screw_len`. The drawing puts the head's seat at the right height and stops with a message if the screw is too short or too long. The default is M2 × 16 mm going in 3 mm: its head sits 6.9 mm up from the floor, at the bottom of a 4.4 mm hole.
+- **Length: M2 × 16 mm.** The first FDM print was held on with M2 × 16 socket cap screws (a round head with a hex key socket, ISO 4762), and they worked well. Each goes 3 mm into the Cardputer (`screw_engage`), and its head sits 6.9 mm up from the floor, at the bottom of a 4.4 mm hole. An M2 socket cap head is at most 3.98 mm across and 2 mm tall, so it fits. For a different length, change `screw_len`: the drawing moves the head's seat to match, and stops with a message if the screw is too short or too long.
 - **Their holes are 2.4 mm**, against M5Stack's 2.2 mm. In the nylon version each screw runs through 13 mm of case; in the FDM version, through 2.9 mm of post, and then the spacer if one is used. A printed hole comes out about 0.2 mm small. At 2.2 mm the screw would cut its own thread into the case, and that thread would then hold it back, so it couldn't pull the case tight onto the Cardputer.
 - **Cap or pan head, hole open right through (both versions).** The 2.4 mm hole starts straight above the head hole, so the head presses on a flat ring 1 mm wide. A powder printer (nylon) needs nothing under that ring. A filament printer lays the ring's first layer over the head hole, with nothing under its inner edge, so that edge may droop a little into the head hole. That does no harm: the head presses it flat as the screw is tightened. If a droop catches the screw on its way in, clear it with the 2.5 mm drill (see "Printing").
 - **Tightening:** in the nylon version, turn until the screw stops firmly: it stops when the rim meets the Cardputer and the tube's top meets the Cardputer's screw boss. In the FDM version without spacers nothing stops it, so tighten gently and stop as soon as the rim sits closed all round (see "Two versions"). Never force it.
-- **Screwdriver:** the heads sit 7 mm deep in a 4.4 mm hole. Use a slim precision screwdriver, not a bit holder.
+- **Tool:** the heads sit 7 mm deep in a 4.4 mm hole. For socket cap screws, use a 1.5 mm hex key; for other heads, a slim precision screwdriver, not a bit holder.
 - **The GPS side.** The screw's head sits at the same height as the GPS module, 10.2 mm from it: just past u-blox's 10 mm, so an ordinary steel screw is fine. (`./pcb case` measures to the head, which is 2 mm wider than the screw.) The post's plastic ledge under the board comes to about 8.5 mm from the module (7.5 mm in the FDM version, whose posts are thicker). Plastic matters far less than metal, but Test 2 will show it if it does.
 
 ## The electrical connection
@@ -224,7 +224,7 @@ The drawing is complete, but some of its numbers come from M5Stack's model and a
 
 | Measure or test | What it changes |
 |---|---|
-| 1. M5Stack's back screws: length and head diameter | `screw_len`, `screw_engage` (and `head_d` if the head is over 4.2 mm) |
+| 1. M5Stack's back screws: length and head diameter (no longer needed: M2 × 16 socket cap screws worked on the first print, 11 December) | Nothing: `screw_len` stays 16 and `screw_engage` 3 |
 | 2. In the battery-free strip: how tall these stand above the Cardputer's board: the EXT socket's bent legs, the headphone socket, the flat-cable socket beside J1 (labelled P1–P8), the white plastic clip of the front shell at the screen edge near J1 (about x 59–65), and the battery plug. With the paper copy (`./pcb print`) laid on: what lies under J1, under the plug and its wires in front of J1 (x 52–67, y 2–16), and under the two M2 screw heads | Whether J1 and H1/H2 can stay where they are. The screw heads need about 2 mm clear. The plug and the first bend of its wires stand about 4 mm above our board, which leaves about 2.5 mm to the Cardputer's board. The legs' height tells how thick the Kapton over them must be (step 4 of "Putting it together") |
 | 3. The battery: its thickness and where it sits | Nothing, if it is the 6 mm its label says |
 | 4. Inside M5Stack's back: any ribs or pads that touch the battery. Is the battery stuck to the Cardputer (tape or glue)? | M5Stack's ribs also stopped the battery sliding, and our back has none. If the battery is stuck down, nothing. If not, stick two small foam pads on our board's inner face at the battery's ends, where M5Stack's ribs were, so it can't slide towards H2's screw head or the EXT legs |
