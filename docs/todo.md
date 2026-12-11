@@ -237,12 +237,49 @@ What was fixed, tested and rejected, or left alone is in
   printed. Flipper: nothing yet.
 - **Cardputer battery percentage curve** — the header percentage comes from
   `M5.Power.getBatteryLevel()` (`firmware/cardputer/src/menu_cardputer.cpp`),
-  which draws a straight line from 3.3 V (0%) to 4.15 V (100%). A real LiPo
+  which draws a straight line from 3.3 V (0%) to 4.10 V (100%). A real LiPo
   drops fast when full, sits flat through the middle and falls off a cliff
   near empty, so the number falls quickly, stalls, then crashes. Replace it
   with a small voltage-to-percent lookup table that follows a LiPo discharge
   curve. The Cardputer has no fuel-gauge chip, so this is still only a
   voltage guess, and it reads high while charging over USB.
+- **Cardputer device health log (idea)** — one small file on the SD card,
+  for example `/sd/biomapping/health.csv`, kept across recordings and
+  power-ons. It would show slow trouble building up over weeks: an SD card
+  getting slower or starting to fail, a battery wearing out, or a sensor
+  giving odd readings. Today these figures only exist briefly. The USB
+  status line (`firmware/cardputer/src/status_log_cardputer.cpp`) is seen
+  only with a computer attached. Each recording's `# End` line keeps its own
+  `overflows` and `flush_fails`. Nothing is carried from one session to the
+  next, and nothing tracks the battery or unexpected restarts.
+  - **When to write a line:** at each power-on, at the start and end of each
+    recording, and every few minutes while recording.
+  - **Start-up:** firmware version, why it restarted (power on, crash,
+    watchdog or brownout, from `esp_reset_reason()`), and the battery
+    reading.
+  - **SD card:** card size and free space, the slowest write (`sd_peak`),
+    write failures, and whether mounting failed or took long.
+  - **Battery:** the reading at the start and end of each recording, how
+    fast it fell per hour, and how long the device ran. Over weeks this
+    shows a battery losing capacity. Turning it into percentages needs each
+    Cardputer's own curve (see
+    [cardputer_charge_detection_2026_12_11.md](findings/cardputer_charge_detection_2026_12_11.md#the-battery-percentage)).
+  - **Measurements:** GSR read success and duplicates (`ok`, `dup`), the
+    slowest I2C read (`i2c_peak`), the GSR bias and calibration noise
+    already in the recording header, GPS time to first fix and lost bytes
+    (`gps_lost`, `gps_full`), and the motion rate. Maybe the processor's
+    own temperature too.
+  - **If the card itself fails:** keep the last few start-up lines in the
+    device's own flash (NVS) and copy them to the card once it works again,
+    so a failing card still leaves a trace.
+  - **Reading it:** fetch it with Wi-Fi Files like the recordings. Later, a
+    "Device health" screen or a visualiser page could flag what's out of
+    the ordinary: the slowest write creeping up, run time per charge
+    falling, GSR read success under 99%.
+  - **Size:** about 200 bytes a line, a few KB a day.
+  - The battery logger (`firmware/cardputer_battery/`) already does part
+    of this for the battery: each file's header records why it restarted
+    and the battery reading it last saw.
 - **Typographic long annotations (visualiser)** — peak labels can now hold long,
   sentence-length notes, but the display paths still assume a short tag: the
   graph renderer hard-truncates to 22 chars + "…"
