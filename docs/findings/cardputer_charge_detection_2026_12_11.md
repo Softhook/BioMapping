@@ -39,6 +39,10 @@ show that on the screen, then turn the screen off for the night?
   USB power, but while charging that happens at about four-fifths full. A
   fix is planned: see
   [FULL comes too early](#full-comes-too-early-to-fix).
+- **Other Cardputer firmware don't solve it either.** The two that try to
+  show charging (Bruce and Meshtastic) would get the power switch backwards
+  on the ADV. See
+  [What other Cardputer firmware do](#what-other-cardputer-firmware-do).
 - **A surprise:** plugged in while it is already running on its battery,
   the Cardputer doesn't charge at all, and a computer can't see it.
   Switching off and on again fixes it. So the way to charge is: **switch
@@ -419,6 +423,72 @@ the cable, it looks exactly like running on battery. So the battery logger
 says ON BATTERY (which is true) and shows "To charge: switch OFF, plug in,
 ON".
 
+## What other Cardputer firmware do
+
+Checked on 11 December by reading their source code on GitHub, not by
+running them. What they would show on the ADV is worked out from the
+voltages measured here.
+
+- **None can reliably tell whether it is charging.** No one was found who
+  has wired the charger's "charging" signal to the processor, and no one
+  uses a load test.
+- **Most only show a percentage, from a straight line:**
+  - **M5Stack's library** (M5Unified) and **its ADV demo firmware** read
+    G10, double it, and draw a straight line from 3.30 V (0%) to 4.10 V
+    (100%). The library has no charging state for the Cardputer or the
+    ADV. The demo shows the level as a four-step icon, updated every 5 s.
+  - **Evil-Cardputer** uses the same line from its own reading of G10, and
+    shows a low-battery picture below 15%.
+  - **NEMO** uses M5Stack's percentage, averaged over 30 readings in 3 s. A
+    note in its code says it is only sensible when unplugged.
+  - **MicroHydra** uses a straight line from 3.15 V to 4.2 V, shown as a
+    four-step icon.
+- **Bruce and Launcher guess charging.** They share a developer; the guess
+  went into Bruce in October 2026. It says "charging" if a computer is
+  talking to it over USB, or the reading is above 4.22 V, or the reading
+  jumps up 0.1 V or more from its recent average. It says "not charging"
+  after a drop of 0.1 V or more, or about 16 s of steady falling. On the
+  ADV, by the numbers measured here:
+  - The reading never gets to 4.22 V: 4.16 V at most, with the switch off.
+  - Switching off on USB makes the reading jump up 0.21 V, so it would say
+    charging when it isn't.
+  - Switching on makes the reading drop, so it would say not charging just
+    as charging starts. Only the computer link would put that right, and
+    only on a computer.
+- **Meshtastic says charging above 4.20 V.** For the ADV it multiplies
+  every reading by 1.02, on purpose, "to kick the voltage over the max
+  voltage to show charging". So with the switch off on USB, 4.15 V counts
+  as 4.23 V and it says charging, which is wrong. A half-full battery that
+  really is charging (3.93 V, counted as 4.01 V) shows as not charging. It
+  only gets it right near full. Its percentage uses a curve, not a straight
+  line: see [The battery percentage](#the-battery-percentage).
+- **Saving power:** Bruce dims the screen to a third of its brightness after
+  a set time, then fades it out 5 s later. Its sleep mode also slows the
+  processor to 80 MHz.
+
+Ideas worth taking from them:
+
+- **The computer link is a sure sign of USB power.** It can't say whether
+  the switch is on. The battery logger records it (`usb_link`) but doesn't
+  use it in its answer yet.
+- **Bruce's "16 s of steady falling means unplugged"** is the same idea as
+  the direction clue here.
+- **Dim, then fade out,** rather than switching the screen straight off.
+
+Sources: [M5Unified power code](https://github.com/m5stack/M5Unified/blob/master/src/utility/Power_Class.inl),
+[M5Stack's Cardputer battery page](https://docs.m5stack.com/en/arduino/m5cardputer/battery),
+[M5Stack's ADV demo status bar](https://github.com/m5stack/M5Cardputer-UserDemo/blob/CardputerADV/main/apps/app_launcher/view/system_bar/system_bar.cpp),
+[Bruce battery code](https://github.com/BruceDevices/firmware/blob/main/src/hal/power/gauge.cpp)
+and [its charging change](https://github.com/BruceDevices/firmware/commit/9ac6617075c97e7b04bc41d958e8facf8bdf604e),
+[Bruce power saving](https://github.com/BruceDevices/firmware/blob/main/src/core/powerSave.cpp),
+[Launcher](https://github.com/bmorcelli/Launcher/blob/main/src/mykeyboard.cpp),
+[Meshtastic ADV settings](https://github.com/meshtastic/firmware/blob/develop/variants/esp32s3/m5stack_cardputer_adv/variant.h),
+[its charging rule](https://github.com/meshtastic/firmware/blob/develop/src/Power.cpp)
+and [its battery curve](https://github.com/meshtastic/firmware/blob/develop/src/Power.h),
+[MicroHydra](https://github.com/echo-lalia/MicroHydra/blob/main/src/lib/battlevel.py),
+[Evil-Cardputer](https://github.com/7h30th3r0n3/Evil-M5Project/blob/main/Evil-Cardputer-v1-5-9.ino),
+[NEMO](https://github.com/n0xa/m5stick-nemo/blob/main/m5stick-nemo.ino).
+
 ## Closing the gap: a wire
 
 Software alone can't tell a full battery from a switch that is off. A wire
@@ -442,11 +512,38 @@ the + pad.
 The main firmware's percentage comes from M5Stack's library: a straight line
 from 3.30 V (0%) to 4.10 V (100%). A real LiPo battery isn't straight. It
 drops quickly from full, stays almost flat around 3.7–3.9 V for most of its
-charge, then falls off quickly at the end. At 3.70 V the screen says 50%,
-but a typical LiPo has only about 10–15% left. While charging, the reading
-is also about 0.1 V high, so the percentage reads high too.
+charge, then falls off quickly at the end. While charging, the reading is
+also about 0.1 V high, so the percentage reads high too.
 
-The battery logger is there to measure each Cardputer's own curve: charge
+Published curves for a typical LiPo don't agree with each other. Meshtastic
+uses this one, with straight lines between the points
+([src/Power.h](https://github.com/meshtastic/firmware/blob/develop/src/Power.h)):
+
+| Battery | Shown |
+|---|---|
+| 4.19 V | 100% |
+| 4.05 V | 90% |
+| 3.99 V | 80% |
+| 3.89 V | 70% |
+| 3.80 V | 60% |
+| 3.72 V | 50% |
+| 3.63 V | 40% |
+| 3.53 V | 30% |
+| 3.42 V | 20% |
+| 3.30 V | 10% |
+| 3.10 V | 0% |
+
+- **Across the middle it is close to M5Stack's straight line,** within
+  about 6%. At 3.80 V the line says 62% and the curve 60%.
+- **They differ most at the ends.** At 4.10 V the line says 100% and the
+  curve about 94%. At 3.30 V the line says 0% and the curve 10%.
+- **Other tables are much gloomier about the middle.** Some put 3.80 V at
+  about 40% and 3.70 V at only 10–15%, where this curve says about 48%.
+- On the ADV, Meshtastic also adds 2% to the reading before using the
+  curve, so it shows more than the table above.
+
+So which curve fits the Cardputer's battery can only be found by measuring
+it. The battery logger is there to measure each Cardputer's own curve: charge
 it full, unplug it, and let it run until it switches itself off. The share
 of the run left at each voltage is the percentage at that voltage.
 
