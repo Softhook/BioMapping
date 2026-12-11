@@ -100,20 +100,24 @@ fdm = process == "fdm";
 // the long screw posts under the board: the ledge it rests on. FDM: 9 mm, for 2.3 mm of wall round
 // the head hole (7 mm leaves 1.3). The board's parts limit it: at 9 mm, C5 is 0.85 mm from H4's and R6 1.0 mm
 ledge_post_d = fdm ? 9 : 7;
-head_d = 4.4;                      // room for an M2 screw head (cap head 3.8, pan head 4.0)
+head_d = 4.4;                      // the hole each long screw's head goes up: room for a cap head (3.8), pan head (4.0) or countersunk head (3.8)
 screw_hole = 2.4;                  // their holes: a printed 2.2 mm hole comes out about 2.0, and the screw would thread into it
 // FDM: the long screws are countersunk (M2, 90 degrees, head 3.8 mm across, cross head: DIN 965 or ISO 7046, whose
-// length includes the head). Each head sits in a 45 degree cone from head_d at z_seat, level with the
-// head's flat face, up to the screw's hole. A filament printer builds the cone with no layer in
-// mid-air, and the head presses on all of it. Nylon: a cap or pan head on a flat ring
+// length includes the head). Each head sits in a 45 degree cone up to the screw's hole. A filament printer
+// builds the cone with no layer in mid-air, and the head presses on all of it. Nylon: a cap or pan head on a flat ring
 countersunk = fdm;
+// The cone is drawn from the head's own size, not from head_d: csk_d is how wide an M2 countersunk head's
+// cone would be at its flat face if its edge were sharp (ISO 7046), so that face sits at z_seat. A real
+// head's edge stops at 3.5-3.8 mm, so it can sit up to about 0.4 mm higher (README, "The long screws")
+csk_d = 4.4;
 board_post_d = fdm ? 7.5 : 6;      // posts under the board's two M2 screws. FDM: 2.15 mm of wall round the insert's hole
 foot_r = 2;                        // FDM: the rounded foot where each post meets the floor
 near_shelf = 2;                    // FDM: a board post nearer the shelf than this joins it, leaving no narrow slot between
 pilot_d = 1.7; pilot_depth = 6;    // for an M2 screw to cut its own thread
 // or for an M2 heat-set insert (up to 4 mm long). FDM: 3.0 mm, because a printed 3.2 mm hole held
-// the inserts too loosely
-insert_d = fdm ? 3.0 : 3.2; insert_depth = 4;
+// the inserts too loosely; a hole that prints tight is opened with a 3.2 mm drill. Each hole goes
+// insert_spare deeper than the insert: room for the plastic the hot insert pushes ahead of it
+insert_d = fdm ? 3.0 : 3.2; insert_depth = 4; insert_spare = 1.0;
 cuff_h = 6.0;                      // window in the end wall for the cuff plug, below the board:
 cuff_w = cuff_socket[2] + 0.6;     // as wide as the socket, and this tall ...
 cuff_up = 0.5;                     // ... plus this much above the board's face, so a sagging top can't rub the plug
@@ -140,7 +144,8 @@ z_board_B = floor_t + part_h + gps_gap;          // the board's outer face
 z_board_F = z_board_B + board_t;                 // its inner face, where M5Stack's floor was
 H = z_board_F + batt_d;                          // the rim
 z_seat = H - (screw_len - screw_engage);         // where the long screws' heads sit (a countersunk head's flat face)
-z_cone = z_seat + (head_d - screw_hole) / 2;     // FDM: the top of the countersunk head's cone
+z_cone = z_seat + (csk_d - screw_hole) / 2;      // FDM: the top of the countersunk head's cone
+z_cone_from = z_seat - (head_d - csk_d) / 2;     // FDM: where that cone meets the head's hole (z_seat while head_d = csk_d)
 
 assert(z_seat > 1, str("the long screws are too short: ", screw_len, " mm reaches only ", screw_len - screw_engage,
                          " of the ", H, " mm to the rim"));
@@ -150,6 +155,7 @@ assert(gps_floor_min >= min_floor, str("the floor over the GPS would be only ", 
 assert(!gps_pocket || gps_floor <= floor_t, "gps_floor must not be thicker than floor_t");
 assert(z_seat < z_board_B - 2, "the long screws are too long: their heads would sit above the board's ledge");
 assert(!countersunk || z_cone < z_board_B - 2, "the long screws are too long: their heads' cones would reach the board");
+assert(!countersunk || head_d >= 4.0, "head_d is too small for a countersunk head (3.8 mm) to pass up its hole");
 
 // ── shapes ──
 
@@ -250,16 +256,16 @@ module foot(d) translate([0, 0, floor_t - eps]) rotate_extrude() translate([d / 
 module holes() {
     for (p = long_posts) translate([p[0], p[1], 0]) {
         if (!countersunk) translate([0, 0, z_seat - eps]) cylinder(d = screw_hole, h = H);
-        translate([0, 0, -1]) cylinder(d = head_d, h = z_seat + 1);
+        translate([0, 0, -1]) cylinder(d = head_d, h = (countersunk ? z_cone_from : z_seat) + 1);
         if (countersunk) {
             // the head's 45 degree cone (see countersunk), then the round hole
-            translate([0, 0, z_seat - eps]) cylinder(d1 = head_d + 2 * eps, d2 = screw_hole, h = z_cone - z_seat + eps);
+            translate([0, 0, z_cone_from - eps]) cylinder(d1 = head_d + 2 * eps, d2 = screw_hole, h = z_cone - z_cone_from + eps);
             translate([0, 0, z_cone - eps]) cylinder(d = screw_hole, h = H);
         }
     }
     for (p = board_screws) translate([p[0], p[1], 0])
         if (board_screw_inserts)
-            translate([0, 0, z_board_B - insert_depth]) cylinder(d = insert_d, h = insert_depth + 1);
+            translate([0, 0, z_board_B - insert_depth - insert_spare]) cylinder(d = insert_d, h = insert_depth + insert_spare + 1);
         else
             translate([0, 0, z_board_B - pilot_depth]) cylinder(d = pilot_d, h = pilot_depth + 1);
     // the EXT socket's opening, as in M5Stack's back (the socket's body fills it)
