@@ -13,7 +13,7 @@
 //          keeps it upright and centred over the screw hole. Below the board
 //          every post is thicker (at least 2 mm of wall) and has a rounded
 //          foot where it meets the floor. No lettering on the outside (a
-//          filament printer's first layer blurs it), and 3.0 mm insert holes.
+//          filament printer's first layer blurs it).
 //          cardputer_back_fdm_v1.stl is its first print, kept for comparison.
 // Everything else is the same in both.
 //
@@ -112,11 +112,12 @@ near_shelf = 2;                    // FDM: a board post nearer the shelf than th
 socket = [4.3, 2.0];               // diameter, depth
 spacer_d = 4.0;                    // the spacer: as wide as M5Stack's post, no wider
 pilot_d = 1.7; pilot_depth = 6;    // for an M2 screw to cut its own thread
-// or for an M2 heat-set insert, 3 mm long. FDM: 3.0 mm across, because a printed 3.2 mm hole held
-// the inserts too loosely; a hole that prints tight is opened with a 3.2 mm drill. The hole is
-// insert_depth deep, so an insert pressed down until it stops ends 0.2 mm under the post's top.
+// or for an M2 heat-set insert, 3 mm long and 3.0 mm across its ridges (M2 x D3 x L3). Its hole is
+// 0.4 mm narrower than the insert, the usual allowance, so the ridges bite into the plastic. A hole
+// that prints too tight for the insert to start straight is opened with a 2.5 mm drill. The hole is
+// insert_depth deep, so an insert pressed in level with the post's top has 0.2 mm spare below it.
 // Below that, a narrower hole (screw_hole) goes on to insert_tip, for the tip of the board's screw
-insert_d = fdm ? 3.0 : 3.2; insert_depth = 3.2; insert_tip = 4.0;
+insert_d = 2.6; insert_depth = 3.2; insert_tip = 4.0;
 board_screw_len = 5;               // the board's two M2 screws (H1, H2), from under the head
 cuff_h = 6.0;                      // window in the end wall for the cuff plug, below the board:
 cuff_w = cuff_socket[2] + 0.6;     // as wide as the socket, and this tall ...

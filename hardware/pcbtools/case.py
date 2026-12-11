@@ -48,9 +48,9 @@ SMALL = 2.0
 PAD = 0.1                # bare test pads
 MODULE = 15.5            # SAM-M10Q body, square
 # The widest metal at the GPS's height in each hole, as a radius: an M2 screw
-# head (4 mm) for the long screws, an M2 heat-set insert (3.6 mm) in the
-# board's posts
-METAL_R = {"H1": 1.8, "H2": 1.8, "H3": 2.0, "H4": 2.0}
+# head (4 mm) for the long screws, an M2 heat-set insert (3.0 mm: M2 x D3 x L3)
+# in the board's posts
+METAL_R = {"H1": 1.5, "H2": 1.5, "H3": 2.0, "H4": 2.0}
 GPS_METAL_MM = 10.0      # u-blox: keep metal 10 mm from the module
 OUTSIDE_MM3 = 0.01       # plastic allowed outside the outside's shape: rounding noise only
 
