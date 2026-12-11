@@ -8,8 +8,9 @@
 //   - full while Wi-Fi Files shows its QR codes, which phone cameras need
 //     bright;
 //   - otherwise the Options > Backlight setting.
-// While the screen is off the main loop doesn't draw either. Turned back
-// over, the screen comes on with what is happening now.
+// While the screen is off its own chip sleeps too, and the main loop doesn't
+// draw. Turned back over, the screen comes on with what is happening now
+// (within 0.13 s: the chip has timing rules, see the .cpp).
 //
 // Everything here runs on the main loop.
 

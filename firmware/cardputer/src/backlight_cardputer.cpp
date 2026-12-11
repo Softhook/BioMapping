@@ -7,7 +7,18 @@
 #include "ui_theme.h"
 #include "wifi_files_cardputer.h"
 
-static bool g_dark = false;
+// The screen's own chip (ST7789V2) sleeps while face down, as well as the
+// light going off. Its datasheet asks for 120 ms between a sleep and a wake
+// command, and 5 ms after waking before it is sent anything else. The
+// library doesn't wait, so backlight_cardputer_poll() does, without
+// stopping the main loop: a chip that can't switch yet is tried again on
+// the next pass, and the light only comes back 5 ms after the chip woke.
+static const uint32_t CHIP_SWITCH_GAP_MS = 120;
+static const uint32_t CHIP_WAKE_SETTLE_MS = 5;
+
+static bool g_dark = false;  // light off and nothing drawn
+static bool g_chip_asleep = false;
+static uint32_t g_chip_switched_ms = 0;
 
 void backlight_cardputer_apply(void) {
     uint8_t level = g_settings.backlight_on ? UI_BRIGHTNESS_ON : UI_BRIGHTNESS_DIM;
@@ -17,12 +28,26 @@ void backlight_cardputer_apply(void) {
 }
 
 bool backlight_cardputer_poll(void) {
-    bool dark = motion_cardputer_side() == OrientationFaceDown;
-    if(dark == g_dark) return false;
-    g_dark = dark;
-    backlight_cardputer_apply();
-    Serial.println(dark ? "[Screen] off: face down" : "[Screen] on");
-    return !dark;
+    bool face_down = motion_cardputer_side() == OrientationFaceDown;
+    uint32_t now = millis();
+    if(face_down && !g_dark) {
+        g_dark = true;
+        backlight_cardputer_apply();
+        Serial.println("[Screen] off: face down");
+    }
+    // Only the chip itself: the light is backlight_cardputer_apply()'s job.
+    if(face_down != g_chip_asleep && now - g_chip_switched_ms >= CHIP_SWITCH_GAP_MS) {
+        M5Cardputer.Display.getPanel()->setSleep(face_down);
+        g_chip_asleep = face_down;
+        g_chip_switched_ms = now;
+    }
+    if(!face_down && g_dark && !g_chip_asleep && now - g_chip_switched_ms >= CHIP_WAKE_SETTLE_MS) {
+        g_dark = false;
+        backlight_cardputer_apply();
+        Serial.println("[Screen] on");
+        return true;
+    }
+    return false;
 }
 
 bool backlight_cardputer_dark(void) {

@@ -215,11 +215,29 @@ static void set_load(bool on) {
 
 static void draw(void);
 
+// Off means the light off and the screen's own chip (ST7789V2) asleep, which
+// is what Display.sleep() does; Display.wakeup() undoes both, back at
+// BRIGHTNESS. The chip's datasheet asks for 120 ms between a sleep and a
+// wake command, and 5 ms after waking before it is sent anything else. The
+// library doesn't wait, so these do. A wait only happens when the screen
+// switches twice within 120 ms, and a switch already keeps that cycle from
+// counting.
+static const uint32_t CHIP_SWITCH_GAP_MS = 120;
+static const uint32_t CHIP_WAKE_SETTLE_MS = 5;
+static uint32_t g_chip_switched_ms = 0;
+
+static void chip_gap(void) {
+    uint32_t since = millis() - g_chip_switched_ms;
+    if(since < CHIP_SWITCH_GAP_MS) delay(CHIP_SWITCH_GAP_MS - since);
+}
+
 static void screen_on(void) {
     g_screen_since = millis();
     if(g_screen_on) return;
+    chip_gap();
     M5Cardputer.Display.wakeup();
-    M5Cardputer.Display.setBrightness(BRIGHTNESS);
+    g_chip_switched_ms = millis();
+    delay(CHIP_WAKE_SETTLE_MS);
     g_screen_on = true;
     if(g_in_cycle) g_disturbed = true;
     draw();
@@ -227,8 +245,9 @@ static void screen_on(void) {
 
 static void screen_off(void) {
     if(!g_screen_on) return;
-    M5Cardputer.Display.setBrightness(0);
+    chip_gap();
     M5Cardputer.Display.sleep();
+    g_chip_switched_ms = millis();
     g_screen_on = false;
     if(g_in_cycle) g_disturbed = true;
 }

@@ -15,6 +15,12 @@ void core_fatal(const char* msg) {
     Serial.flush();
     auto& d = M5Cardputer.Display;
     // Light the screen even if the Cardputer was face down when this happened.
+    // Face down, the screen's chip is asleep too (backlight_cardputer.cpp).
+    // Waking it is safe if it is awake; if it has only just gone to sleep it
+    // needs 120 ms before it can wake, and 5 ms after.
+    delay(120);
+    d.wakeup();
+    delay(5);
     d.setBrightness(UI_BRIGHTNESS_ON);
     d.fillScreen(TFT_RED);
     d.setTextColor(TFT_WHITE, TFT_RED);

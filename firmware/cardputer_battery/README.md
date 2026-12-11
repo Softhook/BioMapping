@@ -56,7 +56,7 @@ CHECKING). Below the answer:
 - On ON BATTERY, a reminder of how to charge.
 
 Keys: **any key** turns the screen on (and does nothing else); **D** turns it
-off.
+off. Off means the light is off and the screen's own chip is asleep.
 
 ## How it decides
 

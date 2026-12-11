@@ -57,7 +57,8 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
   built in the existing Arduino firmware *before* considering an ESP-IDF port
   (still to measure real walk current draw on battery):
   - **Screen off when carried face down:** *Built* (`backlight_cardputer.cpp`,
-    `orientation.c`). Automatically turns the screen backlight off (and skips
+    `orientation.c`). Automatically turns the screen backlight off, puts the
+    screen's own chip to sleep (and skips
     `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down for
     0.3 s, saving ~30–60 mA on its own.
   - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** *Built* (`cpu_cardputer.cpp`,
