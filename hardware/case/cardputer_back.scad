@@ -66,8 +66,8 @@ gps_mark = true;
 gps_pocket = true;
 // Floor left under that pocket
 gps_floor = 1.2;
-// What to make: back, rim_test (the battery layer on a 1 mm plate, to try the fit), assembly (a picture), fit_check
-part = "back"; // [back, rim_test, assembly, fit_check]
+// What to make: back, rim_test (the battery layer on a 1 mm plate, to try the fit), assembly (a picture), fit_check, outside_check
+part = "back"; // [back, rim_test, assembly, fit_check, outside_check]
 
 /* [Hidden] */
 $fa = 3; $fs = 0.2;
@@ -228,7 +228,8 @@ module posts() {
 // FDM posts: all four stop under the board. The long posts' chimneys above it are left out; an
 // optional bought nylon spacer can take their place (README). Each post has a rounded foot. A board post near
 // the shelf is joined to it (H1, beside the corner on the GPS side), so no narrow slot is left
-// between them. Kept inside the walls' inner faces beside the board, so nothing reaches the outside
+// between them. Kept inside the walls' inner faces beside the board, and inside the outside's shape:
+// H1's post reaches 1.6 mm from the EXT edge, and the 3 mm rounding there cuts 1.9 mm in at the bed
 module fdm_posts() {
     bx = [min([for (q = board_outline) q[0]]), max([for (q = board_outline) q[0]])];
     by = [min([for (q = board_outline) q[1]]), max([for (q = board_outline) q[1]])];
@@ -248,6 +249,7 @@ module fdm_posts() {
             }
         }
         translate([0, 0, -1]) linear_extrude(z_board_B + 2) offset(delta = board_gap) board_shape();
+        outside();
     }
 }
 
@@ -388,6 +390,8 @@ mirror([0, 1, 0]) {
             back_raw();
             union() { board3d(); parts3d(); plugs3d(); board_path(); }
         }
+    if (part == "outside_check")  // any plastic outside the outside's shape: must have no volume
+        difference() { back_raw(); outside(); }
     if (part == "assembly") {   // cut open along y 30, to show the inside
         difference() {
             color("lightgrey") back_raw();

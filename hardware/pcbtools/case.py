@@ -10,6 +10,8 @@
    from the rim, every part, the cable plug, the cuff plug and the board's
    screw heads must not touch the case anywhere. OpenSCAD works out the
    overlap; it must come out empty.
+   It also checks that no plastic sticks out of the shape the outside is
+   drawn as (a post poking through a rounded edge, say).
 4. Checks the GPS's distance to the metal in each screw hole (u-blox: 10 mm
    from metal): the long screws' heads, and the heat-set inserts in the
    board's two posts. Both sit at the same height as the GPS module.
@@ -20,6 +22,7 @@ import math
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -49,6 +52,7 @@ MODULE = 15.5            # SAM-M10Q body, square
 # board's posts
 METAL_R = {"H1": 1.8, "H2": 1.8, "H3": 2.0, "H4": 2.0}
 GPS_METAL_MM = 10.0      # u-blox: keep metal 10 mm from the module
+OUTSIDE_MM3 = 0.01       # plastic allowed outside the outside's shape: rounding noise only
 
 
 def openscad():
@@ -159,6 +163,44 @@ def fit_check(process):
         return 1
 
 
+def stl_volume(path):
+    """Volume of a binary STL, mm3."""
+    with open(path, "rb") as f:
+        data = f.read()
+    vol = 0.0
+    for i in range(struct.unpack_from("<I", data, 80)[0]):
+        a, b, c = (struct.unpack_from("<3f", data, 84 + i * 50 + 12 + k * 12) for k in range(3))
+        vol += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+                + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6
+    return vol
+
+
+def outside_check(process):
+    """Plastic outside the shape the outside is drawn as (posts poking through a rounded edge, say):
+    must have no volume. Returns 0 or 1."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = os.path.join(tmp, "outside.stl")
+        ok, msg = run_scad("outside_check", process, out)
+        if "top level object is empty" in msg.lower():
+            vol = 0.0
+        elif ok:
+            # cut-outs that end exactly on the outside's surface (the cuff window, the headphone
+            # slot) leave flat scraps with no volume: only volume counts
+            vol = stl_volume(out)
+        else:
+            print(f"  OUTSIDE ({process}): OpenSCAD could not run the outside check:\n{msg}")
+            return 1
+        if vol < OUTSIDE_MM3:
+            print(f"  outside ({process}): nothing sticks out of the outside's shape")
+            return 0
+        saved = os.path.join(HARDWARE, "out", f"cardputer_back_{process}_outside.stl")
+        os.makedirs(os.path.dirname(saved), exist_ok=True)
+        shutil.copy(out, saved)
+        print(f"  OUTSIDE ({process}): {vol:.2f} mm3 of plastic sticks out of the outside's shape: "
+              f"it is in {os.path.relpath(saved)} (open it with the viewer's Load .stl)")
+        return 1
+
+
 def make(picture=True):
     pcb = board_file("biomap_cardputer", ".kicad_pcb")
     n = board_numbers(pcb)
@@ -178,6 +220,7 @@ def make(picture=True):
                     print("  " + e)
             print(f"built {os.path.relpath(os.path.join(CASE, name))}")
         problems += fit_check(process)
+        problems += outside_check(process)
     for ref, d in sorted(gps_distances(n).items()):
         metal = "insert" if ref in ("H1", "H2") else "long screw's head"
         flag = "" if d >= GPS_METAL_MM else f"  <- under {GPS_METAL_MM:g} mm"

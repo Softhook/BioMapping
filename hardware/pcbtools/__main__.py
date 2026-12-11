@@ -164,7 +164,7 @@ def main(argv=None):
     p = add("case", cmd_case,
             "The Cardputer's printed back case (hardware/case/): write board.scad from the saved board, "
             "build the STL files with OpenSCAD, and check in 3D that the board, its parts and the plugs "
-            "clear the case and that the GPS is 10 mm from the screws.")
+            "clear the case, that nothing sticks out of its outside, and that the GPS is 10 mm from the screws.")
     p.add_argument("--no-picture", action="store_true", help="skip the pictures (case/cardputer_back_nylon.png, case/cardputer_back_fdm.png)")
     p = add("footprint", cmd_footprint, "Where a footprint's pads land at each rotation, on either face. "
                                         "Back-face parts come out mirrored: use this to choose a rotation.")
