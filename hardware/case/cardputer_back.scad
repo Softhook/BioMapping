@@ -102,7 +102,7 @@ fdm = process == "fdm";
 ledge_post_d = fdm ? 9 : 7;
 head_d = 4.4;                      // room for an M2 screw head (cap head 3.8, pan head 4.0)
 screw_hole = 2.4;                  // their holes: a printed 2.2 mm hole comes out about 2.0, and the screw would thread into it
-// FDM: the long screws are countersunk (M2, 90 degrees, head 3.8 mm across: DIN 965 or ISO 7046, whose
+// FDM: the long screws are countersunk (M2, 90 degrees, head 3.8 mm across, cross head: DIN 965 or ISO 7046, whose
 // length includes the head). Each head sits in a 45 degree cone from head_d at z_seat, level with the
 // head's flat face, up to the screw's hole. A filament printer builds the cone with no layer in
 // mid-air, and the head presses on all of it. Nylon: a cap or pan head on a flat ring
