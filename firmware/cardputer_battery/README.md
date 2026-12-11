@@ -2,7 +2,7 @@
 
 A small separate firmware for the Cardputer ADV. It shows on the screen
 whether the battery is charging, turns the screen off once it knows, and
-saves the battery reading to the SD card about every 20 s. There is one
+saves the battery reading to the SD card about every 10 s. There is one
 file per power-on, so each Cardputer builds up its own charging and
 discharging curves. Nothing here is in the main firmware yet: it is for
 trying the ideas out until they are reliable. The tests behind it are in
@@ -30,13 +30,13 @@ screen then keeps saying ON BATTERY, which is true.
 
 ## The screen
 
-It starts on CHECKING and gives its first answer after about a minute.
-After a change (plugging in, unplugging, the switch) it needs about a minute
-again.
+It starts on CHECKING and gives its first answer after about 12 s. After a
+change (plugging in, unplugging, the switch) it answers again within about
+15 s.
 
 | Shows | Means | Screen goes off |
 |---|---|---|
-| **CHECKING** | Measuring. About a minute after start-up or after a big change | Stays on |
+| **CHECKING** | Measuring, just after start-up or a change | Stays on |
 | **ON BATTERY** | The battery is running it. Also shown when a cable is in but no power comes through it | After 20 s |
 | **CHARGING** | USB (computer or wall plug) is powering it, and the battery is charging | After 20 s |
 | **FULL** | On USB power, and nearly or fully charged. It saw the switch on earlier, so it can't be off | After 20 s |
@@ -47,10 +47,11 @@ again.
 The screen comes back on by itself when the answer changes (but not for
 CHECKING). Below the answer:
 
-- **Battery** — the reading in volts, and after 5 minutes how much it has
-  risen or fallen over the last 10 minutes. On a charger it should rise.
-- **Dip** — how far the reading fell under the extra load (see below). From
-  10 mV up means the battery is feeding it.
+- **Battery** — the reading in volts. Once the screen has stayed the same
+  (on, or off) for 2 minutes, also which way it is going, in mV a minute.
+  On a charger it should rise.
+- **Dip** — how far the reading fell under the extra load (see below).
+  Under 7 mV means USB power; over 13 mV means the battery.
 - The log file's name and how many rows it has.
 - On ON BATTERY, a reminder of how to charge.
 
@@ -60,36 +61,58 @@ off.
 ## How it decides
 
 The Cardputer can't ask its charger anything: the charger chip's "charging"
-and "full" outputs aren't connected, and nothing senses USB power. Two clues
-stand in for them.
+and "full" outputs aren't connected, and nothing senses USB power. Three
+clues stand in for them.
 
 - **The level.** The battery reading is taken on the charger's side of the
   power switch. With the switch off and USB in, it reads the charger's own
-  output, about 4.15 V on the Cardputer tested, whatever the battery holds.
-  With the switch on it reads the real battery (about 0.1 V higher while
-  charging).
-- **The dip.** In each 20 s cycle it briefly draws more current and watches
-  the reading. The extra load is the IR LED on the top edge (invisible to the
+  output, about 4.15–4.16 V on both Cardputers tested, whatever the battery
+  holds. With the switch on it reads the real battery (about 0.1 V higher
+  while charging).
+- **The dip.** Each cycle it briefly draws more current and watches the
+  reading. The extra load is the IR LED on the top edge (invisible to the
   eye, and lit steadily, so remote controls ignore it) and one busy
   processor core. On battery, the battery feeds that load and the reading
-  dips by 14–19 mV. On USB power, USB feeds it and the battery isn't in that
-  path, so the reading moves only 2–7 mV.
+  dips by 13–21 mV. On USB power, USB feeds it and the battery isn't in that
+  path, so the reading usually moves only 1–7 mV.
+- **The direction.** Charging makes the reading rise, by 2–12 mV a minute
+  in the tests. On battery it is flat or falls.
 
-So: a big dip means **ON BATTERY**. A small dip means USB power: below
-4.08 V it is **CHARGING**, otherwise **FULL** or **SWITCH OFF**. A jump of
-0.1 V or more between cycles means the switch or the cable changed, and it
-checks again.
+So:
 
-Each cycle tries the IR LED alone, the busy core alone, then both, and logs
-all three dips. Only "both" is used to decide. On battery the IR LED gave
-about 12 mV and the core about 4 mV, so the LED does most of the work.
+- **Dip 7 mV or less:** USB power. Below 4.08 V that is **CHARGING**,
+  otherwise **FULL** or **SWITCH OFF**.
+- **Dip 13 mV or more:** **ON BATTERY**.
+- **In between:** the direction decides. Rising at 1.5 mV a minute or more
+  means USB power; flat or falling means the battery. The direction needs
+  2 minutes of readings with the screen staying the same (the screen's own
+  current shifts the reading on battery by a few mV). Until then it keeps
+  its last answer. Dips land in between on a wall charger that can't quite
+  keep up, and when a cable is plugged in while it is running.
+
+It uses the middle one of the last three dips, and needs at least two.
+
+### Cycles
+
+A cycle is three windows of 1.8 s each: rest, extra load, rest. The dip is
+the average of the two rest windows minus the loaded one. A cycle only
+counts if its two rest windows agree within 15 mV: they don't just after
+start-up, or when the switch or cable changes part-way through.
+
+- Once it has an answer, a cycle starts every 10 s.
+- While CHECKING, cycles run back to back (every 6 s).
+- Between cycles it takes a quick reading every half second. If the reading
+  has moved 30 mV or more from the last cycle (the switch, or a cable going
+  in or out), a cycle starts at once and the check starts again.
+- A jump **up** of 0.1 V or more while on USB power is the switch going off:
+  the battery leaves, and the charger's own output is left.
 
 ## The logs
 
 - Files go to `/sd/biomapping/`, for example `battery_0004.csv`, a new
   number each power-on. Nothing is overwritten.
-- One row every 20 s, about 250 KB a day. Each row is saved at once, so a
-  flat battery loses nothing.
+- One row every 10 s (every 6 s while checking), about 500 KB a day. Each
+  row is saved at once, so a flat battery loses nothing.
 - There is no clock: `ms` counts from power-on.
 
 To read them over USB, open the serial monitor and type:
@@ -106,24 +129,27 @@ Or flash the main firmware and use **Wi-Fi Files**, as for the
 
 ```
 # Battery test log
-# Firmware:battery-logger 0.1 (<commit>)
-# HardwareAddress:70:AF:09:DF:2C:6C
-# Start:reset=power on,last_battery_mv=3844
+# Firmware:battery-logger 0.2 (<commit>)
+# HardwareAddress:9C:CC:01:E2:91:58
+# Start:reset=power on,last_battery_mv=3863
 # Clock:none; ms counts from power-on
-# Cycle:..., # batt_mv ..., # dip_*_mv ..., # Rules:..., # usb_link ..., # screen ...
-cycle,ms,batt_mv,dip_ir_mv,dip_cpu_mv,dip_both_mv,usb_link,screen,disturbed,verdict
-1,494,4150.2,2.67,0.40,2.68,1,1,0,checking
+# Cycle:..., # why ..., # batt_mv ..., # dip_mv ..., # spread_mv ..., # slope_mv_min ..., # Rules:..., # usb_link ..., # screen ...
+cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,usb_link,screen,used,verdict
+1,568,start,4159.7,1.73,0.3,,1,1,1,checking
 ```
 
 | Column | Meaning |
 |---|---|
 | `cycle` | Counts from 1 |
 | `ms` | When the cycle started, ms from power-on |
+| `why` | What started it: `start`, `timer` (every 10 s), `fast` (while checking) or `step` (the reading moved between cycles) |
 | `batt_mv` | The battery reading in mV (the charger's side of the switch) |
-| `dip_ir_mv`, `dip_cpu_mv`, `dip_both_mv` | How far the reading fell under each load |
+| `dip_mv` | How far the reading fell under the extra load |
+| `spread_mv` | How far apart the two rest windows were |
+| `slope_mv_min` | Which way the reading is going, in mV a minute. Blank until there are 2 minutes of it |
 | `usb_link` | 1 while a computer is talking to it over USB. A wall plug gives 0 |
 | `screen` | 1 if the screen was on at the end of the cycle |
-| `disturbed` | 1 if a key or the screen changed during the cycle. Its dips aren't used |
+| `used` | 1 if the cycle counted: rest windows within 15 mV, and no key or screen change during it |
 | `verdict` | What the screen showed: `checking`, `battery`, `charging`, `full`, `full_or_switch_off`, `switch_off` |
 
 `last_battery_mv` in the header is the battery level it last saw on its own
@@ -134,7 +160,7 @@ start-up.
 
 Plugged in while it is running on its battery, the Cardputer doesn't charge
 and a computer can't see it. Switching off and on again fixes it. This
-happened every time, on a wall charger and on a Mac.
+happened every time, on both Cardputers, on a wall charger and on a Mac.
 
 The likely cause: when the battery runs it, a little power leaks backwards
 out of the USB socket, so the socket's 5 V wire sits at about 2.5–3 V
@@ -152,14 +178,17 @@ charge even when plugged in while running.
 
 ## Limits
 
-- **About a minute behind.** Each answer needs two clean cycles.
 - **FULL or switch off.** On USB power with a high reading, it can only tell
   the two apart if it saw the change happen, or saw the battery low earlier.
-- **Set on one Cardputer.** The thresholds (10 mV dip, 4.08 V) come from
-  BioMapping-2C6C. Another Cardputer may read its charger's output a little
-  higher or lower; check its FULL? reading with the switch off.
-- **Not the main firmware's load.** The extra load is on about a third of
-  the time, there is no GPS or GSR, and the screen is mostly off. So a
-  discharge run here gives the shape of the curve, not the main firmware's
-  run time. With the Bio Mapping board fitted, its GPS draws power too;
-  note that when comparing runs.
+- **The direction needs quiet.** It needs 2 minutes with the screen staying
+  the same, so it only helps once the screen has gone off, or when it is
+  left alone. Close to full, charging rises slowly (2.3 mV a minute at
+  4.01 V on one Cardputer), so a dip in between near full could be read as
+  the battery.
+- **Thresholds from two Cardputers.** BioMapping-2C6C and BioMapping-9158,
+  neither with the Bio Mapping board, on one Mac and one wall charger.
+- **Not the main firmware's load.** The extra load is on about a fifth of
+  the time (a third while checking), there is no GPS or GSR, and the screen
+  is mostly off. So a discharge run here gives the shape of the curve, not
+  the main firmware's run time. With the Bio Mapping board fitted, its GPS
+  draws power too; note that when comparing runs.

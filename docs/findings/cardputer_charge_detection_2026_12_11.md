@@ -16,18 +16,22 @@ show that on the screen, then turn the screen off for the night?
   outputs, but they aren't connected to anything. Nothing tells the
   processor that USB power is there either. M5Stack's own documentation says
   the Cardputer "cannot read battery charging status".
-- **Two clues work instead, in software alone:**
+- **Three clues work instead, in software alone:**
   - **The level.** The battery reading is taken on the charger's side of the
     switch. With the switch off and USB in, it reads the charger's own
     output, about 4.15 V, whatever the battery holds. With the switch on it
     reads the real battery.
   - **The dip.** Make the Cardputer draw a little more current for a moment
-    and watch the battery reading. On battery it dips by 14–19 mV
+    and watch the battery reading. On battery it dips by 13–21 mV
     (thousandths of a volt). On USB power, from a computer or a wall plug, it
-    moves only 2–7 mV, because USB is feeding the load, not the battery.
+    usually moves only 1–7 mV, because USB is feeding the load, not the
+    battery.
+  - **The direction.** Charging makes the reading rise; on battery it is
+    flat or falls. This settles the dips that land in between.
 - **Together they give a clear answer** in almost every case: on battery,
   charging, or switch off. A test firmware now shows this on the screen and
   logs it ([firmware/cardputer_battery/](../../firmware/cardputer_battery/)).
+  It answers within about 15 s of a change.
 - **One gap remains:** on USB power with a high reading, a full battery and
   a switch that is off look the same. The firmware can only tell them apart
   if it saw the switch go off, or saw the battery low earlier.
@@ -35,6 +39,10 @@ show that on the screen, then turn the screen off for the night?
   the Cardputer doesn't charge at all, and a computer can't see it.
   Switching off and on again fixes it. So the way to charge is: **switch
   off, plug in, switch on.**
+- **A second Cardputer gave the same answers** and the same voltages, within
+  0.01 V. But twice its dip came close to the old 10 mV dividing line, once
+  on each side. In both cases whether the reading was rising or falling
+  still told the truth, so the direction is now the third clue.
 
 ## What the circuit allows
 
@@ -110,6 +118,96 @@ cycle tries the LED alone, the core alone, then both.
 - The wall charger's dips were a bit larger than the computer's, mostly in
   the first minute of charging.
 - Each answer takes about a minute (two cycles of 20 s).
+
+## Test 4: a second Cardputer
+
+The same logger on a second Cardputer (BioMapping-9158, no Bio Mapping
+board), with the same Mac and wall charger. The first is BioMapping-2C6C.
+The dips are for the LED and the core together.
+
+| Power | First Cardputer | Second Cardputer | What the second said |
+|---|---|---|---|
+| Computer, switch off | 4.150 V, dip 2.0–2.7 mV | 4.147 V, dip 1.4–1.5 mV | FULL? (no earlier reading) |
+| Computer, switch on | 3.93 V, rising, dip 1.7–3.2 mV | 3.93 V, rising, dip 1.0–3.0 mV | CHARGING |
+| Battery only | 3.84 V, falling, dip 13.7–18.8 mV | 3.84 V, falling, dip 13.0–20.7 mV | ON BATTERY |
+| Plugged in while running | wall charger: dip 17.3–18.8 mV | Mac: 3.82 V, not rising, dip 9.4–11.2 mV | ON BATTERY (only just) |
+| Wall charger (switch off, plug in, switch on) | 3.93→3.95 V, dip 2.5–6.9 mV | 3.93→3.95 V, dip 2.0–10.4 mV | CHARGING |
+| Computer, charging, then switch off | 4.15 V, dip 2.0–2.2 mV | 4.16 V, dip 1.1–2.2 mV | SWITCH OFF |
+
+- **The voltages match.** Switch off on USB reads 4.15–4.16 V on both;
+  charging reads 3.93 V on both. The 4.08 V line works for both.
+- **The battery dips match** (13–21 mV), and the screen turned itself off
+  20 s after CHARGING, as on the first.
+- **The plug-in problem is the same.** Plugged into the Mac while running,
+  the Mac couldn't see it and it didn't charge. Switching off while still
+  plugged in made it start up at once, powered by the Mac, and the Mac saw
+  it. That fits the leak explained below.
+- **Two near misses on the 10 mV line:**
+  - **On the wall charger the dip grew** after a few minutes, to 7.8 then
+    10.4 mV. The first Cardputer's crept up too (to 5.3 mV after three
+    minutes). A likely reason: the charger or its cable can't quite supply
+    the charging and the Cardputer together, so the extra load takes some of
+    the charging current. If it kept rising, the logger would wrongly say
+    ON BATTERY while it was charging.
+  - **Plugged into the Mac while running, the dip fell** to 9.4–11.2 mV, even
+    though it wasn't charging. Something on the USB side seems to carry part
+    of the load; why isn't known. A little lower and the logger would wrongly
+    say CHARGING.
+- **The direction of the reading told the truth both times.** On the wall
+  charger it rose from 3.929 to 3.945 V in 80 s. Plugged in while running it
+  didn't rise. Charging raised the reading by 5–12 mV a minute on both
+  Cardputers, at this half-full level. (Close to full it rises much more
+  slowly, but there the level itself is the clue.)
+
+## Test 5: faster, with the direction (logger 0.2)
+
+Version 0.2 of the logger changes how it measures and decides:
+
+- **One load test per cycle** (rest, LED and core, rest: 5.4 s) instead of
+  three. The LED and core alone were only there to find out which load
+  works.
+- **Back-to-back cycles while checking**, and a cycle every 10 s once it has
+  an answer.
+- **A quick reading every half second between cycles.** If it has moved
+  30 mV, a cycle starts at once.
+- **A cycle only counts if its two rest windows agree** within 15 mV. This
+  throws out the cycle a change lands in, and the first one after start-up,
+  instead of waiting for a whole extra cycle.
+- **Three bands for the dip:** 7 mV or less is USB power, 13 mV or more is
+  the battery, and in between the direction decides (rising at 1.5 mV a
+  minute or more means USB power). The direction needs 2 minutes with the
+  screen staying the same; until then it keeps its last answer.
+
+Before flashing it, the rule was replayed on every logged cycle from both
+Cardputers: it gave the right answer each time. Then, on the second
+Cardputer, the same steps again:
+
+| Change | Logger 0.1 | Logger 0.2 |
+|---|---|---|
+| Start-up on USB, switch off | about 35 s | 12 s (SWITCH OFF?) |
+| Switch on, on the computer | about 50 s | 12–17 s (CHARGING) |
+| Unplugged while charging | about 50 s | 12 s (ON BATTERY) |
+| Start-up on the wall charger, then switch on | about 30 s | 12–18 s (CHARGING) |
+| Switch off while charging on the computer | about 65 s | 11–17 s (SWITCH OFF) |
+
+The quick reading started a cycle at once after switching on, unplugging,
+and switching off ("step" in the log). Every answer was right.
+
+- **The in-between band came up twice**, just after unplugging: the dips
+  were 12.5–13.0 mV as the battery settled. It kept saying ON BATTERY, which
+  was right. Then they rose to 19–20 mV.
+- **Plugged into the Mac while running**, the dips stayed 12–20 mV this time,
+  not 9.4–11.2 mV as before, and it said ON BATTERY throughout. The Mac
+  didn't see it, as before.
+- **On the wall charger** the dips stayed 4.5–5.9 mV for 3 minutes, without
+  creeping up as they did once before.
+- **The direction itself never got to decide:** each key press or screen
+  change starts its 2 minutes again, and no stretch was quiet for long
+  enough. It needs a longer run with the screen off, such as an overnight
+  charge.
+- **A rise slows as the battery fills:** the first Cardputer, charging at
+  4.01 V, rose 23 mV in 10 minutes (2.3 mV a minute), against 4–12 mV a
+  minute at about 3.93 V.
 
 ## Plugging in while it's on
 
@@ -187,6 +285,6 @@ of the run left at each voltage is the percentage at that voltage.
   charge.
 - A full discharge run with the battery logger, then a full charge, to get
   this Cardputer's two curves.
-- Try the logger on a second Cardputer, to see whether its switch-off level
-  and dips match.
+- A long run with the screen off (overnight charge or discharge) to see the
+  direction rule decide, and how slowly the reading rises near full.
 - Only then, decide what goes into the main firmware.
