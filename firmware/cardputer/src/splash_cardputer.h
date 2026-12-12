@@ -3,8 +3,8 @@
 // Animated start-up screen for Bio Mapping 2 on the Cardputer ADV (240 x 135):
 // one continuous zoom from outer space to the 3D Earth, down into London,
 // into a person's body, where the Bio Mapping 2 square-wave symbol traces
-// and grows into the title. A short bell melody plays with it (only when
-// Options > Sound is on).
+// and grows into the title. A short bell chime plays as it starts (only
+// when Options > Sound is on).
 //
 // It plays while the GPS module is woken and its backup RTC is polled at
 // power-up, and the first battery tests run (battery_cardputer.h). Any key

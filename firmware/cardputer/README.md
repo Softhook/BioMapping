@@ -40,7 +40,7 @@ The same keys also work typed into a serial monitor on the computer (`pio device
 
 ## Using it
 
-At power-up it plays a short animation (about 9 s: space, the Earth, London, a body, then the Bio Mapping 2 logo), with a bell tune when Options > Sound is on. Meanwhile it wakes the GPS, reads the time from the GPS module's backup clock, leaves the GPS running so it can start finding satellites, and runs the first battery checks (with Sound on, only once the tune has ended: the speaker would spoil the reading). Then a big battery picture shows what it found for a few seconds: `Ready` with the percentage on battery, `Charging`, `Full`, or `Not charging` when the switch needs turning on (`Checking battery` until the first answer). Any key skips the animation, and another the battery picture. It then loads saved settings and calibration from the SD card and shows the **Bio Mapping** main menu.
+At power-up it plays a short animation (about 9 s: space, the Earth, London, a body, then the Bio Mapping 2 logo), opening with a short bell chime when Options > Sound is on. Meanwhile it wakes the GPS, reads the time from the GPS module's backup clock, leaves the GPS running so it can start finding satellites, and runs the first battery checks (with Sound on, from about 2 s in, once the chime has died away: the speaker would spoil the reading). Then a big battery picture shows what it found for a few seconds: `Ready` with the percentage on battery, `Charging`, `Full`, or `Not charging` when the switch needs turning on (`Checking battery` until the first answer). Any key skips the animation, and another the battery picture. It then loads saved settings and calibration from the SD card and shows the **Bio Mapping** main menu.
 
 The GPS keeps running on the menu and between GPS sessions, so going back into `GPS + GSR` doesn't have to find the satellites again. It is put to sleep when you open something that doesn't use it (`GSR Only`, `Diagnostics`, `GSR Calibration`, `Wi-Fi Files`, `GSR Audio`), and stays asleep until the next GPS session.
 
@@ -108,8 +108,8 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/battery_rules.c` | How each battery check becomes an answer: on battery, charging, full, or the switch off (plain C, host-tested; the battery logger builds the same file) |
 | `src/load_test.cpp` | The battery check itself: the extra load switched on and off, and the readings |
 | `src/battery_icon.cpp` | The battery pictures: the small one in the header and the big start-up one |
-| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) with bell melody, shown while the GPS starts and its backup clock is read; battery checks run between its frames |
-| `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, favicon waveform path, and startup bell melody generator (plain C, host-tested) |
+| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) opening with a bell chime, shown while the GPS starts and its backup clock is read; battery checks run between its frames |
+| `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, favicon waveform path, and the start-up bell chime (plain C, host-tested) |
 | `src/menu_cardputer.cpp` | The colour main menu, Options and GSR Calibration menus; opens and closes Wi-Fi Files and GSR Audio |
 | `src/cal_wizard_cardputer.cpp` | The 4-step GSR Calibration wizard screen, run without blocking the main loop (the steps are shared, in `core/cal_wizard.c`) |
 | `src/screen_cardputer.cpp` | The shared recording screen (`core/biomap_screen.c`) stretched to 240 × 135 with colour accents and a native 30 FPS smooth GSR spline graph |

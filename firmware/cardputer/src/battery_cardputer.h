@@ -19,8 +19,10 @@
 // The first tests run at start-up, while the animation plays
 // (splash_cardputer.h), so the answer is usually in when it ends. Not while
 // the animation's bells ring: the speaker's current would spoil the
-// reading. With Options > Sound on, they start once the tune has ended,
-// about 7 s in.
+// reading. With Options > Sound on, they start once its opening chime has
+// died away, about 2 s in. A test cut off by the animation ending (a key,
+// or its end) is thrown away, and the big battery view runs the next one
+// at once.
 //
 // It also:
 //   - shows the big battery view after the start-up animation;

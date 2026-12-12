@@ -270,8 +270,9 @@ What was fixed, tested and rejected, or left alone is in
     the GPS awake (on BioMapping-2C6C too: its battery dip sits close to
     the line).
   - Start-up: the animation stays smooth while the first checks run (the
-    first 3 s with Sound off); with Sound on, the checks wait for the tune
-    to end; the big battery view after it has the answer.
+    first 3 s with Sound off, about 2-5 s with Sound on, after the opening
+    chime); the chime sounds right and loud enough, with no buzz or
+    crackle from the speaker; the big battery view after it has the answer.
   - Whether drawing the animation changes the readings: on battery with
     Battery Log on, switch on and leave it to the menu without a key. The
     rows with `ms` under about 9400 ran during the animation; their

@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -136,7 +137,24 @@ static unsigned next_log_number(void) {
     return top + 1;
 }
 
+static const char LOG_COLUMNS[] =
+    "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict\n";
+
+struct LogHeaderText {
+    char rules[1100];
+    char head[3200];
+};
+
+// The header's text is built in memory borrowed for the moment, not on the
+// stack: the first header is often written during the start-up animation,
+// whose own state already sits on setup()'s 8 KB stack.
 static void write_log_header(void) {
+    LogHeaderText* text = static_cast<LogHeaderText*>(malloc(sizeof(LogHeaderText)));
+    if(!text) {
+        Serial.println("[Battery] Battery Log: no memory for the file's notes; column names only");
+        log_text(LOG_COLUMNS);
+        return;
+    }
     uint8_t m[6] = {0};
     esp_read_mac(m, ESP_MAC_WIFI_STA);
     char last[16];
@@ -151,10 +169,8 @@ static void write_log_header(void) {
     } else {
         snprintf(clock, sizeof(clock), "not set yet when this file began");
     }
-    char rules[1100];
-    battery_rules_describe(rules, sizeof(rules));
-    char head[3200];
-    snprintf(head, sizeof(head),
+    battery_rules_describe(text->rules, sizeof(text->rules));
+    snprintf(text->head, sizeof(text->head),
              "# Battery test log\n"
              "# Firmware:%s (Battery Log)\n"
              "# HardwareAddress:%02X:%02X:%02X:%02X:%02X:%02X\n"
@@ -163,7 +179,8 @@ static void write_log_header(void) {
              "have run since\n"
              "# Clock:ms counts from power-on; %s\n"
              "# Cycle:one test, the load (IR LED and one core busy) off %lu ms then on %lu ms, %d times, reading "
-             "every 1 ms from %lu ms into each half, at 240 MHz; only on the menu screens; every %lu ms once "
+             "every 1 ms from %lu ms into each half, at 240 MHz; during the start-up animation once its chime "
+             "has rung out, then only on the menu screens; every %lu ms once "
              "settled, every %lu ms while checking, and at once when a quick reading between tests has moved "
              "%.0f mV; when the test then finds no such move, quick readings rest %lu s; a key stops a test "
              "and it isn't written; back on the menu after anything else the check starts again, and a rising "
@@ -183,15 +200,17 @@ static void write_log_header(void) {
              "# Rules:%s\n"
              "# usb_link = 1 while a computer is talking to it over USB (a wall plug gives 0)\n"
              "# screen = 1 if the screen was on during the test\n"
-             "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict\n",
+             "%s",
              CARDPUTER_FIRMWARE_TEXT, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()),
              last, g_boot_forgot ? 1 : 0, clock, (unsigned long)LOAD_TEST_HALF_MS,
              (unsigned long)LOAD_TEST_HALF_MS, LOAD_TEST_REPS, (unsigned long)LOAD_TEST_SKIP_MS,
              (unsigned long)CYCLE_MS, (unsigned long)FAST_CYCLE_MS, (double)BATTERY_STEP_MV,
              (unsigned long)(WATCH_PAUSE_MS / 1000), (unsigned long)(BATTERY_RISE_HOLD_MS / 60000),
              (double)BATTERY_SPREAD_MV, (unsigned long)(BATTERY_SLOPE_WINDOW_MS / 1000),
-             (unsigned long)(BATTERY_SLOPE_SPAN_MS / 1000), BATTERY_KEEP, (double)BATTERY_FULL_MV, rules);
-    log_text(head);
+             (unsigned long)(BATTERY_SLOPE_SPAN_MS / 1000), BATTERY_KEEP, (double)BATTERY_FULL_MV,
+             text->rules, LOG_COLUMNS);
+    log_text(text->head);
+    free(text);
 }
 
 // The file is open only while the menu shows: Wi-Fi Files can delete
@@ -367,9 +386,13 @@ void battery_cardputer_during_splash(bool quiet, bool (*frame)(void)) {
     uint32_t now = millis();
     uint32_t period = battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
     if(now - g_test_due_from_ms < period) return;
+    uint32_t was_due_from = g_test_due_from_ms;
     g_test_due_from_ms = now;
     g_splash_frame = frame;
-    run_test(now, splash_test_idle, next_why());
+    // A test cut off by the animation ending doesn't use up its turn: the
+    // battery view starts the next one at once.
+    if(run_test(now, splash_test_idle, next_why()) == TestStopped) g_test_due_from_ms = was_due_from;
+    g_splash_frame = nullptr;
 }
 
 // Any key on the keyboard, or G0, ends the start-up view. A key already

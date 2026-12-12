@@ -325,8 +325,11 @@ Smaller things for the build, with nothing to decide:
 its frames, and during a test the test's 20 ms idle step draws the next
 frame, so the picture keeps moving. No test starts while the animation's
 bells ring or are still to come (the speaker's current would spoil the
-reading), so with Sound on they start about 7 s in. A key that skips the
-animation stops a test. The big battery view follows with the answer, and
+reading). The tune that ran to about 7 s was cut on 12 December to a
+short chime in the first second, so with Sound on the checks start about
+2 s in and the answer is in before the animation ends. A key that skips
+the animation stops a test, and that test doesn't use up its turn: the
+battery view starts the next one at once. The big battery view follows with the answer, and
 the direction's points are emptied as it starts: drawing the animation may
 load the battery a little differently from the menu, which hasn't been
 measured yet (device check in docs/todo.md).

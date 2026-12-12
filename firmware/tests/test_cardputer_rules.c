@@ -1152,7 +1152,8 @@ static void test_splash_anim(void) {
     }
     assert(sum == total_len);
 
-    // Pure bell waveform starts/ends at exact 0 (click-free) and stays well below clipping.
+    // Pure bell waveform starts/ends at exact 0 (click-free), loud enough to
+    // be heard at start-up (the user asked for a louder chime).
     int16_t bell[SPLASH_BELL_SAMPLES];
     splash_audio_make_bell(bell, SPLASH_BELL_SAMPLES);
     assert(bell[0] == 0 && bell[SPLASH_BELL_SAMPLES - 1] == 0);
@@ -1161,23 +1162,47 @@ static void test_splash_anim(void) {
         int32_t a = bell[i] < 0 ? -(int32_t)bell[i] : (int32_t)bell[i];
         if(a > peak) peak = a;
     }
-    assert(peak > 4500 && peak <= 9000);
+    assert(peak > 18000 && peak < 32767);
 
-    // Melody schedule is ordered, uses valid speaker channels, and every note
-    // finishes ringing naturally well before the splash fade-out.
+    // The chime is ordered, uses valid speaker channels, and every note has
+    // rung out within 2 s: the start-up battery checks wait for the bells,
+    // so a longer chime would hold them up (battery_cardputer.h).
     size_t mcount = 0;
     const SplashMelodyNote* mnotes = splash_melody_notes(&mcount);
-    assert(mnotes && mcount >= 5);
+    assert(mnotes && mcount >= 1);
     for(size_t i = 0; i < mcount; i++) {
         assert(mnotes[i].freq_hz >= 200.0f && mnotes[i].freq_hz <= 2000.0f);
         assert(mnotes[i].channel < 8);
         uint32_t note_dur_ms = (uint32_t)(
             ((float)SPLASH_BELL_SAMPLES / (float)SPLASH_BELL_BASE_RATE) *
             (SPLASH_BELL_BASE_HZ / mnotes[i].freq_hz) * 1000.0f);
-        assert(mnotes[i].t_ms + note_dur_ms < SPLASH_HOLD_MS);
+        assert(mnotes[i].t_ms + note_dur_ms < 2000);
         if(i > 0) assert(mnotes[i].t_ms >= mnotes[i - 1].t_ms);
     }
-    printf("  splash globe -> body -> square-wave logo & bell melody: ok\n");
+
+    // The chime's notes mixed as the speaker mixes them never clip. M5Unified
+    // on the Cardputer ADV: mono (a sample counts twice), magnification 16,
+    // 48 kHz out with straight-line steps between samples, and output =
+    // mix * 2 * 16 * master^2 * channel^2 / 2^36, with the firmware's master
+    // volume 128 (cues_cardputer.cpp) and channel volume 255.
+    const double out_scale = 2.0 * 16.0 * 128.0 * 128.0 * 255.0 * 255.0 / 268435456.0 / 256.0;
+    double mix_peak = 0.0;
+    for(uint32_t k = 0; k < 48000u * 3u; k++) {
+        double t = (double)k / 48000.0, sum = 0.0;
+        for(size_t j = 0; j < mcount; j++) {
+            double rate = (double)SPLASH_BELL_BASE_RATE * (mnotes[j].freq_hz / SPLASH_BELL_BASE_HZ);
+            double pos = (t - (double)mnotes[j].t_ms / 1000.0) * rate;
+            if(pos < 0.0 || pos >= (double)(SPLASH_BELL_SAMPLES - 1)) continue;
+            size_t i = (size_t)pos;
+            double f = pos - (double)i;
+            sum += (double)bell[i] * (1.0 - f) + (double)bell[i + 1] * f;
+        }
+        double out = fabs(sum * out_scale);
+        if(out > mix_peak) mix_peak = out;
+    }
+    printf("  chime: bell peak %d, mixed chime peak %.0f of 32767\n", (int)peak, mix_peak);
+    assert(mix_peak < 30000.0);
+    printf("  splash globe -> body -> square-wave logo & bell chime: ok\n");
 }
 
 // ── Write queue ─────────────────────────────────────────────────────────

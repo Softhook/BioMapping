@@ -56,18 +56,19 @@ struct Sum {
 
 // One half of the test: the load on or off for LOAD_TEST_HALF_MS, reading
 // every 1 ms once LOAD_TEST_SKIP_MS has passed. Returns false, with the
-// load off, if idle() asked to stop.
-static bool half(bool loaded, Sum* sum, bool (*idle)(void)) {
+// load off, if idle() asked to stop. *last_idle carries idle()'s beat from
+// one half to the next, so its calls come evenly through the whole test
+// (the start-up animation draws its frames in them).
+static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle) {
     set_load(loaded);
     uint32_t t0 = millis();
-    uint32_t last_idle = t0;
     while(millis() - t0 < LOAD_TEST_HALF_MS) {
         if(millis() - t0 >= LOAD_TEST_SKIP_MS) {
             sum->mv += analogReadMilliVolts(BAT_PIN);
             sum->n++;
         }
-        if(millis() - last_idle >= IDLE_EVERY_MS) {
-            last_idle = millis();
+        if(millis() - *last_idle >= IDLE_EVERY_MS) {
+            *last_idle = millis();
             if(idle()) {
                 set_load(false);
                 return false;
@@ -83,9 +84,10 @@ bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
     g_disturbed = false;
     Sum rest_first, rest_second, loaded;
     bool whole = true;
+    uint32_t last_idle = millis();
     for(int r = 0; r < LOAD_TEST_REPS && whole; r++) {
-        whole = half(false, r < LOAD_TEST_REPS / 2 ? &rest_first : &rest_second, idle) &&
-                half(true, &loaded, idle);
+        whole = half(false, r < LOAD_TEST_REPS / 2 ? &rest_first : &rest_second, idle, &last_idle) &&
+                half(true, &loaded, idle, &last_idle);
     }
     set_load(false);
     g_running = false;

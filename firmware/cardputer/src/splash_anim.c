@@ -338,24 +338,22 @@ const SplashSymPt* splash_symbol_path(size_t* out_vert_count, float* out_total_l
     return BIOMAP_SYMBOL_PATH;
 }
 
-// ── Bell melody ──────────────────────────────────────────────────────────
+// ── Bell chime ───────────────────────────────────────────────────────────
 // Pitches match the app's existing G/D/E/A/B cue palette (biomap_cues.h).
 // Each note plays as one whole buffer on its own speaker channel, so a slow
 // frame can never starve the sound and make it click.
 
+// Only a short chime at the start: the battery checks wait while a bell
+// rings (the speaker's current would spoil the reading), so a quiet
+// animation after it lets them start about 2 s in. The lowest note rings
+// longest, so it comes first: the chime is over at about 1.92 s, no later
+// than G4 alone would be.
 static const SplashMelodyNote MELODY_NOTES[] = {
-    // Rising pentatonic melody synced to the extended Earth spin -> London -> body:
-    { 350, 392.00f, 0},  // G4: Earth enters space
-    {1450, 440.00f, 1},  // A4: Britain turns to front & London lights up
-    {2550, 493.88f, 2},  // B4: Diving into London
-    {4100, 587.33f, 3},  // D5: Entering the person's body
-    {4750, 659.25f, 4},  // E5: Square-wave pulse inside chest (rec_start pitch)
-    // Complete resolved G-major arpeggio chord as the logo rises into place;
-    // finishes naturally around 7.25 s, well before fade-out at 9.10 s.
-    {5650, 392.00f, 0},  // G4 (rings ~1.57 s)
-    {5760, 493.88f, 1},  // B4 (rings ~1.25 s)
-    {5870, 587.33f, 2},  // D5 (rings ~1.05 s)
-    {5980, 783.99f, 3},  // G5 tonic resolution (rings ~0.79 s cleanly to 0)
+    // Rising G-major arpeggio as the Earth enters space:
+    {350, 392.00f, 0},  // G4 (rings ~1.57 s, to ~1.92 s)
+    {460, 493.88f, 1},  // B4 (rings ~1.25 s)
+    {570, 587.33f, 2},  // D5 (rings ~1.05 s)
+    {680, 783.99f, 3},  // G5 (rings ~0.79 s cleanly to 0)
 };
 
 const SplashMelodyNote* splash_melody_notes(size_t* out_count) {
@@ -386,8 +384,11 @@ void splash_audio_make_bell(int16_t* out, size_t count) {
         // Pure sine wave with a gentle 2nd-harmonic shimmer on the initial strike.
         float w = TWO_PI * SPLASH_BELL_BASE_HZ * t;
         float s = sinf(w) + 0.07f * sinf(2.0f * w) * dec;
-        // Linear headroom (peak ~7,800) so all 4 chord notes mix cleanly with zero clipping.
-        out[i] = (int16_t)clampi((int32_t)(s * env * 7800.0f), -14000, 14000);
+        // Peak ~22,400. Through the Cardputer's speaker settings (master
+        // volume 128) the four notes of the chime mix to a peak of about
+        // 25,000 of 32,767, so they never clip (host-tested); one note alone
+        // is a little quieter than a menu alert's beep.
+        out[i] = (int16_t)clampi((int32_t)(s * env * SPLASH_BELL_LEVEL), -32767, 32767);
     }
     out[0] = 0;
     out[count - 1] = 0;
