@@ -79,26 +79,22 @@ static void draw_battery(M5Canvas& c, int x, int y, int w, int h, BatteryShow sh
     c.fillRect(x + w, y + (h - nub_h) / 2, nub_w, nub_h, edge);
 
     const Inside in = inside_of(x, y, w, h);
-    const int ix = in.x;
-    const int iy = in.y;
-    const int iw = in.w;
-    const int ih = in.h;
     const uint16_t fill = fill_colour(show);
 
     switch(show) {
     case BATT_SHOW_BATTERY:
     case BATT_SHOW_LOW:
-        if(pct >= 0) c.fillRect(ix, iy, fill_width(in, pct), ih, fill);
+        if(pct >= 0) c.fillRect(in.x, in.y, fill_width(in, pct), in.h, fill);
         break;
     case BATT_SHOW_FULL:
-        c.fillRect(ix, iy, iw, ih, fill);
+        c.fillRect(in.x, in.y, in.w, in.h, fill);
         break;
     case BATT_SHOW_CHARGING: {
         // Fills one segment at a time, then starts again empty.
         const int step_gap = big ? 3 : 1;
-        const int seg_w = (iw - (CHARGE_STEPS - 1) * step_gap) / CHARGE_STEPS;
+        const int seg_w = (in.w - (CHARGE_STEPS - 1) * step_gap) / CHARGE_STEPS;
         const int shown = (int)((now_ms / BATTERY_ICON_FRAME_MS) % (CHARGE_STEPS + 1));
-        for(int i = 0; i < shown; i++) c.fillRect(ix + i * (seg_w + step_gap), iy, seg_w, ih, fill);
+        for(int i = 0; i < shown; i++) c.fillRect(in.x + i * (seg_w + step_gap), in.y, seg_w, in.h, fill);
         if(big) bolt(c, x + w / 2, y + h / 2, h / 2 - 2, TFT_YELLOW);
         break;
     }
@@ -112,6 +108,18 @@ static void draw_battery(M5Canvas& c, int x, int y, int w, int h, BatteryShow sh
     case BATT_SHOW_CHECKING:
         break;
     }
+}
+
+BatteryShow battery_show_for(BatteryVerdict verdict, bool low) {
+    switch(verdict) {
+    case BatteryOnBattery: return low ? BATT_SHOW_LOW : BATT_SHOW_BATTERY;
+    case BatteryCharging: return BATT_SHOW_CHARGING;
+    case BatteryFull:
+    case BatteryFullOrOff: return BATT_SHOW_FULL;
+    case BatterySwitchOff: return BATT_SHOW_TURN_ON;
+    case BatteryChecking: break;
+    }
+    return BATT_SHOW_CHECKING;
 }
 
 const char* battery_show_title(BatteryShow show) {
@@ -178,7 +186,7 @@ int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint3
     if(!text[0]) return right;
     c.setFont(&fonts::Font2);
     c.setTextDatum(textdatum_t::middle_right);
-    c.setTextColor(battery_show_colour(show) == COL_GREY ? TFT_WHITE : battery_show_colour(show));
+    c.setTextColor(battery_show_colour(show));
     c.drawString(text, right, y_mid + 1);
     c.setTextDatum(textdatum_t::top_left);
     return right - c.textWidth(text);

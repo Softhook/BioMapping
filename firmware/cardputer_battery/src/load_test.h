@@ -1,0 +1,44 @@
+#pragma once
+
+// One battery test: a short extra load, switched on and off, while the
+// battery reading (G10) is watched. battery_rules.h turns the results into
+// an answer.
+//
+// The load is the IR LED (G44, through 22 ohm to ground), lit steadily
+// rather than with the 38 kHz flicker remote controls use, so nothing reacts
+// to it, plus one busy processor core. Both work with the screen off.
+//
+// A test is the load off for LOAD_TEST_HALF_MS, then on for as long,
+// LOAD_TEST_REPS times over, 1.2 s in all. In each half the reading is taken
+// every 1 ms from LOAD_TEST_SKIP_MS on: on battery, nine tenths of the dip
+// has arrived 12 ms after the load comes on (measured), so the rest of the
+// half sits at the new level. The dip is the mean of the "off" readings
+// minus the mean of the "on" readings; because they take turns, a battery
+// slowly rising or falling doesn't count as a dip.
+//
+// In the main firmware this will need to change: there the test is to run
+// only on the menu screens, and to stop the moment a key is pressed (see the
+// findings note, "Before any of it goes into the main firmware").
+
+#include <stdint.h>
+
+#include "battery_rules.h"
+
+static const uint32_t LOAD_TEST_HALF_MS = 100;
+static const uint32_t LOAD_TEST_SKIP_MS = 16;
+static const int LOAD_TEST_REPS = 6;
+
+// Sets up the LED pin, the battery pin and the busy-core task. Call once.
+void load_test_begin(void);
+
+// Runs one test, which takes 1.2 s. idle() is called about every 20 ms
+// meanwhile (for the keys). Fills in level_mv, dip_mv, spread_mv and
+// disturbed; start_ms and screen_on are the caller's.
+BatteryTest load_test_run(void (*idle)(void));
+
+// Marks the test running now as disturbed, so it won't count: the screen
+// switching on or off changes the current drawn. Does nothing between tests.
+void load_test_disturb(void);
+
+// A quick reading with no extra load (32 ms), in mV.
+float load_test_quick_level(void);

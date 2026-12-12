@@ -1,0 +1,326 @@
+// Host tests for the battery logger's rules (cardputer_battery/src/
+// battery_rules.c): how each battery test's results become an answer. Each
+// test here feeds in a short made-up story, one battery test every 10 s,
+// and checks the answer. The stories follow what was seen on two Cardputers
+// (docs/findings/cardputer_charge_detection_2026_12_11.md).
+
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "cardputer_battery/src/battery_rules.h"
+
+typedef struct {
+    BatteryRules  r;
+    BatteryUpdate u;
+    uint32_t      ms;
+    bool          screen;
+    int           wakes;
+    int           saves;
+    int           last_save;
+} Sim;
+
+static void start(Sim* s, int last_battery_mv) {
+    memset(s, 0, sizeof(*s));
+    battery_rules_init(&s->r, last_battery_mv);
+    s->ms = 600;
+    s->last_save = -1;
+}
+
+static void feed(Sim* s, float mv, float dip, float spread, bool disturbed) {
+    BatteryTest t = {s->ms, mv, dip, spread, disturbed, s->screen};
+    s->u = battery_rules_update(&s->r, &t);
+    if(s->u.wake) s->wakes++;
+    if(s->u.save) {
+        s->saves++;
+        s->last_save = s->u.save_mv;
+    }
+    s->ms += 10000;
+}
+
+// n clean tests at the same level and dip. Returns the answer after them.
+static BatteryVerdict run(Sim* s, int n, float mv, float dip) {
+    for(int i = 0; i < n; i++) feed(s, mv, dip, 1.0f, false);
+    return s->r.verdict;
+}
+
+// A test that a change (switch, cable) fell in the middle of: its two
+// halves disagree, so it doesn't count.
+static void mid_change(Sim* s, float mv) {
+    feed(s, mv, 2.0f, 40.0f, false);
+}
+
+// Charging on USB power, rising `per_test` mV a test from `from` to `to`.
+static void charge_up(Sim* s, float from, float to, float per_test) {
+    for(float mv = from; mv <= to; mv += per_test) feed(s, mv, 2.0f, 1.0f, false);
+}
+
+// ── The dip ─────────────────────────────────────────────────────────────
+
+static void test_on_battery(void) {
+    Sim s;
+    start(&s, -1);
+    assert(battery_rules_wants_fast(&s.r));
+    assert(run(&s, 1, 3900, 14) == BatteryChecking);  // needs two dips
+    assert(run(&s, 1, 3900, 14) == BatteryOnBattery);
+    assert(!battery_rules_wants_fast(&s.r));
+    assert(s.wakes == 1);
+    assert(s.saves == 1 && s.last_save == 3900);  // saved when the answer came
+    // Then saved every BATTERY_SAVE_EVERY tests while it stays the same.
+    run(&s, BATTERY_SAVE_EVERY - 1, 3900, 14);
+    assert(s.saves == 1);
+    run(&s, 1, 3890, 14);
+    assert(s.saves == 2 && s.last_save == 3890);
+    printf("  on battery, saved at once then every %u tests: ok\n", BATTERY_SAVE_EVERY);
+}
+
+static void test_in_between_dip_with_no_answer_is_battery(void) {
+    // BioMapping-2C6C's battery dip is only 9-10 mV with the screen on.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 4120, 9.5f) == BatteryOnBattery);
+    printf("  in between with no answer yet: on battery at once: ok\n");
+}
+
+static void test_tests_that_dont_count(void) {
+    Sim s;
+    start(&s, -1);
+    for(int i = 0; i < 5; i++) feed(&s, 3900, 14, 1.0f, true);   // a key or the screen
+    for(int i = 0; i < 5; i++) feed(&s, 3900, 14, 20.0f, false);  // halves disagree
+    assert(s.r.verdict == BatteryChecking && !s.u.used);
+    assert(run(&s, 2, 3900, 14) == BatteryOnBattery && s.u.used);
+    printf("  disturbed tests, and halves that disagree, don't count: ok\n");
+}
+
+// ── Charging and the end of a charge ────────────────────────────────────
+
+static void test_charging(void) {
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    assert(s.r.switch_on_known && s.wakes == 1 && s.last_save == 3950);
+    printf("  USB power below %.2f V: charging: ok\n", BATTERY_FULL_MV / 1000.0);
+}
+
+static void test_full_when_the_charger_stops(void) {
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3951, 4200, 1);  // 6 mV a minute, up to 4.2 V
+    assert(s.r.verdict == BatteryCharging && s.r.top >= 4199);
+    // The charger stops: the reading falls about 10 mV. 5 mV isn't enough.
+    assert(run(&s, 3, 4195, 2) == BatteryCharging);
+    assert(run(&s, 3, 4190, 2) == BatteryFull);
+    assert(s.wakes == 1);  // no wake between charging and full
+    printf("  full once the reading falls %.0f mV below its top, no wake: ok\n", BATTERY_STOP_FALL_MV);
+}
+
+static void test_full_when_flat_for_30_minutes(void) {
+    // Switched on already full: the reading doesn't climb.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3975, 4185, 25);
+    assert(run(&s, 170, 4190, 2) == BatteryCharging);
+    assert(run(&s, 20, 4190, 2) == BatteryFull);
+    printf("  full when it hasn't climbed %.0f mV in %u minutes: ok\n", BATTERY_CLIMB_MV, BATTERY_FLAT_MS / 60000u);
+}
+
+// ── The direction ───────────────────────────────────────────────────────
+
+static void test_rising_in_between_dip_is_usb(void) {
+    // A dip in between, at first taken as the battery, then a steady rise of
+    // 2 mV a minute: a charger that can't quite keep up.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 9.5f) == BatteryOnBattery);
+    for(int i = 1; i <= 20; i++) feed(&s, 3950 + i / 3.0f, 9.5f, 1.0f, false);
+    assert(s.r.slope >= BATTERY_RISE_MV_PER_MIN);
+    assert(s.r.verdict == BatteryCharging);
+    printf("  in between and rising: USB power: ok\n");
+}
+
+static void test_flat_in_between_dip_keeps_its_answer(void) {
+    // Near 4.16 V on a wall charger, still charging: the dip creeps up to
+    // 7.3-9.5 mV and the rise is under 1 mV a minute.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3960, 4150, 10);
+    assert(run(&s, 30, 4150, 9.0f) == BatteryCharging);
+    // A clear fall in between means the battery.
+    for(int i = 1; i <= 30; i++) feed(&s, 4150 - i / 3.0f, 9.0f, 1.0f, false);
+    assert(s.r.verdict == BatteryOnBattery);
+    printf("  in between and flat keeps its answer; falling means battery: ok\n");
+}
+
+static void test_screen_change_empties_the_direction(void) {
+    Sim s;
+    start(&s, -1);
+    run(&s, 2, 3950, 9.5f);
+    for(int i = 1; i <= 20; i++) feed(&s, 3950 + i / 3.0f, 9.5f, 1.0f, false);
+    assert(!isnan(s.r.slope));
+    s.screen = true;
+    run(&s, 1, 3957, 9.5f);
+    assert(isnan(s.r.slope));
+    printf("  the screen turning on empties the direction: ok\n");
+}
+
+// ── The switch ──────────────────────────────────────────────────────────
+
+static void test_switch_off_or_full_at_start_up(void) {
+    // Plugged in with the switch off: the charger's own output, 4.16 V.
+    Sim s;
+    start(&s, 3850);  // last seen low: can't be full
+    assert(run(&s, 2, 4160, 1.5f) == BatterySwitchOff && s.r.off == BatteryOffOldReading);
+    assert(s.saves == 0);  // the switch isn't known to be on
+    start(&s, 4100);  // last seen nearly full
+    assert(run(&s, 2, 4160, 1.5f) == BatteryFullOrOff);
+    start(&s, -1);  // nothing saved, or forgotten after a flash
+    assert(run(&s, 2, 4160, 1.5f) == BatteryFullOrOff);
+    printf("  high on USB at start-up: switch off if last seen low, else full or off: ok\n");
+}
+
+static void test_jumps(void) {
+    // Plugged in and switched off within seconds, while the answer was still
+    // the battery: the jump up says switch off.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 3, 3900, 14) == BatteryOnBattery);
+    mid_change(&s, 4050);
+    assert(run(&s, 2, 4160, 1.5f) == BatterySwitchOff && s.r.off == BatteryOffSeen);
+    // Switched on again: the drop says the switch is on.
+    mid_change(&s, 4050);
+    assert(run(&s, 2, 3990, 2) == BatteryCharging && s.r.switch_on_known);
+    printf("  a jump of %.0f mV up is switch off, down is switch on: ok\n", BATTERY_JUMP_MV);
+}
+
+static void test_switch_on_near_full(void) {
+    // Switched on near full, the reading drops only 70 mV, under the 100 mV
+    // jump.
+    Sim s;
+    start(&s, 3990);
+    assert(run(&s, 6, 4160, 1.5f) == BatterySwitchOff);
+    mid_change(&s, 4120);
+    assert(run(&s, 2, 4090, 2) == BatteryCharging);
+    assert(s.r.off == BatteryOffNone && s.r.switch_on_known);
+    // And after a jump to the jumpy 4.28 V, back on at 4.19 V (-90 mV).
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3970, 4180, 15);
+    mid_change(&s, 4230);
+    assert(run(&s, 3, 4280, 1.5f) == BatterySwitchOff);
+    mid_change(&s, 4230);
+    assert(run(&s, 3, 4190, 2) == BatteryCharging);
+    printf("  switched on near full (a move under %.0f mV): charging: ok\n", BATTERY_JUMP_MV);
+}
+
+static void test_switch_off_near_the_end_of_a_charge(void) {
+    // Switched off near the end of a charge: the reading moves only 40 mV.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3952, 4120, 2);
+    mid_change(&s, 4140);
+    assert(run(&s, 2, 4160, 1.5f) == BatterySwitchOff && s.r.off == BatteryOffSeen);
+    assert(s.wakes == 2);
+    printf("  switched off at 4.12 V while charging (+40 mV): switch off: ok\n");
+}
+
+static void test_off_and_on_within_one_test(void) {
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3952, 4120, 2);
+    mid_change(&s, 4160);
+    assert(run(&s, 3, 4121, 2) == BatteryCharging);
+    assert(s.wakes == 1);
+    printf("  switched off and on within one test: still charging, no wake: ok\n");
+}
+
+static void test_unplugged_while_charging(void) {
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3952, 4120, 2);
+    feed(&s, 4060, 8, 40.0f, false);
+    assert(run(&s, 2, 4000, 15) == BatteryOnBattery);
+    assert(s.r.off == BatteryOffNone && s.r.switch_on_known);
+    printf("  unplugged while charging: on battery, no switch flip: ok\n");
+}
+
+static void test_jumpy_switch_off_stays_off(void) {
+    // Some USB ports give a jumpy 4.28 V with the switch off: readings within
+    // about 10 mV of each other must not look like the switch.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 3, 3900, 14) == BatteryOnBattery);
+    for(int i = 0; i < 120; i++) feed(&s, 4285.0f + (float)((i * 7) % 21 - 10), 1.5f, 1.0f, false);
+    assert(s.r.verdict == BatterySwitchOff && s.wakes == 2);
+    printf("  jumpy 4.28 V with the switch off: stays switch off: ok\n");
+}
+
+static void test_unknown_switch_stays_unknown(void) {
+    // Full or switch off, then a 30 mV move: it could be either way round.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 3, 4160, 1.5f) == BatteryFullOrOff);
+    mid_change(&s, 4175);
+    assert(run(&s, 3, 4190, 2) == BatteryFullOrOff);
+    printf("  a move with the switch unknown leaves it unknown: ok\n");
+}
+
+// ── The rest ────────────────────────────────────────────────────────────
+
+static void test_low_battery(void) {
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3452, 14) == BatteryOnBattery);  // 19%
+    assert(s.r.low);
+    run(&s, 1, 3470, 14);  // 21%: still low
+    assert(s.r.low);
+    run(&s, 1, 3484, 14);  // 23%: back to normal
+    assert(!s.r.low);
+    printf("  low under %d%%, back from %d%%: ok\n", BATTERY_LOW_PCT, BATTERY_LOW_CLEAR_PCT);
+}
+
+static void test_pct_names_and_rules_text(void) {
+    assert(battery_pct(NAN) == -1);
+    assert(battery_pct(3000) == 0 && battery_pct(3300) == 0);
+    assert(battery_pct(3700) == 50);
+    assert(battery_pct(4100) == 100 && battery_pct(4300) == 100);
+    assert(!strcmp(battery_verdict_name(BatteryChecking), "checking"));
+    assert(!strcmp(battery_verdict_name(BatteryFullOrOff), "full_or_switch_off"));
+    assert(!strcmp(battery_verdict_name(BatterySwitchOff), "switch_off"));
+    char text[1100];
+    battery_rules_describe(text, sizeof(text));
+    assert(strstr(text, "median of the last 3 counted dips: at or under 7.0 is USB power") == text);
+    assert(strstr(text, "between charging and full") && strlen(text) < sizeof(text) - 1);
+    printf("  percentage, log names and the rules text: ok\n");
+}
+
+int main(void) {
+    printf("Battery rules:\n");
+    test_on_battery();
+    test_in_between_dip_with_no_answer_is_battery();
+    test_tests_that_dont_count();
+    test_charging();
+    test_full_when_the_charger_stops();
+    test_full_when_flat_for_30_minutes();
+    test_rising_in_between_dip_is_usb();
+    test_flat_in_between_dip_keeps_its_answer();
+    test_screen_change_empties_the_direction();
+    test_switch_off_or_full_at_start_up();
+    test_jumps();
+    test_switch_on_near_full();
+    test_switch_off_near_the_end_of_a_charge();
+    test_off_and_on_within_one_test();
+    test_unplugged_while_charging();
+    test_jumpy_switch_off_stays_off();
+    test_unknown_switch_stays_unknown();
+    test_low_battery();
+    test_pct_names_and_rules_text();
+    printf("all battery rules tests passed\n");
+    return 0;
+}

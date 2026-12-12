@@ -21,6 +21,23 @@ pio device monitor      # optional: one line per cycle
 
 To go back to Bio Mapping, flash the main firmware again from `../cardputer/`.
 
+## The code
+
+The first three files are the parts meant to move into the main firmware
+later. `main.cpp` belongs to this logger only.
+
+- `src/battery_rules.c` / `.h`: how each battery test's results become an
+  answer (on battery, charging, full, switch off). Plain C with no
+  Cardputer code in it, so it can be tested on a computer.
+- `src/load_test.cpp` / `.h`: the battery test itself: the extra load
+  switched off and on, and the readings taken.
+- `src/battery_icon.cpp` / `.h`: the battery pictures and the header icon.
+- `src/main.cpp`: when to test, the screen, the keys, the SD log and the
+  USB commands.
+
+The rules have a test that runs on the computer: `./run_tests.sh` from
+`firmware/` runs it with the rest (`tests/test_battery_rules.c`).
+
 ## How to charge it
 
 **Switch OFF, plug in, then switch ON.** If you plug it in while it is

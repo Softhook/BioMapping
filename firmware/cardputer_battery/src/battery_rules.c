@@ -1,0 +1,309 @@
+#include "battery_rules.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+// The middle of up to BATTERY_KEEP values (n is at least 1).
+static float median(const float* v, int n) {
+    float s[BATTERY_KEEP];
+    memcpy(s, v, sizeof(float) * (size_t)n);
+    for(int i = 1; i < n; i++) {
+        for(int j = i; j > 0 && s[j - 1] > s[j]; j--) {
+            float t = s[j];
+            s[j] = s[j - 1];
+            s[j - 1] = t;
+        }
+    }
+    if(n % 2) return s[n / 2];
+    return (s[n / 2 - 1] + s[n / 2]) / 2.0f;
+}
+
+// Adds x to the last BATTERY_KEEP values in v, dropping the oldest.
+static void push_recent(float* v, int* n, float x) {
+    if(*n == BATTERY_KEEP) {
+        memmove(v, v + 1, sizeof(float) * (BATTERY_KEEP - 1));
+        (*n)--;
+    }
+    v[(*n)++] = x;
+}
+
+static const BatteryTrendPoint* trend_back(const BatteryRules* r, int i) {
+    return &r->trend[(r->trend_head + BATTERY_TREND_N - 1 - i) % BATTERY_TREND_N];
+}
+
+static void push_trend(BatteryRules* r, uint32_t ms, float level, bool screen_on) {
+    if(r->trend_count > 0 && r->trend_screen != screen_on) r->trend_count = 0;
+    if(r->trend_count > 0 && ms - trend_back(r, 0)->ms < BATTERY_TREND_GAP_MS) return;
+    r->trend_screen = screen_on;
+    r->trend[r->trend_head].ms = ms;
+    r->trend[r->trend_head].mv = level;
+    r->trend_head = (r->trend_head + 1) % BATTERY_TREND_N;
+    if(r->trend_count < BATTERY_TREND_N) r->trend_count++;
+}
+
+// The direction in mV a minute: a straight line fitted through the points of
+// the last BATTERY_SLOPE_WINDOW_MS. NAN until they cover
+// BATTERY_SLOPE_SPAN_MS.
+static float trend_slope(const BatteryRules* r) {
+    if(r->trend_count < 3) return NAN;
+    uint32_t newest = trend_back(r, 0)->ms;
+    double st = 0, sv = 0;
+    int n = 0;
+    uint32_t oldest_age = 0;
+    for(int i = 0; i < r->trend_count; i++) {
+        const BatteryTrendPoint* p = trend_back(r, i);
+        uint32_t age = newest - p->ms;
+        if(age > BATTERY_SLOPE_WINDOW_MS) break;
+        oldest_age = age;
+        st += age;
+        sv += p->mv;
+        n++;
+    }
+    if(n < 3 || oldest_age < BATTERY_SLOPE_SPAN_MS) return NAN;
+    double mt = st / n;
+    double mv = sv / n;
+    double sxx = 0, sxv = 0;
+    for(int i = 0; i < n; i++) {
+        const BatteryTrendPoint* p = trend_back(r, i);
+        double dt = (double)(newest - p->ms) - mt;
+        sxx += dt * dt;
+        sxv += dt * (p->mv - mv);
+    }
+    // Ages count backwards in time, so the sign flips.
+    return sxx > 0 ? (float)(-sxv / sxx * 60000.0) : NAN;
+}
+
+static void forget_charge(BatteryRules* r) {
+    r->top = NAN;
+    r->climb_mv = NAN;
+    r->charge_done = false;
+}
+
+// On USB power with the switch on and the reading at BATTERY_FULL_MV or
+// more: follows the charge until the charger stops.
+static void follow_charge(BatteryRules* r, bool used, uint32_t now_ms) {
+    if(!used || r->nlevels == 0) return;
+    float m = median(r->levels, r->nlevels);
+    if(isnan(r->top) || m > r->top) r->top = m;
+    if(isnan(r->climb_mv) || m >= r->climb_mv + BATTERY_CLIMB_MV) {
+        r->climb_mv = m;
+        r->climb_ms = now_ms;
+    }
+    if(r->top >= BATTERY_STOP_TOP_MV && r->top - m >= BATTERY_STOP_FALL_MV) r->charge_done = true;
+    if(now_ms - r->climb_ms >= BATTERY_FLAT_MS) r->charge_done = true;
+}
+
+// Changes between these two need nothing doing, so they don't wake the
+// screen.
+static bool quiet_change(BatteryVerdict from, BatteryVerdict to) {
+    return (from == BatteryCharging && to == BatteryFull) || (from == BatteryFull && to == BatteryCharging);
+}
+
+// The switch flipped (a move with USB power before and after, see
+// BATTERY_STEP_MV): off if it was on, on if it was off. If it wasn't known
+// either way, it still isn't.
+static void switch_flipped(BatteryRules* r) {
+    if(r->off == BatteryOffNone && r->switch_on_known) {
+        r->off = BatteryOffSeen;
+        r->switch_on_known = false;
+    } else if(r->off != BatteryOffNone) {
+        r->off = BatteryOffNone;
+        r->switch_on_known = true;
+    }
+}
+
+// A move of BATTERY_STEP_MV or more since the last counted test: the check
+// starts again, and a big jump settles the switch at once.
+static void start_move(BatteryRules* r, float step) {
+    // Noted on the first test of the move only, so a test the change fell
+    // in the middle of doesn't replace the level before it.
+    if(!r->move_pending) {
+        r->move_pending = true;
+        r->move_from = r->prev_level;
+        r->move_power = r->power;
+        r->move_jumped = false;
+    }
+    // Up a lot: the switch has just gone off with USB in (the battery left,
+    // leaving the charger's own output). A battery can't rise that much by
+    // itself, so this holds whatever the last answer was: USB may have gone
+    // in only seconds before, too soon to have answered USB. Down a lot: a
+    // battery is back, so the switch is on.
+    if(step >= BATTERY_JUMP_MV) {
+        r->off = BatteryOffSeen;
+        r->switch_on_known = false;
+        r->move_jumped = true;
+    }
+    if(step <= -BATTERY_JUMP_MV) {
+        r->off = BatteryOffNone;
+        r->switch_on_known = true;
+        r->move_jumped = true;
+    }
+    r->ndips = 0;
+    r->nlevels = 0;
+    r->power = BatteryPowerUnknown;
+    r->trend_count = 0;
+    forget_charge(r);
+}
+
+// USB power or the battery, from the median dip and the direction.
+static void decide_power(BatteryRules* r) {
+    if(r->ndips < 2) return;
+    float m = median(r->dips, r->ndips);
+    if(m >= BATTERY_DIP_BATTERY_MV) r->power = BatteryPowerBattery;
+    else if(m <= BATTERY_DIP_USB_MV) r->power = BatteryPowerUsb;
+    else if(!isnan(r->slope) && r->slope >= BATTERY_RISE_MV_PER_MIN) r->power = BatteryPowerUsb;
+    else if(!isnan(r->slope) && r->slope <= -BATTERY_FALL_MV_PER_MIN) r->power = BatteryPowerBattery;
+    else if(r->power == BatteryPowerUnknown) r->power = BatteryPowerBattery;
+    // Otherwise flat, or no direction yet: keeps the answer it has.
+}
+
+// A move is judged once there is an answer again. With USB power before and
+// after, and no jump that already said which way, the switch flipped. On the
+// battery after it, the battery answer settles the switch.
+static void judge_move(BatteryRules* r) {
+    if(!r->move_pending || r->power == BatteryPowerUnknown || r->nlevels == 0) return;
+    r->move_pending = false;
+    float moved_by = median(r->levels, r->nlevels) - r->move_from;
+    if(!r->move_jumped && r->move_power == BatteryPowerUsb && r->power == BatteryPowerUsb &&
+       fabsf(moved_by) >= BATTERY_STEP_MV) {
+        switch_flipped(r);
+    }
+}
+
+// The answer from the power, the level and what is known of the switch.
+// Returns true when the switch is known to be on, so the level is worth
+// remembering.
+static bool decide_verdict(BatteryRules* r, float level, bool used, uint32_t now_ms) {
+    if(r->power == BatteryPowerUnknown) {
+        r->verdict = BatteryChecking;
+        return false;
+    }
+    if(r->power == BatteryPowerBattery) {
+        r->verdict = BatteryOnBattery;
+        r->off = BatteryOffNone;
+        r->switch_on_known = true;
+        forget_charge(r);
+        return true;
+    }
+    if(level < BATTERY_FULL_MV) {
+        r->verdict = BatteryCharging;
+        r->off = BatteryOffNone;
+        r->switch_on_known = true;
+        forget_charge(r);
+        return true;
+    }
+    if(r->off == BatteryOffNone && r->switch_on_known) {
+        follow_charge(r, used, now_ms);
+        r->verdict = r->charge_done ? BatteryFull : BatteryCharging;
+        return true;
+    }
+    // On USB power reading high, with nothing this power-on to say the switch
+    // is on. If the battery was last seen low, it can't be full, so the
+    // switch must be off.
+    if(r->off == BatteryOffNone && r->last_battery_mv > 0 && r->last_battery_mv < BATTERY_LOW_BEFORE_MV) {
+        r->off = BatteryOffOldReading;
+    }
+    r->verdict = r->off != BatteryOffNone ? BatterySwitchOff : BatteryFullOrOff;
+    forget_charge(r);
+    return false;
+}
+
+void battery_rules_init(BatteryRules* r, int last_battery_mv) {
+    memset(r, 0, sizeof(*r));
+    r->verdict = BatteryChecking;
+    r->shown = BatteryChecking;
+    r->power = BatteryPowerUnknown;
+    r->off = BatteryOffNone;
+    r->last_battery_mv = last_battery_mv;
+    r->prev_level = NAN;
+    r->slope = NAN;
+    r->move_from = NAN;
+    r->move_power = BatteryPowerUnknown;
+    forget_charge(r);
+}
+
+BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
+    BatteryUpdate u = {0};
+    u.used = !t->disturbed && t->spread_mv < BATTERY_SPREAD_MV;
+    // Measured against the last test that counted, so a test the change
+    // fell in the middle of doesn't hide the size of the change.
+    float step = isnan(r->prev_level) ? 0.0f : t->level_mv - r->prev_level;
+    u.moved = fabsf(step) >= BATTERY_STEP_MV;
+    if(u.moved) start_move(r, step);
+    if(u.used) {
+        r->prev_level = t->level_mv;
+        push_recent(r->dips, &r->ndips, t->dip_mv);
+        push_recent(r->levels, &r->nlevels, t->level_mv);
+        push_trend(r, t->start_ms, t->level_mv, t->screen_on);
+    }
+    r->slope = trend_slope(r);
+    decide_power(r);
+    judge_move(r);
+
+    BatteryVerdict was = r->verdict;
+    bool switch_on = decide_verdict(r, t->level_mv, u.used, t->start_ms);
+    // Saved at once when the answer changes, then every few minutes.
+    if(switch_on && (r->verdict != was || ++r->save_count % BATTERY_SAVE_EVERY == 0)) {
+        r->last_battery_mv = (int)lroundf(t->level_mv);
+        u.save = true;
+        u.save_mv = r->last_battery_mv;
+    }
+
+    if(r->verdict == BatteryOnBattery) {
+        int pct = battery_pct(t->level_mv);
+        if(pct < BATTERY_LOW_PCT) r->low = true;
+        else if(pct >= BATTERY_LOW_CLEAR_PCT) r->low = false;
+    } else {
+        r->low = false;
+    }
+
+    // Wake the screen when the answer changes, but not for "checking", and
+    // not between CHARGING and FULL.
+    if(r->verdict != BatteryChecking && r->verdict != r->shown) {
+        u.wake = !quiet_change(r->shown, r->verdict);
+        r->shown = r->verdict;
+    }
+    return u;
+}
+
+bool battery_rules_wants_fast(const BatteryRules* r) {
+    return r->power == BatteryPowerUnknown && r->ndips < BATTERY_KEEP;
+}
+
+int battery_pct(float mv) {
+    if(isnan(mv)) return -1;
+    float p = (mv - BATTERY_PCT_ZERO_MV) / (BATTERY_PCT_FULL_MV - BATTERY_PCT_ZERO_MV) * 100.0f;
+    if(p < 0.0f) p = 0.0f;
+    if(p > 100.0f) p = 100.0f;
+    return (int)lroundf(p);
+}
+
+const char* battery_verdict_name(BatteryVerdict v) {
+    switch(v) {
+    case BatteryOnBattery: return "battery";
+    case BatteryCharging: return "charging";
+    case BatteryFull: return "full";
+    case BatteryFullOrOff: return "full_or_switch_off";
+    case BatterySwitchOff: return "switch_off";
+    case BatteryChecking: break;
+    }
+    return "checking";
+}
+
+void battery_rules_describe(char* out, size_t size) {
+    snprintf(out, size,
+             "median of the last %d counted dips: at or under %.1f is USB power, at or over %.1f is the "
+             "battery, in between rising at %.1f mV a minute or more is USB power, falling at %.1f or more is the "
+             "battery, otherwise the answer it had (the battery if none); on USB power, charging below %.0f mV; "
+             "at or above it with the switch known to be on, charging until the level falls %.0f mV below a top "
+             "of %.0f mV or more, or hasn't climbed %.0f mV in %u min, then full; with the switch not known to be "
+             "on, full or switch off; a move of %.0f mV restarts the check; a jump up of %.0f mV "
+             "means the switch went off, down that much that it went on; a smaller move with USB power before "
+             "and after means the switch flipped (off if it was on, on if it was off); the screen doesn't wake "
+             "between charging and full",
+             BATTERY_KEEP, (double)BATTERY_DIP_USB_MV, (double)BATTERY_DIP_BATTERY_MV,
+             (double)BATTERY_RISE_MV_PER_MIN, (double)BATTERY_FALL_MV_PER_MIN, (double)BATTERY_FULL_MV,
+             (double)BATTERY_STOP_FALL_MV, (double)BATTERY_STOP_TOP_MV, (double)BATTERY_CLIMB_MV,
+             (unsigned)(BATTERY_FLAT_MS / 60000u), (double)BATTERY_STEP_MV, (double)BATTERY_JUMP_MV);
+}

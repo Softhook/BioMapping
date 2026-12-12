@@ -1,0 +1,243 @@
+#pragma once
+
+// Turns each battery test into an answer: on battery, charging, full, or the
+// switch off. Plain C with no Arduino code, so the host tests can run it
+// (tests/test_battery_rules.c) and it can move into the main firmware as it
+// is. load_test.cpp runs the tests; main.cpp feeds the results in here and
+// shows the answer. The tests behind the numbers are in
+// docs/findings/cardputer_charge_detection_2026_12_11.md.
+//
+// The Cardputer can't ask its charger what it is doing: the charger chip's
+// status pins aren't wired to anything, and nothing senses USB power. Three
+// clues stand in for them:
+//   - The level. The battery reading (G10) is taken on the charger's side of
+//     the power switch. With the switch off and USB in, it reads the
+//     charger's own output, 4.15-4.3 V, whatever the battery holds.
+//   - The dip. Each test draws a little more current for a moment and
+//     watches the reading. On battery, the battery feeds that load and the
+//     reading dips. On USB power (computer or wall plug) USB feeds it, the
+//     battery isn't in that path, and the reading hardly moves.
+//   - The direction. Charging makes the reading rise; on battery it is flat
+//     or falls. This settles the dips that land between the two clear bands,
+//     as a wall charger that can't quite keep up, or a cable plugged in while
+//     running, can give.
+// When charging ends, the charger stops by itself and the reading falls back
+// a little; that is when it says FULL.
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// ── The dip ─────────────────────────────────────────────────────────────
+// From the tests on two Cardputers: on battery the dip was 13-21 mV with a
+// slower test and 13.6-15.3 mV with the 1.2 s one; on USB power usually
+// 1-5 mV, but up to 10.4 mV on a wall charger that couldn't quite keep up.
+// Plugged in while running (not charging) gave 9.4-11.2 mV. So a dip at or
+// under BATTERY_DIP_USB_MV is USB power, at or over BATTERY_DIP_BATTERY_MV is
+// the battery, and in between the direction of the reading decides. The
+// decision uses the median of the last BATTERY_KEEP counted tests, and needs
+// at least two.
+#define BATTERY_DIP_USB_MV     7.0f
+#define BATTERY_DIP_BATTERY_MV 12.0f
+#define BATTERY_KEEP           3
+
+// A test only counts if the "off" readings of its first and second half
+// agree this closely. They don't when the switch or cable changes mid-test.
+#define BATTERY_SPREAD_MV 15.0f
+
+// ── The direction ───────────────────────────────────────────────────────
+// In between the dip bands: rising at least this fast means USB power,
+// falling at least this fast means the battery. Charging rose 2-12 mV a
+// minute at a half-full battery; on battery the reading falls. Close to
+// full, charging rises under 1 mV a minute, and the dip reached 7-9.5 mV
+// there on a wall charger, so a flat reading keeps whatever answer it
+// already has. With no answer yet, in between means the battery at once: a
+// direction takes 2 minutes, and one Cardputer's battery dips only 9-10 mV
+// with the screen on, so waiting would leave it checking that long at every
+// start-up. If it is really charging, the rise turns it to USB power.
+#define BATTERY_RISE_MV_PER_MIN 1.5f
+#define BATTERY_FALL_MV_PER_MIN 1.5f
+// The direction only counts once it covers BATTERY_SLOPE_SPAN_MS, and uses
+// at most the last BATTERY_SLOPE_WINDOW_MS. Shorter stretches are swayed by
+// small wobbles. One point every BATTERY_TREND_GAP_MS at most, so the ring of
+// BATTERY_TREND_N points always spans the window, however fast tests run.
+// The points are emptied when the screen turns on or off: its own current
+// shifts the reading on battery by a few mV, which would look like a trend.
+#define BATTERY_SLOPE_SPAN_MS   120000u
+#define BATTERY_SLOPE_WINDOW_MS 240000u
+#define BATTERY_TREND_GAP_MS    5000u
+#define BATTERY_TREND_N         49
+
+// ── The end of a charge ─────────────────────────────────────────────────
+// On USB power, a reading under BATTERY_FULL_MV is always a battery
+// charging. At or above it, it is a battery near the end of its charge, a
+// full one, or the switch off (the charger's own output).
+#define BATTERY_FULL_MV 4080.0f
+// On two Cardputers charged overnight, the reading crept up to about 4.2 V,
+// under 1 mV a minute for the last hour. When the charger stopped, it fell
+// 10 mV within 5 minutes and stayed down. Before that it never fell more than
+// 4.7 mV below its highest point, even with the screen coming on (which
+// lowers it by about 4 mV). So FULL once the reading (the middle of the last
+// three counted) has fallen BATTERY_STOP_FALL_MV below the highest point of
+// this charge, and that point reached BATTERY_STOP_TOP_MV.
+#define BATTERY_STOP_FALL_MV 7.0f
+#define BATTERY_STOP_TOP_MV  4150.0f
+// Also FULL if the reading hasn't climbed BATTERY_CLIMB_MV in
+// BATTERY_FLAT_MS: the charger isn't charging (switched on already full, or
+// the fall was missed). Close to the end, charging still climbed 3 mV every
+// 10-12 minutes.
+#define BATTERY_CLIMB_MV 3.0f
+#define BATTERY_FLAT_MS  (30u * 60u * 1000u)
+
+// ── The switch ──────────────────────────────────────────────────────────
+// A move this big from the last counted test means something changed
+// (switch, cable): the check starts again. With USB power both before and
+// after the move, it was the switch: charging moves the reading 12 mV a
+// minute at most, and unplugging leaves the battery feeding it (a big dip).
+// Near full the switch moves the reading only 30-90 mV (the switch-off level
+// is 4.16 V, or a jumpy 4.28 V, and a full battery reads 4.19 V).
+#define BATTERY_STEP_MV 30.0f
+// A jump up this big is the switch going off with USB in: the battery
+// leaves, and the charger's own output is left. A battery can't rise that
+// much by itself, so this holds whatever power it was on before. A jump down
+// this big is the switch going on: a battery is back.
+#define BATTERY_JUMP_MV 100.0f
+// On USB power and already at BATTERY_FULL_MV or more, with nothing yet to
+// say the switch is on: if the battery was last seen below this with the
+// switch on, it can't be full yet, so the switch is off.
+#define BATTERY_LOW_BEFORE_MV 4000.0f
+// While the switch is on, the level to remember is saved when the answer
+// changes, and every this many tests (about 5 minutes at one test every
+// 10 s).
+#define BATTERY_SAVE_EVERY 30u
+
+// ── The percentage ──────────────────────────────────────────────────────
+// M5Stack's own straight line from 3.30 V (0%) to 4.10 V (100%), the same
+// number the main firmware shows today. A real battery isn't a straight
+// line; each Cardputer's own curve needs a discharge run. On battery it is
+// low below BATTERY_LOW_PCT, and stays low until BATTERY_LOW_CLEAR_PCT, so a
+// reading on the line doesn't flick between the two.
+#define BATTERY_PCT_ZERO_MV   3300.0f
+#define BATTERY_PCT_FULL_MV   4100.0f
+#define BATTERY_LOW_PCT       20
+#define BATTERY_LOW_CLEAR_PCT 23
+
+typedef enum {
+    BatteryPowerUnknown,
+    BatteryPowerBattery,
+    BatteryPowerUsb,
+} BatteryPower;
+
+typedef enum {
+    BatteryChecking,   // no answer yet, or checking again after a change
+    BatteryOnBattery,  // running on its battery
+    BatteryCharging,   // USB power, switch on, charging
+    BatteryFull,       // USB power, switch on, the charger has stopped
+    BatteryFullOrOff,  // USB power, reading high, the switch not known: full, or the switch off
+    BatterySwitchOff,  // USB power with the switch off: not charging
+} BatteryVerdict;
+
+// Why it thinks the switch is off: it saw it go off (a jump up, or a move on
+// USB power while the switch was on), or the battery was last seen too low
+// to be full.
+typedef enum {
+    BatteryOffNone,
+    BatteryOffSeen,
+    BatteryOffOldReading,
+} BatteryOffEvidence;
+
+// One test's results (load_test.h).
+typedef struct {
+    uint32_t start_ms;  // when it started
+    float    level_mv;  // the battery reading, mean of the load-off readings
+    float    dip_mv;    // how far the reading fell under the load
+    float    spread_mv; // how far apart the load-off readings of its two halves were
+    bool     disturbed; // a key or a screen change fell inside it
+    bool     screen_on; // the screen was on (its current shifts the reading)
+} BatteryTest;
+
+// What a test changed (battery_rules_update()).
+typedef struct {
+    bool used;     // it counted: the halves agreed and nothing disturbed it
+    bool moved;    // the reading moved BATTERY_STEP_MV since the last counted test
+    bool wake;     // the answer changed to one worth showing: turn the screen on
+    bool save;     // remember save_mv as the battery level with the switch on
+    int  save_mv;
+} BatteryUpdate;
+
+typedef struct {
+    uint32_t ms;
+    float    mv;
+} BatteryTrendPoint;
+
+typedef struct {
+    BatteryVerdict     verdict;
+    BatteryVerdict     shown;  // the last answer the screen woke for
+    BatteryPower       power;
+    BatteryOffEvidence off;
+    // True once the switch has been seen on (it ran on its battery, or
+    // charged), until something says it has gone off.
+    bool switch_on_known;
+    bool low;              // on battery and low (see BATTERY_LOW_PCT)
+    int  last_battery_mv;  // the level last seen with the switch on, -1 if none
+    uint32_t save_count;
+
+    float prev_level;  // the last counted level, NAN before the first
+    float dips[BATTERY_KEEP];  // recent counted dips, oldest first
+    int   ndips;
+    float levels[BATTERY_KEEP];  // recent counted levels, oldest first
+    int   nlevels;
+    float slope;  // mV a minute, NAN until the trend covers BATTERY_SLOPE_SPAN_MS
+
+    BatteryTrendPoint trend[BATTERY_TREND_N];
+    int  trend_count;
+    int  trend_head;
+    bool trend_screen;  // the screen state of the points in trend
+
+    // A move of BATTERY_STEP_MV or more, from the last counted level before
+    // it to the level once there is an answer again. It is judged then, not
+    // at once: the test the change falls in doesn't count, and it takes two
+    // tests to tell USB power from the battery again.
+    bool         move_pending;
+    float        move_from;    // the last counted level before the move
+    BatteryPower move_power;   // the power answer before it
+    bool         move_jumped;  // a jump of BATTERY_JUMP_MV already settled the switch
+
+    // Following a charge, once the reading is at BATTERY_FULL_MV or more on
+    // USB power with the switch on. top is NAN when not following one.
+    float    top;       // highest level of this charge
+    float    climb_mv;  // the level it last climbed BATTERY_CLIMB_MV past
+    uint32_t climb_ms;  // ...and when
+    bool     charge_done;
+} BatteryRules;
+
+// Starts with no answer. last_battery_mv is the level saved from an earlier
+// power-on (BatteryUpdate.save), or -1 if there is none, or it shouldn't be
+// trusted (after a flash another firmware may have run).
+void battery_rules_init(BatteryRules* r, int last_battery_mv);
+
+// Feeds in one test and decides again.
+BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t);
+
+// True while checking with fewer than BATTERY_KEEP dips: tests should run
+// back to back. Once there are that many and it is still checking, it is
+// waiting for the direction, which takes minutes, so fast tests don't help.
+bool battery_rules_wants_fast(const BatteryRules* r);
+
+// The battery level as a percentage, 0-100, or -1 for NAN.
+int battery_pct(float mv);
+
+// The name used in the logs: checking, battery, charging, full,
+// full_or_switch_off, switch_off.
+const char* battery_verdict_name(BatteryVerdict v);
+
+// The rules in one line of text, for the top of a log file.
+void battery_rules_describe(char* out, size_t size);
+
+#ifdef __cplusplus
+}
+#endif

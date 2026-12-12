@@ -204,6 +204,12 @@ print("  Python zipfile verification: ok")
 '
 
 echo
+echo "== test_battery_rules (battery logger: on battery, charging, full, switch off) =="
+gcc -Wall -Wextra -Werror -I . -o build/test_battery_rules \
+    tests/test_battery_rules.c cardputer_battery/src/battery_rules.c -lm
+./build/test_battery_rules
+
+echo
 echo "== test_sound_level (sound logger: A-weighting and loudness maths) =="
 gcc -Wall -Wextra -Werror -I . -o build/test_sound_level \
     tests/test_sound_level.c cardputer_sound/src/sound_level.c -lm
