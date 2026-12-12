@@ -6,7 +6,8 @@
 // docs/findings/cardputer_charge_detection_2026_12_11.md for the tests behind
 // it.
 //
-// The parts meant for the main firmware are in their own files:
+// The parts it shares with the main firmware are built from
+// ../cardputer/src/, so both use the same copy:
 //   battery_rules.h  how each test's results become an answer (plain C,
 //                    host-tested in tests/test_battery_rules.c)
 //   battery_icon.h   the battery pictures
@@ -224,10 +225,16 @@ static void poll_keys(void) {
 
 // ── Testing ─────────────────────────────────────────────────────────────
 
+// The keys, while a test runs.
+static bool idle_keys(void) {
+    poll_keys();
+    return false;  // the logger never stops a test early
+}
+
 // Runs one test and decides again. Returns true if the reading moved
 // BATTERY_STEP_MV since the last counted test.
 static bool run_cycle(uint32_t now) {
-    g_test = load_test_run(poll_keys);
+    load_test_run(&g_test, idle_keys);
     g_test.start_ms = now;
     g_test.screen_on = g_screen_on;
     BatteryUpdate u = battery_rules_update(&g_rules, &g_test);

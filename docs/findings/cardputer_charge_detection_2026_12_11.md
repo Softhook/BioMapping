@@ -58,8 +58,11 @@ show that on the screen, then turn the screen off for the night?
 ### The firmware
 
 Battery logger 0.7, in
-[firmware/cardputer_battery/](../../firmware/cardputer_battery/). It is a
-separate test firmware: nothing is in the main Bio Mapping firmware yet.
+[firmware/cardputer_battery/](../../firmware/cardputer_battery/), a
+separate test firmware. Since 12 December the main Bio Mapping firmware has
+the same check on its menu, built from the same rule files (see
+[In the main firmware](#in-the-main-firmware)); not yet tried on a
+Cardputer.
 
 - The screen shows a battery picture at the top right and, for 3 s at
   start-up, a big one with a plain message: on battery (with the
@@ -146,7 +149,17 @@ uses it:
 - **Testing without someone there** needs a USB hub that really switches
   its ports' power. The hub tried only cuts the data.
 
-### Before any of it goes into the main firmware
+### In the main firmware
+
+**Built on 12 December, not yet tried on a Cardputer**
+([battery_cardputer.cpp](../../firmware/cardputer/src/battery_cardputer.cpp)).
+What it does, item by item, is under "What was built" below; the plan and
+the reasons follow first. The rule files (`battery_rules.c`, `load_test.cpp`,
+`battery_icon.cpp`) moved to `firmware/cardputer/src/`, and the logger
+builds them from there, so there is one copy. Two things were added on the
+way, at the user's request: the big battery view now shows at start-up in
+place of the start-up animation, and Options > Battery Log saves every
+check on the menu to `battery_NNNN.csv`, in the logger's columns.
 
 The plan (12 December): **run the load test only on the menu screens.**
 Everywhere else something is measuring or busy, so the test waits:
@@ -181,15 +194,15 @@ It also means the main firmware's own changes during a walk (Wi-Fi, sound,
 the GPS waking) can't look like plugging in or switching, and there are
 fewer conditions to measure the dips in.
 
-Still to check on a Cardputer before it moves over:
+Still to check on a Cardputer (it moved over before these were done):
 
 - A whole charge on logger 0.6, and the switch flipped while plugged in
   (see [Open questions](#open-questions)).
-- How long the battery takes to settle after a real walk (item 2). If it
-  isn't measured, wait a generous 15 minutes.
+- How long the battery takes to settle after a real walk (item 2). Until
+  it is measured, rising is ignored for a generous 15 minutes.
 - The dips once more with the Bio Mapping board fitted (item 3).
 
-Still to do when it moves over:
+What had to be solved for the move (each is built; see "What was built"):
 
 1. **A break between tests must start the check again,** as at power-on,
    remembering only whether the switch was on (agreed 12 December). The
@@ -270,6 +283,49 @@ Smaller things for the build, with nothing to decide:
   fully off afterwards, menu sounds end before a test could start, the GPS
   buffer covers a 1.2 s test, M5Stack's battery call reads the pin the same
   way, and the pictures draw correctly on the main firmware's 8-bit screen.
+
+#### What was built (12 December)
+
+1. **Starting again after a break:** `battery_rules_restart()`. When the
+   menu comes back after anything else (a recording, Live Stream, GSR
+   Audio, Wi-Fi Files, the calibration wizard), it forgets the readings,
+   the direction, the charge's highest point and its climb timer, and keeps
+   only what is known about the switch and the saved level. The picture says
+   "checking" until the fresh answer. Host tests play both stories that went
+   wrong: still "Charging" (not "Turn on") after 40 minutes away with the
+   reading 35 mV higher, and still "Charging" (not "Full") after 30 minutes
+   away near the top, until the charger stops.
+2. **A drop in current not looking like charging:** after each break,
+   a rising reading doesn't count as USB power for 15 minutes
+   (`BATTERY_RISE_HOLD_MS`), and every key press empties the direction's
+   points (`battery_rules_forget_direction()`). Host tests: a battery
+   recovering 2 mV a minute after a walk stays "on battery"; a 6 mV step
+   from a key (the Backlight option) isn't read as a rise.
+3. **240 MHz for each test,** then back to 80 MHz, without a line in the
+   USB log (`cpu_cardputer_battery_test()`).
+4. **A key stops a test at once:** the load goes off and that test is
+   thrown away. The test watches for a waiting key without reading it
+   (`keys_waiting()`: G11 low, or a character over USB), so the menu still
+   gets the key.
+5. **The motion sensor and the status line keep going** during a test:
+   both are called from the test's 20 ms idle step.
+6. **The menu's screen goes off when left alone,** with the logger's
+   times (20 s; 60 s when unsure; stays on while checking or after seeing
+   the switch go off). Any key brings it back and does nothing else; a new
+   answer brings it back too, but never face down.
+7. **The level is saved when a recording stops** (a quick reading, if the
+   switch is known to be on), and forgotten after a flash, as in the logger.
+   The logger and the main firmware share the same place in the chip's
+   memory.
+8. **One battery percentage:** the menu header and the Wi-Fi Files page
+   both use the last counted test's level.
+
+Also: the menu redraws once a second (5 times a second while the charging
+picture moves), so the clock in the header moves too; the battery shows in
+the main menu's header only, so the Options header keeps its "3/10"; the
+status line ends with `batt=` and `batt_mv=`; and
+`tools/hw_test.py battery` checks the answer at start-up, "checking" back on
+the menu, and Battery Log rows.
 
 ### Charging overnight: safety
 
@@ -903,8 +959,9 @@ the + pad.
 
 ## The battery percentage
 
-The main firmware's percentage comes from M5Stack's library: a straight line
-from 3.30 V (0%) to 4.10 V (100%). A real LiPo battery isn't straight. It
+The main firmware's percentage is M5Stack's straight line (`battery_pct()` in
+`battery_rules.c` gives the same number as M5Stack's library): 3.30 V (0%)
+to 4.10 V (100%). A real LiPo battery isn't straight. It
 drops quickly from full, stays almost flat around 3.7–3.9 V for most of its
 charge, then falls off quickly at the end. While charging, the reading is
 also about 0.1 V high, so the percentage reads high too.
@@ -960,10 +1017,11 @@ of the run left at each voltage is the percentage at that voltage.
 4. Build the two rule changes the main firmware needs (starting again
    after a break, and ignoring a rising reading after a break or a key) in
    the logger first, with host tests that play the stories that went
-   wrong. See "Before any of it goes into the main firmware".
+   wrong. See "In the main firmware". Done (12 December): built in the
+   shared rules, with host tests.
 5. A full discharge run, to get each Cardputer's battery curve.
 6. Measure 5VI on battery.
 7. Try it with the Bio Mapping board fitted.
 
-What goes into the main firmware is decided: the plan is in "Before any of
-it goes into the main firmware".
+It is in the main firmware now (see "In the main firmware"); the checks it
+owes on a Cardputer are listed there and in docs/todo.md.

@@ -4,8 +4,10 @@ A small separate firmware for the Cardputer ADV. It shows on the screen
 whether the battery is charging, turns the screen off once it knows, and
 saves the battery reading to the SD card about every 10 s. There is one
 file per power-on, so each Cardputer builds up its own charging and
-discharging curves. Nothing here is in the main firmware yet: it is for
-trying the ideas out until they are reliable. The tests behind it are in
+discharging curves. It is for trying ideas out before they go into the main
+firmware. The main firmware now has the same battery check on its menu
+(and Options > Battery Log writes the same kind of file); this logger runs
+the check all the time, on every screen state. The tests behind it are in
 [docs/findings/cardputer_charge_detection_2026_12_11.md](../../docs/findings/cardputer_charge_detection_2026_12_11.md).
 
 ## Build and flash
@@ -23,18 +25,19 @@ To go back to Bio Mapping, flash the main firmware again from `../cardputer/`.
 
 ## The code
 
-The first three files are the parts meant to move into the main firmware
-later. `main.cpp` belongs to this logger only. What has to change on the
-way (the test only on the menu, at 240 MHz, starting again after a break)
-is listed in the findings note, under "Before any of it goes into the main
-firmware".
+The first three files are shared with the main firmware: they live in
+`../cardputer/src/`, and this logger builds them from there
+(`platformio.ini`), so both always use the same copy. `src/main.cpp` is the
+only file of its own.
 
-- `src/battery_rules.c` / `.h`: how each battery test's results become an
-  answer (on battery, charging, full, switch off). Plain C with no
-  Cardputer code in it, so it can be tested on a computer.
-- `src/load_test.cpp` / `.h`: the battery test itself: the extra load
-  switched off and on, and the readings taken.
-- `src/battery_icon.cpp` / `.h`: the battery pictures and the header icon.
+- `../cardputer/src/battery_rules.c` / `.h`: how each battery test's
+  results become an answer (on battery, charging, full, switch off). Plain
+  C with no Cardputer code in it, so it can be tested on a computer. Its
+  "start again after a break" step is only used by the main firmware.
+- `../cardputer/src/load_test.cpp` / `.h`: the battery test itself: the
+  extra load switched off and on, and the readings taken.
+- `../cardputer/src/battery_icon.cpp` / `.h`: the battery pictures and the
+  header icon.
 - `src/main.cpp`: when to test, the screen, the keys, the SD log and the
   USB commands.
 
@@ -50,8 +53,8 @@ screen then keeps saying ON BATTERY, which is true.
 
 ## The screen
 
-The battery indicator is what a user would see in the main firmware later;
-the rest of the screen is for testing.
+The battery indicator is what the main firmware shows too; the rest of the
+screen is for testing.
 
 - **At start-up**, a big battery in the middle with a plain message, for
   3 s after the first answer (about 3 s after switching on). Any key skips
@@ -341,11 +344,12 @@ charge even when plugged in while running.
   CHARGING, but this hasn't been seen yet on the hub.
 - **The dip lines hold at 240 MHz only.** At 80 MHz, the main firmware's
   menu speed, the battery dip was about 3 mV smaller (Test 9 in the
-  findings note). The logger always runs at 240 MHz.
+  findings note). The logger always runs at 240 MHz; the main firmware
+  switches to 240 MHz for each test.
 - **Tests run without long breaks.** The rules compare each test with the
-  last one. Here that is never more than 10 s ago. A long break between
-  tests, as the main firmware will have, needs the rules to start again
-  first (see the findings note).
+  last one. Here that is never more than 10 s ago. The main firmware has
+  long breaks (a walk, Wi-Fi Files), so there the rules start again after
+  each one (`battery_rules_restart()`).
 - **Not the main firmware's load.** The extra load is on about 6% of the
   time (40% while checking, which lasts a few seconds), there is no GPS or
   GSR, and the screen

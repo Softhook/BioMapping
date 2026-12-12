@@ -192,13 +192,15 @@ static void start_move(BatteryRules* r, float step) {
     forget_rise(r);
 }
 
-// USB power or the battery, from the median dip and the direction.
-static void decide_power(BatteryRules* r) {
+// USB power or the battery, from the median dip and the direction. Rising
+// doesn't count while held after a break (battery_rules_restart()).
+static void decide_power(BatteryRules* r, uint32_t now_ms) {
+    if(r->rise_held && (int32_t)(now_ms - r->rise_held_until) >= 0) r->rise_held = false;
     if(r->ndips < 2) return;
     float m = median(r->dips, r->ndips);
     if(m >= BATTERY_DIP_BATTERY_MV) r->power = BatteryPowerBattery;
     else if(m <= BATTERY_DIP_USB_MV) r->power = BatteryPowerUsb;
-    else if(!isnan(r->slope) && r->slope >= BATTERY_RISE_MV_PER_MIN) r->power = BatteryPowerUsb;
+    else if(!r->rise_held && !isnan(r->slope) && r->slope >= BATTERY_RISE_MV_PER_MIN) r->power = BatteryPowerUsb;
     else if(!isnan(r->slope) && r->slope <= -BATTERY_FALL_MV_PER_MIN) r->power = BatteryPowerBattery;
     else if(r->power == BatteryPowerUnknown) r->power = BatteryPowerBattery;
     // Otherwise flat, or no direction yet: keeps the answer it has.
@@ -294,7 +296,7 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
         push_trend(r, t->start_ms, t->level_mv, t->screen_on);
     }
     r->slope = trend_slope(r);
-    decide_power(r);
+    decide_power(r, t->start_ms);
     judge_move(r);
 
     BatteryVerdict was = r->verdict;
@@ -324,6 +326,32 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
         r->shown = r->verdict;
     }
     return u;
+}
+
+void battery_rules_restart(BatteryRules* r, uint32_t now_ms, uint32_t hold_rising_ms) {
+    // Kept: off, switch_on_known, last_battery_mv, save_count, and shown (so
+    // the same answer again doesn't wake the screen).
+    r->verdict = BatteryChecking;
+    r->power = BatteryPowerUnknown;
+    r->low = false;
+    r->prev_level = NAN;
+    r->ndips = 0;
+    r->nlevels = 0;
+    r->trend_count = 0;
+    r->slope = NAN;
+    r->move_pending = false;
+    r->move_from = NAN;
+    r->move_power = BatteryPowerUnknown;
+    r->move_jumped = false;
+    forget_charge(r);
+    forget_rise(r);
+    r->rise_held = hold_rising_ms > 0;
+    r->rise_held_until = now_ms + hold_rising_ms;
+}
+
+void battery_rules_forget_direction(BatteryRules* r) {
+    r->trend_count = 0;
+    r->slope = NAN;
 }
 
 bool battery_rules_wants_fast(const BatteryRules* r) {

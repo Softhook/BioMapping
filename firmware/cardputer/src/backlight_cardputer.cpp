@@ -17,6 +17,7 @@ static const uint32_t CHIP_SWITCH_GAP_MS = 120;
 static const uint32_t CHIP_WAKE_SETTLE_MS = 5;
 
 static bool g_dark = false;  // light off and nothing drawn
+static bool g_menu_off = false;  // the menu's screen timeout
 static bool g_chip_asleep = false;
 static uint32_t g_chip_switched_ms = 0;
 
@@ -28,20 +29,26 @@ void backlight_cardputer_apply(void) {
 }
 
 bool backlight_cardputer_poll(void) {
+    static bool was_face_down = false;
     bool face_down = motion_cardputer_side() == OrientationFaceDown;
+    // Turned face up: someone wants to see it, so the menu's timeout ends
+    // too, as after a key.
+    if(was_face_down && !face_down) g_menu_off = false;
+    was_face_down = face_down;
+    bool want_dark = face_down || g_menu_off;
     uint32_t now = millis();
-    if(face_down && !g_dark) {
+    if(want_dark && !g_dark) {
         g_dark = true;
         backlight_cardputer_apply();
-        Serial.println("[Screen] off: face down");
+        Serial.println(face_down ? "[Screen] off: face down" : "[Screen] off: menu left alone");
     }
     // Only the chip itself: the light is backlight_cardputer_apply()'s job.
-    if(face_down != g_chip_asleep && now - g_chip_switched_ms >= CHIP_SWITCH_GAP_MS) {
-        M5Cardputer.Display.getPanel()->setSleep(face_down);
-        g_chip_asleep = face_down;
+    if(want_dark != g_chip_asleep && now - g_chip_switched_ms >= CHIP_SWITCH_GAP_MS) {
+        M5Cardputer.Display.getPanel()->setSleep(want_dark);
+        g_chip_asleep = want_dark;
         g_chip_switched_ms = now;
     }
-    if(!face_down && g_dark && !g_chip_asleep && now - g_chip_switched_ms >= CHIP_WAKE_SETTLE_MS) {
+    if(!want_dark && g_dark && !g_chip_asleep && now - g_chip_switched_ms >= CHIP_WAKE_SETTLE_MS) {
         g_dark = false;
         backlight_cardputer_apply();
         Serial.println("[Screen] on");
@@ -52,4 +59,12 @@ bool backlight_cardputer_poll(void) {
 
 bool backlight_cardputer_dark(void) {
     return g_dark;
+}
+
+void backlight_cardputer_set_menu_off(bool off) {
+    g_menu_off = off;
+}
+
+bool backlight_cardputer_menu_off(void) {
+    return g_menu_off;
 }

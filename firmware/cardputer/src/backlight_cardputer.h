@@ -5,6 +5,11 @@
 //   - off while the Cardputer lies face down (orientation.h). On a walk it
 //     is carried that way, GPS to the sky, so nobody can see the screen,
 //     and the light and the drawing only cost battery;
+//   - off once the menu has been left alone for a while
+//     (battery_cardputer.cpp decides when), until a key, turning it face
+//     up, or a new battery answer. Charging overnight, the screen would
+//     otherwise stay lit all night. Face down always wins: nothing lights
+//     the screen face down;
 //   - full while Wi-Fi Files shows its QR codes, which phone cameras need
 //     bright;
 //   - otherwise the Options > Backlight setting.
@@ -23,5 +28,10 @@ void backlight_cardputer_apply(void);
 // come back on, so it is redrawn at once.
 bool backlight_cardputer_poll(void);
 
-// True while the screen is off because the Cardputer is face down.
+// True while the screen is off: face down, or the menu left alone.
 bool backlight_cardputer_dark(void);
+
+// The menu's screen timeout: off = true turns the screen off (at the next
+// backlight_cardputer_poll()), false lets it come back on unless face down.
+void backlight_cardputer_set_menu_off(bool off);
+bool backlight_cardputer_menu_off(void);

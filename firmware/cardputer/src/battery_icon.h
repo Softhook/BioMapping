@@ -4,8 +4,10 @@
 // header, always there, and a big one shown for a few seconds at start-up to
 // say whether the Cardputer is ready, charging or needs something done.
 // Only drawing lives here, and which picture goes with which answer;
-// battery_rules.h finds the answer. Both can move into the main Bio Mapping
-// firmware as they are (there, COL_GREY would come from ui_theme.h).
+// battery_rules.h finds the answer. The main firmware (battery_cardputer.cpp)
+// and the battery logger (../../cardputer_battery) both use these pictures;
+// the grey is the main firmware's UI_COL_MUTED (ui_theme.h), repeated here
+// so the logger needs none of its other files.
 
 #include <M5Cardputer.h>
 #include <stdint.h>

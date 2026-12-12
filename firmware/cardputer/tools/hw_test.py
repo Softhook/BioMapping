@@ -13,8 +13,8 @@ Run from firmware/cardputer with the Cardputer plugged in:
     add -v to see every line the Cardputer prints
 
 Needs: the GSR board fitted. It turns Sound off and leaves it off. Other
-settings it changes (Auto-zoom, Debug Fields) are put back before it
-finishes. Recordings it makes are left on the card
+settings it changes (Auto-zoom, Debug Fields, Battery Log) are put back
+before it finishes. Recordings it makes are left on the card
 (named biomap_NNNN_nodate.csv unless the clock was set from GPS).
 """
 
@@ -32,12 +32,12 @@ ESPTOOL = os.path.expanduser("~/.platformio/packages/tool-esptool/esptool")
 UP, DOWN, LEFT, RIGHT, OK, BACK = ";", ".", ",", "/", "\r", "\x1b"
 MAIN_MENU = ["GPS + GSR", "GSR Only", "Live Stream", "Wi-Fi Files", "GSR Audio", "Options"]
 OPTIONS = ["GPS Profile", "Super-S", "Cold Reset GPS", "Auto-zoom GSR", "GSR Calibration",
-           "Backlight", "Sound", "Diagnostics", "Debug Fields"]
+           "Backlight", "Sound", "Diagnostics", "Debug Fields", "Battery Log"]
 
 STATUS_RE = re.compile(r"^t=\d+ ")
 BANNER = "BioMapping Cardputer start"
-# The start-up animation plays before the first status line: about 16 s
-# from the reset.
+# The start-up battery view shows before the first status line: up to 8 s,
+# or longer if the GPS is slow to start.
 STARTUP_TIMEOUT = 60
 # The banner counts as a fault only after a status line (an unplanned
 # restart). The one at power-on goes out before the computer has the port
@@ -116,7 +116,7 @@ class Device:
         self.press_mark = 0
         self.t0 = time.time()
         self._open()
-        # Main loop running, after the start-up animation.
+        # Main loop running, after the start-up battery view.
         self.wait_for(STATUS_RE.pattern, STARTUP_TIMEOUT)
 
     # ---- reading ----
@@ -249,6 +249,46 @@ def test_boot(dev):
         mhz = r.get("motion_hz", 0)
         check(180 <= mhz <= 220, f"motion_hz={mhz} outside 180..220")
         check(r.get("face") in ("up", "down", "tilted"), f"unexpected face={r.get('face')!r}")
+    dev.no_faults()
+
+
+def test_battery(dev):
+    """Battery: an answer by the end of start-up, checking again back on the menu, Battery Log rows."""
+    dev.restart()
+    dev.pump(2)
+    rows = dev.statuses(0)
+    check(rows, "no status lines")
+    first = rows[0]
+    check(first.get("batt") not in (None, "checking"),
+          f"no battery answer by the end of start-up: batt={first.get('batt')}")
+    mv = first.get("batt_mv", 0)
+    check(3000 <= mv <= 4400, f"battery reading {mv} mV outside 3000..4400")
+    check(not any(l.startswith("[CPU] 240") for l in dev.since(0)),
+          "battery tests printed processor speed changes")
+    # A recording screen runs no tests; back on the menu the check starts
+    # again and has an answer within a few seconds.
+    open_main(dev, "GSR Only")
+    dev.wait_for(r"\[GSR\] I2C Probe OK", 3)
+    dev.pump(2)
+    m = dev.mark()
+    dev.press(BACK)
+    dev.pump(1)
+    check(any(r.get("batt") == "checking" for r in dev.statuses(m)),
+          "the check didn't start again back on the menu")
+    dev.pump(7)
+    check(dev.statuses(m)[-1].get("batt") != "checking", "no answer 8 s after coming back to the menu")
+    # Battery Log on: a row for each test (one every 10 s once settled). Then off again.
+    open_options_item(dev, "Battery Log")
+    dev.press(OK)
+    dev.wait_for(r"\[Battery\] Battery Log on", 2)
+    try:
+        dev.wait_for(r"\[Battery\] Battery Log: writing to battery_\d+\.csv", 15)
+        dev.wait_for(r"\[Battery\] \d+,\d+,(timer|fast|step),\d", 15)
+    finally:
+        dev.press(OK)
+        dev.wait_for(r"\[Battery\] Battery Log off", 2)
+    gaps = [b["t"] - a["t"] for a, b in zip(dev.statuses(0), dev.statuses(0)[1:])]
+    check(all(g == 1 for g in gaps), "status line skipped a second during battery tests")
     dev.no_faults()
 
 
@@ -708,6 +748,7 @@ def test_wifi_stalled_client(dev):
 
 TESTS = [
     ("boot", test_boot),
+    ("battery", test_battery),
     ("gsr_only", test_gsr_only),
     ("record_crlf", test_record_crlf),
     ("diagnostics", test_diagnostics),

@@ -73,7 +73,7 @@ cardputer/src/orientation.c|
 cardputer/src/motion_sums.c|-Icore
 
 tests/test_battery_rules.c|
-cardputer_battery/src/battery_rules.c|
+cardputer/src/battery_rules.c|
 
 tests/test_bt_stream.c|-Iflipper -Itests/shims
 flipper/bt_stream.c|-Iflipper -Itests/shims

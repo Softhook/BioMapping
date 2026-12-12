@@ -3,6 +3,7 @@
 #include <M5Cardputer.h>
 #include <esp_mac.h>
 
+#include "battery_cardputer.h"
 #include "biomap_format.h"
 #include "bt_cardputer.h"
 #include "clock_cardputer.h"
@@ -115,6 +116,8 @@ static bool plat_file_start(void* ctx, const char* header, const char* stamp) {
 static void plat_file_stop(void* ctx, uint32_t end_epoch) {
     (void)ctx;
     sd_logger_stop(g_session.logger, end_epoch);
+    // Now, not during the recording (battery_cardputer.h says why).
+    battery_cardputer_recording_ended();
 }
 
 static bool plat_file_append(void* ctx, const char* row, size_t len) {

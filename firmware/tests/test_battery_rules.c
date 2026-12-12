@@ -1,5 +1,6 @@
-// Host tests for the battery logger's rules (cardputer_battery/src/
-// battery_rules.c): how each battery test's results become an answer. Each
+// Host tests for the battery rules (cardputer/src/battery_rules.c, used by
+// the main Cardputer firmware and the battery logger): how each battery
+// test's results become an answer. Each
 // test here feeds in a short made-up story, one battery test every 10 s,
 // and checks the answer. The stories follow what was seen on two Cardputers
 // (docs/findings/cardputer_charge_detection_2026_12_11.md).
@@ -9,7 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cardputer_battery/src/battery_rules.h"
+#include "cardputer/src/battery_rules.h"
 
 typedef struct {
     BatteryRules  r;
@@ -362,6 +363,82 @@ static void test_screen_change_restarts_the_rise(void) {
 
 // ── The rest ────────────────────────────────────────────────────────────
 
+// ── A break between tests (the main firmware) ───────────────────────────
+// The main firmware tests only on its menu, so a walk, a Live Stream or
+// Wi-Fi Files leaves a gap. s->ms jumps over it, as the clock would.
+
+static void test_break_while_charging_keeps_charging(void) {
+    // Charging above 4.08 V, then 40 minutes of Live Stream while still
+    // plugged in: the reading is 35 mV higher afterwards. Compared with the
+    // test before, that would look like the switch going off.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3960, 4100, 5);
+    assert(s.r.verdict == BatteryCharging && s.r.switch_on_known);
+    s.ms += 40u * 60u * 1000u;
+    battery_rules_restart(&s.r, s.ms, BATTERY_RISE_HOLD_MS);
+    assert(s.r.verdict == BatteryChecking && s.r.switch_on_known);
+    assert(run(&s, 1, 4135, 2) == BatteryChecking);
+    assert(run(&s, 1, 4135, 2) == BatteryCharging);
+    assert(run(&s, 30, 4136, 2) == BatteryCharging);
+    assert(s.r.off == BatteryOffNone && s.r.switch_on_known);
+    printf("  a break while charging: still charging, not \"turn on\": ok\n");
+}
+
+static void test_break_near_the_top_starts_the_climb_again(void) {
+    // Charging near the top, then 30 minutes away. The climb timer would
+    // have run out unseen and said full at once; after the break the charge
+    // is followed afresh.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3950, 2) == BatteryCharging);
+    charge_up(&s, 3975, 4185, 25);
+    assert(run(&s, 3, 4186, 2) == BatteryCharging);
+    s.ms += 30u * 60u * 1000u;
+    battery_rules_restart(&s.r, s.ms, BATTERY_RISE_HOLD_MS);
+    assert(run(&s, 2, 4188, 2) == BatteryCharging);
+    assert(isnan(s.r.top) == false && s.r.top < 4189);
+    // Still charging, climbing slowly: stays charging.
+    charge_up(&s, 4189, 4200, 0.2f);
+    assert(s.r.verdict == BatteryCharging);
+    // The charger stops: full.
+    assert(run(&s, 3, 4190, 2) == BatteryFull);
+    printf("  a break near the top: charging, then full when the charger stops: ok\n");
+}
+
+static void test_break_holds_rising(void) {
+    // A Cardputer whose battery dip lands in between the bands, back on the
+    // menu after a walk. The battery recovers: the reading rises 2 mV a
+    // minute for a while. That must not read as USB power.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 30, 3900, 9.5f) == BatteryOnBattery);
+    s.ms += 60u * 60u * 1000u;
+    battery_rules_restart(&s.r, s.ms, BATTERY_RISE_HOLD_MS);
+    for(int i = 0; i < 60; i++) feed(&s, 3800 + i / 3.0f, 9.5f, 1.0f, false);  // 10 minutes
+    assert(s.r.slope >= BATTERY_RISE_MV_PER_MIN);
+    assert(s.r.verdict == BatteryOnBattery);
+    // Once the hold is over, a rise counts again: a charger that can't
+    // quite keep up.
+    for(int i = 60; i < 120; i++) feed(&s, 3800 + i / 3.0f, 9.5f, 1.0f, false);
+    assert(s.r.verdict == BatteryCharging);
+    printf("  after a break, rising doesn't count for %u minutes: ok\n", BATTERY_RISE_HOLD_MS / 60000u);
+}
+
+static void test_key_forgets_the_direction(void) {
+    // In between the bands, on battery and flat. A key turns the Backlight
+    // option to DIM, and the reading steps up 6 mV and stays there. Fitted
+    // through the step, that is a rise of over 1.5 mV a minute.
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 30, 3900, 9.5f) == BatteryOnBattery);
+    battery_rules_forget_direction(&s.r);
+    assert(isnan(s.r.slope) && s.r.trend_count == 0);
+    assert(run(&s, 30, 3906, 9.5f) == BatteryOnBattery);
+    printf("  a key empties the direction, so a step isn't a rise: ok\n");
+}
+
 static void test_low_battery(void) {
     Sim s;
     start(&s, -1);
@@ -412,6 +489,10 @@ int main(void) {
     test_slow_creep_isnt_charging();
     test_jumpy_switch_off_never_rises();
     test_screen_change_restarts_the_rise();
+    test_break_while_charging_keeps_charging();
+    test_break_near_the_top_starts_the_climb_again();
+    test_break_holds_rising();
+    test_key_forgets_the_direction();
     test_low_battery();
     test_pct_names_and_rules_text();
     printf("all battery rules tests passed\n");

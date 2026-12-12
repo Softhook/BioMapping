@@ -42,6 +42,11 @@ void keys_unstick_poll(void) {
     Serial.println("[Keys] warning: keyboard had stopped (G11 held low); restarted it");
 }
 
+bool keys_waiting(void) {
+    if(Serial.available() > 0) return true;
+    return M5.getBoard() == m5::board_t::board_M5CardputerADV && digitalRead(KEY_INT_PIN) == LOW;
+}
+
 bool keys_to_session(const Keyboard_Class::KeysState& st, SessionKey* out) {
     if(st.enter) {
         *out = SessionKeyOk;

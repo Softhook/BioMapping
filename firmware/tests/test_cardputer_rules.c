@@ -1910,12 +1910,13 @@ static void test_motion_gyr_cas(void) {
 static void test_cpu_speed_rule(void) {
     assert(CPU_MHZ_NORMAL == 80u);
     assert(CPU_MHZ_FAST == 240u);
-    assert(cpu_speed_target_mhz(false, false, false) == 80u);
-    assert(cpu_speed_target_mhz(true,  false, false) == 240u);
-    assert(cpu_speed_target_mhz(false, true,  false) == 240u);
-    assert(cpu_speed_target_mhz(false, false, true)  == 240u);
-    assert(cpu_speed_target_mhz(true,  true,  true)  == 240u);
-    printf("  processor speed: 240 MHz for splash, Wi-Fi Files and GSR Audio, 80 MHz otherwise: ok\n");
+    assert(cpu_speed_target_mhz(false, false, false, false) == 80u);
+    assert(cpu_speed_target_mhz(true,  false, false, false) == 240u);
+    assert(cpu_speed_target_mhz(false, true,  false, false) == 240u);
+    assert(cpu_speed_target_mhz(false, false, true,  false) == 240u);
+    assert(cpu_speed_target_mhz(false, false, false, true)  == 240u);
+    assert(cpu_speed_target_mhz(true,  true,  true,  true)  == 240u);
+    printf("  processor speed: 240 MHz for start-up, Wi-Fi Files, GSR Audio and battery tests, 80 MHz otherwise: ok\n");
 }
 
 int main(void) {

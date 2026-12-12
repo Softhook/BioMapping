@@ -2,9 +2,10 @@
 
 // Turns each battery test into an answer: on battery, charging, full, or the
 // switch off. Plain C with no Arduino code, so the host tests can run it
-// (tests/test_battery_rules.c) and it can move into the main firmware as it
-// is. load_test.cpp runs the tests; main.cpp feeds the results in here and
-// shows the answer. The tests behind the numbers are in
+// (tests/test_battery_rules.c). The main firmware (battery_cardputer.cpp)
+// and the battery logger (../../cardputer_battery) both build this one
+// copy. load_test.cpp runs the tests; they feed the results in here and show
+// the answer. The tests behind the numbers are in
 // docs/findings/cardputer_charge_detection_2026_12_11.md.
 //
 // The Cardputer can't ask its charger what it is doing: the charger chip's
@@ -139,6 +140,21 @@ extern "C" {
 // 10 s).
 #define BATTERY_SAVE_EVERY 30u
 
+// ── A break between tests ───────────────────────────────────────────────
+// The main firmware tests only on its menu. A walk, a Live Stream or Wi-Fi
+// Files in between can last an hour, and comparing the first test after it
+// with the last one before goes wrong: charging, the reading can rise 35 mV
+// or more in that time, which looks like the switch; near full, the
+// 30-minute climb timer would have run out unseen. So the check starts
+// again (battery_rules_restart()), keeping only what is known about the
+// switch. After a walk the battery also recovers, so its reading rises for a
+// while; on a Cardputer whose dip lands between the two bands, that rise
+// would read as USB power. So rising doesn't count for
+// BATTERY_RISE_HOLD_MS after a break. How long a battery takes to recover
+// hasn't been measured yet: this is a generous guess. Rising is only needed
+// for that in-between case, which can wait.
+#define BATTERY_RISE_HOLD_MS (15u * 60u * 1000u)
+
 // ── The percentage ──────────────────────────────────────────────────────
 // M5Stack's own straight line from 3.30 V (0%) to 4.10 V (100%), the same
 // number the main firmware shows today. A real battery isn't a straight
@@ -248,6 +264,11 @@ typedef struct {
     double   rise_moves;   // how far each moved from the one before, added up
     float    rise_prev;    // the average of the block before, NAN if none
     int      rise_count;   // blocks in a row that rose BATTERY_RISE_BLOCK_MV
+
+    // While rise_held, a rising direction doesn't count as USB power until
+    // rise_held_until (battery_rules_restart()).
+    bool     rise_held;
+    uint32_t rise_held_until;
 } BatteryRules;
 
 // Starts with no answer. last_battery_mv is the level saved from an earlier
@@ -257,6 +278,20 @@ void battery_rules_init(BatteryRules* r, int last_battery_mv);
 
 // Feeds in one test and decides again.
 BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t);
+
+// Starts the check again after a break between tests, as at power-on, but
+// keeps what is known about the switch (and the saved level): forgetting
+// that would make a Cardputer charging near the top say "full or switch
+// off". Forgets the readings, the direction, the charge's highest point and
+// its climb timer. A rising direction doesn't count as USB power for
+// hold_rising_ms from now_ms (BATTERY_RISE_HOLD_MS; 0 for none).
+void battery_rules_restart(BatteryRules* r, uint32_t now_ms, uint32_t hold_rising_ms);
+
+// Empties the direction's points: a key was pressed. A key can change what
+// the Cardputer draws (the menu's Backlight option, Cold Reset GPS putting
+// the GPS to sleep), and the small step in the reading would look like a
+// direction.
+void battery_rules_forget_direction(BatteryRules* r);
 
 // True while checking with fewer than BATTERY_KEEP dips: tests should run
 // back to back. Once there are that many and it is still checking, it is

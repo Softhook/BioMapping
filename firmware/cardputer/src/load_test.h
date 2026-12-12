@@ -16,11 +16,10 @@
 // minus the mean of the "on" readings; because they take turns, a battery
 // slowly rising or falling doesn't count as a dip.
 //
-// In the main firmware this will need to change: there the test is to run
-// only on the menu screens, at 240 MHz (the dip is about 3 mV smaller at the
-// menu's 80 MHz), and to stop the moment a key is pressed without using the
-// key up (see the findings note, "Before any of it goes into the main
-// firmware").
+// The battery logger runs tests all the time. The main firmware runs them
+// only on its menu screens, at 240 MHz (the dip is about 3 mV smaller at the
+// menu's 80 MHz), and stops one the moment a key is pressed
+// (battery_cardputer.cpp).
 
 #include <stdint.h>
 
@@ -34,9 +33,11 @@ static const int LOAD_TEST_REPS = 6;
 void load_test_begin(void);
 
 // Runs one test, which takes 1.2 s. idle() is called about every 20 ms
-// meanwhile (for the keys). Fills in level_mv, dip_mv, spread_mv and
-// disturbed; start_ms and screen_on are the caller's.
-BatteryTest load_test_run(void (*idle)(void));
+// meanwhile (for the keys, the motion sensor); if it returns true, the test
+// stops there, with the load off at once, and is thrown away. Returns true
+// and fills in level_mv, dip_mv, spread_mv and disturbed of *out once a
+// whole test has run; start_ms and screen_on are the caller's.
+bool load_test_run(BatteryTest* out, bool (*idle)(void));
 
 // Marks the test running now as disturbed, so it won't count: the screen
 // switching on or off changes the current drawn. Does nothing between tests.

@@ -1,8 +1,9 @@
 // BioMapping on the M5Stack Cardputer ADV: start-up and the main loop. It
 // reads the keys and the motion sensor (motion_cardputer.cpp), runs the
 // menus (menu_cardputer.cpp) or the open session (session_cardputer.cpp),
-// redraws the screen unless it is off face down (backlight_cardputer.cpp)
-// and prints one status line a second over USB (status_log_cardputer.cpp).
+// checks the battery while the menu shows (battery_cardputer.cpp), redraws
+// the screen unless it is off (backlight_cardputer.cpp) and prints one
+// status line a second over USB (status_log_cardputer.cpp).
 // See docs/cardputer_port.md.
 //
 // Keys:
@@ -12,7 +13,9 @@
 //
 // While a recording runs, Enter and Esc/Del only stop it when held for
 // 2 s, and in Live Stream so does Esc/Del (hold_to_stop.h). While face
-// down, the keyboard does nothing at all.
+// down, the keyboard does nothing at all. When the menu has been left alone
+// and its screen has gone off, the first key only turns it back on (so does
+// turning it face down and back up).
 //
 // The same keys also work when typed into a serial monitor over USB
 // (`pio device monitor`), with Enter as OK and Esc or ` as Back. Those
@@ -23,6 +26,7 @@
 #include <atomic>
 
 #include "backlight_cardputer.h"
+#include "battery_cardputer.h"
 #include "clock_cardputer.h"
 #include "cpu_cardputer.h"
 #include "cues_cardputer.h"
@@ -35,7 +39,6 @@
 #include "screen_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
-#include "splash_cardputer.h"
 #include "status_log_cardputer.h"
 #include "ui_theme.h"
 
@@ -120,6 +123,8 @@ static bool keys_poll(void) {
     // every key is up (hold_to_stop.h).
     if(hold_to_stop_blocks_keys(&g_hold)) return false;
     key_count++;
+    // The menu's screen had gone off: this key only turns it back on.
+    if(battery_cardputer_key()) return true;
     const auto& st = M5Cardputer.Keyboard.keysState();
     if(st.tab && on_char('\t')) return true;
     if(!st.word.empty() && on_char(st.word.back())) return true;
@@ -140,6 +145,7 @@ static bool serial_keys_poll(void) {
     bool redraw = false;
     int ch = 0;
     while(keys_serial_read_char(&ch)) {
+        battery_cardputer_key();  // wakes the screen; the key still acts
         if(on_char(ch)) {
             redraw = true;
             continue;
@@ -150,14 +156,33 @@ static bool serial_keys_poll(void) {
     return redraw;
 }
 
+// ── The status line ─────────────────────────────────────────────────────
+
+// Once a second, on the second, from the main loop and from inside a
+// battery test.
+static void status_tick(void) {
+    if(millis() - last_log_ms < 1000) return;
+    last_log_ms += 1000;
+    if(millis() - last_log_ms >= 1000) last_log_ms = millis();
+    status_log_cardputer_print(key_count);
+}
+
+// While a battery test holds up the main loop (1.2 s): the motion sensor
+// keeps only about 0.85 s of readings, and the status line is due every
+// second.
+static void battery_test_idle(void) {
+    motion_cardputer_poll();
+    status_tick();
+}
+
 // ── Start-up ────────────────────────────────────────────────────────────
 
 // Bringing up the GPS at power-up (and polling its backup RTC) runs on its
-// own task while the start-up animation plays; the animation doesn't end
+// own task while the start-up battery view shows; the view doesn't end
 // until it is done. The task runs on this core, as the code did before,
 // because the serial driver sets up its interrupt on the core that opens
 // the port, and the other core carries Bluetooth and Wi-Fi. One priority
-// above the animation, so its short waits keep their timing; same stack as
+// above the view, so its short waits keep their timing; same stack as
 // setup().
 static std::atomic<bool> g_gps_boot_done{false};
 static bool              g_boot_utc_ok = false;
@@ -200,16 +225,17 @@ void setup() {
     settings_cardputer_load();
     backlight_cardputer_apply();
     menu_cardputer_begin();
+    battery_cardputer_begin();
 
     // The GPS port is opened once and held until power-off; opening it brings
     // the module up at 115200, polls its battery-backed RTC, and leaves it
-    // awake acquiring satellites while the start-up animation plays.
+    // awake acquiring satellites while the start-up battery view shows.
     if(xTaskCreatePinnedToCore(gps_boot_task, "gps_boot", 8192, nullptr,
                                uxTaskPriorityGet(nullptr) + 1, nullptr, xPortGetCoreID()) == pdPASS) {
-        splash_cardputer_play(canvas, gps_boot_done, g_settings.sound_enabled);
+        battery_cardputer_start_view(canvas, gps_boot_done);
     } else {
         g_boot_utc_ok = gps_cardputer_port_open(&g_boot_utc);
-        splash_cardputer_play(canvas, nullptr, g_settings.sound_enabled);
+        battery_cardputer_start_view(canvas, nullptr);
     }
     if(g_boot_utc_ok) {
         clock_cardputer_set_from_gps_rtc(&g_boot_utc);
@@ -233,21 +259,20 @@ void loop() {
     if(hold_poll()) redraw = true;
     if(menu_cardputer_poll(canvas)) redraw = true;
     if(session_cardputer_poll()) redraw = true;
+    // Battery tests only on the quiet menu screens (battery_cardputer.h).
+    bool on_menu = !g_session.open && menu_cardputer_quiet();
+    if(battery_cardputer_poll(on_menu, battery_test_idle)) redraw = true;
     // The hold-to-stop bar fills at 30 FPS; the graph redraws once per 10 Hz
     // session tick (session_cardputer_poll()) so display SPI bursts stay
     // phase-locked to the 10 Hz GSR window at 80 MHz.
     if(session_cardputer_running() && g_hold.holding && millis() - last_anim_ms >= UI_ANIM_MS) {
         redraw = true;
     }
-    if(backlight_cardputer_poll()) redraw = true;  // turned face up again
+    if(backlight_cardputer_poll()) redraw = true;  // face up again, or woken
     if(redraw && !backlight_cardputer_dark()) {
         last_anim_ms = millis();
         draw_screen();
     }
-    if(millis() - last_log_ms >= 1000) {
-        last_log_ms += 1000;
-        if(millis() - last_log_ms >= 1000) last_log_ms = millis();
-        status_log_cardputer_print(key_count);
-    }
+    status_tick();
     delay(1);
 }

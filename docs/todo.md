@@ -73,15 +73,16 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     - Battery logger (`firmware/cardputer_battery`): press D, then another key
       straight away. The screen must come back on.
   - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** *Built* (`cpu_cardputer.cpp`,
-    `cpu_speed.h`). Drops from 240 MHz to 80 MHz right after the start-up
-    animation, keeping the ESP32-S3's 80 MHz APB peripheral bus intact (so GPS
+    `cpu_speed.h`). Drops from 240 MHz to 80 MHz right after start-up,
+    keeping the ESP32-S3's 80 MHz APB peripheral bus intact (so GPS
     UART, GSR I2C, SD SPI, I2S audio, USB, and BLE clocks all stay normal) while
     cutting active CPU draw roughly in half, and still works when the microphone
     is running continuously (unlike Light Sleep).
-  - **Keep 240 MHz only where it helps:** *Built.* Boot splash
-    (`splash_cardputer.cpp`), `Wi-Fi Files` (faster downloads so the Wi-Fi radio
-    shuts off sooner), and `GSR Audio` (48 kHz live synth), switching only at
-    clean mode boundaries when no SD/UART/I2C/speaker transfer is in flight.
+  - **Keep 240 MHz only where it helps:** *Built.* Start-up (the battery
+    view), `Wi-Fi Files` (faster downloads so the Wi-Fi radio shuts off
+    sooner), `GSR Audio` (48 kHz live synth), and each 1.2 s battery check
+    on the menu, switching only at clean mode boundaries when no
+    SD/UART/I2C/speaker transfer is in flight.
 
 - **Cardputer ESP-IDF port (Stage 0 Arduino tuning → pure ESP-IDF if needed)** — see
   [cardputer_espidf_plan.md](cardputer_espidf_plan.md). NimBLE is already active in
@@ -248,23 +249,40 @@ What was fixed, tested and rejected, or left alone is in
   replacement back ([hardware/case/](../hardware/case/README.md)), not yet
   printed. Flipper: nothing yet.
 - **Cardputer battery percentage curve** — the header percentage comes from
-  `M5.Power.getBatteryLevel()` (`firmware/cardputer/src/menu_cardputer.cpp`),
-  which draws a straight line from 3.3 V (0%) to 4.10 V (100%). A real LiPo
+  `battery_pct()` (`firmware/cardputer/src/battery_rules.c`), the same
+  straight line M5Stack's own call draws, from 3.3 V (0%) to 4.10 V (100%). A real LiPo
   drops fast when full, sits flat through the middle and falls off a cliff
   near empty, so the number falls quickly, stalls, then crashes. Replace it
   with a small voltage-to-percent lookup table that follows a LiPo discharge
   curve. The Cardputer has no fuel-gauge chip, so this is still only a
   voltage guess, and it reads high while charging over USB.
-- **Cardputer charging check into the main firmware** — the battery logger
-  (`firmware/cardputer_battery/`) tells on battery, charging, full and
-  switch off. The plan for the main firmware is decided: the test runs only
-  on the menu, at 240 MHz; the menu screen turns off as the logger's does;
-  the recording screens show no battery. Still to check on a Cardputer
-  first: a whole charge on logger 0.6, the switch flipped while plugged in,
-  and how long the battery settles after a walk. Then two rule changes in
-  the logger (start again after a break; ignore a rising reading after a
-  break or a key). Everything is in
-  [cardputer_charge_detection_2026_12_11.md](findings/cardputer_charge_detection_2026_12_11.md#before-any-of-it-goes-into-the-main-firmware).
+- **Cardputer charging check in the main firmware** — *Built (12 Dec), not
+  yet tried on a Cardputer* (`firmware/cardputer/src/battery_cardputer.cpp`).
+  The battery picture is in the main menu's header and replaces the
+  start-up animation; checks run only on the menu, at 240 MHz; the menu's
+  screen goes off when left alone; Options > Battery Log saves the checks
+  to the card. Device checks owed:
+  - `python3 tools/hw_test.py battery` and `boot` (status line on time,
+    motion rate kept during checks).
+  - On battery, plugged in with the switch off ("Turn on"), switched on
+    plugged in ("Charging"); the dips with the Bio Mapping board fitted,
+    the GPS awake (on BioMapping-2C6C too: its battery dip sits close to
+    the line).
+  - A key during a check: the menu reacts at once, no key lost.
+  - The GPS on the menu while the speed switches for each check: `gps_lost`
+    and `gps_full` stay 0 in GPS + GSR afterwards.
+  - The menu screen going off after 20 s, any key bringing it back, never
+    face down; once off, turning it face down and back up brings it back
+    too.
+  - Straight from a walk into Wi-Fi Files: the page's percentage is the
+    level now, not the one from before the walk.
+  - After a walk: "checking", then the right answer; how long the battery
+    takes to settle (the rising hold is a 15-minute guess).
+  - Battery Log: rows written, a new file after a power-off, nothing written
+    while recording.
+  Still open from the logger: a whole charge on logger 0.6/0.7, and the
+  switch flipped while plugged in. Everything is in
+  [cardputer_charge_detection_2026_12_11.md](findings/cardputer_charge_detection_2026_12_11.md#in-the-main-firmware).
 - **Cardputer device health log (idea)** — one small file on the SD card,
   for example `/sd/biomapping/health.csv`, kept across recordings and
   power-ons. It would show slow trouble building up over weeks: an SD card

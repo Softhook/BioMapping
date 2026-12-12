@@ -4,6 +4,7 @@
 
 #include "biomap_config.h"
 #include "backlight_cardputer.h"
+#include "battery_cardputer.h"
 #include "biomap_format.h"
 #include "cal_wizard_cardputer.h"
 #include "clock_cardputer.h"
@@ -58,6 +59,7 @@ enum {
     OptSound,
     OptDiagnostics,
     OptDebugFields,
+    OptBatteryLog,
     OPTIONS_COUNT,
 };
 
@@ -71,6 +73,7 @@ static const char* const OPTIONS_LABELS[OPTIONS_COUNT] = {
     "Sound",
     "Diagnostics",
     "Debug Fields",
+    "Battery Log",
 };
 
 // Calibration submenu items.
@@ -268,6 +271,12 @@ static bool options_key(SessionKey key, M5Canvas& canvas) {
     case OptDebugFields:
         toggle_option_bool(&g_settings.debug_fields_enabled);
         return true;
+    case OptBatteryLog: {
+        bool on = !battery_cardputer_logging();
+        battery_cardputer_set_logging(on);
+        play_cue(on ? BioMapCueToggleOn : BioMapCueToggleOff);
+        return true;
+    }
     }
     return false;
 }
@@ -374,6 +383,21 @@ bool menu_cardputer_key(SessionKey key, M5Canvas& canvas) {
     return false;
 }
 
+bool menu_cardputer_quiet(void) {
+    switch(g_screen) {
+    case ScreenId::MainMenu:
+    case ScreenId::Options:
+    case ScreenId::CalSubmenu:
+    case ScreenId::CalShowCurrent:
+        return true;
+    case ScreenId::CalWizard:
+    case ScreenId::WifiFiles:
+    case ScreenId::GsrAudio:
+        break;
+    }
+    return false;
+}
+
 bool menu_cardputer_char(int ch) {
     // Only GSR Audio has keys of its own; it takes them from the keyboard
     // and from USB serial alike.
@@ -402,19 +426,18 @@ static void draw_list_row(M5Canvas& canvas, int row_vis, bool selected,
 }
 
 static void draw_main_menu(M5Canvas& canvas) {
-    // Show clock in header if GPS time has been acquired, plus battery percentage.
-    char right[32] = "";
-    SessionDateTime now;
-    clock_cardputer_now(&now);
-    int batt_pct = M5.Power.getBatteryLevel();
-    if(clock_cardputer_is_set() && batt_pct >= 0) {
-        snprintf(right, sizeof(right), "%02u:%02u  %d%%", now.hour, now.minute, batt_pct);
-    } else if(clock_cardputer_is_set()) {
-        snprintf(right, sizeof(right), "%02u:%02u:%02u", now.hour, now.minute, now.second);
-    } else if(batt_pct >= 0) {
-        snprintf(right, sizeof(right), "%d%%", batt_pct);
+    // The header: the battery at the top right, and the time to its left
+    // once the GPS has given it.
+    ui_draw_header(canvas, "Bio Mapping");
+    int battery_x = battery_cardputer_draw_header(canvas, 11);
+    if(clock_cardputer_is_set()) {
+        SessionDateTime now;
+        clock_cardputer_now(&now);
+        char time[8];
+        snprintf(time, sizeof(time), "%02u:%02u", now.hour, now.minute);
+        canvas.setTextColor(TFT_CYAN);
+        canvas.drawString(time, battery_x - 8 - canvas.textWidth(time), 3);
     }
-    ui_draw_header(canvas, "Bio Mapping", right, TFT_CYAN);
 
     const int max_vis = 4;
     int top = scroll_window_top((int)g_main_sel, MAIN_MENU_COUNT, max_vis);
@@ -489,6 +512,10 @@ static void option_value(int idx, const char** out_text, uint16_t* out_col) {
     case OptDebugFields:
         *out_text = g_settings.debug_fields_enabled ? "ON" : "OFF";
         *out_col = g_settings.debug_fields_enabled ? TFT_YELLOW : UI_COL_MUTED;
+        break;
+    case OptBatteryLog:
+        *out_text = battery_cardputer_logging() ? "ON" : "OFF";
+        *out_col = battery_cardputer_logging() ? TFT_YELLOW : UI_COL_MUTED;
         break;
     case OptDiagnostics:
         *out_text = ">";

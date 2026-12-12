@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "backlight_cardputer.h"
+#include "battery_cardputer.h"
 #include "biomap_config.h"
 #include "clock_cardputer.h"
 #include "cues_cardputer.h"
@@ -459,8 +460,10 @@ static void handle_api_files(void) {
     }
     g_wf.dirty = true;
 
-    // Read once, so both passes below write the same number.
-    int battery_pct = M5.Power.getBatteryLevel();
+    // The same number as the menu's battery (battery_cardputer_pct()), as
+    // last seen on the menu: no tests run while Wi-Fi Files is open, and
+    // the radio would pull the reading down.
+    int battery_pct = battery_cardputer_pct();
 
     // Built in one buffer (about 60 bytes a file, ~15 KB at the 256-file cap)
     // so it goes out through the Esc-aware writer in one go.

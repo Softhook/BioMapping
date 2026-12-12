@@ -1,7 +1,9 @@
 #include "status_log_cardputer.h"
 
 #include <M5Cardputer.h>
+#include <math.h>
 
+#include "battery_cardputer.h"
 #include "bt_cardputer.h"
 #include "clock_cardputer.h"
 #include "gps_cardputer.h"
@@ -79,5 +81,9 @@ void status_log_cardputer_print(uint32_t key_count) {
         Serial.printf(" motion_hz=%lu face=%s", (unsigned long)motion_cardputer_rate(),
                       orientation_side_name(motion_cardputer_side()));
     }
+    // The last answer and level from the battery tests on the menu.
+    Serial.printf(" batt=%s", battery_cardputer_state_name());
+    float batt_mv = battery_cardputer_level_mv();
+    if(!isnan(batt_mv)) Serial.printf(" batt_mv=%.0f", (double)batt_mv);
     Serial.println();
 }

@@ -21,6 +21,13 @@ bool keys_session_key_down(const Keyboard_Class::KeysState& st, SessionKey key);
 // if it has stopped (keys.cpp says why it can).
 void keys_unstick_poll(void);
 
+// True while a key is waiting to be read, from the keyboard (the ADV's
+// keyboard chip holds G11 low while it has events) or over USB, without
+// reading it: the main loop still gets it. Something that blocks the main
+// loop for a while (a battery test, battery_cardputer.cpp) can stop early
+// and leave the key to the menu.
+bool keys_waiting(void);
+
 // Reads the next character from USB Serial, folding "\r\n" into a single '\r'
 // so Enter from any serial terminal counts once across all callers.
 bool keys_serial_read_char(int* out_ch);

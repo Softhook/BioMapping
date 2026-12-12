@@ -30,3 +30,8 @@ bool menu_cardputer_poll(M5Canvas& canvas);
 
 // Draws the current menu screen into `canvas`.
 void menu_cardputer_draw(M5Canvas& canvas);
+
+// True on the screens where nothing else is running: the main menu,
+// Options and the GSR Calibration menu (not its wizard, nor Wi-Fi Files or
+// GSR Audio). Only there do battery tests run (battery_cardputer.h).
+bool menu_cardputer_quiet(void);

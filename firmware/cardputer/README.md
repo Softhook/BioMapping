@@ -24,7 +24,7 @@ If `pio` isn't found, use `~/.platformio/penv/bin/pio`. The Cardputer uses its c
 ~/.platformio/penv/bin/python tools/hw_test.py gsr_only   # one test (--list shows them all)
 ```
 
-Add `-v` to see every line the Cardputer prints. The tests put back any settings they change (Auto-zoom, Debug Fields), and leave their short test recordings on the card. Don't run `pio device monitor` at the same time: only one program can use the port.
+Add `-v` to see every line the Cardputer prints. The tests put back any settings they change (Auto-zoom, Debug Fields, Battery Log), and leave their short test recordings on the card. Don't run `pio device monitor` at the same time: only one program can use the port.
 
 ## Keys
 
@@ -40,7 +40,7 @@ The same keys also work typed into a serial monitor on the computer (`pio device
 
 ## Using it
 
-At power-up, while the start-up animation plays, it wakes the GPS, reads the time from the GPS module's backup clock, and leaves the GPS running so it can start finding satellites. It then loads saved settings and calibration from the SD card and shows the **Bio Mapping** main menu.
+At power-up it shows a big battery picture for a few seconds: `Checking battery` at first, then what it found (`Ready` with the percentage on battery, `Charging`, `Full`, or `Not charging` when the switch needs turning on). Any key skips it. Meanwhile it wakes the GPS, reads the time from the GPS module's backup clock, and leaves the GPS running so it can start finding satellites. It then loads saved settings and calibration from the SD card and shows the **Bio Mapping** main menu.
 
 The GPS keeps running on the menu and between GPS sessions, so going back into `GPS + GSR` doesn't have to find the satellites again. It is put to sleep when you open something that doesn't use it (`GSR Only`, `Diagnostics`, `GSR Calibration`, `Wi-Fi Files`, `GSR Audio`), and stays asleep until the next GPS session.
 
@@ -63,6 +63,7 @@ The GPS keeps running on the menu and between GPS sessions, so going back into `
   - **Sound** (`ON` / `OFF`)
   - **Diagnostics** (opens the live raw/filtered GSR, PGA, worker Hz, and bias voltage screen)
   - **Debug Fields** (`ON` / `OFF`)
+  - **Battery Log** (`ON` / `OFF`): saves every battery check on the menu to the card (see the battery, below)
 
 Inside a session:
 
@@ -73,7 +74,13 @@ Inside a session:
 
 **The clock.** The Cardputer has no clock chip of its own, so it gets the time from the GPS module. The module keeps time on its backup battery for about 1.5–2 days with the Cardputer off. At power-up the Cardputer reads that clock, so the menu and `GSR Only` have the right date and time straight away, even indoors. If the backup battery has run down, the time comes from the GPS once it hears its first satellite, which is usually well before a position fix. Times are UK time (GMT in winter, BST in summer, switching automatically), and the clock is set again whenever it is 2 s or more out from GPS time. In GPS+GSR mode, Enter won't start a recording before the time is known: it gives the error sound and shows a `Waiting for GPS time...` banner. GSR Only records anyway; with no time yet, the name says `nodate` instead of a date and the header's start time is 0.
 
-**Face down, the screen goes off.** The Cardputer is carried face down, GPS to the sky, so nobody sees the screen on a walk. When it has been lying within about 50° of face down for 0.3 s, the screen goes dark, its own chip goes to sleep, and it stops being drawn, which saves battery, and the keyboard does nothing at all (keys sent over the USB cable still work). Turned back over, it comes on at once (within 0.13 s: the chip needs that long between sleeping and waking), showing what is happening now; if a key was still being held when it turned over, the keyboard stays quiet until every key is let go. Recording and GPS carry on as before. Wi-Fi Files and the Backlight setting only change how bright the screen is while it is on. The USB log prints `[Screen] off: face down` and `[Screen] on`, and the status line ends `motion_hz=200 face=down` (or `up`, or `tilted` in between). To save battery further, the processor drops from 240 MHz to 80 MHz once the start-up animation finishes, and only steps back up to 240 MHz while `Wi-Fi Files` or `GSR Audio` is open (`[CPU] 80 MHz` and `[CPU] 240 MHz` in the USB log); all sensor, serial, SD, USB and Bluetooth clocks keep their normal speeds.
+**Face down, the screen goes off.** The Cardputer is carried face down, GPS to the sky, so nobody sees the screen on a walk. When it has been lying within about 50° of face down for 0.3 s, the screen goes dark, its own chip goes to sleep, and it stops being drawn, which saves battery, and the keyboard does nothing at all (keys sent over the USB cable still work). Turned back over, it comes on at once (within 0.13 s: the chip needs that long between sleeping and waking), showing what is happening now; if a key was still being held when it turned over, the keyboard stays quiet until every key is let go. Recording and GPS carry on as before. Wi-Fi Files and the Backlight setting only change how bright the screen is while it is on. The USB log prints `[Screen] off: face down` and `[Screen] on`, and the status line ends `motion_hz=200 face=down` (or `up`, or `tilted` in between). To save battery further, the processor drops from 240 MHz to 80 MHz once start-up is over, and only steps back up to 240 MHz while `Wi-Fi Files` or `GSR Audio` is open (`[CPU] 80 MHz` and `[CPU] 240 MHz` in the USB log), and for the 1.2 s of each battery check on the menu (not in the log); all sensor, serial, SD, USB and Bluetooth clocks keep their normal speeds.
+
+**The battery.** The main menu's top bar shows the battery at the right: its percentage on battery (red when under 20%), `Charging`, `100%` when the charge has finished, or a red cross and `Turn on` when it is plugged in with the switch off (then it isn't charging). The Cardputer can't ask its charger what it is doing, so it finds out with a short check: for 1.2 s it draws a little extra current (the IR LED and one busy core) and watches the battery reading. On battery the reading dips; on USB power it hardly moves. The rules, and the tests on two Cardputers behind them, are in [the charge detection note](../../docs/findings/cardputer_charge_detection_2026_12_11.md). The check runs only on the menu screens (main menu, Options and the GSR Calibration menu), where the GSR sensor is off, so it never touches a recording: every 10 s, or every 1.5 s until it has an answer. During a recording, Live Stream, GSR Audio, Wi-Fi Files or the calibration wizard it doesn't run; back on the menu the picture says it is checking for a few seconds, then gives a fresh answer. A key press stops a check at once, and the key still works. The level last seen with the switch on is kept in the Cardputer's own memory (saved when a recording stops, too), so that plugging in with the switch off can say `Turn on` after a walk. Back on the menu after a walk (or anything else), the percentage is brought up to date at once from a quick reading, so Wi-Fi Files never shows the level from before the walk.
+
+**The menu's screen goes off when left alone:** after 20 s with no key once the battery answer has settled (after 60 s when it isn't sure whether the switch is off; never while it is checking or saying `Turn on` after seeing the switch go off), so a Cardputer charging overnight isn't lit all night. Any key turns it back on and does nothing else; so does turning it face down and back up. A new battery answer turns it back on too, but never face down. The USB log prints `[Screen] off: menu left alone`.
+
+**Battery Log** (Options) saves every check on the menu to `battery_NNNN.csv` next to the recordings, one file per power-on, in the same columns as the [battery logger](../cardputer_battery/) firmware, so the same tools read both. Wi-Fi Files lists them with the recordings. It stays on or off across power-offs. The status line on USB always ends with the last answer and reading, e.g. `batt=charging batt_mv=4102`.
 
 **Motion columns.** Every recording also has the motion sensor's six averages for each row: the pull along its three directions (`ax_mg`, `ay_mg`, `az_mg`, in thousandths of gravity) and the turning around them (`gx_dps`, `gy_dps`, `gz_dps`, in degrees a second). They come after the mode's own columns and before any debug columns. Each covers all the time since the row before. See [Motion Columns](../../docs/csv_schema.md#motion-columns-cardputer) for the details, and [motion_sensing.md](../../docs/motion_sensing.md) for why these six. The sensor is read directly, as the [motion logger](../cardputer_motion/) does, not through M5Unified. If it isn't found at start-up, the USB log says so, recordings have no motion columns, and the screen stays on face down.
 
@@ -97,7 +104,11 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | File | What it does |
 |---|---|
 | `src/main.cpp` | Start-up, the main loop, and where keys from the keyboard and USB serial go |
-| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) with bell melody, running while the GPS starts and its backup clock is read |
+| `src/battery_cardputer.cpp` | The battery: the start-up battery view (shown while the GPS starts and its backup clock is read), when checks run on the menu, the menu's screen timeout, the remembered level, and Battery Log |
+| `src/battery_rules.c` | How each battery check becomes an answer: on battery, charging, full, or the switch off (plain C, host-tested; the battery logger builds the same file) |
+| `src/load_test.cpp` | The battery check itself: the extra load switched on and off, and the readings |
+| `src/battery_icon.cpp` | The battery pictures: the small one in the header and the big start-up one |
+| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) with bell melody. Not shown at the moment: start-up shows the battery instead |
 | `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, favicon waveform path, and startup bell melody generator (plain C, host-tested) |
 | `src/menu_cardputer.cpp` | The colour main menu, Options and GSR Calibration menus; opens and closes Wi-Fi Files and GSR Audio |
 | `src/cal_wizard_cardputer.cpp` | The 4-step GSR Calibration wizard screen, run without blocking the main loop (the steps are shared, in `core/cal_wizard.c`) |
@@ -124,8 +135,8 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/motion_cardputer.cpp` | The BMI270 motion sensor: set up at 200 readings a second, emptied every 20 ms from the main loop |
 | `src/motion_sums.c` | The running sums behind each row's six motion averages (plain C, host-tested) |
 | `src/orientation.c` | Face up, face down or tilted, with the 0.3 s hold (plain C, host-tested) |
-| `src/backlight_cardputer.cpp` | The screen's brightness: off face down (its chip asleep too), full for Wi-Fi Files, otherwise the Backlight setting |
-| `src/cpu_cardputer.cpp` | Switches the processor between 80 MHz (menus, walks, Live Stream) and 240 MHz (start-up animation, Wi-Fi Files, GSR Audio) at quiet mode boundaries (`cpu_speed.h` has the host-tested rule) |
+| `src/backlight_cardputer.cpp` | The screen's brightness: off face down or when the menu is left alone (its chip asleep too), full for Wi-Fi Files, otherwise the Backlight setting |
+| `src/cpu_cardputer.cpp` | Switches the processor between 80 MHz (menus, walks, Live Stream) and 240 MHz (start-up, Wi-Fi Files, GSR Audio, battery checks) at quiet mode boundaries (`cpu_speed.h` has the host-tested rule) |
 | `src/hold_to_stop.c` | The 2-second hold that stops a recording from the keyboard, and ignoring keyboard presses while face down (plain C, host-tested) |
 | `src/keys.cpp` | The Cardputer's keys as the Flipper's six buttons, plus the TCA8418 keyboard unstick check |
 | `src/status_log_cardputer.cpp` | The once-a-second status line on USB, which `tools/hw_test.py` reads |
