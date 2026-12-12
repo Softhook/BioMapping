@@ -2,9 +2,11 @@
 
 // Wi-Fi Files screen on the Cardputer ADV.
 //
-// Starts an open Wi-Fi hotspot ("BioMapping-XXXX", no password; a join QR code
-// is shown on screen) and a small HTTP file server serving /sd/biomapping/*.csv so walks can be downloaded onto a phone, tablet,
-// or laptop without removing the SD card or plugging in a USB cable.
+// Starts an open Wi-Fi hotspot (two words such as "scary-cozy", see
+// core/device_name.h; no password; a join QR code is shown on screen) and a
+// small HTTP file server serving /sd/biomapping/*.csv so walks can be
+// downloaded onto a phone, tablet, or laptop without removing the SD card or
+// plugging in a USB cable.
 //
 // Radio rule: Wi-Fi is switched on only while this screen is open and is torn
 // down completely (WiFi.softAPdisconnect(true) + WiFi.mode(WIFI_OFF)) on exit,

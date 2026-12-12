@@ -23,6 +23,7 @@
 #include "clock_cardputer.h"
 #include "cues_cardputer.h"
 #include "device_cardputer.h"
+#include "device_name.h"
 #include "keys.h"
 #include "sd_cardputer.h"
 #include "settings_cardputer.h"
@@ -754,9 +755,11 @@ bool wifi_files_start(M5Canvas& canvas) {
         return false;
     }
 
+    // Named from the factory address, the one in each recording's
+    // "# HardwareAddress" line, so a recording tells which Cardputer made it.
     uint8_t mac[6] = {};
-    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    wifi_files_format_ssid(mac, g_wf.ssid, sizeof(g_wf.ssid));
+    esp_efuse_mac_get_default(mac);
+    device_name_format(mac, g_wf.ssid, sizeof(g_wf.ssid));
 
     WiFi.persistent(false);
     if(!WiFi.mode(WIFI_AP)) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Collect BioMapping CSV recordings from multiple Cardputers over Wi-Fi.
 
-Hops through a defined list of Cardputer Wi-Fi hotspots (BioMapping-XXXX),
+Hops through a defined list of Cardputer Wi-Fi hotspots (two words, such as scary-cozy),
 verifies each device's identity before downloading, renames every recording to
 include the device name, and saves everything into one shared workshop folder.
 
@@ -114,6 +114,31 @@ def remote_name_valid(name: str) -> bool:
     return len(name) >= 5 and name.lower().endswith(".csv")
 
 
+# The firmware's word list: a Cardputer's Wi-Fi name is two of its words
+# (firmware/core/device_name.c).
+WORD_LIST_PATH = Path(__file__).resolve().parent.parent / "firmware" / "core" / "eff_short_wordlist.h"
+_name_words: Optional[frozenset[str]] = None
+
+
+def _load_name_words() -> frozenset[str]:
+    global _name_words
+    if _name_words is None:
+        text = WORD_LIST_PATH.read_text(encoding="utf-8")
+        body = text[text.index("{"):]  # skip the comments above the table
+        _name_words = frozenset(re.findall(r'"([a-z-]+)"', body))
+    return _name_words
+
+
+def is_cardputer_name(ssid: str) -> bool:
+    """True for a Cardputer's Wi-Fi name: two words from the list joined by a
+    dash, such as scary-cozy. Every dash is tried, as "yo-yo" has its own."""
+    words = _load_name_words()
+    return any(
+        ssid[:i] in words and ssid[i + 1:] in words
+        for i, ch in enumerate(ssid) if ch == "-"
+    )
+
+
 def build_local_filename(label: str, remote_name: str) -> str:
     """Build the saved filename in the shared folder, including the device name."""
     if not remote_name_valid(remote_name):
@@ -128,10 +153,10 @@ def parse_device_entry(text: str) -> Optional[DeviceSpec]:
     """Parse one line from a devices file or one --devices argument.
 
     Supports:
-      BioMapping-3E5C
-      BioMapping-3E5C  Kit-01
-      BioMapping-3E5C=Kit-01
-      BioMapping-3E5C  Kit 01  # inline comment
+      scary-cozy
+      scary-cozy  Kit-01
+      scary-cozy=Kit-01
+      scary-cozy  Kit 01  # inline comment
     """
     no_comment = text.split("#", 1)[0].strip()
     if not no_comment:
@@ -1197,12 +1222,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--devices",
         nargs="+",
         metavar="SSID[=LABEL]",
-        help="Cardputer Wi-Fi names on the command line (e.g. BioMapping-3E5C BioMapping-A1B2=Kit-02).",
+        help="Cardputer Wi-Fi names on the command line (e.g. scary-cozy pager-bony=Kit-02).",
     )
     p.add_argument(
         "--from-known",
         action="store_true",
-        help="Include every BioMapping-* Wi-Fi network already remembered by this computer.",
+        help="Include every Cardputer Wi-Fi network (two words from the word list) already remembered by this computer.",
     )
     p.add_argument(
         "-o",
@@ -1322,7 +1347,7 @@ def resolve_device_list(args: argparse.Namespace, wifi: WifiBackend) -> list[Dev
 
     if args.from_known:
         for ssid in wifi.list_preferred_networks():
-            if ssid.startswith("BioMapping-"):
+            if is_cardputer_name(ssid):
                 specs.append(DeviceSpec(ssid=ssid, label=sanitize_label(ssid, ssid)))
 
     return validate_device_specs(specs)
@@ -1391,7 +1416,7 @@ def main(
         print(
             "No Cardputer Wi-Fi networks specified.\n"
             f"Pass --devices-file workshop_devices.txt (see {example.name}), "
-            "--devices BioMapping-XXXX, or --from-known.",
+            "--devices scary-cozy (the name on the Cardputer's screen), or --from-known.",
             file=sys.stderr,
         )
         return 2

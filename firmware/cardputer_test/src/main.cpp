@@ -163,8 +163,8 @@ void setup() {
 
     // The same name the main firmware gives its Wi-Fi Files hotspot.
     uint8_t mac[6] = {0};
-    esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(dev.name, sizeof(dev.name), "BioMapping-%02X%02X", mac[4], mac[5]);
+    esp_efuse_mac_get_default(mac);
+    device_name_format(mac, dev.name, sizeof(dev.name));
 
     Preferences prefs;
     prefs.begin(DEVTEST_NVS, false);

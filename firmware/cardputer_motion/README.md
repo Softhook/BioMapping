@@ -63,8 +63,11 @@ Flash the main firmware (`../cardputer/`), open **Wi-Fi Files**, and fetch
 them with the downloader (the Mac joins the Cardputer's hotspot for a moment,
 then goes back to its own Wi-Fi):
 
+Put your Cardputer's name (the two words on its Wi-Fi Files screen) in
+place of `scary-cozy`:
+
 ```
-python3 scripts/workshop_collect.py --devices BioMapping-XXXX --out tracks/motion
+python3 scripts/workshop_collect.py --devices scary-cozy --out tracks/motion
 ```
 
 `tracks/` is kept out of git, so the logs stay on this Mac only. Then flash

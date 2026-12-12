@@ -135,7 +135,8 @@ firmware/core/                 — shared plain C, no Flipper code (run_tests.sh
   gsr_sensor.h / .c             — ADS1115 PGA autoranging, bias check, TIA; works through GsrPlatform
   gps_uart.h / .c               — M10Q set-up, wake/sleep sequences, NMEA parsing + framing; works through GpsPlatform
   sd_logger.h / .c              — the recording file: row buffer, CRC trailer, file names; works through SdPlatform
-  eff_short_wordlist.h          — word list for the GPS chip-ID phrase
+  eff_short_wordlist.h          — word list for the GPS chip-ID phrase and the Cardputer's name
+  device_name.h / .c            — the Cardputer's name ("scary-cozy"), two words picked from its MAC address
   biomap_cues.h                 — the named cues (recording started, write error, key click, ...) and the rules for when a cue may sound
   core_check.h                  — CORE_CHECK / core_fatal(), supplied by each device
   (run_tests.sh also links tests/core_cpp_link.cpp against these, to prove the headers work from C++)

@@ -74,8 +74,11 @@ The sound logger can't send files itself, and the card can't come out.
 Flash the main firmware (`../cardputer/`), open **Wi-Fi Files**, and fetch
 them with the downloader:
 
+Put your Cardputer's name (the two words on its Wi-Fi Files screen) in
+place of `scary-cozy`:
+
 ```
-python3 scripts/workshop_collect.py --devices BioMapping-XXXX --out tracks/sound
+python3 scripts/workshop_collect.py --devices scary-cozy --out tracks/sound
 ```
 
 `tracks/` is kept out of git, so the logs stay on this Mac only. Then flash

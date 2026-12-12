@@ -30,7 +30,7 @@ body{margin:0;padding:20px 16px 32px;background:var(--bg);color:var(--text);font
 header{padding-bottom:14px;margin-bottom:18px;border-bottom:1px solid var(--line)}
 h1{margin:0;font-size:clamp(1.75rem,9vw,2.5rem);line-height:1.1;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
 h1 .pre{color:var(--muted);font-weight:600}
-h1 .id{color:var(--accent);font-family:var(--mono);letter-spacing:.02em}
+h1 .id{color:var(--accent)}
 .meta{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;font-size:.92rem;color:var(--muted)}
 .bad{color:var(--danger)}
 .batt{flex:none;display:flex;align-items:center;gap:7px;font-size:.95rem;font-weight:600;color:var(--text)}
@@ -138,15 +138,13 @@ const delAllBtn = document.getElementById('delAllBtn');
 const DEL_ALL_LABEL = delAllBtn.textContent;
 let fileTotal = 0;
 
-// The device name is the Wi-Fi name, BioMapping-XXXX. Only the part after
-// the dash differs between Cardputers, so that part is shown bright, and it
-// also names the browser tab.
+// The device name is the Wi-Fi name, two words such as scary-cozy. It takes
+// the place of the "BioMapping" heading and starts the browser tab's name.
 function showDevice(ssid) {
   if (!ssid) return;
-  const cut = ssid.lastIndexOf('-') + 1;
-  document.getElementById('devPre').textContent = ssid.slice(0, cut);
-  document.getElementById('devId').textContent = ssid.slice(cut);
-  document.title = ssid;
+  document.getElementById('devPre').textContent = '';
+  document.getElementById('devId').textContent = ssid;
+  document.title = ssid + ' \u00b7 BioMapping Files';
 }
 
 // -1 (or nothing) means the Cardputer couldn't read its battery.

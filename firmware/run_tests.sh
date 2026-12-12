@@ -189,7 +189,7 @@ gcc -Wall -Wextra -Werror -I . -I core -I vendor/minmea -o build/test_cardputer_
     cardputer/src/wifi_files_rules.c cardputer/src/zip_stream.c cardputer/src/splash_anim.c \
     cardputer/src/write_queue.c cardputer/src/gsr_audio.c cardputer/src/hold_to_stop.c \
     cardputer/src/orientation.c cardputer/src/motion_sums.c \
-    core/biomap_pipeline.c core/biomap_format.c tests/minmea_host.c -lm
+    core/biomap_pipeline.c core/biomap_format.c core/device_name.c tests/minmea_host.c -lm
 ./build/test_cardputer_rules
 python3 -c '
 import zipfile

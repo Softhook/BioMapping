@@ -262,7 +262,7 @@ The Cardputer advertises as `Cardputer` with the same service and characteristic
 
 ### Wi-Fi Files
 
-An open hotspot (`BioMapping-XXXX`) with a web page at `http://192.168.4.1`, for downloading one recording, all of them as a ZIP, or deleting old ones. The ZIP is streamed straight from the card ([zip_stream.c](../firmware/cardputer/src/zip_stream.c)), with no extra memory or card space. **Wi-Fi never runs during a recording**: its bursts of current sit right beside the GSR circuit, and it drains the battery. It switches off on Esc, or by itself after 10 minutes with no device connected. [scripts/workshop_collect.py](../scripts/workshop_collect.py) collects new recordings from several Cardputers in turn. How to use it: the firmware README.
+An open hotspot named from the Cardputer's address (two words, such as `scary-cozy`; [device_name.c](../firmware/core/device_name.c)) with a web page at `http://192.168.4.1`, for downloading one recording, all of them as a ZIP, or deleting old ones. The ZIP is streamed straight from the card ([zip_stream.c](../firmware/cardputer/src/zip_stream.c)), with no extra memory or card space. **Wi-Fi never runs during a recording**: its bursts of current sit right beside the GSR circuit, and it drains the battery. It switches off on Esc, or by itself after 10 minutes with no device connected. [scripts/workshop_collect.py](../scripts/workshop_collect.py) collects new recordings from several Cardputers in turn. How to use it: the firmware README.
 
 ### GSR Audio
 

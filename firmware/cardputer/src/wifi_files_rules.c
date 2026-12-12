@@ -79,15 +79,6 @@ int wifi_files_name_compare(const char* a, const char* b) {
     return natural_compare(a, b);
 }
 
-void wifi_files_format_ssid(const uint8_t mac[6], char* out, size_t out_sz) {
-    if(!out || out_sz == 0) return;
-    if(!mac) {
-        snprintf(out, out_sz, "BioMapping-0000");
-        return;
-    }
-    snprintf(out, out_sz, "BioMapping-%02X%02X", (unsigned)mac[4], (unsigned)mac[5]);
-}
-
 // Appends `src` to out[*pos], escaping Wi-Fi QR special characters. Stops
 // early rather than splitting an escape pair, always leaving `reserve` bytes.
 static void qr_append(char* out, size_t out_sz, size_t* pos, const char* src,

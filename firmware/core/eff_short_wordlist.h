@@ -3,7 +3,8 @@
 // EFF Short Wordlist (1296 words) — used to render the GPS module's
 // UBX-SEC-UNIQID chip serial as a human-readable 5-word phrase instead of
 // a 12-hex-digit string (see ubx_poll_chip_id() in gps_uart.c). 1296^5 ==
-// 6^20 >= 2^48, so 5 words losslessly cover the full 48-bit chip ID.
+// 6^20 >= 2^48, so 5 words losslessly cover the full 48-bit chip ID. Also
+// the two words of a Cardputer's name (device_name.c).
 //
 // Source: https://www.eff.org/files/2016/09/08/eff_short_wordlist_1.txt
 // (EFF's "Dice-Generated Passphrases" short wordlist, licensed CC BY 3.0 US:

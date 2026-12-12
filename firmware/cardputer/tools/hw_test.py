@@ -416,7 +416,7 @@ def test_wifi_files_cycles(dev, cycles=5):
         if i:
             dev.press(OK)               # main menu still has Wi-Fi Files selected
         dev.wait_for(r"\[CPU\] 240 MHz", 5)
-        dev.wait_for(r"\[WiFi\] on: ap=BioMapping-[0-9A-F]{4} ip=192\.168\.4\.1", 5)
+        dev.wait_for(r"\[WiFi\] on: ap=[a-z]+(?:-[a-z]+)+ ip=192\.168\.4\.1", 5)
         dev.pump(1.5)
         last = dev.statuses(0)[-1]
         check(last.get("wifi") == 1, "no wifi=1 status field while Wi-Fi Files is open")
@@ -438,7 +438,7 @@ def test_wifi_files_cycles(dev, cycles=5):
     dev.pump(0.8)
 
     dev.press(DOWN + OK)                # Live Stream -> Wi-Fi Files
-    dev.wait_for(r"\[WiFi\] on: ap=BioMapping-[0-9A-F]{4} ip=192\.168\.4\.1", 5)
+    dev.wait_for(r"\[WiFi\] on: ap=[a-z]+(?:-[a-z]+)+ ip=192\.168\.4\.1", 5)
     dev.pump(1.0)
     dev.press(BACK)
     dev.wait_for(r"\[WiFi\] off \(free heap \d+\)", 5)
@@ -653,7 +653,7 @@ def _stalled_request(path):
 
 def _wait_for_mac_on_hotspot(dev, timeout=180):
     import socket
-    print("      Join this Mac to the Cardputer's BioMapping-XXXX Wi-Fi now "
+    print("      Join this Mac to the Cardputer's Wi-Fi (the two words on its screen) now "
           f"(waiting up to {timeout} s)...")
     end = time.time() + timeout
     while time.time() < end:
@@ -676,7 +676,7 @@ def test_wifi_stalled_client(dev):
     running (status line keeps coming), gives up within ~10 s, and Esc still works."""
     dev.restart()
     open_main(dev, "Wi-Fi Files")
-    dev.wait_for(r"\[WiFi\] on: ap=BioMapping-[0-9A-F]{4}", 5)
+    dev.wait_for(r"\[WiFi\] on: ap=[a-z]+(?:-[a-z]+)+", 5)
     _wait_for_mac_on_hotspot(dev)
     dev.pump(2)
 

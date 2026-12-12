@@ -201,11 +201,12 @@ class InitialSettingsTest(unittest.TestCase):
         self.assertEqual(s, {"folder": str(Path("/new").resolve()), "ssid": "BioMapping-3E5C", "label": "Kit"})
 
     def test_saved_then_known_networks(self) -> None:
-        wifi = MockWifiBackend(FakeCardputerFleet({}), set(), preferred=["Home", "BioMapping-AAAA"])
-        self.assertEqual(web.initial_settings(self.args(), wifi, [], {"ssid": "BioMapping-OLD", "folder": "/f"})["ssid"],
-                         "BioMapping-OLD")
+        # "Home-Wifi" is two words joined by a dash but not from the list.
+        wifi = MockWifiBackend(FakeCardputerFleet({}), set(), preferred=["Home-Wifi", "scary-cozy"])
+        self.assertEqual(web.initial_settings(self.args(), wifi, [], {"ssid": "pager-bony", "folder": "/f"})["ssid"],
+                         "pager-bony")
         fresh = web.initial_settings(self.args(), wifi, [], {})
-        self.assertEqual(fresh["ssid"], "BioMapping-AAAA")
+        self.assertEqual(fresh["ssid"], "scary-cozy")
         self.assertTrue(fresh["folder"].endswith(wc._default_output_dir().name))
 
 

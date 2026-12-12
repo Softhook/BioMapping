@@ -66,6 +66,7 @@ cardputer/src/wake_watch.c|
 cardputer/src/tick_schedule.c|-Icore
 cardputer/src/clock_local.c|-Icore -Ivendor/minmea
 cardputer/src/wifi_files_rules.c|
+core/device_name.c|
 cardputer/src/zip_stream.c|-Icore
 cardputer/src/splash_anim.c|
 cardputer/src/orientation.c|

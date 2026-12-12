@@ -15,6 +15,7 @@
 #include "core/cal_wizard.h"
 #include "core/biomap_screen.h"
 #include "core/sd_logger.h"
+#include "core/device_name.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -48,6 +49,9 @@ int main() {
     keep = keep || flush_fn == nullptr;
     bool (*wiz_fn)(CalWizardCore*, BioMapCue*) = cal_wizard_tick;
     keep = keep || wiz_fn == nullptr || biomap_nav_model_label(GpsNavModelSea)[0] == '\0';
+    char name[DEVICE_NAME_MAX];
+    device_name_format(nullptr, name, sizeof(name));
+    keep = keep || name[0] == '\0';
     std::printf("C++ link ok (%d, %d, %d)\n", n, d.in_gate, (int)keep);
     return 0;
 }

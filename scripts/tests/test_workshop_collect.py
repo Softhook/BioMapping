@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import sys
@@ -628,6 +629,25 @@ class TestWorkshopCollect(unittest.TestCase):
             ),
             [s2],
         )
+
+
+
+class CardputerNameTest(unittest.TestCase):
+    def test_two_words_from_the_firmware_list(self) -> None:
+        self.assertEqual(len(wc._load_name_words()), 1296)
+        self.assertTrue(wc.is_cardputer_name("scary-cozy"))
+        self.assertTrue(wc.is_cardputer_name("yo-yo-scary"))  # "yo-yo" has its own dash
+        self.assertTrue(wc.is_cardputer_name("scary-yo-yo"))
+        for other in ["Home-Wifi", "scary", "scary-cozy-pager", "Scary-Cozy",
+                      "BioMapping-3E5C", "scary-", "-cozy", ""]:
+            self.assertFalse(wc.is_cardputer_name(other), other)
+
+    def test_from_known_keeps_only_cardputers(self) -> None:
+        wifi = MockWifiBackend(FakeCardputerFleet({}), set(),
+                               preferred=["Home-Wifi", "scary-cozy", "Cafe", "pager-bony"])
+        args = argparse.Namespace(devices_file=None, devices=None, from_known=True)
+        specs = wc.resolve_device_list(args, wifi)
+        self.assertEqual([s.ssid for s in specs], ["scary-cozy", "pager-bony"])
 
 
 if __name__ == "__main__":

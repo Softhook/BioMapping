@@ -31,6 +31,8 @@
 #include "cardputer/src/clock_local.h"
 #include "cardputer/src/key_map.h"
 #include "cardputer/src/wifi_files_rules.h"
+#include "core/device_name.h"
+#include "core/eff_short_wordlist.h"
 #include "cardputer/src/zip_stream.h"
 #include "cardputer/src/splash_anim.h"
 #include "cardputer/src/write_queue.h"
@@ -788,21 +790,83 @@ static void test_wifi_apple_sign_in(void) {
     printf("  Apple sign-in check, released devices: ok\n");
 }
 
-static void test_wifi_ssid_qr_size_json(void) {
-    uint8_t mac[6] = {0xAA, 0xBB, 0xCC, 0xDD, 0x0A, 0xF3};
-    char buf[96];
-    wifi_files_format_ssid(mac, buf, sizeof(buf));
-    assert(strcmp(buf, "BioMapping-0AF3") == 0);
+static int word_index(const char* word, size_t len) {
+    for(int i = 0; i < EFF_SHORT_WORDLIST_COUNT; i++) {
+        if(strlen(eff_short_wordlist[i]) == len &&
+           strncmp(word, eff_short_wordlist[i], len) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
 
+// Splits a name into its two words, trying every dash ("yo-yo" has its own).
+static bool split_name(const char* name, int* first, int* second) {
+    size_t len = strlen(name);
+    for(size_t i = 0; i < len; i++) {
+        if(name[i] != '-') continue;
+        *first = word_index(name, i);
+        *second = word_index(name + i + 1, len - i - 1);
+        if(*first >= 0 && *second >= 0) return true;
+    }
+    return false;
+}
+
+static void test_device_name(void) {
+    char name[DEVICE_NAME_MAX];
+
+    // Two real Cardputers (their "# HardwareAddress" lines). Changing the
+    // word list or the shuffle renames every Cardputer, so it has to fail
+    // here first.
+    const uint8_t a[6] = {0x70, 0xAF, 0x09, 0xDF, 0x3E, 0x5C};
+    device_name_format(a, name, sizeof(name));
+    assert(strcmp(name, "scary-cozy") == 0);
+    const uint8_t b[6] = {0x70, 0xAF, 0x09, 0xDF, 0x2C, 0x6C};
+    device_name_format(b, name, sizeof(name));
+    assert(strcmp(name, "pager-bony") == 0);
+    // The next address up shares neither word.
+    const uint8_t c[6] = {0x70, 0xAF, 0x09, 0xDF, 0x3E, 0x5D};
+    device_name_format(c, name, sizeof(name));
+    assert(strcmp(name, "debt-omen") == 0);
+    device_name_format(NULL, name, sizeof(name));  // all zeros
+    assert(strcmp(name, "lure-fruit") == 0);
+
+    // Over 200,000 addresses: the name always fits, is two words from the
+    // list, and every word turns up both first and second.
+    static bool first_used[EFF_SHORT_WORDLIST_COUNT];
+    static bool second_used[EFF_SHORT_WORDLIST_COUNT];
+    for(uint32_t n = 0; n < 200000; n++) {
+        const uint8_t mac[6] = {0x70, 0xAF, 0x09, (uint8_t)(n >> 16),
+                                (uint8_t)(n >> 8), (uint8_t)n};
+        device_name_format(mac, name, sizeof(name));
+        assert(strlen(name) < DEVICE_NAME_MAX);
+        int w1 = -1, w2 = -1;
+        assert(split_name(name, &w1, &w2));
+        first_used[w1] = true;
+        second_used[w2] = true;
+    }
+    for(int i = 0; i < EFF_SHORT_WORDLIST_COUNT; i++) {
+        assert(first_used[i] && second_used[i]);
+    }
+
+    // A buffer that is too small is cut short but always NUL-terminated.
+    char tiny[8];
+    device_name_format(a, tiny, sizeof(tiny));
+    assert(strcmp(tiny, "scary-c") == 0);
+    printf("  device name: ok\n");
+}
+
+static void test_wifi_qr_size_json(void) {
+    char buf[96];
     char qr[96];
-    wifi_files_format_wifi_qr(buf, NULL, qr, sizeof(qr));
-    assert(strcmp(qr, "WIFI:T:nopass;S:BioMapping-0AF3;;") == 0);
-    wifi_files_format_wifi_qr(buf, "", qr, sizeof(qr));
-    assert(strcmp(qr, "WIFI:T:nopass;S:BioMapping-0AF3;;") == 0);
+    wifi_files_format_wifi_qr("scary-cozy", NULL, qr, sizeof(qr));
+    assert(strcmp(qr, "WIFI:T:nopass;S:scary-cozy;;") == 0);
+    wifi_files_format_wifi_qr("scary-cozy", "", qr, sizeof(qr));
+    assert(strcmp(qr, "WIFI:T:nopass;S:scary-cozy;;") == 0);
 
     // With a password the QR code asks for a WPA network.
-    wifi_files_format_wifi_qr(buf, "k7mp2xqa9d", qr, sizeof(qr));
-    assert(strcmp(qr, "WIFI:T:WPA;S:BioMapping-0AF3;P:k7mp2xqa9d;;") == 0);
+    wifi_files_format_wifi_qr("scary-cozy", "k7mp2xqa9d", qr, sizeof(qr));
+    assert(strcmp(qr, "WIFI:T:WPA;S:scary-cozy;P:k7mp2xqa9d;;") == 0);
 
     // Special characters in SSID and password are escaped per Wi-Fi QR spec.
     wifi_files_format_wifi_qr("A;B:C,D\\E", NULL, qr, sizeof(qr));
@@ -812,7 +876,7 @@ static void test_wifi_ssid_qr_size_json(void) {
 
     // A buffer that is too small is cut short but always NUL-terminated.
     char tiny[12];
-    wifi_files_format_wifi_qr(buf, "k7mp2xqa9d", tiny, sizeof(tiny));
+    wifi_files_format_wifi_qr("scary-cozy", "k7mp2xqa9d", tiny, sizeof(tiny));
     assert(strlen(tiny) < sizeof(tiny));
 
     wifi_files_format_size(0, buf, sizeof(buf));
@@ -839,7 +903,7 @@ static void test_wifi_ssid_qr_size_json(void) {
     assert(d == ((1u << 5) | 1u) && t == 0u);
     wifi_files_dos_datetime_from_name("biomap_2024-02-29_12-00-00.csv", &d, &t);
     assert(d == (((2024u - 1980u) << 9) | (2u << 5) | 29u));
-    printf("  SSID, QR, size, JSON escape, DOS datetime: ok\n");
+    printf("  QR, size, JSON escape, DOS datetime: ok\n");
 }
 
 typedef struct {
@@ -1892,7 +1956,8 @@ int main(void) {
     printf("Wi-Fi Files & ZIP stream:\n");
     test_wifi_filename_validation();
     test_wifi_name_order();
-    test_wifi_ssid_qr_size_json();
+    test_device_name();
+    test_wifi_qr_size_json();
     test_wifi_apple_sign_in();
     test_zip_stream_empty_and_multi();
     printf("Keys:\n");

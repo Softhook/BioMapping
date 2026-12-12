@@ -24,9 +24,8 @@ static TickSchedule      g_ticks = {};
 
 // DeviceName is the same on every Cardputer, so the header also carries the
 // chip's own MAC address, burned in at the factory (the one the flashing
-// tool prints as "MAC:"). The Wi-Fi Files hotspot's name ends in part of
-// the hotspot's own address, which the chip derives from this one, so the
-// two endings needn't match.
+// tool prints as "MAC:"). The Wi-Fi Files hotspot's name is made from this
+// address (core/device_name.c), so a recording tells which Cardputer made it.
 static const char* hardware_address(void) {
     static char text[18];
     if(text[0] == '\0') {

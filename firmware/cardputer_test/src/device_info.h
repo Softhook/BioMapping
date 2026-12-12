@@ -5,6 +5,8 @@
 #include <esp_system.h>
 #include <stdint.h>
 
+#include "device_name.h"
+
 #ifndef TEST_GIT_REV
 #define TEST_GIT_REV "unknown"
 #endif
@@ -18,7 +20,7 @@
 #define BATTERY_MARK "batt_unplug"
 
 struct DeviceInfo {
-    char     name[20] = "";        // "BioMapping-3E5C": the main firmware's Wi-Fi name
+    char     name[DEVICE_NAME_MAX] = "";  // "scary-cozy": the main firmware's Wi-Fi name
     uint32_t boot_count = 0;       // starts of this program, kept in flash
     esp_reset_reason_t reset_reason = ESP_RST_UNKNOWN;
     int      batt_mv = 0;          // updated once a second

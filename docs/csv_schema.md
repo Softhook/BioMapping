@@ -71,9 +71,9 @@ from a downloaded zip). Recordings made before the line existed have no
 `HardwareAddress` is the Cardputer's own MAC address, burned into its chip
 at the factory (`esp_efuse_mac_get_default()`), upper-case hex with colons:
 `DC:54:75:0C:2A:03`. It is the address the flashing tool prints as `MAC:`.
-The Wi-Fi Files hotspot's name (`BioMapping-XXXX`) ends in part of the
-hotspot's own address, which the chip derives from this one, so the two
-endings needn't match. The Flipper writes no `HardwareAddress` line.
+The Wi-Fi Files hotspot's name (two words, such as `scary-cozy`) is
+picked from this address (`core/device_name.c`), so a recording's address
+tells which Cardputer made it. The Flipper writes no `HardwareAddress` line.
 
 `Mode` is the recording mode as the device's main menu names it:
 `GPS + GSR + RF`, `GPS + GSR`, `GPS + RF` or `GSR Only`

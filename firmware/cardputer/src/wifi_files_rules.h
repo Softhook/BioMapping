@@ -5,7 +5,7 @@
 //   - newest-first ordering of recording names
 //   - strict .csv filename validation (blocks path traversal and non-CSV files
 //     such as biomap.settings, biomap.cal, and macOS ._ AppleDouble files)
-//   - hotspot SSID and Wi-Fi QR code formatting
+//   - Wi-Fi QR code formatting (the hotspot name is core/device_name.c)
 //   - human-readable byte sizes and JSON string escaping
 //   - parsing MS-DOS date/time from biomap_NNNN_YYYY-MM-DD_HH-MM-SS.csv filenames
 //   - telling Apple's sign-in check and pop-up apart, and which devices'
@@ -40,10 +40,6 @@ uint32_t wifi_files_name_number(const char* name);
 // rest is compared with runs of digits as numbers, so a same-second "_10"
 // sorts after "_9" (plain strcmp puts "_10" first).
 int wifi_files_name_compare(const char* a, const char* b);
-
-// Formats the open hotspot name "BioMapping-XXXX" from the last two bytes of
-// the 6-byte hardware MAC address.
-void wifi_files_format_ssid(const uint8_t mac[6], char* out, size_t out_sz);
 
 // Formats a Wi-Fi QR payload. With a non-empty `password` this is
 // "WIFI:T:WPA;S:<ssid>;P:<password>;;"; with NULL or "" it is an open network

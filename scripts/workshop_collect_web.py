@@ -66,7 +66,7 @@ def clean_ssid(raw: Any) -> str:
     """A Wi-Fi name: 1-32 printable characters (it goes to networksetup as one argument)."""
     ssid = str(raw or "").strip()
     if not ssid or len(ssid) > 32 or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in ssid):
-        raise ValueError("Type the Cardputer's Wi-Fi name, for example BioMapping-3E5C.")
+        raise ValueError("Type the Cardputer's Wi-Fi name, for example scary-cozy.")
     return ssid
 
 
@@ -434,7 +434,7 @@ def initial_settings(
         settings["ssid"] = specs[0].ssid
         settings["label"] = "" if specs[0].label == specs[0].ssid else specs[0].label
     elif not settings.get("ssid"):
-        known = [n for n in wifi.list_preferred_networks() if n.startswith("BioMapping-")]
+        known = [n for n in wifi.list_preferred_networks() if wc.is_cardputer_name(n)]
         settings["ssid"] = known[0] if known else ""
     return settings
 
