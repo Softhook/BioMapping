@@ -80,6 +80,7 @@ static bool g_skip = false;
 static bool g_prev_pressed = false;
 
 static void (*g_menu_idle)(void) = nullptr;
+static bool (*g_splash_frame)(void) = nullptr;
 
 // Battery Log.
 static bool g_logging = false;
@@ -349,12 +350,30 @@ void battery_cardputer_begin(void) {
         p.end();
     }
     battery_rules_init(&g_rules, g_boot_forgot ? -1 : g_boot_last_mv);
+    // The first test is due at once.
+    g_test_due_from_ms = millis() - FAST_CYCLE_MS;
     Serial.printf("[Battery] last level %d mV%s, Battery Log %s\n", g_boot_last_mv,
                   g_boot_forgot ? " (forgotten: started by USB)" : "", g_logging ? "on" : "off");
 }
 
+// While a test runs during the animation: its frames go on, and the test
+// stops when it ends.
+static bool splash_test_idle(void) {
+    return g_splash_frame();
+}
+
+void battery_cardputer_during_splash(bool quiet, bool (*frame)(void)) {
+    if(!quiet) return;
+    uint32_t now = millis();
+    uint32_t period = battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
+    if(now - g_test_due_from_ms < period) return;
+    g_test_due_from_ms = now;
+    g_splash_frame = frame;
+    run_test(now, splash_test_idle, next_why());
+}
+
 // Any key on the keyboard, or G0, ends the start-up view. A key already
-// down at power-on doesn't: it needs a fresh press.
+// down when it starts doesn't: it needs a fresh press.
 static void poll_start_keys(void) {
     M5Cardputer.update();
     bool pressed = M5Cardputer.Keyboard.isPressed();
@@ -373,7 +392,11 @@ static void draw_start_view(M5Canvas& canvas, uint32_t now) {
     canvas.pushSprite(0, 0);
 }
 
-void battery_cardputer_start_view(M5Canvas& canvas, bool (*background_done)(void)) {
+void battery_cardputer_start_view(M5Canvas& canvas) {
+    // Drawing the animation may load the battery a little differently from
+    // this view and the menu, shifting the reading: a direction across the
+    // two could be that, not the battery.
+    battery_rules_forget_direction(&g_rules);
     const uint32_t t0 = millis();
     uint32_t first_answer_ms = 0;
     uint32_t last_frame_ms = t0;
@@ -381,8 +404,8 @@ void battery_cardputer_start_view(M5Canvas& canvas, bool (*background_done)(void
     M5Cardputer.update();
     g_prev_pressed = M5Cardputer.Keyboard.isPressed();
     draw_start_view(canvas, t0);
-    // Tests back to back while checking, as on the menu; the first at once.
-    g_test_due_from_ms = t0 - FAST_CYCLE_MS;
+    // Tests go on as during the animation: back to back until there is an
+    // answer, which usually came during it.
     for(;;) {
         uint32_t now = millis();
         uint32_t period = battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
@@ -394,9 +417,10 @@ void battery_cardputer_start_view(M5Canvas& canvas, bool (*background_done)(void
         }
         if(g_rules.verdict != BatteryChecking && first_answer_ms == 0) first_answer_ms = now;
         poll_start_keys();
-        bool view_done = g_skip || (first_answer_ms != 0 && now - first_answer_ms >= START_VIEW_MS) ||
-                         now - t0 >= START_VIEW_MAX_MS;
-        if(view_done && (!background_done || background_done())) break;
+        if(g_skip || (first_answer_ms != 0 && now - first_answer_ms >= START_VIEW_MS) ||
+           now - t0 >= START_VIEW_MAX_MS) {
+            break;
+        }
         if(now - last_frame_ms >= START_VIEW_FRAME_MS) {
             last_frame_ms = now;
             draw_start_view(canvas, now);

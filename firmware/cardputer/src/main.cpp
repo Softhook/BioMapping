@@ -39,6 +39,7 @@
 #include "screen_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
+#include "splash_cardputer.h"
 #include "status_log_cardputer.h"
 #include "ui_theme.h"
 
@@ -178,11 +179,11 @@ static void battery_test_idle(void) {
 // ── Start-up ────────────────────────────────────────────────────────────
 
 // Bringing up the GPS at power-up (and polling its backup RTC) runs on its
-// own task while the start-up battery view shows; the view doesn't end
+// own task while the start-up animation plays; the animation doesn't end
 // until it is done. The task runs on this core, as the code did before,
 // because the serial driver sets up its interrupt on the core that opens
 // the port, and the other core carries Bluetooth and Wi-Fi. One priority
-// above the view, so its short waits keep their timing; same stack as
+// above the animation, so its short waits keep their timing; same stack as
 // setup().
 static std::atomic<bool> g_gps_boot_done{false};
 static bool              g_boot_utc_ok = false;
@@ -229,14 +230,17 @@ void setup() {
 
     // The GPS port is opened once and held until power-off; opening it brings
     // the module up at 115200, polls its battery-backed RTC, and leaves it
-    // awake acquiring satellites while the start-up battery view shows.
+    // awake acquiring satellites while the start-up animation plays. The
+    // first battery tests run during the animation too; the big battery
+    // view shows their answer after it.
     if(xTaskCreatePinnedToCore(gps_boot_task, "gps_boot", 8192, nullptr,
                                uxTaskPriorityGet(nullptr) + 1, nullptr, xPortGetCoreID()) == pdPASS) {
-        battery_cardputer_start_view(canvas, gps_boot_done);
+        splash_cardputer_play(canvas, gps_boot_done, g_settings.sound_enabled, battery_cardputer_during_splash);
     } else {
         g_boot_utc_ok = gps_cardputer_port_open(&g_boot_utc);
-        battery_cardputer_start_view(canvas, nullptr);
+        splash_cardputer_play(canvas, nullptr, g_settings.sound_enabled, battery_cardputer_during_splash);
     }
+    battery_cardputer_start_view(canvas);
     if(g_boot_utc_ok) {
         clock_cardputer_set_from_gps_rtc(&g_boot_utc);
     }

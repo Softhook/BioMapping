@@ -179,7 +179,7 @@ The ESP32-S3 has two 240 MHz cores and 512 KB of memory (no extra PSRAM chip). A
 - **The GSR thread** (`gsr`, core 1, above the main loop): the shared "one pass" function, then a 1 ms pause. It reads about 1,000 times a second. The ADS1115 only makes 860 new readings a second, so about 14 % of reads fetch a reading already taken. That is harmless: it counts that reading twice in the 100 ms average.
 - **The SD writer** (`sd_write`, core 0): only while a recording session is open (see "SD card pauses").
 - **The GSR Audio sound task** (`gsr_aud`, core 0): only in `GSR Audio`.
-- **At start-up**, a short task brings the GPS up while the start-up battery view shows.
+- **At start-up**, a short task brings the GPS up while the start-up animation plays (the first battery checks run between its frames).
 - **The battery check's busy task** (`spin`, core 0): spins only during a 1.2 s battery check on the menu, as part of the check's extra load ([battery_cardputer.cpp](../firmware/cardputer/src/battery_cardputer.cpp)), and sleeps the rest of the time until a check wakes it. It keeps its 2 KB stack for good.
 - **Bluetooth and Wi-Fi** run their own tasks, only while `Live Stream` or `Wi-Fi Files` is open.
 

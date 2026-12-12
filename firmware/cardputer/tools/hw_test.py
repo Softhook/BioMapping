@@ -36,8 +36,9 @@ OPTIONS = ["GPS Profile", "Super-S", "Cold Reset GPS", "Auto-zoom GSR", "GSR Cal
 
 STATUS_RE = re.compile(r"^t=\d+ ")
 BANNER = "BioMapping Cardputer start"
-# The start-up battery view shows before the first status line: up to 8 s,
-# or longer if the GPS is slow to start.
+# The start-up animation (about 9.4 s) and then the battery view (3 s, up
+# to 8 s) show before the first status line, longer if the GPS is slow to
+# start.
 STARTUP_TIMEOUT = 60
 # The banner counts as a fault only after a status line (an unplanned
 # restart). The one at power-on goes out before the computer has the port
@@ -116,7 +117,7 @@ class Device:
         self.press_mark = 0
         self.t0 = time.time()
         self._open()
-        # Main loop running, after the start-up battery view.
+        # Main loop running, after the start-up animation and battery view.
         self.wait_for(STATUS_RE.pattern, STARTUP_TIMEOUT)
 
     # ---- reading ----

@@ -258,8 +258,9 @@ What was fixed, tested and rejected, or left alone is in
   voltage guess, and it reads high while charging over USB.
 - **Cardputer charging check in the main firmware** — *Built (12 Dec), not
   yet tried on a Cardputer* (`firmware/cardputer/src/battery_cardputer.cpp`).
-  The battery picture is in the main menu's header and replaces the
-  start-up animation; checks run only on the menu, at 240 MHz; the menu's
+  The battery picture is in the main menu's header and, big, after the
+  start-up animation; the first checks run during the animation (not
+  while its bells ring), then only on the menu, at 240 MHz; the menu's
   screen goes off when left alone; Options > Battery Log saves the checks
   to the card. Device checks owed:
   - `python3 tools/hw_test.py battery` and `boot` (status line on time,
@@ -268,6 +269,14 @@ What was fixed, tested and rejected, or left alone is in
     plugged in ("Charging"); the dips with the Bio Mapping board fitted,
     the GPS awake (on BioMapping-2C6C too: its battery dip sits close to
     the line).
+  - Start-up: the animation stays smooth while the first checks run (the
+    first 3 s with Sound off); with Sound on, the checks wait for the tune
+    to end; the big battery view after it has the answer.
+  - Whether drawing the animation changes the readings: on battery with
+    Battery Log on, switch on and leave it to the menu without a key. The
+    rows with `ms` under about 9400 ran during the animation; their
+    `dip_mv` and `batt_mv` should match the menu's next rows within a mV or
+    two.
   - A key during a check: the menu reacts at once, no key lost.
   - The GPS on the menu while the speed switches for each check: `gps_lost`
     and `gps_full` stay 0 in GPS + GSR afterwards.

@@ -157,9 +157,10 @@ What it does, item by item, is under "What was built" below; the plan and
 the reasons follow first. The rule files (`battery_rules.c`, `load_test.cpp`,
 `battery_icon.cpp`) moved to `firmware/cardputer/src/`, and the logger
 builds them from there, so there is one copy. Two things were added on the
-way, at the user's request: the big battery view now shows at start-up in
-place of the start-up animation, and Options > Battery Log saves every
-check on the menu to `battery_NNNN.csv`, in the logger's columns.
+way, at the user's request: the big battery view shows at start-up (after
+the start-up animation, which came back on 12 December with the first
+checks running between its frames), and Options > Battery Log saves every
+check to `battery_NNNN.csv`, in the logger's columns.
 
 The plan (12 December): **run the load test only on the menu screens.**
 Everywhere else something is measuring or busy, so the test waits:
@@ -319,6 +320,16 @@ Smaller things for the build, with nothing to decide:
    memory.
 8. **One battery percentage:** the menu header and the Wi-Fi Files page
    both use the last counted test's level.
+
+**At start-up** the first tests run while the animation plays: between
+its frames, and during a test the test's 20 ms idle step draws the next
+frame, so the picture keeps moving. No test starts while the animation's
+bells ring or are still to come (the speaker's current would spoil the
+reading), so with Sound on they start about 7 s in. A key that skips the
+animation stops a test. The big battery view follows with the answer, and
+the direction's points are emptied as it starts: drawing the animation may
+load the battery a little differently from the menu, which hasn't been
+measured yet (device check in docs/todo.md).
 
 Also: the menu redraws once a second (5 times a second while the charging
 picture moves), so the clock in the header moves too; the battery shows in

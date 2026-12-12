@@ -611,103 +611,161 @@ static void render_frame(M5Canvas& canvas, const Star* stars, uint32_t t_ms,
     canvas.pushSprite(0, 0);
 }
 
+// ── Playing ─────────────────────────────────────────────────────────────
+
+static const uint32_t FRAME_MS = 16;  // ~60 FPS target
+static const uint32_t SKIP_FADE_MS = 140;
+
+// One showing of the animation. It lives on splash_cardputer_play()'s stack.
+struct SplashRun {
+    M5Canvas* canvas;
+    bool (*is_background_done)(void);
+    Star stars[STAR_COUNT];
+    int16_t* bell_buf;  // nullptr with Sound off
+    const SplashMelodyNote* melody;
+    size_t melody_count;
+    size_t next_note;
+    uint32_t start_ms;
+    uint32_t frame_ms;  // when the last frame started
+    bool prev_kb_pressed;
+    bool skip_requested;
+    bool skipping;
+    uint32_t skip_start_ms;
+    bool finish_fading;
+    uint32_t finish_start_ms;
+    bool finished;  // the last fade is over: nothing more to draw
+};
+
+// The one playing, for draw_due_frame(), which the work calls back.
+static SplashRun* g_run = nullptr;
+
+// One frame: the bells that are due, the keys, then the picture. Draws
+// nothing and sets r.finished once the fade-out is over.
+static void next_frame(SplashRun& r) {
+    uint32_t frame_start = millis();
+    r.frame_ms = frame_start;
+    uint32_t elapsed = frame_start - r.start_ms;
+    bool bg_done = r.is_background_done ? r.is_background_done() : true;
+
+    // Fire any due melody note as a single self-contained one-shot.
+    if(r.bell_buf && !r.skipping) {
+        while(r.next_note < r.melody_count && elapsed >= r.melody[r.next_note].t_ms) {
+            const SplashMelodyNote& note = r.melody[r.next_note];
+            uint32_t rate = (uint32_t)lroundf(
+                (float)SPLASH_BELL_BASE_RATE * (note.freq_hz / SPLASH_BELL_BASE_HZ));
+            M5Cardputer.Speaker.playRaw(r.bell_buf, SPLASH_BELL_SAMPLES, rate,
+                                        false, 1, note.channel, true);
+            r.next_note++;
+        }
+    }
+
+    // Pressing any keyboard key or the G0 button skips the animation.
+    M5Cardputer.update();
+    bool kb_pressed = M5Cardputer.Keyboard.isPressed();
+    bool new_key = (kb_pressed && !r.prev_kb_pressed) || M5Cardputer.BtnA.wasPressed();
+    r.prev_kb_pressed = kb_pressed;
+
+    if(new_key && !r.skipping && !r.finish_fading) {
+        r.skip_requested = true;
+    }
+    if(r.skip_requested && bg_done && !r.skipping && !r.finish_fading) {
+        r.skipping = true;
+        r.skip_start_ms = frame_start;
+        if(r.bell_buf) {
+            M5Cardputer.Speaker.stop();
+        }
+    }
+
+    uint32_t anim_t_ms = elapsed;
+    float extra_fade = 1.0f;
+    bool gps_waiting = false;
+
+    if(r.skipping) {
+        uint32_t fe = frame_start - r.skip_start_ms;
+        if(fe >= SKIP_FADE_MS) {
+            r.finished = true;
+            return;
+        }
+        extra_fade = 1.0f - splash_ease(SplashEaseInOutCubic, (float)fe / (float)SKIP_FADE_MS);
+        if(anim_t_ms > SPLASH_HOLD_MS) anim_t_ms = SPLASH_HOLD_MS;
+    } else if(r.finish_fading) {
+        uint32_t fe = frame_start - r.finish_start_ms;
+        if(fe >= SPLASH_FADE_OUT_MS) {
+            r.finished = true;
+            return;
+        }
+        anim_t_ms = SPLASH_HOLD_MS + fe;
+    } else if(elapsed >= SPLASH_HOLD_MS) {
+        if(bg_done) {
+            r.finish_fading = true;
+            r.finish_start_ms = frame_start;
+            anim_t_ms = SPLASH_HOLD_MS;
+        } else {
+            anim_t_ms = SPLASH_HOLD_MS;
+            gps_waiting = true;
+        }
+    }
+
+    render_frame(*r.canvas, r.stars, anim_t_ms, extra_fade, gps_waiting);
+}
+
+// No bell is ringing or still to come, and the animation isn't ending.
+static bool quiet(const SplashRun& r) {
+    if(r.skipping || r.finish_fading || r.finished) return false;
+    if(!r.bell_buf) return true;
+    return r.next_note >= r.melody_count && !M5Cardputer.Speaker.isPlaying();
+}
+
+// For the work: the next frame, if one is due. True once the animation is
+// ending, when the work should stop.
+static bool draw_due_frame(void) {
+    SplashRun& r = *g_run;
+    if(!r.finished && millis() - r.frame_ms >= FRAME_MS) next_frame(r);
+    return r.skipping || r.finish_fading || r.finished;
+}
+
 void splash_cardputer_play(M5Canvas& canvas,
                            bool (*is_background_done)(void),
-                           bool sound_enabled) {
-    Star stars[STAR_COUNT];
-    init_stars(stars);
+                           bool sound_enabled,
+                           SplashWork work) {
+    SplashRun r = {};
+    r.canvas = &canvas;
+    r.is_background_done = is_background_done;
+    init_stars(r.stars);
 
     // One-shot bell sample (freed immediately after Speaker.stop() on exit).
     // Each melody note plays completely in one hardware-mixed channel with
     // zero chunk streaming, so frame timing can never cause audio glitches.
-    int16_t* bell_buf = nullptr;
-    size_t melody_count = 0;
-    const SplashMelodyNote* melody = splash_melody_notes(&melody_count);
-    size_t next_note = 0;
+    r.melody = splash_melody_notes(&r.melody_count);
     if(sound_enabled) {
-        bell_buf = static_cast<int16_t*>(malloc(SPLASH_BELL_SAMPLES * sizeof(int16_t)));
-        if(bell_buf) {
-            splash_audio_make_bell(bell_buf, SPLASH_BELL_SAMPLES);
+        r.bell_buf = static_cast<int16_t*>(malloc(SPLASH_BELL_SAMPLES * sizeof(int16_t)));
+        if(r.bell_buf) {
+            splash_audio_make_bell(r.bell_buf, SPLASH_BELL_SAMPLES);
         }
     }
-
-    const uint32_t FRAME_MS = 16;  // ~60 FPS target
-    const uint32_t SKIP_FADE_MS = 140;
-    uint32_t start_ms = millis();
-    bool skip_requested = false;
-    bool skipping = false;
-    uint32_t skip_start_ms = 0;
-    bool finish_fading = false;
-    uint32_t finish_start_ms = 0;
 
     // Ignore any key already held down at power-on; require a fresh press.
     M5Cardputer.update();
-    bool prev_kb_pressed = M5Cardputer.Keyboard.isPressed();
+    r.prev_kb_pressed = M5Cardputer.Keyboard.isPressed();
+    r.start_ms = millis();
+    g_run = &r;
 
     for(;;) {
-        uint32_t frame_start = millis();
-        uint32_t elapsed = frame_start - start_ms;
-        bool bg_done = is_background_done ? is_background_done() : true;
-
-        // Fire any due melody note as a single self-contained one-shot.
-        if(bell_buf && !skipping) {
-            while(next_note < melody_count && elapsed >= melody[next_note].t_ms) {
-                uint32_t rate = (uint32_t)lroundf(
-                    (float)SPLASH_BELL_BASE_RATE * (melody[next_note].freq_hz / SPLASH_BELL_BASE_HZ));
-                M5Cardputer.Speaker.playRaw(bell_buf, SPLASH_BELL_SAMPLES, rate,
-                                            false, 1, melody[next_note].channel, true);
-                next_note++;
-            }
-        }
-
-        // Pressing any keyboard key or the G0 button skips the animation.
-        M5Cardputer.update();
-        bool kb_pressed = M5Cardputer.Keyboard.isPressed();
-        bool new_key = (kb_pressed && !prev_kb_pressed) || M5Cardputer.BtnA.wasPressed();
-        prev_kb_pressed = kb_pressed;
-
-        if(new_key && !skipping && !finish_fading) {
-            skip_requested = true;
-        }
-        if(skip_requested && bg_done && !skipping && !finish_fading) {
-            skipping = true;
-            skip_start_ms = frame_start;
-            if(bell_buf) {
-                M5Cardputer.Speaker.stop();
-            }
-        }
-
-        uint32_t anim_t_ms = elapsed;
-        float extra_fade = 1.0f;
-        bool gps_waiting = false;
-
-        if(skipping) {
-            uint32_t fe = frame_start - skip_start_ms;
-            if(fe >= SKIP_FADE_MS) break;
-            extra_fade = 1.0f - splash_ease(SplashEaseInOutCubic, (float)fe / (float)SKIP_FADE_MS);
-            if(anim_t_ms > SPLASH_HOLD_MS) anim_t_ms = SPLASH_HOLD_MS;
-        } else if(finish_fading) {
-            uint32_t fe = frame_start - finish_start_ms;
-            if(fe >= SPLASH_FADE_OUT_MS) break;
-            anim_t_ms = SPLASH_HOLD_MS + fe;
-        } else if(elapsed >= SPLASH_HOLD_MS) {
-            if(bg_done) {
-                finish_fading = true;
-                finish_start_ms = frame_start;
-                anim_t_ms = SPLASH_HOLD_MS;
-            } else {
-                anim_t_ms = SPLASH_HOLD_MS;
-                gps_waiting = true;
-            }
-        }
-
-        render_frame(canvas, stars, anim_t_ms, extra_fade, gps_waiting);
+        next_frame(r);
+        if(r.finished) break;
+        // The work may run for a while, drawing frames through
+        // draw_due_frame() as it goes.
+        if(work) work(quiet(r), draw_due_frame);
+        if(r.finished) break;
 
         // Always wait at least 1 ms, even after a slow frame, so the GPS task
         // and the system get a turn.
-        uint32_t spent = millis() - frame_start;
+        uint32_t spent = millis() - r.frame_ms;
         delay(spent < FRAME_MS ? FRAME_MS - spent : 1);
     }
+    g_run = nullptr;
+    int16_t* bell_buf = r.bell_buf;
+    bool skipping = r.skipping;
 
     // Stop speaker and wait for hardware task to release bell_buf before freeing it.
     if(bell_buf) {
