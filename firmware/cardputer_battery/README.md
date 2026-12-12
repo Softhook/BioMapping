@@ -38,14 +38,15 @@ seconds.
 |---|---|---|
 | **CHECKING** | Measuring, just after start-up or a change | Stays on |
 | **ON BATTERY** | The battery is running it. Also shown when a cable is in but no power comes through it | After 20 s |
-| **CHARGING** | USB (computer or wall plug) is powering it, and the battery is charging | After 20 s |
-| **FULL** | On USB power, reading 4.08 V or more. It saw the switch on earlier, so it can't be off. Says this too early, while still charging: see [Limits](#limits) | After 20 s |
+| **CHARGING** | USB (computer or wall plug) is powering it, and the battery is charging. Stays on through the slow last hour, until the charger stops | After 20 s |
+| **FULL** | On USB power, and the charger has stopped: the reading has fallen back from its highest point (see [How it decides](#how-it-decides)) | After 20 s |
 | **FULL?** | On USB power, reading high. Either full, or the switch is off: it can't tell which | After 60 s |
 | **SWITCH OFF** | The reading jumped up while on USB power: the switch has just been turned off. Not charging | Stays on |
 | **SWITCH OFF?** | Started on USB power reading high, but the battery was last seen low on its own, so it can't be full. Not charging | After 60 s |
 
-The screen comes back on by itself when the answer changes (but not for
-CHECKING). Below the answer:
+The screen comes back on by itself when the answer changes, but not for
+CHECKING, and not between CHARGING and FULL (nothing needs doing then).
+Below the answer:
 
 - **Battery** — the reading in volts. Once the screen has stayed the same
   (on, or off) for 2 minutes, also which way it is going, in mV a minute.
@@ -66,9 +67,9 @@ clues stand in for them.
 
 - **The level.** The battery reading is taken on the charger's side of the
   power switch. With the switch off and USB in, it reads the charger's own
-  output, about 4.15–4.16 V on both Cardputers tested, whatever the battery
-  holds. With the switch on it reads the real battery (about 0.1 V higher
-  while charging).
+  output, whatever the battery holds: usually a steady 4.15–4.16 V, but once
+  a jumpy 4.28–4.30 V. With the switch on it reads the real battery (up to
+  0.1 V higher while charging).
 - **The dip.** Each cycle it briefly draws more current and watches the
   reading. The extra load is the IR LED on the top edge (invisible to the
   eye, and lit steadily, so remote controls ignore it) and one busy
@@ -80,15 +81,41 @@ clues stand in for them.
 
 So:
 
-- **Dip 7 mV or less:** USB power. Below 4.08 V that is **CHARGING**,
-  otherwise **FULL** or **SWITCH OFF**.
+- **Dip 7 mV or less:** USB power. Below 4.08 V that is **CHARGING**.
+  At 4.08 V or more, see [The end of a charge](#the-end-of-a-charge).
 - **Dip 12 mV or more:** **ON BATTERY**.
 - **In between:** the direction decides. Rising at 1.5 mV a minute or more
-  means USB power; flat or falling means the battery. The direction needs
-  2 minutes of readings with the screen staying the same (the screen's own
-  current shifts the reading on battery by a few mV). Until then it keeps
-  its last answer. Dips land in between on a wall charger that can't quite
-  keep up, and when a cable is plugged in while it is running.
+  means USB power; falling at 1.5 mV a minute or more means the battery.
+  Flat keeps the answer it already has (with no answer yet, flat means the
+  battery). The direction needs 2 minutes of readings with the screen
+  staying the same (the screen's own current shifts the reading by a few
+  mV). Until then it keeps its last answer. Dips land in between on a wall
+  charger that can't quite keep up (7–9.5 mV near the end of a charge), and
+  when a cable is plugged in while it is running.
+
+### The end of a charge
+
+On USB power at 4.08 V or more, it needs to know the switch is on: it saw
+the battery charging below 4.08 V, saw it run on its battery, or saw the
+reading drop by 0.1 V or more (the switch going on). If not, it says
+**FULL?**, or **SWITCH OFF?** when the battery was last seen below 4.0 V.
+
+With the switch on, it says **CHARGING** and follows the reading until the
+charger stops. On two Cardputers charged overnight, the reading crept up to
+about 4.2 V, under 1 mV a minute for the last hour. When the charger
+stopped, the reading fell about 10 mV within 5 minutes and stayed down.
+Before that, it never fell more than 4.7 mV below its highest point. So it
+says **FULL** when either:
+
+- the reading has fallen 7 mV or more below its highest point, and that
+  point was 4.15 V or more; or
+- the reading hasn't climbed 3 mV in 30 minutes (the charger isn't
+  charging: switched on already full). Near the end, charging still
+  climbed 3 mV every 10–12 minutes.
+
+It uses the middle one of the last three readings for this, so one odd
+reading can't trigger it. Played back over the two overnight logs, it said
+FULL 0.3 and 1.9 minutes after each charger stopped.
 
 It uses the middle one of the last three dips, and needs at least two.
 
@@ -137,13 +164,13 @@ Or flash the main firmware and use **Wi-Fi Files**, as for the
 
 ```
 # Battery test log
-# Firmware:battery-logger 0.3 (<commit>)
-# HardwareAddress:9C:CC:01:E2:91:58
-# Start:reset=power on,last_battery_mv=3863
+# Firmware:battery-logger 0.4 (<commit>)
+# HardwareAddress:70:AF:09:DF:2C:6C
+# Start:reset=USB,last_battery_mv=3845
 # Clock:none; ms counts from power-on
-# Cycle:..., # why ..., # batt_mv ..., # dip_mv ..., # spread_mv ..., # slope_mv_min ..., # Rules:..., # usb_link ..., # screen ...
-cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,usb_link,screen,used,verdict
-1,568,start,4159.7,1.73,0.3,,1,1,1,checking
+# Cycle:..., # why ..., # batt_mv ..., # dip_mv ..., # spread_mv ..., # slope_mv_min ..., # top_mv ..., # Rules:..., # usb_link ..., # screen ...
+cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict
+1,496,start,4191.1,1.67,0.0,,,1,1,1,checking
 ```
 
 | Column | Meaning |
@@ -155,14 +182,17 @@ cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,usb_link,screen,used,verdict
 | `dip_mv` | How far the reading fell under the extra load |
 | `spread_mv` | How far apart the "off" readings of the test's first and second half were |
 | `slope_mv_min` | Which way the reading is going, in mV a minute. Blank until there are 2 minutes of it |
+| `top_mv` | The highest reading of this charge, followed on USB power with the switch on from 4.08 V. Blank otherwise. FULL comes 7 mV below it |
 | `usb_link` | 1 while a computer is talking to it over USB. A wall plug gives 0 |
 | `screen` | 1 if the screen was on at the end of the cycle |
 | `used` | 1 if the cycle counted: spread under 15 mV, and no key or screen change during it |
 | `verdict` | What the screen showed: `checking`, `battery`, `charging`, `full`, `full_or_switch_off`, `switch_off` |
 
-`last_battery_mv` in the header is the battery level it last saw on its own
-battery, kept across power-offs. It is what lets it say SWITCH OFF? at
-start-up.
+`last_battery_mv` in the header is the battery level it last saw with the
+switch on (on its battery, charging or full), kept across power-offs. It is
+what lets it say SWITCH OFF? at start-up. While charging the reading is up
+to 0.1 V above the battery's own level, so this can only make it say FULL?
+where SWITCH OFF? would have been right, never the other way round.
 
 ## Plugging in while it's on
 
@@ -186,27 +216,26 @@ charge even when plugged in while running.
 
 ## Limits
 
-- **FULL comes too early.** It says FULL once the reading passes 4.08 V on
-  USB power. While charging, that is only about four-fifths full: the
-  charging current lifts the reading about 0.09 V above the battery's own
-  level, and the charger carries on to 4.2 V. The screen also wakes for
-  this change. A fix is planned: see
-  [FULL comes too early](../../docs/findings/cardputer_charge_detection_2026_12_11.md#full-comes-too-early-to-fix)
-  in the findings note.
+- **The end-of-charge rule comes from two charges.** One night, two
+  Cardputers, one wall charger. A charger that stops and starts, or a
+  weaker supply, may look different.
+- **Switched on already full, it says CHARGING for 30 minutes** before
+  FULL, because it waits to see that the reading isn't climbing.
 - **FULL or switch off.** On USB power with a high reading, it can only tell
   the two apart if it saw the change happen, or saw the battery low earlier.
 - **The direction needs quiet.** It needs 2 minutes with the screen staying
   the same, so it only helps once the screen has gone off, or when it is
-  left alone. Close to full, charging rises slowly (2.3 mV a minute at
-  4.01 V on one Cardputer), so a dip in between near full could be read as
-  the battery.
+  left alone. Close to full, charging rises under 1 mV a minute, too slowly
+  to count; there a dip in between keeps the answer it had. (Logger 0.3
+  wrongly said ON BATTERY twice like this, on a wall charger near 4.16 V.)
 - **Thresholds from two Cardputers.** BioMapping-2C6C and BioMapping-9158,
   neither with the Bio Mapping board, on one Mac, a USB hub and one wall
-  charger. The short test has so far been tried on BioMapping-9158 only.
+  charger. The short test ran for a whole charge on BioMapping-9158 only;
+  BioMapping-2C6C ran logger 0.1 that night.
 - **A weak USB port comes close to the 7 mV line.** On the hub, charging
   with the screen off, the dip was 6.2–7.0 mV. Above 7 mV it keeps its last
-  answer and lets the direction decide, so it should stay CHARGING, but
-  this hasn't been seen yet.
+  answer unless the reading is clearly falling, so it should stay
+  CHARGING, but this hasn't been seen yet on the hub.
 - **Not the main firmware's load.** The extra load is on about 6% of the
   time (40% while checking, which lasts a few seconds), there is no GPS or
   GSR, and the screen

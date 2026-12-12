@@ -11,7 +11,7 @@
 // clues stand in for them:
 //   - The battery reading (G10) is taken on the charger's side of the power
 //     switch. With the switch off and USB in, it reads the charger's own
-//     output, about 4.15 V, whatever the battery holds.
+//     output, 4.15-4.3 V, whatever the battery holds.
 //   - The load dip. Each cycle the firmware draws a little more current for a
 //     moment and watches the reading. On battery, the battery feeds that load
 //     and the reading dips. On USB power (computer or wall plug) USB feeds
@@ -22,6 +22,8 @@
 //     or falls. This settles the dips that land between the two clear bands,
 //     as a wall charger that can't quite keep up, or a cable plugged in while
 //     running, can give.
+// When charging ends, the charger stops by itself and the reading falls back
+// a little; that is when it says FULL.
 
 #include <M5Cardputer.h>
 #include <Preferences.h>
@@ -44,7 +46,7 @@
 #define BATTERY_GIT_REV "unknown"
 #endif
 
-static const char* const FIRMWARE = "battery-logger 0.3 (" BATTERY_GIT_REV ")";
+static const char* const FIRMWARE = "battery-logger 0.4 (" BATTERY_GIT_REV ")";
 
 // ── Pins ────────────────────────────────────────────────────────────────
 // G10: the battery reading, through a 100k/100k divider, so the pin sees half.
@@ -80,17 +82,36 @@ static const int WATCH_READINGS = 32;
 // the battery, and in between the direction of the reading decides.
 static const float DIP_USB_MV = 7.0f;
 static const float DIP_BATTERY_MV = 12.0f;
-// In between: rising at least this fast means charging. Charging rose
-// 4-12 mV a minute at a half-full battery; on battery the reading is flat
-// or falls.
+// In between: rising at least this fast means USB power, falling at least
+// this fast means the battery. Charging rose 2-12 mV a minute at a half-full
+// battery; on battery the reading falls. Close to full, charging rises under
+// 1 mV a minute, and the dip reached 7-9.5 mV there on a wall charger, so a
+// flat reading keeps whatever answer it already has. Only with no answer yet
+// does flat mean the battery.
 static const float RISE_MV_PER_MIN = 1.5f;
+static const float FALL_MV_PER_MIN = 1.5f;
 // The direction only counts once it covers this long, and uses at most the
 // last SLOPE_WINDOW_MS. Shorter stretches are swayed by small wobbles.
 static const uint32_t SLOPE_SPAN_MS = 120000;
 static const uint32_t SLOPE_WINDOW_MS = 240000;
-// On USB power, a reading at or above FULL_MV is either a full battery or the
-// switch off: both read close to the charger's own output.
+// On USB power, a reading under FULL_MV is always a battery charging. At or
+// above it, it is a battery near the end of its charge, a full one, or the
+// switch off (the charger's own output).
 static const float FULL_MV = 4080.0f;
+// The end of a charge. On two Cardputers charged overnight, the reading crept
+// up to about 4.2 V, under 1 mV a minute for the last hour. When the charger
+// stopped, it fell 10 mV within 5 minutes and stayed down. Before that it
+// never fell more than 4.7 mV below its highest point, even with the screen
+// coming on (which lowers it by about 4 mV). So FULL once the reading has
+// fallen STOP_FALL_MV below the highest point of this charge, and that point
+// reached STOP_TOP_MV.
+static const float STOP_FALL_MV = 7.0f;
+static const float STOP_TOP_MV = 4150.0f;
+// Also FULL if the reading hasn't climbed CLIMB_MV in FLAT_MS: the charger
+// isn't charging (switched on already full, or the fall was missed). Close
+// to the end, charging still climbed 3 mV every 10-12 minutes.
+static const float CLIMB_MV = 3.0f;
+static const uint32_t FLAT_MS = 30UL * 60UL * 1000UL;
 // A move this big from the last cycle means something changed (switch,
 // cable): the check starts again.
 static const float STEP_MV = 30.0f;
@@ -101,7 +122,8 @@ static const float JUMP_MV = 100.0f;
 // agree this closely. They don't when the switch or cable changes mid-cycle.
 static const float SPREAD_MV = 15.0f;
 // At start-up on USB and already at FULL_MV or more: if the battery was last
-// seen below this on its own, it can't be full yet, so the switch is off.
+// seen below this with the switch on, it can't be full yet, so the switch is
+// off.
 static const float LOW_BEFORE_MV = 4000.0f;
 static const int DIP_KEEP = 3;  // the decision uses the median of this many counted cycles
 
@@ -118,7 +140,10 @@ static const char* const MOUNT = "/sd";
 static const char* const LOG_DIR = "/sd/biomapping";
 static const uint32_t SD_HZ = 25000000;
 
-// The battery level last seen on battery, kept across power-offs.
+// The battery level last seen with the switch on (on battery, charging or
+// full), kept across power-offs. While charging it reads up to 0.1 V above
+// the battery's own level, which only ever makes it say FULL? where it could
+// have said SWITCH OFF?.
 static const char* const NVS_SPACE = "battlog";
 static const char* const NVS_LAST_MV = "last_mv";
 static const uint32_t SAVE_LAST_EVERY = 30;  // cycles, about 5 minutes
@@ -156,6 +181,8 @@ static float g_spread = NAN;      // how far apart the two rest windows were
 static float g_slope = NAN;       // mV a minute, NAN until the trend is long enough
 static float g_dips[DIP_KEEP];    // recent dips that counted, oldest first
 static int g_ndips = 0;
+static float g_levels[DIP_KEEP];  // recent levels that counted, oldest first
+static int g_nlevels = 0;
 static Power g_power = POWER_UNKNOWN;
 static Power g_last_known_power = POWER_UNKNOWN;
 static Verdict g_verdict = V_CHECKING;
@@ -164,9 +191,18 @@ static OffEvidence g_off = OFF_NONE;
 // True once this power-on has shown the switch is on (it ran on its battery,
 // or charged), until a jump up on USB power says it has gone off.
 static bool g_switch_on_known = false;
-static int g_last_battery_mv = -1;  // from NVS, then kept up to date on battery
+static int g_last_battery_mv = -1;  // from NVS, then kept up to date while the switch is on
 static int g_boot_last_mv = -1;
-static uint32_t g_battery_cycles = 0;
+static uint32_t g_save_count = 0;
+
+// Following a charge, once the reading is at FULL_MV or more on USB power
+// with the switch on. g_top is NAN when not following one. Levels here are
+// the middle one of the last three counted cycles, so one odd reading can't
+// move them.
+static float g_top = NAN;         // highest level of this charge
+static float g_climb_mv = NAN;    // the level it last climbed CLIMB_MV past
+static uint32_t g_climb_ms = 0;   // ...and when
+static bool g_charge_done = false;
 
 // Levels of recent counted cycles, for the direction. Emptied when the check
 // restarts, and when the screen turns on or off: the screen's own current
@@ -369,26 +405,28 @@ static bool level_moved(void) {
 
 // ── Deciding ────────────────────────────────────────────────────────────
 
-static float median_dip(void) {
+// The middle of up to DIP_KEEP values (n is at least 1).
+static float median(const float* v, int n) {
     float s[DIP_KEEP];
-    memcpy(s, g_dips, sizeof(float) * g_ndips);
-    for(int i = 1; i < g_ndips; i++) {
+    memcpy(s, v, sizeof(float) * n);
+    for(int i = 1; i < n; i++) {
         for(int j = i; j > 0 && s[j - 1] > s[j]; j--) {
             float t = s[j];
             s[j] = s[j - 1];
             s[j - 1] = t;
         }
     }
-    if(g_ndips % 2) return s[g_ndips / 2];
-    return (s[g_ndips / 2 - 1] + s[g_ndips / 2]) / 2.0f;
+    if(n % 2) return s[n / 2];
+    return (s[n / 2 - 1] + s[n / 2]) / 2.0f;
 }
 
-static void push_dip(float dip) {
-    if(g_ndips == DIP_KEEP) {
-        memmove(g_dips, g_dips + 1, sizeof(float) * (DIP_KEEP - 1));
-        g_ndips--;
+// Adds x to the last DIP_KEEP values in v, dropping the oldest.
+static void push_recent(float* v, int* n, float x) {
+    if(*n == DIP_KEEP) {
+        memmove(v, v + 1, sizeof(float) * (DIP_KEEP - 1));
+        (*n)--;
     }
-    g_dips[g_ndips++] = dip;
+    v[(*n)++] = x;
 }
 
 static void push_trend(uint32_t ms, float level) {
@@ -436,6 +474,32 @@ static void save_last_battery(void) {
     prefs.putInt(NVS_LAST_MV, g_last_battery_mv);
 }
 
+static void forget_charge(void) {
+    g_top = NAN;
+    g_climb_mv = NAN;
+    g_charge_done = false;
+}
+
+// On USB power with the switch on and the reading at FULL_MV or more:
+// follows the charge until the charger stops.
+static void follow_charge(void) {
+    if(!g_used || g_nlevels == 0) return;
+    float m = median(g_levels, g_nlevels);
+    if(isnan(g_top) || m > g_top) g_top = m;
+    if(isnan(g_climb_mv) || m >= g_climb_mv + CLIMB_MV) {
+        g_climb_mv = m;
+        g_climb_ms = g_cycle_start_ms;
+    }
+    if(g_top >= STOP_TOP_MV && g_top - m >= STOP_FALL_MV) g_charge_done = true;
+    if(g_cycle_start_ms - g_climb_ms >= FLAT_MS) g_charge_done = true;
+}
+
+// Changes between these two need nothing doing, so they don't wake the
+// screen.
+static bool quiet_change(Verdict from, Verdict to) {
+    return (from == V_CHARGING && to == V_FULL) || (from == V_FULL && to == V_CHARGING);
+}
+
 static void decide(void) {
     g_used = !g_disturbed && g_spread < SPREAD_MV;
     // Measured against the last cycle that counted, so a cycle the change
@@ -444,57 +508,79 @@ static void decide(void) {
     if(fabsf(step) >= STEP_MV) {
         // Up a lot while on USB power: the switch has just gone off (the
         // battery left, leaving the charger's own output). Down a lot: a
-        // battery is back.
+        // battery is back, so the switch is on.
         if(step >= JUMP_MV && g_last_known_power == POWER_USB) {
             g_off = OFF_JUMP;
             g_switch_on_known = false;
         }
-        if(step <= -JUMP_MV) g_off = OFF_NONE;
+        if(step <= -JUMP_MV) {
+            g_off = OFF_NONE;
+            g_switch_on_known = true;
+        }
         g_ndips = 0;
+        g_nlevels = 0;
         g_power = POWER_UNKNOWN;
         g_trend_count = 0;
+        forget_charge();
     }
     if(g_used) {
         g_prev_level = g_level;
-        push_dip(g_dip);
+        push_recent(g_dips, &g_ndips, g_dip);
+        push_recent(g_levels, &g_nlevels, g_level);
         push_trend(g_cycle_start_ms, g_level);
     }
     g_slope = trend_slope();
     if(g_ndips >= 2) {
-        float m = median_dip();
+        float m = median(g_dips, g_ndips);
         if(m >= DIP_BATTERY_MV) g_power = POWER_BATTERY;
         else if(m <= DIP_USB_MV) g_power = POWER_USB;
-        else if(!isnan(g_slope)) g_power = g_slope >= RISE_MV_PER_MIN ? POWER_USB : POWER_BATTERY;
-        // Otherwise in between with no direction yet: the answer stays as it
-        // was until the trend is long enough.
+        else if(!isnan(g_slope)) {
+            if(g_slope >= RISE_MV_PER_MIN) g_power = POWER_USB;
+            else if(g_slope <= -FALL_MV_PER_MIN) g_power = POWER_BATTERY;
+            else if(g_power == POWER_UNKNOWN) g_power = POWER_BATTERY;
+            // Otherwise flat: keeps the answer it has.
+        }
+        // In between with no direction yet: the answer stays as it was until
+        // the trend is long enough.
     }
     if(g_power != POWER_UNKNOWN) g_last_known_power = g_power;
 
+    Verdict was = g_verdict;
+    bool switch_on = true;
     if(g_power == POWER_UNKNOWN) {
         g_verdict = V_CHECKING;
+        switch_on = false;
     } else if(g_power == POWER_BATTERY) {
         g_verdict = V_BATTERY;
         g_off = OFF_NONE;
         g_switch_on_known = true;
-        if(g_battery_cycles++ % SAVE_LAST_EVERY == 0) save_last_battery();
+        forget_charge();
     } else if(g_level < FULL_MV) {
         g_verdict = V_CHARGING;
         g_off = OFF_NONE;
         g_switch_on_known = true;
+        forget_charge();
+    } else if(g_off == OFF_NONE && g_switch_on_known) {
+        follow_charge();
+        g_verdict = g_charge_done ? V_FULL : V_CHARGING;
     } else {
-        // Started on USB power already reading high, with nothing this
-        // power-on to say the switch is on: if the battery was last seen low,
-        // it can't be full, so the switch must be off.
-        if(g_off == OFF_NONE && !g_switch_on_known && g_last_battery_mv > 0 && g_last_battery_mv < LOW_BEFORE_MV) {
-            g_off = OFF_OLD_READING;
-        }
-        g_verdict = g_off != OFF_NONE ? V_SWITCH_OFF : g_switch_on_known ? V_FULL : V_FULL_OR_OFF;
+        // On USB power reading high, with nothing this power-on to say the
+        // switch is on. If the battery was last seen low, it can't be full,
+        // so the switch must be off.
+        if(g_off == OFF_NONE && g_last_battery_mv > 0 && g_last_battery_mv < LOW_BEFORE_MV) g_off = OFF_OLD_READING;
+        g_verdict = g_off != OFF_NONE ? V_SWITCH_OFF : V_FULL_OR_OFF;
+        switch_on = false;
+        forget_charge();
     }
+    // Saved at once when the answer changes, then every few minutes.
+    if(switch_on && (g_verdict != was || ++g_save_count % SAVE_LAST_EVERY == 0)) save_last_battery();
 
-    // Wake the screen when the answer changes, but not for "checking".
+    // Wake the screen when the answer changes, but not for "checking", and
+    // not between CHARGING and FULL.
     if(g_verdict != V_CHECKING && g_verdict != g_shown) {
+        bool quiet = quiet_change(g_shown, g_verdict);
         g_shown = g_verdict;
-        screen_on();
+        if(!quiet) screen_on();
     }
 }
 
@@ -571,7 +657,7 @@ static void open_log(void) {
     char last[16];
     if(g_boot_last_mv > 0) snprintf(last, sizeof(last), "%d", g_boot_last_mv);
     else snprintf(last, sizeof(last), "none");
-    char head[1800];
+    char head[2600];
     snprintf(head, sizeof(head),
              "# Battery test log\n"
              "# Firmware:%s\n"
@@ -590,17 +676,24 @@ static void open_log(void) {
              "(spread under %.0f and no key or screen change during it)\n"
              "# slope_mv_min = direction of batt_mv over up to %lu s of counted cycles, blank until it covers %lu s; "
              "emptied when the screen turns on or off\n"
+             "# top_mv = highest level of this charge (middle of the last 3 counted levels), followed on USB power "
+             "with the switch on from %.0f mV; blank otherwise\n"
              "# Rules:median of the last %d counted dips: at or under %.1f is USB power, at or over %.1f is the "
-             "battery, in between rising at %.1f mV a minute or more is USB power, otherwise the battery; on USB "
-             "power, charging below %.0f mV, otherwise full or switch off; a move of %.0f mV restarts the check, "
-             "and a jump up of %.0f mV on USB power means the switch went off\n"
+             "battery, in between rising at %.1f mV a minute or more is USB power, falling at %.1f or more is the "
+             "battery, otherwise the answer it had (the battery if none); on USB power, charging below %.0f mV; "
+             "at or above it with the switch known to be on, charging until the level falls %.0f mV below a top "
+             "of %.0f mV or more, or hasn't climbed %.0f mV in %lu min, then full; with the switch not known to be "
+             "on, full or switch off; a move of %.0f mV restarts the check; a jump up of %.0f mV on USB power "
+             "means the switch went off, down that much that it went on; the screen doesn't wake between "
+             "charging and full\n"
              "# usb_link = 1 while a computer is talking to it over USB (a wall plug gives 0)\n"
              "# screen = 1 if the screen was on at the end of the cycle\n"
-             "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,usb_link,screen,used,verdict\n",
+             "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict\n",
              FIRMWARE, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()), last,
              (unsigned long)HALF_MS, (unsigned long)HALF_MS, TEST_REPS, (unsigned long)SKIP_MS, (unsigned long)CYCLE_MS,
              (unsigned long)FAST_CYCLE_MS, STEP_MV, SPREAD_MV, (unsigned long)(SLOPE_WINDOW_MS / 1000),
-             (unsigned long)(SLOPE_SPAN_MS / 1000), DIP_KEEP, DIP_USB_MV, DIP_BATTERY_MV, RISE_MV_PER_MIN, FULL_MV,
+             (unsigned long)(SLOPE_SPAN_MS / 1000), FULL_MV, DIP_KEEP, DIP_USB_MV, DIP_BATTERY_MV, RISE_MV_PER_MIN,
+             FALL_MV_PER_MIN, FULL_MV, STOP_FALL_MV, STOP_TOP_MV, CLIMB_MV, (unsigned long)(FLAT_MS / 60000),
              STEP_MV, JUMP_MV);
     log_text(head);
 }
@@ -608,10 +701,12 @@ static void open_log(void) {
 static void log_cycle(void) {
     char slope[16] = "";
     if(!isnan(g_slope)) snprintf(slope, sizeof(slope), "%.2f", g_slope);
-    char line[160];
-    snprintf(line, sizeof(line), "%lu,%lu,%s,%.1f,%.2f,%.1f,%s,%d,%d,%d,%s\n", (unsigned long)g_cycle,
-             (unsigned long)g_cycle_start_ms, g_why, g_level, g_dip, g_spread, slope, Serial.isPlugged() ? 1 : 0,
-             g_screen_on ? 1 : 0, g_used ? 1 : 0, VERDICT_LOG[g_verdict]);
+    char top[16] = "";
+    if(!isnan(g_top)) snprintf(top, sizeof(top), "%.1f", g_top);
+    char line[176];
+    snprintf(line, sizeof(line), "%lu,%lu,%s,%.1f,%.2f,%.1f,%s,%s,%d,%d,%d,%s\n", (unsigned long)g_cycle,
+             (unsigned long)g_cycle_start_ms, g_why, g_level, g_dip, g_spread, slope, top,
+             Serial.isPlugged() ? 1 : 0, g_screen_on ? 1 : 0, g_used ? 1 : 0, VERDICT_LOG[g_verdict]);
     if(g_fd >= 0) {
         log_text(line);
         g_rows++;
@@ -703,7 +798,7 @@ static void verdict_text(const char** title, const char** line, uint16_t* col) {
         return;
     case V_FULL:
         *title = "FULL";
-        *line = "USB power, nearly or fully charged";
+        *line = "USB power, charger has finished";
         *col = TFT_GREEN;
         return;
     case V_FULL_OR_OFF:

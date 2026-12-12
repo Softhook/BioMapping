@@ -19,7 +19,7 @@ show that on the screen, then turn the screen off for the night?
 - **Three clues work instead, in software alone:**
   - **The level.** The battery reading is taken on the charger's side of the
     switch. With the switch off and USB in, it reads the charger's own
-    output, about 4.15 V, whatever the battery holds. With the switch on it
+    output, 4.15–4.3 V, whatever the battery holds. With the switch on it
     reads the real battery.
   - **The dip.** Make the Cardputer draw a little more current for a moment
     and watch the battery reading. On battery it dips by 13–21 mV
@@ -35,10 +35,11 @@ show that on the screen, then turn the screen off for the night?
 - **One gap remains:** on USB power with a high reading, a full battery and
   a switch that is off look the same. The firmware can only tell them apart
   if it saw the switch go off, or saw the battery low earlier.
-- **FULL comes too early.** It says FULL once the reading passes 4.08 V on
-  USB power, but while charging that happens at about four-fifths full. A
-  fix is planned: see
-  [FULL comes too early](#full-comes-too-early-to-fix).
+- **FULL now means the charger has stopped.** Overnight, both Cardputers
+  charged to about 4.2 V in about 3 hours. When the charger stopped, the
+  reading fell about 10 mV and stayed down; logger 0.4 says FULL on that
+  fall. Earlier versions said FULL at 4.08 V, about four-fifths full. See
+  [Test 7](#test-7-an-overnight-charge-on-both-12-december).
 - **Other Cardputer firmware don't solve it either.** The two that try to
   show charging (Bruce and Meshtastic) would get the power switch backwards
   on the ADV. See
@@ -52,11 +53,11 @@ show that on the screen, then turn the screen off for the night?
   on each side. In both cases whether the reading was rising or falling
   still told the truth, so the direction is now the third clue.
 
-## Where things stand (evening of 11 December)
+## Where things stand (12 December)
 
 ### The firmware
 
-Battery logger 0.3, in
+Battery logger 0.4, in
 [firmware/cardputer_battery/](../../firmware/cardputer_battery/). It is a
 separate test firmware: nothing is in the main Bio Mapping firmware yet.
 
@@ -64,6 +65,8 @@ separate test firmware: nothing is in the main Bio Mapping firmware yet.
   SWITCH OFF?, then turns itself off.
 - It answers about 3 s after start-up, and within a few seconds of plugging
   in, unplugging or the switch. Each test takes 1.2 s.
+- It says FULL when the charger has really stopped, and the screen doesn't
+  wake for that (see [Test 7](#test-7-an-overnight-charge-on-both-12-december)).
 - It saves a row every 10 s to `/sd/biomapping/battery_NNNN.csv`, a new file
   each power-on, for each Cardputer's own battery curves.
 
@@ -72,80 +75,45 @@ separate test firmware: nothing is in the main Bio Mapping firmware yet.
 On two Cardputers (BioMapping-2C6C and BioMapping-9158, neither with the
 Bio Mapping board), on a Mac, a USB hub and a wall charger:
 
-- With the switch off on USB, the reading is the charger's own output,
-  4.15–4.16 V, on both.
+- With the switch off on USB, the reading is the charger's own output:
+  a steady 4.15–4.16 V on both on 11 December, but a jumpy 4.28–4.30 V on
+  BioMapping-9158 on the morning of the 12th. Why it changed isn't known.
 - The dip tells the battery (13–21 mV) from USB power (usually 1–5 mV).
-- Once it had settled after each change, every answer the logger gave in
-  the tests was right.
+- Charged overnight from half full, both reached about 4.2 V in about
+  3 hours, then the charger stopped by itself and didn't start again.
 - Plugged in while running, neither Cardputer charges and a computer can't
   see it. To charge: switch off, plug in, switch on.
 
 ### Running now
 
-An overnight charge. Both Cardputers are on the same Apple two-port USB-C
-charger: BioMapping-9158 runs logger 0.3 (the fast test), BioMapping-2C6C
-runs logger 0.1 (the old slow test). Both said CHARGING before they were
-left. In the morning, their logs will show how charging ended on each: the
-top voltage, and whether the reading levelled off smoothly or stopped and
-started.
+Both Cardputers run logger 0.4. It hasn't yet been watched through a whole
+charge: the end-of-charge rule was only played back over the logs of the
+night before.
 
-During the night, BioMapping-9158's screen came on saying FULL at 4.08 V,
-then went off again. It was still charging (see the next section). It isn't
-clear whether the screen woke by itself, because the answer changed, or from
-a knock on the keyboard. The log's `screen` and `verdict` columns will show
-which.
+### FULL: fixed in logger 0.4
 
-### FULL comes too early (to fix)
+Loggers 0.1 to 0.3 said FULL once the reading passed 4.08 V on USB power.
+While charging, that is only about four-fifths full: the reading sits up to
+0.1 V above the battery's own level, and the charger carries on to 4.2 V.
+The overnight charge showed what the end really looks like (see
+[Test 7](#test-7-an-overnight-charge-on-both-12-december)), and logger 0.4
+uses it:
 
-On USB power, the logger says CHARGING below 4.08 V and FULL above it. The
-line was chosen from only two readings: a half-charged battery read about
-3.93 V while charging, and the switch off read about 4.15 V. No charge had
-yet been watched up to the top.
-
-But while charging, the reading sits about 0.09 V above the battery's own
-level. So 4.08 V on the screen means about 4.0 V in the battery, which is
-roughly four-fifths full. The charger carries on until the battery reaches
-4.2 V, then stops by itself. What the screen says has no effect on it.
-Loggers 0.1 and 0.3 both use this rule.
-
-The planned change, once the overnight logs have been read:
-
-- **Above 4.08 V, keep saying CHARGING while the reading is still rising.**
-  Say FULL only once the reading is high and has stopped rising. Until the
-  direction is known (it needs 2 minutes with the screen unchanged), keep
-  the last answer. The checks for the switch being off (the jump up, and the
-  battery last seen low) stay as they are.
-- **Don't wake the screen when CHARGING turns into FULL.** Nothing needs
-  doing then. Keep waking it for answers that need something done, such as
-  ON BATTERY and SWITCH OFF.
-
-What to look for in the overnight logs first, to set the numbers:
-
-- **The highest reading while charging.** Probably close to 4.2 V.
-- **How the end of the charge looks.** Near the top, the charger holds the
-  battery at 4.2 V while the current slowly falls. So the reading may sit
-  flat for a while before the charger stops, and "stopped rising" may come
-  a little before the real end. When the charger stops, the reading may
-  fall back a little, which could mark the real end better. Or the charger
-  may stop and start again.
-- **How slowly it rises just before it levels off.** The rule must not
-  mistake a slow rise for "stopped": at 4.01 V, the first Cardputer rose
-  only 2.3 mV a minute.
-- **How often the answer flipped** between charging and full as the reading
-  passed 4.08 V. Each flip wakes the screen, and small wobbles in the
-  reading could cause several.
+- **CHARGING until the charger stops.** FULL once the reading has fallen
+  7 mV below its highest point (at 4.15 V or more), or hasn't climbed 3 mV
+  in 30 minutes.
+- **No screen wake between CHARGING and FULL.** It still wakes for answers
+  that need something done, such as ON BATTERY and SWITCH OFF.
 
 ### Open questions
 
-- **Does the load test cut charging short?** On a supply that struggles a
-  little (the USB hub gave dips of 6–7 mV while charging), each load step
-  takes some charging current. Near full, the charger chip might take that
-  as "full" and stop early, at about 4.1 V instead of 4.2 V. Not seen yet;
-  the overnight logs will show it. If it happens, the fix is to skip the
-  test on USB power above 4.1 V, where the level alone gives the answer.
-- **The direction rule has never had to decide.** It needs 2 minutes with the
-  screen unchanged, and every test so far had key presses. A long run with
-  the screen off will show it working.
+- **Does the load test cut charging short on a weak supply?** Not on the
+  wall charger: with the fast test, charging ran to 4.21 V, as it did with
+  the slow one (see [Test 7](#test-7-an-overnight-charge-on-both-12-december)).
+  A USB hub, which gave dips of 6–7 mV while charging, hasn't been tried
+  for a whole charge.
+- **The end-of-charge rule comes from one night.** Logger 0.4 needs
+  watching through a real charge, ideally on another charger too.
 - **Why plugging in while running fails** is still a theory (power leaking
   backwards onto the USB 5 V wire). Measuring 5VI to GND on battery, with
   nothing plugged in, would confirm or rule it out.
@@ -154,8 +122,6 @@ What to look for in the overnight logs first, to set the numbers:
   wire from the battery's + pad to a spare input would close this gap.
 - **The battery percentage** needs each Cardputer's own curve, from a full
   discharge run.
-- **The fast test has run on one Cardputer only.** The first still runs
-  logger 0.1.
 - **Testing without someone there** needs a USB hub that really switches
   its ports' power. The hub tried only cuts the data.
 
@@ -272,7 +238,7 @@ The dips are for the LED and the core together.
 - **The voltages match.** Switch off on USB reads 4.15–4.16 V on both;
   charging reads 3.93 V on both. The 4.08 V line tells these two apart on
   both. (A charge near the top passes it too: see
-  [FULL comes too early](#full-comes-too-early-to-fix).)
+  [FULL: fixed in logger 0.4](#full-fixed-in-logger-04).)
 - **The battery dips match** (13–21 mV), and the screen turned itself off
   20 s after CHARGING, as on the first.
 - **The plug-in problem is the same.** Plugged into the Mac while running,
@@ -391,6 +357,86 @@ VL813) says it can, and `uhubctl` turned its port "off", but the Cardputer
 kept running with its switch off: only the data was cut, not the 5 V. Many
 hubs are like this. The `uhubctl` project lists hubs that really switch the
 power.
+
+## Test 7: an overnight charge on both (12 December)
+
+Both Cardputers charged overnight on the same Apple two-port USB-C wall
+charger, from about half full, with the screen off. BioMapping-9158 ran
+logger 0.3 (the 1.2 s test, a row every 10 s); BioMapping-2C6C ran logger
+0.1 (the slow test, a row every 20 s).
+
+| | BioMapping-9158 (0.3) | BioMapping-2C6C (0.1) |
+|---|---|---|
+| First reading, charging | 3.96 V | 3.94 V |
+| Highest reading | 4.206 V | 4.217 V |
+| Charger stopped after | 3 h 4 min | 2 h 53 min |
+| Fall when it stopped | 9 mV in 1 minute, 10 mV in 5 | 5 mV in 1 minute, 10 mV in 5 |
+| Started again by morning? | No (settled at 4.18 V) | No (settled at 4.19 V) |
+| Screen woke by itself | FULL at 4.08 V (44 min), then flipped back and forth for a minute; ON BATTERY twice (95 and 98 min) | FULL at 4.08 V (54 min), one flip back and forth |
+
+What the logs show:
+
+- **The charge ends the same way on both.** The reading rose 2–3 mV a minute
+  up to about 4.13–4.14 V, then slower and slower: mostly 0.5–0.9 mV a
+  minute in the last hour, about 0.3 mV a minute in the last half hour. Then, when the
+  charger stopped, it fell about 10 mV within 5 minutes and stayed down. No
+  stop-and-start: in 8 to 10 hours afterwards, neither charger started
+  again.
+- **The fast test didn't cut the charge short.** Both reached about 4.2 V.
+  The 0.01 V between them is about how far apart the two Cardputers'
+  readings usually are.
+- **"Stopped rising" would have said FULL too early.** The last half hour
+  of charging rose so slowly that a rule waiting for the rise to stop would
+  have fired 20–35 minutes before the charger really stopped. The fall
+  marks the end much better.
+- **The fall can't be mistaken.** Before either charger stopped, the
+  reading never fell more than 4.7 mV below its highest point of the last
+  10 minutes, even when the screen came on (which lowered it by about 4 mV
+  on BioMapping-9158).
+- **Logger 0.3 wrongly said ON BATTERY twice** on BioMapping-9158, at 4.16 V,
+  still charging. Its dip had crept up to 7.3–9.5 mV (in between the two
+  bands), and the reading was rising by under 1.5 mV a minute, so the
+  direction said "battery". Each time the screen came on, its dip shrank
+  back to 4–5 mV and the answer went back to FULL. This also saved 4.16 V
+  as "the battery level last seen on its own battery", which was wrong.
+- **The FULL wake was real.** The screen came on by itself when the answer
+  changed from CHARGING to FULL at 4.08 V. The `screen` column also shows
+  one key press, at 2 h 37 min.
+
+In the morning, plugged into the Mac:
+
+- **BioMapping-9158 with the switch off** read a jumpy 4.28–4.30 V, not the
+  steady 4.15–4.16 V of the day before. Switched on, it read a steady
+  4.186 V: the battery itself, full and not overcharged.
+- **BioMapping-2C6C with the switch on** read 4.19 V but said SWITCH OFF?.
+  Logger 0.1 only remembers the battery level from running on its battery,
+  and it hadn't since before the charge (3.85 V), so it decided a battery
+  that low couldn't be full.
+
+So logger 0.4 changes five things:
+
+1. **FULL when the charger stops:** the reading has fallen 7 mV below its
+   highest point of this charge (at 4.15 V or more), using the middle one
+   of the last three readings. Or, if it hasn't climbed 3 mV in 30 minutes
+   (switched on already full), FULL then.
+2. **No screen wake between CHARGING and FULL.**
+3. **In between the dip bands, a flat reading keeps the answer it has.** Only
+   a clear rise (1.5 mV a minute or more) or a clear fall (the same) changes
+   it. With no answer yet, flat still means the battery.
+4. **The remembered battery level is kept up to date while charging and
+   full too**, not only on battery.
+5. **A drop of 0.1 V or more on USB power means the switch went on.** After
+   it, the end-of-charge rule follows the charge as usual. (Saying FULL at
+   once would be wrong: switch off, plug in, switch on, the usual way to
+   charge, always gives this drop, also with a half-empty battery.)
+
+Played back over the two overnight logs, 0.4 says CHARGING all night until
+FULL 0.3 minutes (BioMapping-9158) and 1.9 minutes (BioMapping-2C6C) after
+the charger stopped, and the screen wakes only at the start. With the fall
+set to 3 mV instead of 7, the playback says FULL 90 minutes early, so the
+playback does catch a rule that is too eager. Played back over the morning
+on the Mac, it says FULL? with the switch off, then CHARGING once it is
+switched on.
 
 ## Plugging in while it's on
 
@@ -557,11 +603,9 @@ of the run left at each voltage is the percentage at that voltage.
 
 ## Next
 
-1. Read the two overnight logs and compare how charging ended.
-2. From what they show, change when it says FULL, and stop the screen waking
-   for it (see [FULL comes too early](#full-comes-too-early-to-fix)).
-3. A full discharge run, to get each Cardputer's battery curve.
-4. Measure 5VI on battery.
-5. Put logger 0.3 on the first Cardputer, and try it with the Bio Mapping
-   board fitted.
-6. Only then, decide what goes into the main firmware.
+1. Watch logger 0.4 through a real charge: CHARGING all the way, FULL soon
+   after the charger stops, and no screen wake for it.
+2. A full discharge run, to get each Cardputer's battery curve.
+3. Measure 5VI on battery.
+4. Try it with the Bio Mapping board fitted.
+5. Only then, decide what goes into the main firmware.
