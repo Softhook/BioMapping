@@ -57,12 +57,15 @@ show that on the screen, then turn the screen off for the night?
 
 ### The firmware
 
-Battery logger 0.4, in
+Battery logger 0.5, in
 [firmware/cardputer_battery/](../../firmware/cardputer_battery/). It is a
 separate test firmware: nothing is in the main Bio Mapping firmware yet.
 
-- The screen says ON BATTERY, CHARGING, FULL, FULL?, SWITCH OFF or
-  SWITCH OFF?, then turns itself off.
+- The screen shows a battery picture at the top right and, for 3 s at
+  start-up, a big one with a plain message: on battery (with the
+  percentage), battery low, charging, full, or not charging (turn the
+  switch on). See [Test 8](#test-8-battery-pictures-and-a-slow-start-12-december).
+  Then it turns itself off.
 - It answers about 3 s after start-up, and within a few seconds of plugging
   in, unplugging or the switch. Each test takes 1.2 s.
 - It says FULL when the charger has really stopped, and the screen doesn't
@@ -78,7 +81,8 @@ Bio Mapping board), on a Mac, a USB hub and a wall charger:
 - With the switch off on USB, the reading is the charger's own output:
   a steady 4.15–4.16 V on both on 11 December, but a jumpy 4.28–4.30 V on
   BioMapping-9158 on the morning of the 12th. Why it changed isn't known.
-- The dip tells the battery (13–21 mV) from USB power (usually 1–5 mV).
+- The dip tells the battery (usually 10–21 mV; 9–10 mV on BioMapping-2C6C
+  with the screen on) from USB power (usually 1–5 mV).
 - Charged overnight from half full, both reached about 4.2 V in about
   3 hours, then the charger stopped by itself and didn't start again.
 - Plugged in while running, neither Cardputer charges and a computer can't
@@ -86,9 +90,9 @@ Bio Mapping board), on a Mac, a USB hub and a wall charger:
 
 ### Running now
 
-Both Cardputers run logger 0.4. It hasn't yet been watched through a whole
-charge: the end-of-charge rule was only played back over the logs of the
-night before.
+Both Cardputers run logger 0.5. Neither has yet been watched through a
+whole charge: the end-of-charge rule was only
+played back over the logs of the night before.
 
 ### FULL: fixed in logger 0.4
 
@@ -438,6 +442,50 @@ playback does catch a rule that is too eager. Played back over the morning
 on the Mac, it says FULL? with the switch off, then CHARGING once it is
 switched on.
 
+## Test 8: battery pictures and a slow start (12 December)
+
+What a user needs from the battery is simple, so logger 0.5 shows it as a
+battery picture, in the style of the main firmware's screens: a small one at
+the top right, always there, and a big one for 3 s at start-up.
+
+| Picture | Top right | Start-up message |
+|---|---|---|
+| White, filled to its level | `63%` | Ready, with the percentage across the battery |
+| Red (under 20%) | `12%` | Battery low: charge it soon |
+| Green, filling up over and over | `Charging` | Charging: leave it plugged in |
+| Full and green | `100%` | Full: ready to use |
+| Red cross | `Turn on` | Not charging: turn the switch ON to charge |
+
+When it can't tell full from switch off (on USB power, reading high, the
+battery last seen nearly full), it shows the full battery: little is lost if
+the switch was really off, and it never asks for a switch that is already on
+to be flipped. The percentage is still M5Stack's straight line.
+
+All six pictures (with "checking") were checked on BioMapping-2C6C by
+forcing each one over USB and copying the screen back to the computer.
+
+**A slow start.** Switched on away from USB, BioMapping-2C6C showed
+"Checking battery" for minutes. Its battery dip with the screen on was only
+9.2–10.4 mV, in between the two bands, and with no answer yet the rule waited
+2 minutes for a direction. (Earlier on battery its dips were 10–18 mV with
+the screen off; the 12 mV line came from BioMapping-9158, whose battery dips
+13–15 mV.) Logger 0.5 now:
+
+- says ON BATTERY straight away when a dip is in between and there is no
+  answer yet; the direction can still turn it to USB power;
+- ends the start-up view after 8 s at most, so it never looks stuck;
+- reads a jump up of 0.1 V or more as the switch going off whatever the
+  last answer was. Twice that day it was plugged in and switched off within
+  seconds; the jump came while the answer was still ON BATTERY.
+
+Played back over that day's logs, the three slow start-ups now answer ON
+BATTERY within 3 s, the two plug-in-and-switch-off moments show "Turn on",
+and the two overnight charges come out as before.
+
+**Plugged in while running, on another USB port,** BioMapping-2C6C was seen
+by the Mac and powered by USB (dip 3 mV), unlike every earlier try. With the
+switch then turned off, it too read a jumpy 4.27–4.28 V.
+
 ## Plugging in while it's on
 
 Every time the Cardputer was already running on its battery when the cable
@@ -603,7 +651,7 @@ of the run left at each voltage is the percentage at that voltage.
 
 ## Next
 
-1. Watch logger 0.4 through a real charge: CHARGING all the way, FULL soon
+1. Watch logger 0.5 through a real charge: CHARGING all the way, FULL soon
    after the charger stops, and no screen wake for it.
 2. A full discharge run, to get each Cardputer's battery curve.
 3. Measure 5VI on battery.

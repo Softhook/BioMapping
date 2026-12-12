@@ -42,11 +42,13 @@
 
 #include <atomic>
 
+#include "battery_icon.h"
+
 #ifndef BATTERY_GIT_REV
 #define BATTERY_GIT_REV "unknown"
 #endif
 
-static const char* const FIRMWARE = "battery-logger 0.4 (" BATTERY_GIT_REV ")";
+static const char* const FIRMWARE = "battery-logger 0.5 (" BATTERY_GIT_REV ")";
 
 // ── Pins ────────────────────────────────────────────────────────────────
 // G10: the battery reading, through a 100k/100k divider, so the pin sees half.
@@ -86,8 +88,8 @@ static const float DIP_BATTERY_MV = 12.0f;
 // this fast means the battery. Charging rose 2-12 mV a minute at a half-full
 // battery; on battery the reading falls. Close to full, charging rises under
 // 1 mV a minute, and the dip reached 7-9.5 mV there on a wall charger, so a
-// flat reading keeps whatever answer it already has. Only with no answer yet
-// does flat mean the battery.
+// flat reading keeps whatever answer it already has. With no answer yet, in
+// between means the battery straight away.
 static const float RISE_MV_PER_MIN = 1.5f;
 static const float FALL_MV_PER_MIN = 1.5f;
 // The direction only counts once it covers this long, and uses at most the
@@ -115,7 +117,7 @@ static const uint32_t FLAT_MS = 30UL * 60UL * 1000UL;
 // A move this big from the last cycle means something changed (switch,
 // cable): the check starts again.
 static const float STEP_MV = 30.0f;
-// A jump up this big while on USB power is the switch going off: the battery
+// A jump up this big is the switch going off with USB in: the battery
 // leaves, and the charger's own output is left.
 static const float JUMP_MV = 100.0f;
 // A cycle only counts if the "off" readings of its first and second half
@@ -129,7 +131,22 @@ static const int DIP_KEEP = 3;  // the decision uses the median of this many cou
 
 // ── Screen ──────────────────────────────────────────────────────────────
 static const uint8_t BRIGHTNESS = 80;
+static const uint32_t START_VIEW_MS = 3000;   // the big battery view, once the first answer is in
+static const uint32_t START_VIEW_MAX_MS = 8000;  // ...but never longer than this after start-up
 static const uint32_t CALM_OFF_MS = 20000;    // charging, full, on battery
+// The header bar, in the main firmware's colours (ui_theme.h there).
+static const uint16_t COL_HEADER_BG = 0x10A4;
+static const uint16_t COL_HEADER_EDGE = 0x07FF;
+static const uint16_t UI_GREY = 0x8410;
+// The percentage: M5Stack's own straight line from 3.30 V (0%) to 4.10 V
+// (100%), the same number the main firmware shows today. A real battery
+// isn't a straight line; each Cardputer's own curve needs a discharge run.
+static const float PCT_ZERO_MV = 3300.0f;
+static const float PCT_FULL_MV = 4100.0f;
+// On battery, red below LOW_PCT, and back to normal from LOW_CLEAR_PCT, so
+// a reading on the line doesn't flick between the two.
+static const int LOW_PCT = 20;
+static const int LOW_CLEAR_PCT = 23;
 static const uint32_t UNSURE_OFF_MS = 60000;  // "full?" and "switch off?"
 
 // ── Files ───────────────────────────────────────────────────────────────
@@ -222,6 +239,12 @@ static bool g_trend_screen = false;  // the screen state of the points in g_tren
 
 static bool g_screen_on = true;
 static uint32_t g_screen_since = 0;
+static bool g_low = false;              // on battery and below LOW_PCT (see LOW_CLEAR_PCT)
+static uint32_t g_first_answer_ms = 0;  // when the first answer came, 0 before
+static bool g_start_view_done = false;  // the big start-up view has been shown
+// For checking the pictures: a state forced over USB ("show"/"start"), or -1.
+static int g_preview = -1;
+static bool g_preview_start = false;
 
 static char g_serial_line[48];
 static size_t g_serial_len = 0;
@@ -250,6 +273,7 @@ static void set_load(bool on) {
 // ── Screen ──────────────────────────────────────────────────────────────
 
 static void draw(void);
+static void render(uint32_t now);
 
 // Off means the light off and the screen's own chip (ST7789V2) asleep, which
 // is what Display.sleep() does; Display.wakeup() undoes both, back at
@@ -333,12 +357,13 @@ static bool has_char(const Keyboard_Class::KeysState& st, char a, char b) {
     return false;
 }
 
-// Any key turns the screen on (and does nothing else while it was off);
-// D turns it off.
+// Any key turns the screen on (and does nothing else while it was off), and
+// ends the start-up view; D turns it off.
 static void poll_keys(void) {
     M5Cardputer.update();
     keys_unstick_poll();
     if(!(M5Cardputer.Keyboard.isChange() && M5Cardputer.Keyboard.isPressed())) return;
+    g_start_view_done = true;
     if(!g_screen_on) {
         screen_on();
         return;
@@ -474,6 +499,15 @@ static void save_last_battery(void) {
     prefs.putInt(NVS_LAST_MV, g_last_battery_mv);
 }
 
+// The battery level as a percentage, 0-100 (see PCT_ZERO_MV).
+static int level_pct(float mv) {
+    if(isnan(mv)) return -1;
+    float p = (mv - PCT_ZERO_MV) / (PCT_FULL_MV - PCT_ZERO_MV) * 100.0f;
+    if(p < 0.0f) p = 0.0f;
+    if(p > 100.0f) p = 100.0f;
+    return (int)lroundf(p);
+}
+
 static void forget_charge(void) {
     g_top = NAN;
     g_climb_mv = NAN;
@@ -506,10 +540,12 @@ static void decide(void) {
     // fell in the middle of doesn't hide the size of the change.
     float step = isnan(g_prev_level) ? 0.0f : g_level - g_prev_level;
     if(fabsf(step) >= STEP_MV) {
-        // Up a lot while on USB power: the switch has just gone off (the
-        // battery left, leaving the charger's own output). Down a lot: a
-        // battery is back, so the switch is on.
-        if(step >= JUMP_MV && g_last_known_power == POWER_USB) {
+        // Up a lot: the switch has just gone off with USB in (the battery
+        // left, leaving the charger's own output). A battery can't rise that
+        // much by itself, so this holds whatever the last answer was: USB
+        // may have gone in only seconds before, too soon to have answered
+        // USB. Down a lot: a battery is back, so the switch is on.
+        if(step >= JUMP_MV) {
             g_off = OFF_JUMP;
             g_switch_on_known = false;
         }
@@ -534,14 +570,15 @@ static void decide(void) {
         float m = median(g_dips, g_ndips);
         if(m >= DIP_BATTERY_MV) g_power = POWER_BATTERY;
         else if(m <= DIP_USB_MV) g_power = POWER_USB;
-        else if(!isnan(g_slope)) {
-            if(g_slope >= RISE_MV_PER_MIN) g_power = POWER_USB;
-            else if(g_slope <= -FALL_MV_PER_MIN) g_power = POWER_BATTERY;
-            else if(g_power == POWER_UNKNOWN) g_power = POWER_BATTERY;
-            // Otherwise flat: keeps the answer it has.
-        }
-        // In between with no direction yet: the answer stays as it was until
-        // the trend is long enough.
+        else if(!isnan(g_slope) && g_slope >= RISE_MV_PER_MIN) g_power = POWER_USB;
+        else if(!isnan(g_slope) && g_slope <= -FALL_MV_PER_MIN) g_power = POWER_BATTERY;
+        else if(g_power == POWER_UNKNOWN) g_power = POWER_BATTERY;
+        // Otherwise flat, or no direction yet: keeps the answer it has.
+        // With no answer yet, in between means the battery at once. A
+        // direction takes 2 minutes, and one Cardputer's battery dips only
+        // 9-10 mV with the screen on, so waiting for it would leave it
+        // checking that long at every start-up. If it is really charging,
+        // the rise turns it to USB power.
     }
     if(g_power != POWER_UNKNOWN) g_last_known_power = g_power;
 
@@ -574,6 +611,15 @@ static void decide(void) {
     }
     // Saved at once when the answer changes, then every few minutes.
     if(switch_on && (g_verdict != was || ++g_save_count % SAVE_LAST_EVERY == 0)) save_last_battery();
+
+    if(g_verdict == V_BATTERY) {
+        int pct = level_pct(g_level);
+        if(pct < LOW_PCT) g_low = true;
+        else if(pct >= LOW_CLEAR_PCT) g_low = false;
+    } else {
+        g_low = false;
+    }
+    if(g_verdict != V_CHECKING && g_first_answer_ms == 0) g_first_answer_ms = millis();
 
     // Wake the screen when the answer changes, but not for "checking", and
     // not between CHARGING and FULL.
@@ -683,7 +729,7 @@ static void open_log(void) {
              "battery, otherwise the answer it had (the battery if none); on USB power, charging below %.0f mV; "
              "at or above it with the switch known to be on, charging until the level falls %.0f mV below a top "
              "of %.0f mV or more, or hasn't climbed %.0f mV in %lu min, then full; with the switch not known to be "
-             "on, full or switch off; a move of %.0f mV restarts the check; a jump up of %.0f mV on USB power "
+             "on, full or switch off; a move of %.0f mV restarts the check; a jump up of %.0f mV "
              "means the switch went off, down that much that it went on; the screen doesn't wake between "
              "charging and full\n"
              "# usb_link = 1 while a computer is talking to it over USB (a wall plug gives 0)\n"
@@ -764,6 +810,40 @@ static void cmd_dump(unsigned n) {
     Serial.setTxTimeoutMs(0);
 }
 
+// Forces one of the pictures onto the screen, to check how it looks without
+// plugging in and out: 0 checking, 1 on battery, 2 low, 3 charging, 4 full,
+// 5 turn on (the order of BatteryShow). start = the big start-up view.
+static void cmd_preview(int n, bool start) {
+    if(n > BATT_SHOW_TURN_ON) {
+        Serial.println("# show and start take 0-5");
+        return;
+    }
+    g_preview = n;
+    g_preview_start = start;
+    screen_on();
+    draw();
+}
+
+// Sends what the screen shows: a "# shot <w> <h>" line, then w x h pixels of
+// RGB565 as the screen stores them (high byte first), then "# end shot".
+static void cmd_shot(void) {
+    render(millis());
+    Serial.setTxTimeoutMs(500);
+    Serial.printf("# shot %d %d\n", (int)canvas.width(), (int)canvas.height());
+    const uint8_t* p = (const uint8_t*)canvas.getBuffer();
+    size_t left = (size_t)canvas.width() * canvas.height() * 2;
+    while(left > 0) {
+        size_t n = left < 256 ? left : 256;
+        Serial.write(p, n);
+        Serial.flush();
+        p += n;
+        left -= n;
+    }
+    Serial.println("\n# end shot");
+    Serial.flush();
+    Serial.setTxTimeoutMs(0);
+}
+
 static void poll_serial(void) {
     while(Serial.available() > 0) {
         char c = (char)Serial.read();
@@ -772,7 +852,11 @@ static void poll_serial(void) {
             unsigned n = 0;
             if(strcmp(g_serial_line, "list") == 0) cmd_list();
             else if(sscanf(g_serial_line, "dump %u", &n) == 1) cmd_dump(n);
-            else if(g_serial_len > 0) Serial.println("# commands: list, dump <n>");
+            else if(strcmp(g_serial_line, "shot") == 0) cmd_shot();
+            else if(strcmp(g_serial_line, "show off") == 0) cmd_preview(-1, false);
+            else if(sscanf(g_serial_line, "show %u", &n) == 1) cmd_preview((int)n, false);
+            else if(sscanf(g_serial_line, "start %u", &n) == 1) cmd_preview((int)n, true);
+            else if(g_serial_len > 0) Serial.println("# commands: list, dump <n>, show <0-5>, start <0-5>, show off, shot");
             g_serial_len = 0;
         } else if(g_serial_len + 1 < sizeof(g_serial_line)) {
             g_serial_line[g_serial_len++] = c;
@@ -782,62 +866,79 @@ static void poll_serial(void) {
 
 // ── Screen ──────────────────────────────────────────────────────────────
 
-static void verdict_text(const char** title, const char** line, uint16_t* col) {
+// What the battery indicator shows, from the answer. FULL? shows as full:
+// it only says that when the battery was last seen nearly full, so little is
+// lost if the switch was really off, and it never asks for a switch that is
+// already on to be flipped.
+static BatteryShow battery_show(void) {
     switch(g_verdict) {
-    case V_BATTERY:
-        *title = "ON BATTERY";
-        // A computer is talking to it, yet the battery is feeding it: the
-        // port or cable can't supply enough.
-        *line = Serial.isPlugged() ? "USB is in but not powering it" : "Running on its battery";
-        *col = TFT_WHITE;
-        return;
-    case V_CHARGING:
-        *title = "CHARGING";
-        *line = "USB power, battery charging";
-        *col = TFT_GREEN;
-        return;
+    case V_BATTERY: return g_low ? BATT_SHOW_LOW : BATT_SHOW_BATTERY;
+    case V_CHARGING: return BATT_SHOW_CHARGING;
     case V_FULL:
-        *title = "FULL";
-        *line = "USB power, charger has finished";
-        *col = TFT_GREEN;
-        return;
-    case V_FULL_OR_OFF:
-        *title = "FULL?";
-        *line = "Full, or the switch is off";
-        *col = TFT_YELLOW;
-        return;
-    case V_SWITCH_OFF:
-        *title = g_off == OFF_JUMP ? "SWITCH OFF" : "SWITCH OFF?";
-        *line = "Not charging: switch it ON";
-        *col = TFT_RED;
-        return;
-    default:
-        *title = "CHECKING";
-        *line = "Measuring, a few seconds";
-        *col = TFT_LIGHTGREY;
-        return;
+    case V_FULL_OR_OFF: return BATT_SHOW_FULL;
+    case V_SWITCH_OFF: return BATT_SHOW_TURN_ON;
+    default: return BATT_SHOW_CHECKING;
     }
+}
+
+// The big view at start-up: while checking, then START_VIEW_MS once the
+// first answer is in, unless a key ends it sooner. Never longer than
+// START_VIEW_MAX_MS: if it is still checking then, the normal screen says so
+// with the measurements, rather than looking stuck.
+static bool start_view_showing(uint32_t now) {
+    if(g_start_view_done) return false;
+    if(g_first_answer_ms != 0 && now - g_first_answer_ms >= START_VIEW_MS) g_start_view_done = true;
+    if(now >= START_VIEW_MAX_MS) g_start_view_done = true;
+    return !g_start_view_done;
 }
 
 static void draw(void) {
     if(!g_screen_on) return;
-    const char* title;
-    const char* what;
-    uint16_t col;
-    verdict_text(&title, &what, &col);
+    render(millis());
+    canvas.pushSprite(0, 0);
+}
 
+// The state on the screen: the real one, or one forced over USB.
+static BatteryShow current_show(void) {
+    return g_preview >= 0 ? (BatteryShow)g_preview : battery_show();
+}
+
+static void render(uint32_t now) {
+    const BatteryShow show = current_show();
+    int pct = level_pct(g_level);
+    if(g_preview >= 0) pct = show == BATT_SHOW_LOW ? 12 : 63;
     canvas.fillSprite(TFT_BLACK);
-    canvas.setFont(&fonts::Font4);
-    canvas.setTextColor(col);
-    canvas.drawString(title, 0, 0);
+    if(g_preview >= 0 ? g_preview_start : start_view_showing(now)) {
+        battery_icon_flash(canvas, show, pct, now);
+        return;
+    }
 
+    // The header as in the main firmware, with the battery at the top right.
+    canvas.fillRect(0, 0, canvas.width(), 22, COL_HEADER_BG);
+    canvas.drawFastHLine(0, 22, canvas.width(), COL_HEADER_EDGE);
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextDatum(textdatum_t::top_left);
+    canvas.setTextColor(TFT_WHITE);
+    canvas.drawString("Battery test", 6, 3);
+    canvas.drawString("Battery test", 7, 3);  // bold
+    battery_icon_header(canvas, show, pct, 11, now);
+
+    // What it means, in words.
+    canvas.setFont(&fonts::Font4);
+    canvas.setTextColor(battery_show_colour(show));
+    canvas.drawString(battery_show_title(show), 6, 28);
+    char line[64];
+    battery_show_line(show, pct, line, sizeof(line));
+    // A computer is talking to it, yet the battery is feeding it: plugged in
+    // while running, which doesn't charge (see README.md).
+    if(g_verdict == V_BATTERY && Serial.isPlugged()) snprintf(line, sizeof(line), "Switch OFF then ON to charge");
     canvas.setFont(&fonts::Font2);
     canvas.setTextColor(TFT_WHITE);
-    int y = 30;
-    canvas.drawString(what, 0, y);
-    y += 20;
+    canvas.drawString(line, 6, 57);
 
-    char line[64];
+    // The measurements behind it, for testing.
+    canvas.setTextColor(UI_GREY);
+    int y = 79;
     if(isnan(g_level)) {
         snprintf(line, sizeof(line), "Battery: measuring");
     } else if(isnan(g_slope)) {
@@ -845,46 +946,26 @@ static void draw(void) {
     } else {
         snprintf(line, sizeof(line), "Battery %.2f V, %+.1f mV/min", g_level / 1000.0f, g_slope);
     }
-    canvas.drawString(line, 0, y);
+    canvas.drawString(line, 6, y);
     y += 17;
-
-    canvas.setTextColor(TFT_LIGHTGREY);
     if(!isnan(g_dip)) {
         snprintf(line, sizeof(line), "Dip %.1f mV (USB <%.0f, batt >%.0f)", g_dip, DIP_USB_MV, DIP_BATTERY_MV);
-        canvas.drawString(line, 0, y);
+        canvas.drawString(line, 6, y);
     }
     y += 17;
-
     if(!g_sd_ok) {
         canvas.setTextColor(TFT_RED);
-        canvas.drawString("NO SD CARD: not logging", 0, y);
+        canvas.drawString("NO SD CARD: not logging", 6, y);
     } else if(g_fd < 0) {
         canvas.setTextColor(TFT_RED);
-        canvas.drawString("Could not create a log file", 0, y);
+        canvas.drawString("Could not create a log file", 6, y);
     } else {
         snprintf(line, sizeof(line), "%s  rows %lu%s", g_name, (unsigned long)g_rows,
                  g_write_errors ? "  WRITE ERRORS" : "");
-        canvas.setTextColor(g_write_errors ? TFT_RED : TFT_LIGHTGREY);
-        canvas.drawString(line, 0, y);
-    }
-    y += 17;
-
-    canvas.setTextColor(TFT_DARKGREY);
-    uint32_t off = off_after_ms();
-    uint32_t on_for = millis() - g_screen_since;
-    if(off && on_for < off) snprintf(line, sizeof(line), "Screen off in %lu s.  D: off now", (unsigned long)((off - on_for) / 1000 + 1));
-    else snprintf(line, sizeof(line), "D: screen off.  Any key: on");
-    canvas.drawString(line, 0, y);
-    y += 17;
-
-    // Plugged in while running on its battery, the Cardputer doesn't charge
-    // (see README.md), so say how to start charging.
-    if(g_verdict == V_BATTERY) {
-        canvas.setTextColor(TFT_YELLOW);
-        canvas.drawString("To charge: switch OFF, plug in, ON", 0, y);
+        if(g_write_errors) canvas.setTextColor(TFT_RED);
+        canvas.drawString(line, 6, y);
     }
 
-    canvas.pushSprite(0, 0);
 }
 
 // ── Start-up and main loop ──────────────────────────────────────────────
@@ -947,9 +1028,14 @@ void loop() {
     }
     poll_keys();
     poll_serial();
+    // A fresh time: a key just read may have set g_screen_since after `now`,
+    // and now - g_screen_since would then wrap round to a huge number and
+    // turn the screen straight back off.
     uint32_t off = off_after_ms();
-    if(g_screen_on && off && now - g_screen_since >= off) screen_off();
-    if(now - last_draw_ms >= 1000) {
+    if(g_screen_on && off && millis() - g_screen_since >= off) screen_off();
+    // Often enough for the charging picture to move; otherwise once a second.
+    uint32_t redraw_ms = battery_show_animates(current_show()) ? BATTERY_ICON_FRAME_MS / 2 : 1000;
+    if(now - last_draw_ms >= redraw_ms) {
         last_draw_ms = now;
         draw();
     }

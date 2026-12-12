@@ -30,23 +30,32 @@ screen then keeps saying ON BATTERY, which is true.
 
 ## The screen
 
-It starts on CHECKING and gives its first answer after about 3 s. After a
-change (plugging in, unplugging, the switch) it answers again within a few
-seconds.
+The battery indicator is what a user would see in the main firmware later;
+the rest of the screen is for testing.
 
-| Shows | Means | Screen goes off |
-|---|---|---|
-| **CHECKING** | Measuring, just after start-up or a change | Stays on |
-| **ON BATTERY** | The battery is running it. Also shown when a cable is in but no power comes through it | After 20 s |
-| **CHARGING** | USB (computer or wall plug) is powering it, and the battery is charging. Stays on through the slow last hour, until the charger stops | After 20 s |
-| **FULL** | On USB power, and the charger has stopped: the reading has fallen back from its highest point (see [How it decides](#how-it-decides)) | After 20 s |
-| **FULL?** | On USB power, reading high. Either full, or the switch is off: it can't tell which | After 60 s |
-| **SWITCH OFF** | The reading jumped up while on USB power: the switch has just been turned off. Not charging | Stays on |
-| **SWITCH OFF?** | Started on USB power reading high, but the battery was last seen low on its own, so it can't be full. Not charging | After 60 s |
+- **At start-up**, a big battery in the middle with a plain message, for
+  3 s after the first answer (about 3 s after switching on). Any key skips
+  it.
+- **Then**, a header bar as in the main firmware, with a small battery at
+  the top right, and the message in words below it.
+
+| Battery picture | Top right | Message | When | Screen goes off |
+|---|---|---|---|---|
+| Grey outline | | Checking battery | The first few seconds, and after a change | Stays on |
+| White, filled to its level | `63%` | On battery (start-up: Ready, with the percentage across the battery) | Running on its battery | After 20 s |
+| Red | `12%` | Battery low: charge it soon | On its battery, under 20% (back to white from 23%) | After 20 s |
+| Green, filling up over and over | `Charging` | Charging: leave it plugged in | Plugged in, charging, until the charger stops | After 20 s |
+| Full and green | `100%` | Full: ready to use | Plugged in, charger finished. Also when it can't tell full from switch off (battery last seen nearly full) | After 20 s (60 s if it can't tell) |
+| Red cross | `Turn on` | Not charging: turn the switch ON | Plugged in with the switch off | Stays on if it saw the switch go off, otherwise 60 s |
+
+The percentage is M5Stack's straight line, 3.30 V = 0% to 4.10 V = 100%,
+the same number the main firmware shows now. A real battery isn't a
+straight line: each Cardputer's own curve needs a discharge run.
 
 The screen comes back on by itself when the answer changes, but not for
-CHECKING, and not between CHARGING and FULL (nothing needs doing then).
-Below the answer:
+"checking", and not between charging and full (nothing needs doing then).
+
+Below the message, in grey, for testing:
 
 - **Battery** — the reading in volts. Once the screen has stayed the same
   (on, or off) for 2 minutes, also which way it is going, in mV a minute.
@@ -54,7 +63,6 @@ Below the answer:
 - **Dip** — how far the reading fell under the extra load (see below).
   7 mV or less means USB power; 12 mV or more means the battery.
 - The log file's name and how many rows it has.
-- On ON BATTERY, a reminder of how to charge.
 
 Keys: **any key** turns the screen on (and does nothing else); **D** turns it
 off. Off means the light is off and the screen's own chip is asleep.
@@ -86,8 +94,11 @@ So:
 - **Dip 12 mV or more:** **ON BATTERY**.
 - **In between:** the direction decides. Rising at 1.5 mV a minute or more
   means USB power; falling at 1.5 mV a minute or more means the battery.
-  Flat keeps the answer it already has (with no answer yet, flat means the
-  battery). The direction needs 2 minutes of readings with the screen
+  Flat keeps the answer it already has. With no answer yet (at start-up,
+  or after a change), in between means the battery straight away: on
+  BioMapping-2C6C the battery dip is only 9–10 mV with the screen on, and
+  waiting for a direction would leave it checking for 2 minutes. If it is
+  really charging, the rise turns it to USB power. The direction needs 2 minutes of readings with the screen
   staying the same (the screen's own current shifts the reading by a few
   mV). Until then it keeps its last answer. Dips land in between on a wall
   charger that can't quite keep up (7–9.5 mV near the end of a charge), and
@@ -139,8 +150,10 @@ within 15 mV: they don't when the switch or cable changes part-way through.
 - Between cycles it takes a quick reading every half second. If the reading
   has moved 30 mV or more from the last cycle (the switch, or a cable going
   in or out), a cycle starts at once and the check starts again.
-- A jump **up** of 0.1 V or more while on USB power is the switch going off:
-  the battery leaves, and the charger's own output is left.
+- A jump **up** of 0.1 V or more is the switch going off with USB in: the
+  battery leaves, and the charger's own output is left. A battery can't
+  rise that much by itself, so this holds even when the last answer was
+  the battery (plugged in and switched off within a few seconds).
 
 ## The logs
 
@@ -157,6 +170,16 @@ list          the battery logs on the card, with their sizes
 dump 4        prints battery_0004.csv
 ```
 
+For checking the battery pictures without plugging in and out:
+
+```
+show 3        forces picture 3 on the normal screen (0 checking, 1 on battery,
+              2 low, 3 charging, 4 full, 5 turn on)
+start 3       the same on the big start-up view
+show off      back to the real state
+shot          sends a copy of the screen (240 x 135, RGB565, high byte first)
+```
+
 Or flash the main firmware and use **Wi-Fi Files**, as for the
 [motion logs](../cardputer_motion/README.md#getting-the-logs-off).
 
@@ -164,7 +187,7 @@ Or flash the main firmware and use **Wi-Fi Files**, as for the
 
 ```
 # Battery test log
-# Firmware:battery-logger 0.4 (<commit>)
+# Firmware:battery-logger 0.5 (<commit>)
 # HardwareAddress:70:AF:09:DF:2C:6C
 # Start:reset=USB,last_battery_mv=3845
 # Clock:none; ms counts from power-on
