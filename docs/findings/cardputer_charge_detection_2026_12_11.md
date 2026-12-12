@@ -153,12 +153,20 @@ screen redraws to the GSR readings because screen activity disturbs them.
 So keeping the test away from the GSR sensor is the safe choice, rather
 than checking how much it shows.
 
-It costs very little. The Cardputer can't charge during a recording anyway
-(plugged in while running, it doesn't charge). During a recording the
-battery picture keeps its last answer (on battery), and the percentage
-still updates: reading the battery voltage adds no load, only the dip test
-does. After a recording it shows "checking" for about 3 s, then a fresh
-answer.
+It costs very little. But a Cardputer can charge during a recording:
+plugging in while running doesn't charge, but one plugged in first and
+then switched on charges the whole time, Live Stream at the laptop
+included. So what the recording screens show can't simply be the last
+answer from the menu.
+
+**Decided (12 December): the recording screens show the battery too,**
+as a reassurance that it is still fine, without running the test. Reading
+the battery voltage adds no load; only the dip test does. Suggested, not
+decided: show only the level, red when low, and not "charging" or "full",
+because the cable could be pulled during the recording and a "charging"
+kept from the menu would then be wrong. The top bar there already holds
+the GPS badge, the time and the GSR reading, so the picture needs a place.
+Back on the menu it shows "checking" for about 3 s, then a fresh answer.
 
 It also means the main firmware's own changes during a walk (Wi-Fi, sound,
 the GPS waking) can't look like plugging in or switching, and there are
@@ -166,28 +174,64 @@ fewer conditions to measure the dips in.
 
 Still to do when it moves over:
 
-1. **Stop the test the moment a key is pressed:** load off at once, and
-   that test doesn't count. Then the load is always off before a recording
-   starts, and the menu never feels stuck for the 1.2 s a test takes.
-2. **Ignore "rising" for a few minutes after a recording ends.** The
-   battery recovers once the GPS and SD card stop drawing, and that slow
-   rise looks like charging. BioMapping-2C6C's battery dip sits in between
-   the two bands, so the rise alone could make it say CHARGING on battery.
+1. **A break between tests must start the check again.** The rules
+   compare each test with the last one, and in the main firmware the last
+   one can be from before a walk, a Live Stream or Wi-Fi Files. Played
+   through the logger's rules with made-up readings: charging above
+   4.08 V, 40 minutes of Live Stream while plugged in, the reading 35 mV
+   higher afterwards: it said "Turn on" while charging. Charging near the
+   top, 30 minutes away: it said "Full" at once, and stayed "Full" while
+   still charging. Fix: a "start again" step in the rules for when the
+   menu comes back. It forgets the old readings, the 30-minute climb timer
+   and the charge's highest point, but keeps what is known about the
+   switch. Add both stories to tests/test_battery_rules.c.
+2. **A drop in current on the menu must not look like charging.** On a
+   Cardputer whose battery dip sits in between the two bands
+   (BioMapping-2C6C), a rise of 1.5 mV a minute means USB power. After a
+   walk the battery recovers; on the menu, Cold Reset GPS puts the GPS to
+   sleep and the Backlight option can go to DIM. Each makes the reading
+   rise a little. In made-up stories a rise of 5–8 mV was enough to say
+   "Charging" on battery, and it never went back: on the menu the battery
+   falls well under 1.5 mV a minute. (The sizes of those rises are
+   guesses.) Fix: empty the direction's points after any key press and
+   whenever the menu comes back, and ignore "rising" for a while after a
+   recording, Wi-Fi Files or GSR Audio. Measure how long the battery
+   recovers after a real walk.
 3. **Measure the dips again on the main firmware's menu.** The dip lines
    (7 and 12 mV) come from the logger at 240 MHz on a quiet Cardputer. The
    main firmware runs at 80 MHz, so the busy core adds less to the dip
-   (it gave 1.3–4.5 mV of a battery dip at 240 MHz). The GPS is awake on the
-   menu after start-up, drawing current four times a second, which could
-   blur the dip by a mV or two. Measure with the Bio Mapping board fitted.
-4. **Save the battery level once when each recording ends,** not during
+   (it gave 1.3–4.5 mV of a battery dip at 240 MHz). BioMapping-2C6C's
+   battery dip is only 9–10 mV with the screen on, and the main firmware's
+   screen is always on face up, so it could end up near or under the 7 mV
+   USB line. Running the test at 240 MHz for its 1.2 s would keep the
+   lines as measured. The GPS is awake on the menu after start-up, drawing
+   current four times a second, which could blur the dip by a mV or two.
+   Measure with the Bio Mapping board fitted.
+4. **Stop the test the moment a key is pressed, without losing the key:**
+   load off at once, and that test is thrown away. Then the load is always
+   off before a recording starts, and the menu never feels stuck for the
+   1.2 s a test takes. The logger reads the keyboard during a test, which
+   uses up the key press; in the main firmware the menu would then never
+   see it. Instead, watch G11 (the keyboard chip holds it low while keys
+   wait; see keys.cpp) and keys typed over USB, and leave them for the menu.
+5. **Keep the motion sensor and the status line going during a test.** A
+   test holds up the main loop for 1.2 s. The motion sensor only keeps
+   about 0.85 s of readings, and the status line comes once a second. The
+   start-up check in tools/hw_test.py watches the menu for 4 s right after
+   start-up, when the first tests run, and would fail on both.
+6. **Turn the screen off on the menu the way the logger does (decided
+   12 December).** The main firmware has no screen timeout: face up, the
+   screen stays on, so charging overnight would leave it lit all night.
+   Off once the answer has settled, any key wakes it. The face-down rule
+   comes first: never wake the screen face down.
+7. **Save the battery level once when each recording ends,** not during
    it: writing to the chip's own memory briefly pauses the processor. Then
    "Turn on" works after a walk. Like the logger, it should forget the
    saved level after a flash, as another firmware may have run in between.
-5. **Don't wake the screen face down.** The logger wakes the screen when
-   its answer changes; in the main firmware the face-down rule comes first.
-6. **One battery percentage.** The menu header and the Wi-Fi Files page
+8. **One battery percentage.** The menu header and the Wi-Fi Files page
    each take one quick reading through M5Stack's own call; they should use
-   the same averaged reading as the battery picture.
+   the same averaged reading as the battery picture, and so should the
+   recording screens.
 
 ### Charging overnight: safety
 
