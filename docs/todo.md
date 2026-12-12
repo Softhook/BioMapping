@@ -61,6 +61,16 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     screen's own chip to sleep (and skips
     `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down for
     0.3 s, saving ~30–60 mA on its own.
+  - **Device check owed: screen chip sleep** (commit `bcfb5dc`, not yet
+    flashed). Both firmwares now put the screen's own chip to sleep when the
+    screen goes off, and keep the chip's timing rules (120 ms between sleep
+    and wake, 5 ms after waking before drawing).
+    - Main firmware: turn it face down and back up quickly, many times. The
+      screen must always come back with a picture, never lit but blank.
+    - Main firmware, if a crash can be forced while face down: the red
+      "BioMapping stopped" screen must still show.
+    - Battery logger (`firmware/cardputer_battery`): press D, then another key
+      straight away. The screen must come back on.
   - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** *Built* (`cpu_cardputer.cpp`,
     `cpu_speed.h`). Drops from 240 MHz to 80 MHz right after the start-up
     animation, keeping the ESP32-S3's 80 MHz APB peripheral bus intact (so GPS
