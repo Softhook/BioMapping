@@ -234,7 +234,7 @@ The drawing is complete, but some of its numbers come from M5Stack's model and a
 | Test 1 (done, 25 Nov) | Nothing: the ADC clock works on G3 (results under Tests) |
 | Test 2 | `gps_gap`, and so the thickness |
 | Test 3 | The fit of the rim and the battery |
-| Test 4 (first printed board) | Nothing in the case: it checks the board's GSR circuit |
+| Test 4 (first printed board; steps 1–2 done, 12 Dec) | Nothing in the case: it checks the board's GSR circuit (results under Tests) |
 
 ## Tests
 
@@ -279,6 +279,17 @@ The printed board differs from the prototype in three ways: a better op-amp (U1,
 1. **The zero.** Run the calibration wizard, as for any new board. Then open the Calibration screen, which shows "Zero: … cts". On the prototype this was about −313 counts (about 104 nS), almost all of it from the old op-amp's input error. On the printed board it should be under about 10 counts either way. Up to about 25 is still within what the op-amp and the ADC allow. Much more than that means current is leaking into the amplifier's input somewhere on the board.
 2. **The noise.** Put a fixed 220 kΩ metal film resistor in the cuff socket, and leave it for 2 minutes after handling it. Record 3 minutes in GSR Only mode without touching anything. I compare the recording with the prototype's 220 kΩ recordings (about 0.5 nS from row to row), and look for the jumps and the once-a-second dip seen on the prototype. The new op-amp on its own should change the row-to-row figure very little, so a clear drop would mean the prototype's wires were adding noise.
 3. **Knocks.** Same resistor, a new recording: 30 s untouched, then 20 s of firm fingertip taps about once a second near the keyboard, without pressing any keys (C9 sits right behind it), then 20 s of taps on the back of the case, then 30 s untouched. I look for blips that line up with the taps. C9 is a tantalum part because ceramic capacitors turn knocks into small voltages; this checks that choice.
+
+**Results, 12 December (firmware 664eda2+changes): steps 1 and 2 passed, step 3 still to do.** Full details in [rev_g_first_recordings_2026_12_12.md](../../docs/findings/rev_g_first_recordings_2026_12_12.md).
+
+- **Step 1:** zero −3.7 counts (about 1 nS), against −326 on the prototype. Gain 0.9991, fit r² 1.0000. A second calibration will show how far the zero moves from run to run.
+- **Step 2:** 220 kΩ, GSR Only (`biomap_0045_nodate.csv`, 4 minutes) and GPS + GSR (`biomap_0046_2026-12-12_14-17-15.csv`, 3 minutes). Both files clean.
+  - Row-to-row wobble 0.51 nS in both. That is the top of the prototype's usual range (0.34–0.47 nS) and twice its best recording (0.23 nS, `biomap_0040_nodate.csv`). There is no clear drop, so the prototype's wires weren't adding noise, and the new op-amp changed it very little, as expected. It is still 20–100 times smaller than a small skin response.
+  - No once-a-second dip and no dip on SD writes.
+  - The GPS doesn't reach the saved readings. It leaves a small trace inside each 0.1 s window, the same size as on skin, which the averaging removes.
+  - One jump only: a blip of about 1.5 nS (0.03%) just before the GPS found its first position. To see whether it repeats, record GPS + GSR on the resistor two or three times, each started before the GPS has a fix.
+- **Step 3:** not done yet. In a skin recording (`biomap_0043`), turning the device on the table left the reading smooth, a small accidental version of this test.
+- **On skin** (`biomap_0043` and `biomap_0044`, GPS off and on): as smooth as the prototype on skin, with the heartbeat clearly visible.
 
 ## Printing
 
