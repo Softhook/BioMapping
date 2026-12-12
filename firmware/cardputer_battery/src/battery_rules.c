@@ -94,6 +94,51 @@ static void follow_charge(BatteryRules* r, bool used, uint32_t now_ms) {
     if(now_ms - r->climb_ms >= BATTERY_FLAT_MS) r->charge_done = true;
 }
 
+static void start_rise_block(BatteryRules* r) {
+    r->rise_n = 0;
+    r->rise_sum = 0.0;
+    r->rise_moves = 0.0;
+}
+
+static void forget_rise(BatteryRules* r) {
+    start_rise_block(r);
+    r->rise_prev = NAN;
+    r->rise_count = 0;
+}
+
+// Full or switch off: true once the average reading of each
+// BATTERY_RISE_BLOCK_MS has risen BATTERY_RISE_BLOCK_MV or more
+// BATTERY_RISE_BLOCKS times in a row, with smooth readings. Then a battery is
+// there and charging.
+static bool rising_steadily(BatteryRules* r, const BatteryTest* t, bool used) {
+    if(!used) return false;
+    if(r->rise_n > 0 && t->screen_on != r->rise_screen) forget_rise(r);
+    // A block ends with the first counted test after it; that test starts
+    // the next block.
+    if(r->rise_n > 0 && t->start_ms - r->rise_since >= BATTERY_RISE_BLOCK_MS) {
+        bool smooth = r->rise_n >= 2 && r->rise_moves / (r->rise_n - 1) < BATTERY_RISE_SMOOTH_MV;
+        if(r->rise_n < BATTERY_RISE_MIN_TESTS || !smooth) {
+            forget_rise(r);
+        } else {
+            float avg = (float)(r->rise_sum / r->rise_n);
+            if(!isnan(r->rise_prev) && avg - r->rise_prev >= BATTERY_RISE_BLOCK_MV) r->rise_count++;
+            else r->rise_count = 0;
+            r->rise_prev = avg;
+            start_rise_block(r);
+        }
+    }
+    if(r->rise_n == 0) {
+        r->rise_since = t->start_ms;
+        r->rise_screen = t->screen_on;
+    } else {
+        r->rise_moves += fabsf(t->level_mv - r->rise_last);
+    }
+    r->rise_last = t->level_mv;
+    r->rise_sum += t->level_mv;
+    r->rise_n++;
+    return r->rise_count >= BATTERY_RISE_BLOCKS;
+}
+
 // Changes between these two need nothing doing, so they don't wake the
 // screen.
 static bool quiet_change(BatteryVerdict from, BatteryVerdict to) {
@@ -144,6 +189,7 @@ static void start_move(BatteryRules* r, float step) {
     r->power = BatteryPowerUnknown;
     r->trend_count = 0;
     forget_charge(r);
+    forget_rise(r);
 }
 
 // USB power or the battery, from the median dip and the direction.
@@ -173,8 +219,9 @@ static void judge_move(BatteryRules* r) {
 
 // The answer from the power, the level and what is known of the switch.
 // Returns true when the switch is known to be on, so the level is worth
-// remembering.
-static bool decide_verdict(BatteryRules* r, float level, bool used, uint32_t now_ms) {
+// remembering. *rose is set when a steady rise turned full or switch off into
+// charging.
+static bool decide_verdict(BatteryRules* r, const BatteryTest* t, bool used, bool* rose) {
     if(r->power == BatteryPowerUnknown) {
         r->verdict = BatteryChecking;
         return false;
@@ -186,7 +233,7 @@ static bool decide_verdict(BatteryRules* r, float level, bool used, uint32_t now
         forget_charge(r);
         return true;
     }
-    if(level < BATTERY_FULL_MV) {
+    if(t->level_mv < BATTERY_FULL_MV) {
         r->verdict = BatteryCharging;
         r->off = BatteryOffNone;
         r->switch_on_known = true;
@@ -194,7 +241,7 @@ static bool decide_verdict(BatteryRules* r, float level, bool used, uint32_t now
         return true;
     }
     if(r->off == BatteryOffNone && r->switch_on_known) {
-        follow_charge(r, used, now_ms);
+        follow_charge(r, used, t->start_ms);
         r->verdict = r->charge_done ? BatteryFull : BatteryCharging;
         return true;
     }
@@ -203,6 +250,14 @@ static bool decide_verdict(BatteryRules* r, float level, bool used, uint32_t now
     // switch must be off.
     if(r->off == BatteryOffNone && r->last_battery_mv > 0 && r->last_battery_mv < BATTERY_LOW_BEFORE_MV) {
         r->off = BatteryOffOldReading;
+    }
+    // Full or switch off, until a steady rise shows a battery charging.
+    if(r->off == BatteryOffNone && rising_steadily(r, t, used)) {
+        r->switch_on_known = true;
+        follow_charge(r, used, t->start_ms);
+        r->verdict = BatteryCharging;
+        *rose = true;
+        return true;
     }
     r->verdict = r->off != BatteryOffNone ? BatterySwitchOff : BatteryFullOrOff;
     forget_charge(r);
@@ -221,6 +276,7 @@ void battery_rules_init(BatteryRules* r, int last_battery_mv) {
     r->move_from = NAN;
     r->move_power = BatteryPowerUnknown;
     forget_charge(r);
+    forget_rise(r);
 }
 
 BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
@@ -242,7 +298,9 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
     judge_move(r);
 
     BatteryVerdict was = r->verdict;
-    bool switch_on = decide_verdict(r, t->level_mv, u.used, t->start_ms);
+    bool rose = false;
+    bool switch_on = decide_verdict(r, t, u.used, &rose);
+    if(r->verdict != BatteryFullOrOff) forget_rise(r);
     // Saved at once when the answer changes, then every few minutes.
     if(switch_on && (r->verdict != was || ++r->save_count % BATTERY_SAVE_EVERY == 0)) {
         r->last_battery_mv = (int)lroundf(t->level_mv);
@@ -258,10 +316,11 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
         r->low = false;
     }
 
-    // Wake the screen when the answer changes, but not for "checking", and
-    // not between CHARGING and FULL.
+    // Wake the screen when the answer changes, but not for "checking", not
+    // between CHARGING and FULL, and not when a steady rise turns FULL? into
+    // CHARGING (the screen looks full either way, and nothing needs doing).
     if(r->verdict != BatteryChecking && r->verdict != r->shown) {
-        u.wake = !quiet_change(r->shown, r->verdict);
+        u.wake = !quiet_change(r->shown, r->verdict) && !rose;
         r->shown = r->verdict;
     }
     return u;
@@ -298,12 +357,15 @@ void battery_rules_describe(char* out, size_t size) {
              "battery, otherwise the answer it had (the battery if none); on USB power, charging below %.0f mV; "
              "at or above it with the switch known to be on, charging until the level falls %.0f mV below a top "
              "of %.0f mV or more, or hasn't climbed %.0f mV in %u min, then full; with the switch not known to be "
-             "on, full or switch off; a move of %.0f mV restarts the check; a jump up of %.0f mV "
-             "means the switch went off, down that much that it went on; a smaller move with USB power before "
-             "and after means the switch flipped (off if it was on, on if it was off); the screen doesn't wake "
-             "between charging and full",
+             "on, full or switch off, until the average of each %u min rises %.0f mV %d times in a row, the "
+             "readings moving under %.0f mV a test on average (then charging); a move of %.0f mV restarts the "
+             "check; a jump up of %.0f mV means the switch went off, down that much that it went on; a smaller "
+             "move with USB power before and after means the switch flipped (off if it was on, on if it was off); "
+             "the screen doesn't wake between charging and full, nor for a steady rise",
              BATTERY_KEEP, (double)BATTERY_DIP_USB_MV, (double)BATTERY_DIP_BATTERY_MV,
              (double)BATTERY_RISE_MV_PER_MIN, (double)BATTERY_FALL_MV_PER_MIN, (double)BATTERY_FULL_MV,
              (double)BATTERY_STOP_FALL_MV, (double)BATTERY_STOP_TOP_MV, (double)BATTERY_CLIMB_MV,
-             (unsigned)(BATTERY_FLAT_MS / 60000u), (double)BATTERY_STEP_MV, (double)BATTERY_JUMP_MV);
+             (unsigned)(BATTERY_FLAT_MS / 60000u), (unsigned)(BATTERY_RISE_BLOCK_MS / 60000u),
+             (double)BATTERY_RISE_BLOCK_MV, BATTERY_RISE_BLOCKS, (double)BATTERY_RISE_SMOOTH_MV,
+             (double)BATTERY_STEP_MV, (double)BATTERY_JUMP_MV);
 }

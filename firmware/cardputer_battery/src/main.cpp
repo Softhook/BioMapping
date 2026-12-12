@@ -36,7 +36,7 @@
 #define BATTERY_GIT_REV "unknown"
 #endif
 
-static const char* const FIRMWARE = "battery-logger 0.6 (" BATTERY_GIT_REV ")";
+static const char* const FIRMWARE = "battery-logger 0.7 (" BATTERY_GIT_REV ")";
 
 // ── When tests run ──────────────────────────────────────────────────────
 static const uint32_t CYCLE_MS = 10000;      // once settled, a cycle starts every 10 s

@@ -65,7 +65,7 @@ the rest of the screen is for testing.
 | White, filled to its level | `63%` | On battery (start-up: Ready, with the percentage across the battery) | Running on its battery | After 20 s |
 | Red | `12%` | Battery low: charge it soon | On its battery, under 20% (back to white from 23%) | After 20 s |
 | Green, filling up over and over | `Charging` | Charging: leave it plugged in | Plugged in, charging, until the charger stops | After 20 s |
-| Full and green | `100%` | Full: ready to use | Plugged in, charger finished. Also when it can't tell full from switch off (battery last seen nearly full) | After 20 s (60 s if it can't tell) |
+| Full and green | `100%` | Full: ready to use | Plugged in, charger finished. Also when it can't tell full from switch off (battery last seen nearly full); if it is really charging, a steady rise turns it into Charging after about 15 minutes | After 20 s (60 s if it can't tell) |
 | Red cross | `Turn on` | Not charging: turn the switch ON | Plugged in with the switch off | Stays on if it saw the switch go off, otherwise 60 s |
 
 The percentage is M5Stack's straight line, 3.30 V = 0% to 4.10 V = 100%,
@@ -73,7 +73,8 @@ the same number the main firmware shows now. A real battery isn't a
 straight line: each Cardputer's own curve needs a discharge run.
 
 The screen comes back on by itself when the answer changes, but not for
-"checking", and not between charging and full (nothing needs doing then).
+"checking", not between charging and full, and not when a steady rise turns
+FULL? into CHARGING (nothing needs doing then).
 
 Below the message, in grey, for testing:
 
@@ -118,7 +119,8 @@ So:
   or after a change), in between means the battery straight away: on
   BioMapping-2C6C the battery dip is only 9–10 mV with the screen on, and
   waiting for a direction would leave it checking for 2 minutes. If it is
-  really charging, the rise turns it to USB power. The direction needs 2 minutes of readings with the screen
+  really charging, the rise turns it to USB power. The direction needs 2
+  minutes of readings with the screen
   staying the same (the screen's own current shifts the reading by a few
   mV). Until then it keeps its last answer. Dips land in between on a wall
   charger that can't quite keep up (7–9.5 mV near the end of a charge), and
@@ -127,9 +129,34 @@ So:
 ### The end of a charge
 
 On USB power at 4.08 V or more, it needs to know the switch is on: it saw
-the battery charging below 4.08 V, saw it run on its battery, or saw the
-switch go on (see [Cycles](#cycles)). If not, it says **FULL?**, or
-**SWITCH OFF?** when the battery was last seen below 4.0 V.
+the battery charging below 4.08 V, saw it run on its battery, saw the
+switch go on (see [Cycles](#cycles)), or saw a steady rise (below). If not,
+it says **FULL?**, or **SWITCH OFF?** when the battery was last seen below
+4.0 V.
+
+**A steady rise.** Switched on already plugged in and nearly full, it
+starts on FULL?. With the switch off the reading stays flat, so a steady
+rise means a battery is there and charging: it then says **CHARGING** and
+follows the charge as below. It takes the average reading of each 5
+minutes. If that goes up 2 mV or more twice in a row (so 15 minutes at the
+soonest), and the readings move smoothly (on average under 2 mV from one
+test to the next), it is charging.
+
+- Charging, the reading rose 25 mV in 10 minutes at 4.09–4.12 V and still
+  6 mV at 4.19 V. Played back from the two overnight charges, started at
+  any point up to 30–40 minutes before the charger stopped, it said
+  CHARGING after 15–40 minutes, then FULL when the charger stopped. In the
+  last 30–40 minutes it stays on FULL?, which is nearly true by then.
+- Not charging, it stays put: switched off, the reading wandered under
+  4 mV in 7 minutes; in the 8–9 hours after each overnight charge it never
+  said CHARGING.
+- The smoothness check is for the jumpy 4.28 V switch-off reading: its
+  averages rise 2 mV twice in a row by chance now and then. Made up from
+  the real jumpy readings, 12 of 40 nights said CHARGING without the check,
+  none with it. Charging, the readings moved 0.2–1.5 mV a test; jumpy,
+  2.4–4.6 mV.
+- The screen turning on or off starts the watch again, as its current
+  shifts the reading by a few mV.
 
 With the switch on, it says **CHARGING** and follows the reading until the
 charger stops. On two Cardputers charged overnight, the reading crept up to
@@ -287,7 +314,13 @@ charge even when plugged in while running.
 - **Switched on already full, it says CHARGING for 30 minutes** before
   FULL, because it waits to see that the reading isn't climbing.
 - **FULL or switch off.** On USB power with a high reading, it can only tell
-  the two apart if it saw the change happen, or saw the battery low earlier.
+  the two apart if it saw the change happen, saw the battery low earlier,
+  or sees a steady rise (15 minutes at the soonest, and not in the last
+  30–40 minutes of a charge).
+- **The steady rise is tested on played-back logs only.** The longest
+  saved stretch with the switch off on USB is 7 minutes; a switch-off
+  reading that creeps up over hours (a charger warming up, say) hasn't been
+  ruled out. It would show CHARGING, then FULL within about 30 minutes.
   A switch moved in the first second after start-up isn't seen: there is
   no reading from before it yet.
 - **Switched off at the very end of a charge,** the reading moves only about

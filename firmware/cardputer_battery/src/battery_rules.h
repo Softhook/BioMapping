@@ -93,6 +93,30 @@ extern "C" {
 #define BATTERY_CLIMB_MV 3.0f
 #define BATTERY_FLAT_MS  (30u * 60u * 1000u)
 
+// ── A steady rise ───────────────────────────────────────────────────────
+// Switched on already plugged in and nearly full, the reading starts at
+// BATTERY_FULL_MV or more, and nothing says whether the switch is on (full)
+// or off (the charger's own output). A steady rise settles it: with the
+// switch off the reading stays flat, so a battery is there and charging.
+// It takes the average reading of each BATTERY_RISE_BLOCK_MS; if that rises
+// BATTERY_RISE_BLOCK_MV or more BATTERY_RISE_BLOCKS times in a row, it is
+// charging. On the two overnight charges, at 4.09-4.12 V the reading rose
+// 25 mV in 10 minutes; at 4.19 V still 6 mV; only in the last half hour
+// less. Not charging, it stays flat: with the switch off it wandered under
+// 4 mV in 7 minutes; just after a switch-on with the battery probably too
+// full to charge, it crept up 1.5 mV in 6 minutes as the battery settled.
+// A block only counts if its readings move smoothly: on average under
+// BATTERY_RISE_SMOOTH_MV from one counted test to the next. Charging, that
+// was 0.2-1.5 mV in every block of both nights; the jumpy 4.28 V switch-off
+// reading moved 2.4-4.6 mV, enough to fake a rise now and then. A block that
+// isn't smooth, has fewer than BATTERY_RISE_MIN_TESTS counted tests, or sees
+// the screen change (its current shifts the reading), starts the watch again.
+#define BATTERY_RISE_BLOCK_MS   (5u * 60u * 1000u)
+#define BATTERY_RISE_BLOCK_MV   2.0f
+#define BATTERY_RISE_BLOCKS     2
+#define BATTERY_RISE_MIN_TESTS  10
+#define BATTERY_RISE_SMOOTH_MV  2.0f
+
 // ── The switch ──────────────────────────────────────────────────────────
 // A move this big from the last counted test means something changed
 // (switch, cable): the check starts again. With USB power both before and
@@ -213,6 +237,17 @@ typedef struct {
     float    climb_mv;  // the level it last climbed BATTERY_CLIMB_MV past
     uint32_t climb_ms;  // ...and when
     bool     charge_done;
+
+    // Watching for a steady rise while it says full or switch off (see
+    // BATTERY_RISE_BLOCK_MS). rise_n is 0 when no block has started.
+    uint32_t rise_since;   // when the current block started
+    bool     rise_screen;  // the screen state of the current block
+    double   rise_sum;     // the counted levels of the current block...
+    int      rise_n;       // ...and how many
+    float    rise_last;    // the last of them
+    double   rise_moves;   // how far each moved from the one before, added up
+    float    rise_prev;    // the average of the block before, NAN if none
+    int      rise_count;   // blocks in a row that rose BATTERY_RISE_BLOCK_MV
 } BatteryRules;
 
 // Starts with no answer. last_battery_mv is the level saved from an earlier

@@ -271,6 +271,95 @@ static void test_unknown_switch_stays_unknown(void) {
     printf("  a move with the switch unknown leaves it unknown: ok\n");
 }
 
+// ── A steady rise ───────────────────────────────────────────────────────
+
+// Plugged in at `mv`, rising `per_min` mV a minute, for `minutes`. Returns
+// the level reached.
+static float rise(Sim* s, float mv, float per_min, int minutes) {
+    for(int i = 0; i < minutes * 6; i++) {
+        feed(s, mv, 2.0f, 1.0f, false);
+        mv += per_min / 6.0f;
+    }
+    return mv;
+}
+
+static void test_steady_rise_means_charging(void) {
+    // Switched on already plugged in, nearly full: FULL? at first. Charging
+    // at 1 mV a minute, the average of each 5 minutes rises 5 mV.
+    Sim s;
+    start(&s, -1);
+    float mv = rise(&s, 4100, 1.0f, 15);
+    assert(s.r.verdict == BatteryFullOrOff && !s.r.switch_on_known);
+    assert(s.wakes == 1 && s.saves == 0);
+    mv = rise(&s, mv, 1.0f, 1);  // the third block ends at 15.2 min
+    assert(s.r.verdict == BatteryCharging && s.r.switch_on_known);
+    assert(s.wakes == 1);  // no wake: the screen looked full either way
+    assert(s.saves == 1 && s.last_save > 4110);
+    // Then it follows the charge to its end as usual.
+    rise(&s, mv, 1.0f, 80);
+    assert(s.r.verdict == BatteryCharging);
+    assert(run(&s, 3, 4180, 2) == BatteryFull);
+    assert(s.wakes == 1);
+    printf("  full or switch off, rising %.0f mV a block twice in a row: charging, no wake: ok\n",
+           BATTERY_RISE_BLOCK_MV);
+}
+
+static void test_slow_creep_isnt_charging(void) {
+    // Switched on with the battery too full for the charger to start: the
+    // reading creeps up a little as the battery settles.
+    Sim s;
+    start(&s, -1);
+    rise(&s, 4108, 0.3f, 60);
+    assert(s.r.verdict == BatteryFullOrOff && s.wakes == 1);
+    printf("  creeping up 0.3 mV a minute: still full or switch off: ok\n");
+}
+
+// The next of a fixed run of made-up readings: 4285 mV, give or take 10.
+static float jumpy(uint32_t* seed) {
+    *seed = *seed * 1103515245u + 12345u;
+    return 4275.0f + (float)((*seed >> 16) % 2001u) / 100.0f;
+}
+
+static void test_jumpy_switch_off_never_rises(void) {
+    // Ten nights with the switch off on a port that gives the jumpy 4.28 V,
+    // about half the tests not counted. By chance the average of a block
+    // sometimes rises 2 mV twice in a row; the readings aren't smooth, so
+    // that doesn't count.
+    uint32_t seed = 1;
+    for(int night = 0; night < 10; night++) {
+        Sim s;
+        start(&s, -1);
+        for(int i = 0; i < 12 * 360; i++) {
+            float spread = (seed >> 20) % 2u ? 1.0f : 25.0f;
+            feed(&s, jumpy(&seed), 1.5f, spread, false);
+            assert(s.r.verdict != BatteryCharging);
+        }
+        assert(s.r.verdict == BatteryFullOrOff && s.wakes == 1);
+    }
+    printf("  jumpy switch-off reading, ten 12-hour nights: never charging: ok\n");
+}
+
+static void test_screen_change_restarts_the_rise(void) {
+    // The screen's own current shifts the reading, so blocks either side of
+    // a change can't be compared: turned on every 4 minutes, it never
+    // finishes a block.
+    Sim s;
+    start(&s, -1);
+    float mv = 4100;
+    for(int i = 0; i < 10; i++) {
+        s.screen = !s.screen;
+        mv = rise(&s, mv, 1.0f, 4);
+    }
+    assert(s.r.verdict == BatteryFullOrOff && !s.screen);
+    // Then the screen stays on: three whole blocks from the change.
+    s.screen = true;
+    mv = rise(&s, mv, 1.0f, 15);
+    assert(s.r.verdict == BatteryFullOrOff);
+    rise(&s, mv, 1.0f, 1);
+    assert(s.r.verdict == BatteryCharging);
+    printf("  a screen change starts the watch again: ok\n");
+}
+
 // ── The rest ────────────────────────────────────────────────────────────
 
 static void test_low_battery(void) {
@@ -319,6 +408,10 @@ int main(void) {
     test_unplugged_while_charging();
     test_jumpy_switch_off_stays_off();
     test_unknown_switch_stays_unknown();
+    test_steady_rise_means_charging();
+    test_slow_creep_isnt_charging();
+    test_jumpy_switch_off_never_rises();
+    test_screen_change_restarts_the_rise();
     test_low_battery();
     test_pct_names_and_rules_text();
     printf("all battery rules tests passed\n");

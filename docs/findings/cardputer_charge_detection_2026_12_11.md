@@ -57,7 +57,7 @@ show that on the screen, then turn the screen off for the night?
 
 ### The firmware
 
-Battery logger 0.6, in
+Battery logger 0.7, in
 [firmware/cardputer_battery/](../../firmware/cardputer_battery/). It is a
 separate test firmware: nothing is in the main Bio Mapping firmware yet.
 
@@ -70,6 +70,9 @@ separate test firmware: nothing is in the main Bio Mapping firmware yet.
   in, unplugging or the switch. Each test takes 1.2 s.
 - It says FULL when the charger has really stopped, and the screen doesn't
   wake for that (see [Test 7](#test-7-an-overnight-charge-on-both-12-december)).
+- Switched on already plugged in and nearly full, it says FULL? at first,
+  then CHARGING once it sees a steady rise, after 15 minutes at the
+  soonest (see [Logger 0.7](#logger-07-a-steady-rise-turns-full-into-charging-12-december)).
 - It saves a row every 10 s to `/sd/biomapping/battery_NNNN.csv`, a new file
   each power-on, for each Cardputer's own battery curves.
 
@@ -97,7 +100,7 @@ ran a temporary build for a few minutes to compare 80 and 240 MHz
 ([Test 9](#test-9-the-test-at-80-mhz-12-december)), then went back to
 0.6. Neither has yet been watched through a whole charge: the
 end-of-charge rule was only played back over the logs of the night
-before.
+before. Logger 0.7 is built and tested on the computer, not yet flashed.
 
 ### FULL: fixed in logger 0.4
 
@@ -131,8 +134,13 @@ uses it:
   backwards onto the USB 5 V wire). Measuring 5VI to GND on battery, with
   nothing plugged in, would confirm or rule it out.
 - **Full, or switch off?** On USB power with a high reading, it can only tell
-  them apart if it saw the change happen, or saw the battery low earlier. A
-  wire from the battery's + pad to a spare input would close this gap.
+  them apart if it saw the change happen, saw the battery low earlier, or
+  (logger 0.7) sees a steady rise. A wire from the battery's + pad to a
+  spare input would close this gap.
+- **Does the charger start at all when switched on nearly full?** Two logs
+  at about 97% (4.11 V) look like it doesn't (see
+  [Logger 0.7](#logger-07-a-steady-rise-turns-full-into-charging-12-december)).
+  If so, FULL? there is the right answer.
 - **The battery percentage** needs each Cardputer's own curve, from a full
   discharge run.
 - **Testing without someone there** needs a USB hub that really switches
@@ -679,7 +687,9 @@ Still not caught: switched off at the very end of a charge, the reading
 moves only about 25 mV, under 30. It says FULL a few minutes later, which is
 nearly true. Nor is a switch moved in the first second after start-up,
 before there is a reading to compare with: BioMapping-2C6C, switched on
-just after plugging in, showed FULL? while still charging at 4.115 V.
+just after plugging in, showed FULL? at 4.115 V. (It was probably not
+charging at all: see
+[Logger 0.7](#logger-07-a-steady-rise-turns-full-into-charging-12-december).)
 
 Flashed on BioMapping-2C6C; its first 0.6 log says `forgotten=1`.
 
@@ -711,6 +721,70 @@ about 4 minutes on its battery (4.08 V), face up. Log: its SD card,
 - At 80 MHz the dip grew from about 11.4 mV in the first 2 minutes after
   unplugging to 12.6 mV in the next 2; at 240 MHz it stayed at about
   15 mV. Not explained; it had just stopped charging.
+
+## Logger 0.7: a steady rise turns FULL? into CHARGING (12 December)
+
+What happened: one of the Cardputers (both run logger 0.6) was plugged
+into the wall charger while running at about 97%. It said ON BATTERY, with a dip of
+14.1 mV: true, it wasn't charging (see
+[Plugging in while it's on](#plugging-in-while-its-on)). Switched off and
+on again, still plugged in, the dip fell to 2 mV and it said FULL?: USB
+power, a high reading, and nothing to say whether the switch was on (full)
+or off (the charger's own output).
+
+**The rule.** With the switch off, the reading stays flat. So while it
+says FULL?, a steady rise means a battery is there and charging. It takes
+the average reading of each 5 minutes. If that goes up 2 mV or more twice
+in a row, with the readings moving smoothly (on average under 2 mV from one
+test to the next), it says CHARGING and follows the charge as usual. The
+screen doesn't wake for this: FULL? and CHARGING both mean "leave it
+plugged in". A screen change starts the watch again. The rule is in
+`battery_rules.c`; SWITCH OFF? (battery last seen below 4.0 V) is left as
+it was.
+
+Where the numbers come from, played back through the new rules:
+
+| | What it said |
+|---|---|
+| The two overnight charges, started part-way at 4.08–4.19 V (every 10 minutes from 45–60 minutes in) | FULL?, then CHARGING after 15–40 minutes (mostly 15), then FULL when the charger stopped, at the same minute as before |
+| The same, started in the last 30–40 minutes of the charge | FULL? all the way: the rise slows to about 2 mV in 5 minutes there. (On BioMapping-2C6C, the old logger's own screen coming on also started the watch again; logger 0.7 wouldn't wake it there) |
+| The same, started after the charger stopped (8–9 hours each) | FULL? all the way |
+| All 31 saved logs, from the start | The same answers and screen wakes as 0.6: none stayed on FULL? for more than 7 minutes |
+| Jumpy 4.28 V switch-off nights, made up from the real jumpy readings (40 nights of 12 hours) | Never CHARGING. Without the smoothness check, 12 of the 40 said CHARGING at some point |
+
+- **Smoothness.** In every 5 minutes of both overnight charges, the reading
+  moved 0.2–1.5 mV from one test to the next on average. The jumpy
+  switch-off reading moved 2.4–4.6 mV.
+- **Host tests:** four new stories in `tests/test_battery_rules.c` (the
+  steady rise, a slow creep, ten jumpy nights, the screen). Five deliberate
+  breaks of the rule (no smoothness check, screen change ignored, 0.5 mV
+  enough, waking the screen, the rule off) each made one fail.
+
+**At 97% it may not charge at all.** BioMapping-2C6C's log 23 (logger 0.5)
+starts the same way: last seen on battery at 4.09 V, switched on plugged
+in, dip 3 mV. It read 4.108–4.116 V for 7 minutes. Charging lifts the
+reading up to 0.1 V above the battery's own level (overnight, 3.85 V on
+battery read 3.94 V charging), so a battery charging from 4.09 V should
+read close to 4.2 V. Instead it crept up 1.5 mV in the last 6 minutes,
+slowing down, as a battery does when its load is taken away. So the
+charger probably didn't start: chargers like this one usually don't start
+a new charge until the battery falls below about 4.05 V (not checked in
+this chip's datasheet). If so, FULL? was the right answer there, and the
+new rule rightly leaves it.
+
+Not covered yet:
+
+- **The last 30–40 minutes of a charge** stay FULL?: the rise is too
+  slow there to be sure of.
+- **The switch-off reading over hours.** The longest saved stretch with
+  the switch off on USB is 7 minutes. A reading that slowly creeps up over
+  hours (a charger warming up, say) would show CHARGING, then FULL within
+  about 30 minutes.
+- **SWITCH OFF? from an old reading** (battery last seen below 4.0 V, now
+  plugged in reading 4.08 V or more) doesn't use the rise. If that battery
+  is in fact charging, it says "Turn on" until something moves.
+- **Not yet seen on a Cardputer:** logger 0.7 is built and tested on the
+  computer only.
 
 ## Plugging in while it's on
 
@@ -879,15 +953,17 @@ of the run left at each voltage is the percentage at that voltage.
 
 1. Watch logger 0.6 through a real charge: CHARGING all the way, FULL soon
    after the charger stops, and no screen wake for it.
-2. Flip the switch while plugged in and nearly full: "Turn on", then
+2. Flash logger 0.7. Switch it on already plugged in at about 85–95%:
+   FULL? at first, CHARGING after about 15 minutes, no screen wake.
+3. Flip the switch while plugged in and nearly full: "Turn on", then
    "Charging" when switched back.
-3. Build the two rule changes the main firmware needs (starting again
+4. Build the two rule changes the main firmware needs (starting again
    after a break, and ignoring a rising reading after a break or a key) in
    the logger first, with host tests that play the stories that went
    wrong. See "Before any of it goes into the main firmware".
-4. A full discharge run, to get each Cardputer's battery curve.
-5. Measure 5VI on battery.
-6. Try it with the Bio Mapping board fitted.
+5. A full discharge run, to get each Cardputer's battery curve.
+6. Measure 5VI on battery.
+7. Try it with the Bio Mapping board fitted.
 
 What goes into the main firmware is decided: the plan is in "Before any of
 it goes into the main firmware".
