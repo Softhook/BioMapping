@@ -133,11 +133,60 @@ uses it:
 
 ### Before any of it goes into the main firmware
 
-- Check the GSR readings with the test running. A load switching five times
-  a second could show up as a small ripple. Or run the test only when not
-  recording.
-- On battery, the GPS draws current four times a second, which could blur a
-  test that runs five times a second by a mV or two.
+The plan (12 December): **run the load test only on the menu screens.**
+Everywhere else something is measuring or busy, so the test waits:
+
+| Mode | What is running | Load test |
+|---|---|---|
+| GPS + GSR, GSR Only (recordings) | GSR sensor | No |
+| Live Stream | GSR sensor and Bluetooth | No |
+| Calibration wizard | GSR sensor, measuring the reference resistors | No |
+| GSR Audio | GSR sensor and speaker | No |
+| Wi-Fi Files | Wi-Fi radio, which would swamp the dip | No |
+| Main menu, Options | Nothing: the GSR sensor is switched off | Yes |
+
+On the menu the GSR sensor isn't running at all, so the test can't touch
+any recorded data. The test switches about 40 mA on and off every 100 ms,
+the same rhythm the GSR is read at, and the main firmware already times its
+screen redraws to the GSR readings because screen activity disturbs them.
+So keeping the test away from the GSR sensor is the safe choice, rather
+than checking how much it shows.
+
+It costs very little. The Cardputer can't charge during a recording anyway
+(plugged in while running, it doesn't charge). During a recording the
+battery picture keeps its last answer (on battery), and the percentage
+still updates: reading the battery voltage adds no load, only the dip test
+does. After a recording it shows "checking" for about 3 s, then a fresh
+answer.
+
+It also means the main firmware's own changes during a walk (Wi-Fi, sound,
+the GPS waking) can't look like plugging in or switching, and there are
+fewer conditions to measure the dips in.
+
+Still to do when it moves over:
+
+1. **Stop the test the moment a key is pressed:** load off at once, and
+   that test doesn't count. Then the load is always off before a recording
+   starts, and the menu never feels stuck for the 1.2 s a test takes.
+2. **Ignore "rising" for a few minutes after a recording ends.** The
+   battery recovers once the GPS and SD card stop drawing, and that slow
+   rise looks like charging. BioMapping-2C6C's battery dip sits in between
+   the two bands, so the rise alone could make it say CHARGING on battery.
+3. **Measure the dips again on the main firmware's menu.** The dip lines
+   (7 and 12 mV) come from the logger at 240 MHz on a quiet Cardputer. The
+   main firmware runs at 80 MHz, so the busy core adds less to the dip
+   (it gave 1.3–4.5 mV of a battery dip at 240 MHz). The GPS is awake on the
+   menu after start-up, drawing current four times a second, which could
+   blur the dip by a mV or two. Measure with the Bio Mapping board fitted.
+4. **Save the battery level once when each recording ends,** not during
+   it: writing to the chip's own memory briefly pauses the processor. Then
+   "Turn on" works after a walk. Like the logger, it should forget the
+   saved level after a flash, as another firmware may have run in between.
+5. **Don't wake the screen face down.** The logger wakes the screen when
+   its answer changes; in the main firmware the face-down rule comes first.
+6. **One battery percentage.** The menu header and the Wi-Fi Files page
+   each take one quick reading through M5Stack's own call; they should use
+   the same averaged reading as the battery picture.
 
 ### Charging overnight: safety
 
