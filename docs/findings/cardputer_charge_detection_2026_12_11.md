@@ -192,16 +192,16 @@ Still to do when it moves over:
    whenever the menu comes back, and ignore "rising" for a while after a
    recording, Wi-Fi Files or GSR Audio. Measure how long the battery
    recovers after a real walk.
-3. **Measure the dips again on the main firmware's menu.** The dip lines
-   (7 and 12 mV) come from the logger at 240 MHz on a quiet Cardputer. The
-   main firmware runs at 80 MHz, so the busy core adds less to the dip
-   (it gave 1.3–4.5 mV of a battery dip at 240 MHz). BioMapping-2C6C's
+3. **Run the test at 240 MHz, or the battery dip shrinks.** The dip lines
+   (7 and 12 mV) come from the logger at 240 MHz. The main firmware's menu
+   runs at 80 MHz, and there the battery dip was about 3 mV smaller (see
+   [Test 9](#test-9-the-test-at-80-mhz-12-december)). BioMapping-2C6C's
    battery dip is only 9–10 mV with the screen on, and the main firmware's
-   screen is always on face up, so it could end up near or under the 7 mV
-   USB line. Running the test at 240 MHz for its 1.2 s would keep the
-   lines as measured. The GPS is awake on the menu after start-up, drawing
-   current four times a second, which could blur the dip by a mV or two.
-   Measure with the Bio Mapping board fitted.
+   screen is always on face up, so at 80 MHz it would land on or under the
+   7 mV USB line. Switching to 240 MHz for the test's 1.2 s keeps the lines
+   as measured. The GPS is awake on the menu after start-up, drawing
+   current four times a second, which could blur the dip by a mV or two:
+   measure once more with the Bio Mapping board fitted.
 4. **Stop the test the moment a key is pressed, without losing the key:**
    load off at once, and that test is thrown away. Then the load is always
    off before a recording starts, and the menu never feels stuck for the
@@ -646,6 +646,35 @@ before there is a reading to compare with: BioMapping-2C6C, switched on
 just after plugging in, showed FULL? while still charging at 4.115 V.
 
 Flashed on BioMapping-2C6C; its first 0.6 log says `forgotten=1`.
+
+## Test 9: the test at 80 MHz (12 December)
+
+The main firmware's menu runs the processor at 80 MHz; the logger runs at
+240 MHz, and the dip lines come from there. A temporary build of logger
+0.6 (not committed) took turns: one test at 240 MHz, the next at 80 MHz,
+every 3 s, with the screen kept on as in the main firmware. On
+BioMapping-9158, about 2 minutes plugged in and charging (4.11 V), then
+about 4 minutes on its battery (4.08 V), face up. Log: its SD card,
+`battery_0030.csv`.
+
+| | 240 MHz | 80 MHz |
+|---|---|---|
+| Plugged in, charging | 1.3–2.1 mV | 1.6–2.5 mV |
+| On battery | 14.3–15.4 mV | 10.9–13.1 mV |
+
+- **On battery, the dip is about 3 mV smaller at 80 MHz** (2.9 mV on
+  average, over 37 pairs of tests next to each other). The busy core draws
+  less at the lower speed. Half the 80 MHz tests fell under the 12 mV
+  battery line, into the in-between band.
+- **Plugged in, nothing changes:** about 2 mV at both speeds, far under the
+  7 mV line.
+- **BioMapping-2C6C would cross the line.** Its battery dip is 9–10 mV with
+  the screen on at 240 MHz; 3 mV less puts it at 6–7 mV, where the rules
+  say USB power. On its battery, it would say CHARGING. So in the main
+  firmware the test should run at 240 MHz.
+- At 80 MHz the dip grew from about 11.4 mV in the first 2 minutes after
+  unplugging to 12.6 mV in the next 2; at 240 MHz it stayed at about
+  15 mV. Not explained; it had just stopped charging.
 
 ## Plugging in while it's on
 
