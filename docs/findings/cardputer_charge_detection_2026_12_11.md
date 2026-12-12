@@ -57,7 +57,7 @@ show that on the screen, then turn the screen off for the night?
 
 ### The firmware
 
-Battery logger 0.5, in
+Battery logger 0.6, in
 [firmware/cardputer_battery/](../../firmware/cardputer_battery/). It is a
 separate test firmware: nothing is in the main Bio Mapping firmware yet.
 
@@ -90,7 +90,9 @@ Bio Mapping board), on a Mac, a USB hub and a wall charger:
 
 ### Running now
 
-Both Cardputers run logger 0.5. Neither has yet been watched through a
+BioMapping-2C6C runs logger 0.6 (see
+[Logger 0.6](#logger-06-three-fixes-from-a-review-12-december));
+BioMapping-9158 still runs 0.5. Neither has yet been watched through a
 whole charge: the end-of-charge rule was only
 played back over the logs of the night before.
 
@@ -486,6 +488,77 @@ and the two overnight charges come out as before.
 by the Mac and powered by USB (dip 3 mV), unlike every earlier try. With the
 switch then turned off, it too read a jumpy 4.27–4.28 V.
 
+## Logger 0.6: three fixes from a review (12 December)
+
+A review of logger 0.5 played every saved log (25 files) back through its
+rules, plus some made-up cases around the switch. It found three faults.
+
+1. **"Turn on" with the switch already on.** Logger 0.5 only took the switch
+   as gone on when the reading dropped 0.1 V. Near full the switch moves it
+   less: switched off, the reading is 4.15–4.16 V (or a jumpy 4.28 V), and
+   a full battery reads about 4.19 V. Made up: switch off with the battery
+   last seen at 3.99 V, then switched on while charging at 4.09 V. It kept
+   saying "Turn on" for the whole charge, and anyone who did what the
+   screen said would have switched the charging off. It also happened for
+   real: BioMapping-2C6C, just flashed with logger 0.4, switch on, battery
+   full, said SWITCH OFF?. The level it remembered (3.85 V) was from before
+   the overnight charge, when logger 0.1 was on it.
+2. **Switched off part-way through the end of a charge** (reading above
+   about 4.06 V), it kept saying CHARGING for 30 minutes, then FULL.
+3. **Back-to-back tests with the jumpy 4.28 V.** The half-second quick
+   reading moved 30 mV almost every time, so a new test started every 1–2 s
+   and the load was on about half the time: 44 of 46 tests in
+   BioMapping-9158's log 16 started that way.
+
+Logger 0.6 changes three things:
+
+- **A move of 30 mV or more, with USB power before and after it, is the
+  switch.** Charging moves the reading 12 mV a minute at most, and
+  unplugging leaves the battery feeding it (a big dip). It compares the
+  last level before the move with the level once it has an answer again, a
+  few seconds later. If the switch was known to be on, it went off; if it
+  was thought off, it went on. If it wasn't known either way, it still
+  isn't.
+- **After a flash, the remembered battery level is forgotten.** Every
+  `reset=USB` start in the logs was a flash; switching on or plugging in
+  gives `reset=power on`. Another firmware may have run between flashes and
+  charged the battery. The log header now says `forgotten=1`.
+- **Quick readings rest for a minute after a false alarm,** that is, when
+  one starts a test that then finds no move. The 10 s tests still catch a
+  change.
+
+Played back over all 25 logs, the answers are the same as 0.5's except just
+after a flash:
+
+- BioMapping-2C6C's log 8 (switch on, full) says FULL? instead of SWITCH
+  OFF?: now right.
+- BioMapping-9158's logs 7 and 11 (switch off) say FULL? instead of SWITCH
+  OFF? for their first seconds: the price of forgetting. In log 7 the switch
+  went on 20 s later and it said CHARGING as before.
+- No log shows a false switch flip.
+- The jumpy logs: about 2 extra tests instead of 44 in log 16 (1.3
+  minutes), about 5 instead of 180 in log 16b (5 minutes).
+
+Made-up cases, played back:
+
+| What happens | Logger 0.5 | Logger 0.6 |
+|---|---|---|
+| Thought off (battery last seen at 3.99 V), switched on while charging at 4.09 V | "Turn on" for the whole charge | CHARGING |
+| Charging at 4.18 V, off (jump to 4.28 V), on again (4.19 V) | "Turn on" for the whole charge | "Turn on", then CHARGING |
+| Charging, switched off at 4.12 V (about 90% full) | CHARGING for 30 min, then FULL | "Turn on" |
+| Charging at 4.12 V, off and on again within one test | CHARGING | CHARGING |
+| Charging at 4.12 V, unplugged | ON BATTERY | ON BATTERY |
+| Switched off, jumpy 4.28 V ± 10 mV for 20 minutes | "Turn on" | "Turn on", no false flips |
+| Thought off, switched on with a full battery (+30 mV) | "Turn on" for good | CHARGING for 30 min, then FULL |
+
+Still not caught: switched off at the very end of a charge, the reading
+moves only about 25 mV, under 30. It says FULL a few minutes later, which is
+nearly true. Nor is a switch moved in the first second after start-up,
+before there is a reading to compare with: BioMapping-2C6C, switched on
+just after plugging in, showed FULL? while still charging at 4.115 V.
+
+Flashed on BioMapping-2C6C; its first 0.6 log says `forgotten=1`.
+
 ## Plugging in while it's on
 
 Every time the Cardputer was already running on its battery when the cable
@@ -651,7 +724,7 @@ of the run left at each voltage is the percentage at that voltage.
 
 ## Next
 
-1. Watch logger 0.5 through a real charge: CHARGING all the way, FULL soon
+1. Watch logger 0.6 through a real charge: CHARGING all the way, FULL soon
    after the charger stops, and no screen wake for it.
 2. A full discharge run, to get each Cardputer's battery curve.
 3. Measure 5VI on battery.

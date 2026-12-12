@@ -48,7 +48,7 @@
 #define BATTERY_GIT_REV "unknown"
 #endif
 
-static const char* const FIRMWARE = "battery-logger 0.5 (" BATTERY_GIT_REV ")";
+static const char* const FIRMWARE = "battery-logger 0.6 (" BATTERY_GIT_REV ")";
 
 // ── Pins ────────────────────────────────────────────────────────────────
 // G10: the battery reading, through a 100k/100k divider, so the pin sees half.
@@ -74,6 +74,11 @@ static const uint32_t FAST_CYCLE_MS = 1500;  // while checking, cycles run back 
 // the last cycle, something changed (switch, cable), so a cycle starts now.
 static const uint32_t WATCH_MS = 500;
 static const int WATCH_READINGS = 32;
+// A quick reading that moved, then a whole test that didn't: the reading is
+// jumpy (with the switch off, some USB ports give a jumpy 4.28 V), and quick
+// readings would start test after test. So they rest this long; the 10 s
+// cycles still catch any real change.
+static const uint32_t WATCH_PAUSE_MS = 60000;
 
 // ── Deciding ────────────────────────────────────────────────────────────
 // From the tests on two Cardputers (see the findings note): on battery the
@@ -115,10 +120,15 @@ static const float STOP_TOP_MV = 4150.0f;
 static const float CLIMB_MV = 3.0f;
 static const uint32_t FLAT_MS = 30UL * 60UL * 1000UL;
 // A move this big from the last cycle means something changed (switch,
-// cable): the check starts again.
+// cable): the check starts again. With USB power both before and after the
+// move, it was the switch: charging moves the reading 12 mV a minute at
+// most, and unplugging leaves the battery feeding it (a big dip). Near full
+// the switch moves the reading only 30-90 mV (the switch-off level is
+// 4.16 V, or a jumpy 4.28 V, and a full battery reads 4.19 V).
 static const float STEP_MV = 30.0f;
 // A jump up this big is the switch going off with USB in: the battery
-// leaves, and the charger's own output is left.
+// leaves, and the charger's own output is left. A battery can't rise that
+// much by itself, so this holds whatever power it was on before.
 static const float JUMP_MV = 100.0f;
 // A cycle only counts if the "off" readings of its first and second half
 // agree this closely. They don't when the switch or cable changes mid-cycle.
@@ -160,14 +170,19 @@ static const uint32_t SD_HZ = 25000000;
 // The battery level last seen with the switch on (on battery, charging or
 // full), kept across power-offs. While charging it reads up to 0.1 V above
 // the battery's own level, which only ever makes it say FULL? where it could
-// have said SWITCH OFF?.
+// have said SWITCH OFF?. Forgotten after a start-up by USB (a flash): another
+// firmware may have run and charged the battery since, and a stale low level
+// would make it say SWITCH OFF with the switch on.
 static const char* const NVS_SPACE = "battlog";
 static const char* const NVS_LAST_MV = "last_mv";
 static const uint32_t SAVE_LAST_EVERY = 30;  // cycles, about 5 minutes
 
 enum Power { POWER_UNKNOWN, POWER_BATTERY, POWER_USB };
 enum Verdict { V_CHECKING, V_BATTERY, V_CHARGING, V_FULL, V_FULL_OR_OFF, V_SWITCH_OFF };
-enum OffEvidence { OFF_NONE, OFF_JUMP, OFF_OLD_READING };
+// Why it thinks the switch is off: it saw it go off (a jump up, or a move on
+// USB power while the switch was on), or the battery was last seen too low
+// to be full.
+enum OffEvidence { OFF_NONE, OFF_SEEN, OFF_OLD_READING };
 
 static const char* const VERDICT_LOG[] = {"checking", "battery", "charging", "full", "full_or_switch_off", "switch_off"};
 
@@ -201,7 +216,6 @@ static int g_ndips = 0;
 static float g_levels[DIP_KEEP];  // recent levels that counted, oldest first
 static int g_nlevels = 0;
 static Power g_power = POWER_UNKNOWN;
-static Power g_last_known_power = POWER_UNKNOWN;
 static Verdict g_verdict = V_CHECKING;
 static Verdict g_shown = V_CHECKING;  // the last settled verdict the screen woke for
 static OffEvidence g_off = OFF_NONE;
@@ -209,8 +223,22 @@ static OffEvidence g_off = OFF_NONE;
 // or charged), until a jump up on USB power says it has gone off.
 static bool g_switch_on_known = false;
 static int g_last_battery_mv = -1;  // from NVS, then kept up to date while the switch is on
-static int g_boot_last_mv = -1;
+static int g_boot_last_mv = -1;     // as found in NVS at start-up, for the log
+static bool g_boot_forgot = false;  // ...and forgotten, as it started by USB
 static uint32_t g_save_count = 0;
+
+// A move of STEP_MV or more, from the last counted level before it to the
+// level once there is an answer again. It is judged then, not at once: the
+// cycle the change falls in doesn't count, and it can take two cycles to
+// tell USB power from the battery.
+static bool g_move_pending = false;
+static float g_move_from = NAN;             // the last counted level before the move
+static Power g_move_power = POWER_UNKNOWN;  // the power answer before it
+static bool g_move_jumped = false;          // a jump of JUMP_MV already settled the switch
+
+// Quick readings rest after a false alarm (see WATCH_PAUSE_MS).
+static bool g_watch_paused = false;
+static uint32_t g_watch_paused_ms = 0;
 
 // Following a charge, once the reading is at FULL_MV or more on USB power
 // with the switch on. g_top is NAN when not following one. Levels here are
@@ -321,7 +349,7 @@ static uint32_t off_after_ms(void) {
         return CALM_OFF_MS;
     case V_FULL_OR_OFF:
         return UNSURE_OFF_MS;
-    case V_SWITCH_OFF:
+    case V_SWITCH_OFF:  // stays on once it saw the switch go off
         return g_off == OFF_OLD_READING ? UNSURE_OFF_MS : 0;
     default:
         return 0;
@@ -534,24 +562,50 @@ static bool quiet_change(Verdict from, Verdict to) {
     return (from == V_CHARGING && to == V_FULL) || (from == V_FULL && to == V_CHARGING);
 }
 
-static void decide(void) {
+// The switch flipped (a move with USB power before and after, see STEP_MV):
+// off if it was on, on if it was off. If it wasn't known either way, it
+// still isn't.
+static void switch_flipped(void) {
+    if(g_off == OFF_NONE && g_switch_on_known) {
+        g_off = OFF_SEEN;
+        g_switch_on_known = false;
+    } else if(g_off != OFF_NONE) {
+        g_off = OFF_NONE;
+        g_switch_on_known = true;
+    }
+}
+
+// Returns true if the reading moved STEP_MV or more since the last counted
+// cycle.
+static bool decide(void) {
     g_used = !g_disturbed && g_spread < SPREAD_MV;
     // Measured against the last cycle that counted, so a cycle the change
     // fell in the middle of doesn't hide the size of the change.
     float step = isnan(g_prev_level) ? 0.0f : g_level - g_prev_level;
-    if(fabsf(step) >= STEP_MV) {
+    const bool moved = fabsf(step) >= STEP_MV;
+    if(moved) {
+        // Noted on the first cycle of the move only, so a cycle the change
+        // fell in the middle of doesn't replace the level before it.
+        if(!g_move_pending) {
+            g_move_pending = true;
+            g_move_from = g_prev_level;
+            g_move_power = g_power;
+            g_move_jumped = false;
+        }
         // Up a lot: the switch has just gone off with USB in (the battery
         // left, leaving the charger's own output). A battery can't rise that
         // much by itself, so this holds whatever the last answer was: USB
         // may have gone in only seconds before, too soon to have answered
         // USB. Down a lot: a battery is back, so the switch is on.
         if(step >= JUMP_MV) {
-            g_off = OFF_JUMP;
+            g_off = OFF_SEEN;
             g_switch_on_known = false;
+            g_move_jumped = true;
         }
         if(step <= -JUMP_MV) {
             g_off = OFF_NONE;
             g_switch_on_known = true;
+            g_move_jumped = true;
         }
         g_ndips = 0;
         g_nlevels = 0;
@@ -580,7 +634,17 @@ static void decide(void) {
         // checking that long at every start-up. If it is really charging,
         // the rise turns it to USB power.
     }
-    if(g_power != POWER_UNKNOWN) g_last_known_power = g_power;
+    // A move is judged once there is an answer again. With USB power before
+    // and after, and no jump that already said which way, the switch
+    // flipped. On the battery after it, the battery answer below settles
+    // the switch.
+    if(g_move_pending && g_power != POWER_UNKNOWN && g_nlevels > 0) {
+        g_move_pending = false;
+        float moved_by = median(g_levels, g_nlevels) - g_move_from;
+        if(!g_move_jumped && g_move_power == POWER_USB && g_power == POWER_USB && fabsf(moved_by) >= STEP_MV) {
+            switch_flipped();
+        }
+    }
 
     Verdict was = g_verdict;
     bool switch_on = true;
@@ -628,6 +692,7 @@ static void decide(void) {
         g_shown = g_verdict;
         if(!quiet) screen_on();
     }
+    return moved;
 }
 
 // ── SD card ─────────────────────────────────────────────────────────────
@@ -700,19 +765,22 @@ static void open_log(void) {
     }
     uint8_t m[6] = {0};
     esp_read_mac(m, ESP_MAC_WIFI_STA);
-    char last[16];
+    char last[24];
     if(g_boot_last_mv > 0) snprintf(last, sizeof(last), "%d", g_boot_last_mv);
     else snprintf(last, sizeof(last), "none");
-    char head[2600];
+    char head[2800];
     snprintf(head, sizeof(head),
              "# Battery test log\n"
              "# Firmware:%s\n"
              "# HardwareAddress:%02X:%02X:%02X:%02X:%02X:%02X\n"
-             "# Start:reset=%s,last_battery_mv=%s\n"
+             "# Start:reset=%s,last_battery_mv=%s,forgotten=%d\n"
+             "# forgotten = 1: started by USB (a flash), so last_battery_mv isn't used: another firmware may "
+             "have run since\n"
              "# Clock:none; ms counts from power-on\n"
              "# Cycle:one test, the load (IR LED and one core busy) off %lu ms then on %lu ms, %d times, reading "
              "every 1 ms from %lu ms into each half; every %lu ms once settled, every %lu ms while checking, and "
-             "at once when a quick reading between cycles has moved %.0f mV\n"
+             "at once when a quick reading between cycles has moved %.0f mV; when the test then finds no such "
+             "move, quick readings rest %lu s\n"
              "# why = what started the cycle: start, timer, fast (checking) or step (the reading moved)\n"
              "# batt_mv = battery reading (G10, the charger's side of the power switch), mean of the load-off readings\n"
              "# dip_mv = how far the reading fell under the load; big when the battery feeds the Cardputer, "
@@ -730,14 +798,16 @@ static void open_log(void) {
              "at or above it with the switch known to be on, charging until the level falls %.0f mV below a top "
              "of %.0f mV or more, or hasn't climbed %.0f mV in %lu min, then full; with the switch not known to be "
              "on, full or switch off; a move of %.0f mV restarts the check; a jump up of %.0f mV "
-             "means the switch went off, down that much that it went on; the screen doesn't wake between "
-             "charging and full\n"
+             "means the switch went off, down that much that it went on; a smaller move with USB power before "
+             "and after means the switch flipped (off if it was on, on if it was off); the screen doesn't wake "
+             "between charging and full\n"
              "# usb_link = 1 while a computer is talking to it over USB (a wall plug gives 0)\n"
              "# screen = 1 if the screen was on at the end of the cycle\n"
              "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict\n",
              FIRMWARE, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()), last,
-             (unsigned long)HALF_MS, (unsigned long)HALF_MS, TEST_REPS, (unsigned long)SKIP_MS, (unsigned long)CYCLE_MS,
-             (unsigned long)FAST_CYCLE_MS, STEP_MV, SPREAD_MV, (unsigned long)(SLOPE_WINDOW_MS / 1000),
+             g_boot_forgot ? 1 : 0, (unsigned long)HALF_MS, (unsigned long)HALF_MS, TEST_REPS, (unsigned long)SKIP_MS,
+             (unsigned long)CYCLE_MS, (unsigned long)FAST_CYCLE_MS, STEP_MV, (unsigned long)(WATCH_PAUSE_MS / 1000),
+             SPREAD_MV, (unsigned long)(SLOPE_WINDOW_MS / 1000),
              (unsigned long)(SLOPE_SPAN_MS / 1000), FULL_MV, DIP_KEEP, DIP_USB_MV, DIP_BATTERY_MV, RISE_MV_PER_MIN,
              FALL_MV_PER_MIN, FULL_MV, STOP_FALL_MV, STOP_TOP_MV, CLIMB_MV, (unsigned long)(FLAT_MS / 60000),
              STEP_MV, JUMP_MV);
@@ -990,12 +1060,16 @@ void setup() {
 
     prefs.begin(NVS_SPACE, false);
     g_boot_last_mv = prefs.getInt(NVS_LAST_MV, -1);
-    g_last_battery_mv = g_boot_last_mv;
+    // Started by USB: just flashed (see NVS_SPACE). Removed, not just ignored,
+    // so a power-off before the next save doesn't bring it back.
+    g_boot_forgot = g_boot_last_mv > 0 && esp_reset_reason() == ESP_RST_USB;
+    if(g_boot_forgot) prefs.remove(NVS_LAST_MV);
+    g_last_battery_mv = g_boot_forgot ? -1 : g_boot_last_mv;
 
     g_sd_ok = sd_mount();
     if(g_sd_ok) open_log();
-    Serial.printf("[Battery] sd %s, log %s, last battery %d mV\n", g_sd_ok ? "ok" : "FAILED",
-                  g_name[0] ? g_name : "none", g_boot_last_mv);
+    Serial.printf("[Battery] sd %s, log %s, last battery %d mV%s\n", g_sd_ok ? "ok" : "FAILED",
+                  g_name[0] ? g_name : "none", g_boot_last_mv, g_boot_forgot ? " (forgotten: started by USB)" : "");
     g_screen_since = millis();
     draw();
     g_cycle_start_ms = millis();
@@ -1010,18 +1084,25 @@ void loop() {
     bool fast = g_power == POWER_UNKNOWN && g_ndips < DIP_KEEP;
     uint32_t period = fast ? FAST_CYCLE_MS : CYCLE_MS;
     const char* why = nullptr;
+    bool from_watch = false;
+    if(g_watch_paused && now - g_watch_paused_ms >= WATCH_PAUSE_MS) g_watch_paused = false;
     if(g_cycle == 0) why = "start";
     else if(now - g_cycle_start_ms >= period) why = fast ? "fast" : "timer";
-    else if(now - last_watch_ms >= WATCH_MS) {
+    else if(!g_watch_paused && now - last_watch_ms >= WATCH_MS) {
         last_watch_ms = now;
-        if(level_moved()) why = "step";
+        from_watch = level_moved();
+        if(from_watch) why = "step";
     }
     if(why) {
         g_why = why;
         g_cycle_start_ms = now;
         g_cycle++;
         run_cycle();
-        decide();
+        bool moved = decide();
+        if(from_watch && !moved) {
+            g_watch_paused = true;
+            g_watch_paused_ms = millis();
+        }
         log_cycle();
         draw();
         return;

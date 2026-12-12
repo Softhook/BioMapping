@@ -108,8 +108,8 @@ So:
 
 On USB power at 4.08 V or more, it needs to know the switch is on: it saw
 the battery charging below 4.08 V, saw it run on its battery, or saw the
-reading drop by 0.1 V or more (the switch going on). If not, it says
-**FULL?**, or **SWITCH OFF?** when the battery was last seen below 4.0 V.
+switch go on (see [Cycles](#cycles)). If not, it says **FULL?**, or
+**SWITCH OFF?** when the battery was last seen below 4.0 V.
 
 With the switch on, it says **CHARGING** and follows the reading until the
 charger stops. On two Cardputers charged overnight, the reading crept up to
@@ -149,11 +149,26 @@ within 15 mV: they don't when the switch or cable changes part-way through.
   waits at the normal pace: the direction takes minutes anyway.
 - Between cycles it takes a quick reading every half second. If the reading
   has moved 30 mV or more from the last cycle (the switch, or a cable going
-  in or out), a cycle starts at once and the check starts again.
+  in or out), a cycle starts at once and the check starts again. If that
+  cycle then finds no such move, the quick readings rest for a minute: with
+  the switch off, some USB ports give a jumpy 4.28 V, and every quick
+  reading would start another cycle. The 10 s cycles still catch a change.
 - A jump **up** of 0.1 V or more is the switch going off with USB in: the
   battery leaves, and the charger's own output is left. A battery can't
   rise that much by itself, so this holds even when the last answer was
-  the battery (plugged in and switched off within a few seconds).
+  the battery (plugged in and switched off within a few seconds). A jump
+  **down** of 0.1 V or more is the switch going on: a battery is back.
+- A smaller move, 30 mV or more, with USB power both before and after it,
+  is also the switch: charging moves the reading 12 mV a minute at most,
+  and unplugging leaves the battery feeding it (a big dip). Near full the
+  switch moves the reading only 30–90 mV, as the switch-off level is
+  4.15–4.16 V (or a jumpy 4.28 V) and a full battery reads about 4.19 V. It
+  compares the last level before the move with the level once it has an
+  answer again, a few seconds later. If the switch was known to be on, it
+  went off (**SWITCH OFF**); if it was thought off, it went on
+  (**CHARGING**). If it wasn't known either way, it still isn't. Switched
+  off and on again within a few seconds, the level comes back where it was,
+  and nothing changes.
 
 ## The logs
 
@@ -187,9 +202,9 @@ Or flash the main firmware and use **Wi-Fi Files**, as for the
 
 ```
 # Battery test log
-# Firmware:battery-logger 0.5 (<commit>)
+# Firmware:battery-logger 0.6 (<commit>)
 # HardwareAddress:70:AF:09:DF:2C:6C
-# Start:reset=USB,last_battery_mv=3845
+# Start:reset=USB,last_battery_mv=4092,forgotten=1
 # Clock:none; ms counts from power-on
 # Cycle:..., # why ..., # batt_mv ..., # dip_mv ..., # spread_mv ..., # slope_mv_min ..., # top_mv ..., # Rules:..., # usb_link ..., # screen ...
 cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict
@@ -216,6 +231,13 @@ switch on (on its battery, charging or full), kept across power-offs. It is
 what lets it say SWITCH OFF? at start-up. While charging the reading is up
 to 0.1 V above the battery's own level, so this can only make it say FULL?
 where SWITCH OFF? would have been right, never the other way round.
+
+After a start-up by USB (`reset=USB`: a flash) it is forgotten, and
+`forgotten=1`. Another firmware may have run since it was saved, and charged
+the battery, and a level from before that made it say SWITCH OFF? with the
+switch on and the battery full. The price: just after a flash with the
+switch off, it says FULL? instead of SWITCH OFF?, until it next sees the
+battery.
 
 ## Plugging in while it's on
 
@@ -246,6 +268,11 @@ charge even when plugged in while running.
   FULL, because it waits to see that the reading isn't climbing.
 - **FULL or switch off.** On USB power with a high reading, it can only tell
   the two apart if it saw the change happen, or saw the battery low earlier.
+  A switch moved in the first second after start-up isn't seen: there is
+  no reading from before it yet.
+- **Switched off at the very end of a charge,** the reading moves only about
+  25 mV, under the 30 mV that counts as the switch. It says FULL a few
+  minutes later, which is nearly true.
 - **The direction needs quiet.** It needs 2 minutes with the screen staying
   the same, so it only helps once the screen has gone off, or when it is
   left alone. Close to full, charging rises under 1 mV a minute, too slowly
