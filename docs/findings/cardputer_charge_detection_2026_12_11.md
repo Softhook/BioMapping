@@ -156,17 +156,12 @@ than checking how much it shows.
 It costs very little. But a Cardputer can charge during a recording:
 plugging in while running doesn't charge, but one plugged in first and
 then switched on charges the whole time, Live Stream at the laptop
-included. So what the recording screens show can't simply be the last
-answer from the menu.
+included.
 
-**Decided (12 December): the recording screens show the battery too,**
-as a reassurance that it is still fine, without running the test. Reading
-the battery voltage adds no load; only the dip test does. Suggested, not
-decided: show only the level, red when low, and not "charging" or "full",
-because the cable could be pulled during the recording and a "charging"
-kept from the menu would then be wrong. The top bar there already holds
-the GPS badge, the time and the GSR reading, so the picture needs a place.
-Back on the menu it shows "checking" for about 3 s, then a fresh answer.
+**Decided (12 December): the recording screens don't show the battery.**
+Their top bar is already full (the GPS badge, the time and the GSR
+reading). The battery shows on the menu only. Back on the menu it shows
+"checking" for about 3 s, then a fresh answer.
 
 It also means the main firmware's own changes during a walk (Wi-Fi, sound,
 the GPS waking) can't look like plugging in or switching, and there are
@@ -230,8 +225,7 @@ Still to do when it moves over:
    saved level after a flash, as another firmware may have run in between.
 8. **One battery percentage.** The menu header and the Wi-Fi Files page
    each take one quick reading through M5Stack's own call; they should use
-   the same averaged reading as the battery picture, and so should the
-   recording screens.
+   the same averaged reading as the battery picture.
 
 ### Charging overnight: safety
 
