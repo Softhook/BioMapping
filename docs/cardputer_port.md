@@ -344,6 +344,7 @@ Wear the Flipper and the Cardputer together on real walks, and compare the GSR t
 - Typed notes during a walk ([cardputer_notes.md](cardputer_notes.md); hold to stop, its first part, is built).
 - Sound level (the `firmware/cardputer_sound/` test firmware). The motion sensor is built in: six columns on every row ([csv_schema.md](csv_schema.md#motion-columns-cardputer)) and the screen off face down.
 - A better battery percentage ([todo.md](todo.md)).
+- Showing whether it's charging, from the battery logger (`firmware/cardputer_battery/`). The plan is decided; a few checks and two rule changes come first ([findings note](findings/cardputer_charge_detection_2026_12_11.md#before-any-of-it-goes-into-the-main-firmware)).
 - A Cardputer section in the README's Quick Start.
 - The CardputerZero (section 7).
 

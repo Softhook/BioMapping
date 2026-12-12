@@ -17,8 +17,10 @@
 // slowly rising or falling doesn't count as a dip.
 //
 // In the main firmware this will need to change: there the test is to run
-// only on the menu screens, and to stop the moment a key is pressed (see the
-// findings note, "Before any of it goes into the main firmware").
+// only on the menu screens, at 240 MHz (the dip is about 3 mV smaller at the
+// menu's 80 MHz), and to stop the moment a key is pressed without using the
+// key up (see the findings note, "Before any of it goes into the main
+// firmware").
 
 #include <stdint.h>
 

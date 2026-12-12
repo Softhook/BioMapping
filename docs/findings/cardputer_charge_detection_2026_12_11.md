@@ -92,10 +92,12 @@ Bio Mapping board), on a Mac, a USB hub and a wall charger:
 
 Both Cardputers run logger 0.6 (see
 [Logger 0.6](#logger-06-three-fixes-from-a-review-12-december)), in its
-tidied form with the rules in their own file (6466f81). Neither has yet
-been watched through a
-whole charge: the end-of-charge rule was only
-played back over the logs of the night before.
+tidied form with the rules in their own file (6466f81). BioMapping-9158
+ran a temporary build for a few minutes to compare 80 and 240 MHz
+([Test 9](#test-9-the-test-at-80-mhz-12-december)), then went back to
+0.6. Neither has yet been watched through a whole charge: the
+end-of-charge rule was only played back over the logs of the night
+before.
 
 ### FULL: fixed in logger 0.4
 
@@ -119,8 +121,12 @@ uses it:
   the slow one (see [Test 7](#test-7-an-overnight-charge-on-both-12-december)).
   A USB hub, which gave dips of 6–7 mV while charging, hasn't been tried
   for a whole charge.
-- **The end-of-charge rule comes from one night.** Logger 0.4 needs
+- **The end-of-charge rule comes from one night.** Logger 0.6 needs
   watching through a real charge, ideally on another charger too.
+- **The switch flipped while plugged in** (logger 0.6's first fix) has only
+  been played back over old logs. Flipping it on a Cardputer that is
+  plugged in and nearly full should give "Turn on", then "Charging" when
+  switched back.
 - **Why plugging in while running fails** is still a theory (power leaking
   backwards onto the USB 5 V wire). Measuring 5VI to GND on battery, with
   nothing plugged in, would confirm or rule it out.
@@ -167,19 +173,30 @@ It also means the main firmware's own changes during a walk (Wi-Fi, sound,
 the GPS waking) can't look like plugging in or switching, and there are
 fewer conditions to measure the dips in.
 
+Still to check on a Cardputer before it moves over:
+
+- A whole charge on logger 0.6, and the switch flipped while plugged in
+  (see [Open questions](#open-questions)).
+- How long the battery takes to settle after a real walk (item 2). If it
+  isn't measured, wait a generous 15 minutes.
+- The dips once more with the Bio Mapping board fitted (item 3).
+
 Still to do when it moves over:
 
-1. **A break between tests must start the check again.** The rules
-   compare each test with the last one, and in the main firmware the last
-   one can be from before a walk, a Live Stream or Wi-Fi Files. Played
-   through the logger's rules with made-up readings: charging above
+1. **A break between tests must start the check again,** as at power-on,
+   remembering only whether the switch was on (agreed 12 December). The
+   rules compare each test with the last one, and in the main firmware the
+   last one can be from before a walk, a Live Stream or Wi-Fi Files.
+   Played through the logger's rules with made-up readings: charging above
    4.08 V, 40 minutes of Live Stream while plugged in, the reading 35 mV
    higher afterwards: it said "Turn on" while charging. Charging near the
    top, 30 minutes away: it said "Full" at once, and stayed "Full" while
    still charging. Fix: a "start again" step in the rules for when the
    menu comes back. It forgets the old readings, the 30-minute climb timer
-   and the charge's highest point, but keeps what is known about the
-   switch. Add both stories to tests/test_battery_rules.c.
+   and the charge's highest point. It keeps what is known about the
+   switch: forgetting that too would make a Cardputer charging near the
+   top say "Full", as it can at power-on. Build it in the logger first,
+   and add both stories to tests/test_battery_rules.c.
 2. **A drop in current on the menu must not look like charging.** On a
    Cardputer whose battery dip sits in between the two bands
    (BioMapping-2C6C), a rise of 1.5 mV a minute means USB power. After a
@@ -191,8 +208,12 @@ Still to do when it moves over:
    guesses.) Fix: empty the direction's points after any key press and
    whenever the menu comes back, and ignore "rising" for a while after a
    recording, Wi-Fi Files or GSR Audio. Measure how long the battery
-   recovers after a real walk.
-3. **Run the test at 240 MHz, or the battery dip shrinks.** The dip lines
+   recovers after a real walk; without that, about 15 minutes. A generous
+   wait costs little: a rising reading is only needed for an unusual case,
+   a Cardputer charging with a dip in between the bands, and that can
+   wait. Build it in the logger first, with host tests.
+3. **Run the test at 240 MHz (agreed 12 December), then drop back to
+   80 MHz.** Otherwise the battery dip shrinks. The dip lines
    (7 and 12 mV) come from the logger at 240 MHz. The main firmware's menu
    runs at 80 MHz, and there the battery dip was about 3 mV smaller (see
    [Test 9](#test-9-the-test-at-80-mhz-12-december)). BioMapping-2C6C's
@@ -226,6 +247,21 @@ Still to do when it moves over:
 8. **One battery percentage.** The menu header and the Wi-Fi Files page
    each take one quick reading through M5Stack's own call; they should use
    the same averaged reading as the battery picture.
+
+Smaller things for the build, with nothing to decide:
+
+- Keep one copy of `battery_rules.c`, in `firmware/cardputer/src/` beside
+  the other plain-C rule files, and build the logger from it. (The Flipper
+  build lists its files by name, so it won't pick it up.)
+- The menu only redraws after a key press today. The battery picture needs
+  a timed redraw: once a second, or every 400 ms while charging. Never
+  during a test.
+- The Options header shows "3/9" at the top right, where the battery goes.
+- The test's busy-core task takes about 2.4 KB of memory for good.
+- Already fine: the GSR sensor is off on the menu, Bluetooth and Wi-Fi are
+  fully off afterwards, menu sounds end before a test could start, the GPS
+  buffer covers a 1.2 s test, M5Stack's battery call reads the pin the same
+  way, and the pictures draw correctly on the main firmware's 8-bit screen.
 
 ### Charging overnight: safety
 
@@ -843,7 +879,15 @@ of the run left at each voltage is the percentage at that voltage.
 
 1. Watch logger 0.6 through a real charge: CHARGING all the way, FULL soon
    after the charger stops, and no screen wake for it.
-2. A full discharge run, to get each Cardputer's battery curve.
-3. Measure 5VI on battery.
-4. Try it with the Bio Mapping board fitted.
-5. Only then, decide what goes into the main firmware.
+2. Flip the switch while plugged in and nearly full: "Turn on", then
+   "Charging" when switched back.
+3. Build the two rule changes the main firmware needs (starting again
+   after a break, and ignoring a rising reading after a break or a key) in
+   the logger first, with host tests that play the stories that went
+   wrong. See "Before any of it goes into the main firmware".
+4. A full discharge run, to get each Cardputer's battery curve.
+5. Measure 5VI on battery.
+6. Try it with the Bio Mapping board fitted.
+
+What goes into the main firmware is decided: the plan is in "Before any of
+it goes into the main firmware".

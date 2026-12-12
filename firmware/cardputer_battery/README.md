@@ -24,7 +24,10 @@ To go back to Bio Mapping, flash the main firmware again from `../cardputer/`.
 ## The code
 
 The first three files are the parts meant to move into the main firmware
-later. `main.cpp` belongs to this logger only.
+later. `main.cpp` belongs to this logger only. What has to change on the
+way (the test only on the menu, at 240 MHz, starting again after a break)
+is listed in the findings note, under "Before any of it goes into the main
+firmware".
 
 - `src/battery_rules.c` / `.h`: how each battery test's results become an
   answer (on battery, charging, full, switch off). Plain C with no
@@ -303,6 +306,13 @@ charge even when plugged in while running.
   with the screen off, the dip was 6.2–7.0 mV. Above 7 mV it keeps its last
   answer unless the reading is clearly falling, so it should stay
   CHARGING, but this hasn't been seen yet on the hub.
+- **The dip lines hold at 240 MHz only.** At 80 MHz, the main firmware's
+  menu speed, the battery dip was about 3 mV smaller (Test 9 in the
+  findings note). The logger always runs at 240 MHz.
+- **Tests run without long breaks.** The rules compare each test with the
+  last one. Here that is never more than 10 s ago. A long break between
+  tests, as the main firmware will have, needs the rules to start again
+  first (see the findings note).
 - **Not the main firmware's load.** The extra load is on about 6% of the
   time (40% while checking, which lasts a few seconds), there is no GPS or
   GSR, and the screen

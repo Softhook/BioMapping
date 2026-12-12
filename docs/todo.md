@@ -61,8 +61,9 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     screen's own chip to sleep (and skips
     `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down for
     0.3 s, saving ~30–60 mA on its own.
-  - **Device check owed: screen chip sleep** (commit `bcfb5dc`, not yet
-    flashed). Both firmwares now put the screen's own chip to sleep when the
+  - **Device check owed: screen chip sleep** (commit `bcfb5dc`; the battery
+    logger has it on both Cardputers, the main firmware isn't flashed with
+    it yet). Both firmwares now put the screen's own chip to sleep when the
     screen goes off, and keep the chip's timing rules (120 ms between sleep
     and wake, 5 ms after waking before drawing).
     - Main firmware: turn it face down and back up quickly, many times. The
@@ -254,6 +255,16 @@ What was fixed, tested and rejected, or left alone is in
   with a small voltage-to-percent lookup table that follows a LiPo discharge
   curve. The Cardputer has no fuel-gauge chip, so this is still only a
   voltage guess, and it reads high while charging over USB.
+- **Cardputer charging check into the main firmware** — the battery logger
+  (`firmware/cardputer_battery/`) tells on battery, charging, full and
+  switch off. The plan for the main firmware is decided: the test runs only
+  on the menu, at 240 MHz; the menu screen turns off as the logger's does;
+  the recording screens show no battery. Still to check on a Cardputer
+  first: a whole charge on logger 0.6, the switch flipped while plugged in,
+  and how long the battery settles after a walk. Then two rule changes in
+  the logger (start again after a break; ignore a rising reading after a
+  break or a key). Everything is in
+  [cardputer_charge_detection_2026_12_11.md](findings/cardputer_charge_detection_2026_12_11.md#before-any-of-it-goes-into-the-main-firmware).
 - **Cardputer device health log (idea)** — one small file on the SD card,
   for example `/sd/biomapping/health.csv`, kept across recordings and
   power-ons. It would show slow trouble building up over weeks: an SD card
