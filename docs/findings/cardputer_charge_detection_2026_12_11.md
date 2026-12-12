@@ -90,9 +90,10 @@ Bio Mapping board), on a Mac, a USB hub and a wall charger:
 
 ### Running now
 
-BioMapping-2C6C runs logger 0.6 (see
-[Logger 0.6](#logger-06-three-fixes-from-a-review-12-december));
-BioMapping-9158 still runs 0.5. Neither has yet been watched through a
+Both Cardputers run logger 0.6 (see
+[Logger 0.6](#logger-06-three-fixes-from-a-review-12-december)), in its
+tidied form with the rules in their own file (6466f81). Neither has yet
+been watched through a
 whole charge: the end-of-charge rule was only
 played back over the logs of the night before.
 
