@@ -135,7 +135,10 @@ On USB power at 4.08 V or more, it needs to know the switch is on: it saw
 the battery charging below 4.08 V, saw it run on its battery, saw the
 switch go on (see [Cycles](#cycles)), or saw a steady rise (below). If not,
 it says **FULL?**, or **SWITCH OFF?** when the battery was last seen below
-4.0 V.
+3.95 V. (Charging lifts the reading about 0.09 V above the battery's own
+level, so a battery last seen just under 4.0 V can read 4.08 V while
+charging with the switch on; the line sits low enough to leave room for
+that.)
 
 **A steady rise.** Switched on already plugged in and nearly full, it
 starts on FULL?. With the switch off the reading stays flat, so a steady
@@ -252,13 +255,13 @@ Or flash the main firmware and use **Wi-Fi Files**, as for the
 
 ```
 # Battery test log
-# Firmware:battery-logger 0.6 (<commit>)
+# Firmware:battery-logger 0.7 (<commit>)
 # HardwareAddress:70:AF:09:DF:2C:6C
 # Start:reset=USB,last_battery_mv=4092,forgotten=1
 # Clock:none; ms counts from power-on
-# Cycle:..., # why ..., # batt_mv ..., # dip_mv ..., # spread_mv ..., # slope_mv_min ..., # top_mv ..., # Rules:..., # usb_link ..., # screen ...
-cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict
-1,496,start,4191.1,1.67,0.0,,,1,1,1,checking
+# Cycle:..., # why ..., # batt_mv ..., # dip_mv ..., # spread_mv ..., # slope_mv_min ..., # top_mv ..., # Rules:..., # usb_link ..., # screen ..., # readings ...
+cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict,readings
+1,496,start,4191.1,1.67,0.0,,,1,1,1,checking,76
 ```
 
 | Column | Meaning |
@@ -273,8 +276,9 @@ cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,v
 | `top_mv` | The highest reading of this charge, followed on USB power with the switch on from 4.08 V. Blank otherwise. FULL comes 7 mV below it |
 | `usb_link` | 1 while a computer is talking to it over USB. A wall plug gives 0 |
 | `screen` | 1 if the screen was on at the end of the cycle |
-| `used` | 1 if the cycle counted: spread under 15 mV, and no key or screen change during it |
+| `used` | 1 if the cycle counted: spread under 15 mV, at least 20 readings in every half, and no key or screen change during it |
 | `verdict` | What the screen showed: `checking`, `battery`, `charging`, `full`, `full_or_switch_off`, `switch_off` |
+| `readings` | The fewest readings any half of the test got: about 80 when nothing else runs. Fewer when other work between readings takes the time (in the main firmware, the start-up animation's frames) |
 
 `last_battery_mv` in the header is the battery level it last saw with the
 switch on (on its battery, charging or full), kept across power-offs. It is

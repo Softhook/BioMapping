@@ -314,7 +314,7 @@ Smaller things for the build, with nothing to decide:
    times (20 s; 60 s when unsure; stays on while checking or after seeing
    the switch go off). Any key brings it back and does nothing else; a new
    answer brings it back too, but never face down.
-7. **The level is saved when a recording stops** (a quick reading, if the
+7. **The level is saved when a recording stops** (a 128 ms reading, if the
    switch is known to be on), and forgotten after a flash, as in the logger.
    The logger and the main firmware share the same place in the chip's
    memory.
@@ -333,6 +333,35 @@ battery view starts the next one at once. The big battery view follows with the 
 the direction's points are emptied as it starts: drawing the animation may
 load the battery a little differently from the menu, which hasn't been
 measured yet (device check in docs/todo.md).
+
+**After a review (13 December):**
+
+- **Checks during the animation are marked** `why` = `splash` in Battery
+  Log, so the device check can find them (the animation's length varies:
+  a key ends it early, a slow GPS start holds it).
+- **A check needs 20 readings in every half to count.** The 20 ms idle
+  step draws a frame during the animation, and no reading is taken while
+  it draws. Sending one whole picture to the screen takes about 13 ms by
+  itself (its 40 MHz clock). Played on the computer with the real
+  `load_test.cpp` and a made-up clock: an idle step of 1 ms (the menu)
+  leaves about 75 readings a half; 15 ms leaves 21; 18 ms or more leaves
+  3-7, all just after each frame. Under 20 the check doesn't count, and
+  the answer comes in the battery view instead. A new `readings` column
+  (both firmwares) gives the fewest any half got.
+- **SWITCH OFF? from an old level needs the battery last seen below
+  3.95 V, not 4.0 V.** Charging lifts the reading about 0.09 V above the
+  battery's own level (Test 2: 3.84 V just unplugged, 3.93 V charging).
+  So a battery last seen at 3.99 V reads about 4.08 V once charging, and
+  with the 4.0 V line it would say "Turn on" with the switch on; anyone who did
+  what it said would switch the charging off. The level saved is also a
+  little low: it is read while the Cardputer works (the end of a walk, the
+  GPS awake), and the battery recovers while it is off. 3.95 V leaves about
+  40 mV for both. Host test: last seen at 3.97 V, then charging at
+  4.09 V, says FULL?, not "Turn on"; with the line back at 4.0 V it fails.
+- **The level saved at the end of a recording is a 128 ms reading,** not
+  32 ms: the SD card has only just written its last block. It is still
+  read while the GPS works; the GPS stays awake on the menu too, so the
+  menu's own first answer saves a level read under much the same load.
 
 Also: the menu redraws once a second (5 times a second while the charging
 picture moves), so the clock in the header moves too; the battery shows in
@@ -850,8 +879,9 @@ Not covered yet:
   the switch off on USB is 7 minutes. A reading that slowly creeps up over
   hours (a charger warming up, say) would show CHARGING, then FULL within
   about 30 minutes.
-- **SWITCH OFF? from an old reading** (battery last seen below 4.0 V, now
-  plugged in reading 4.08 V or more) doesn't use the rise. If that battery
+- **SWITCH OFF? from an old reading** (battery last seen below 3.95 V
+  since 13 December, 4.0 V before; now plugged in reading 4.08 V or more)
+  doesn't use the rise. If that battery
   is in fact charging, it says "Turn on" until something moves.
 - **Not yet seen on a Cardputer:** logger 0.7 is built and tested on the
   computer only.

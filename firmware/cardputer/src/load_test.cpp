@@ -58,14 +58,18 @@ struct Sum {
 // every 1 ms once LOAD_TEST_SKIP_MS has passed. Returns false, with the
 // load off, if idle() asked to stop. *last_idle carries idle()'s beat from
 // one half to the next, so its calls come evenly through the whole test
-// (the start-up animation draws its frames in them).
-static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle) {
+// (the start-up animation draws its frames in them). *fewest keeps the
+// smallest number of readings any half got: idle() takes its time out of
+// the half's readings.
+static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle, uint32_t* fewest) {
     set_load(loaded);
     uint32_t t0 = millis();
+    uint32_t n = 0;
     while(millis() - t0 < LOAD_TEST_HALF_MS) {
         if(millis() - t0 >= LOAD_TEST_SKIP_MS) {
             sum->mv += analogReadMilliVolts(BAT_PIN);
             sum->n++;
+            n++;
         }
         if(millis() - *last_idle >= IDLE_EVERY_MS) {
             *last_idle = millis();
@@ -76,6 +80,7 @@ static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle)
         }
         delayMicroseconds(1000);
     }
+    if(n < *fewest) *fewest = n;
     return true;
 }
 
@@ -85,9 +90,10 @@ bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
     Sum rest_first, rest_second, loaded;
     bool whole = true;
     uint32_t last_idle = millis();
+    uint32_t fewest = UINT32_MAX;
     for(int r = 0; r < LOAD_TEST_REPS && whole; r++) {
-        whole = half(false, r < LOAD_TEST_REPS / 2 ? &rest_first : &rest_second, idle, &last_idle) &&
-                half(true, &loaded, idle, &last_idle);
+        whole = half(false, r < LOAD_TEST_REPS / 2 ? &rest_first : &rest_second, idle, &last_idle, &fewest) &&
+                half(true, &loaded, idle, &last_idle, &fewest);
     }
     set_load(false);
     g_running = false;
@@ -95,7 +101,8 @@ bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
     out->level_mv = (rest_first.mean() + rest_second.mean()) / 2.0f;
     out->dip_mv = out->level_mv - loaded.mean();
     out->spread_mv = fabsf(rest_first.mean() - rest_second.mean());
-    out->disturbed = g_disturbed;
+    out->readings = (uint16_t)fewest;
+    out->disturbed = g_disturbed || fewest < LOAD_TEST_MIN_READINGS;
     return true;
 }
 
@@ -103,11 +110,15 @@ void load_test_disturb(void) {
     if(g_running) g_disturbed = true;
 }
 
-float load_test_quick_level(void) {
+float load_test_level(int readings) {
     double sum = 0;
-    for(int i = 0; i < QUICK_READINGS; i++) {
+    for(int i = 0; i < readings; i++) {
         sum += analogReadMilliVolts(BAT_PIN);
         delayMicroseconds(1000);
     }
-    return (float)(2.0 * sum / QUICK_READINGS);
+    return (float)(2.0 * sum / readings);
+}
+
+float load_test_quick_level(void) {
+    return load_test_level(QUICK_READINGS);
 }

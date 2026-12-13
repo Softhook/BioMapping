@@ -275,9 +275,17 @@ What was fixed, tested and rejected, or left alone is in
     crackle from the speaker; the big battery view after it has the answer.
   - Whether drawing the animation changes the readings: on battery with
     Battery Log on, switch on and leave it to the menu without a key. The
-    rows with `ms` under about 9400 ran during the animation; their
-    `dip_mv` and `batt_mv` should match the menu's next rows within a mV or
-    two.
+    rows with `why` = `splash` ran during the animation. First look at
+    their `readings`: a check needs 20 in every half to count (a menu check
+    gets about 75); if the animation's frames take 18 ms or more, its
+    checks get 3-7 and don't count, so the answer comes in the battery view
+    instead. Those that count should match the menu's next rows within a mV
+    or two in `dip_mv` and `batt_mv` (on BioMapping-2C6C too: there a
+    shift of 2-3 mV would change the answer).
+  - SWITCH OFF? from an old level now needs the battery last seen below
+    3.95 V (was 4.0 V, too close to the 4.08 V charging line). After a
+    walk, switched off, then plugged in and switched on next time: it should
+    say FULL? or CHARGING, never "Turn on".
   - A key during a check: the menu reacts at once, no key lost.
   - The GPS on the menu while the speed switches for each check: `gps_lost`
     and `gps_full` stay 0 in GPS + GSR afterwards.

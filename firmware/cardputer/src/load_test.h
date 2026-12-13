@@ -28,6 +28,14 @@
 static const uint32_t LOAD_TEST_HALF_MS = 100;
 static const uint32_t LOAD_TEST_SKIP_MS = 16;
 static const int LOAD_TEST_REPS = 6;
+// A test counts only if every half got at least this many readings. A
+// half has room for about 80 (one a millisecond after LOAD_TEST_SKIP_MS),
+// less whatever idle() takes. On the menu that is little. During the
+// start-up animation idle() draws a frame, and sending one whole picture
+// to the screen takes about 13 ms by itself (the screen's 40 MHz clock),
+// so few readings may fit between frames, all just after each one. With
+// fewer than this the dip is too unsure: the test is marked disturbed.
+static const uint32_t LOAD_TEST_MIN_READINGS = 20;
 
 // Sets up the LED pin, the battery pin and the busy-core task. Call once.
 void load_test_begin(void);
@@ -35,13 +43,18 @@ void load_test_begin(void);
 // Runs one test, which takes 1.2 s. idle() is called about every 20 ms
 // meanwhile (for the keys, the motion sensor); if it returns true, the test
 // stops there, with the load off at once, and is thrown away. Returns true
-// and fills in level_mv, dip_mv, spread_mv and disturbed of *out once a
-// whole test has run; start_ms and screen_on are the caller's.
+// and fills in level_mv, dip_mv, spread_mv, readings and disturbed of *out
+// once a whole test has run (disturbed also when a half got fewer than
+// LOAD_TEST_MIN_READINGS); start_ms and screen_on are the caller's.
 bool load_test_run(BatteryTest* out, bool (*idle)(void));
 
 // Marks the test running now as disturbed, so it won't count: the screen
 // switching on or off changes the current drawn. Does nothing between tests.
 void load_test_disturb(void);
+
+// A reading with no extra load: the mean of `readings` readings 1 ms apart,
+// in mV.
+float load_test_level(int readings);
 
 // A quick reading with no extra load (32 ms), in mV.
 float load_test_quick_level(void);

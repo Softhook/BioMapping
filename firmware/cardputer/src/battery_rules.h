@@ -133,8 +133,16 @@ extern "C" {
 #define BATTERY_JUMP_MV 100.0f
 // On USB power and already at BATTERY_FULL_MV or more, with nothing yet to
 // say the switch is on: if the battery was last seen below this with the
-// switch on, it can't be full yet, so the switch is off.
-#define BATTERY_LOW_BEFORE_MV 4000.0f
+// switch on, it can't be full yet, so the switch is off. It needs room
+// below BATTERY_FULL_MV: charging lifts the reading about 0.09 V above the
+// battery's own level (3.84 V just unplugged, 3.93 V charging), so a
+// battery last seen at 3.99 V reads about 4.08 V once charging, and would
+// be told "Turn on" with the switch on. The level saved is also a little
+// low: it is read while the Cardputer works (straight after a walk, the
+// GPS awake), and the battery recovers while switched off. 3.95 V leaves
+// about 40 mV for both. The price: switch off, with the battery last seen
+// between 3.95 and 4.0 V, says "full or switch off", the safer mistake.
+#define BATTERY_LOW_BEFORE_MV 3950.0f
 // While the switch is on, the level to remember is saved when the answer
 // changes, and every this many tests (about 5 minutes at one test every
 // 10 s).
@@ -196,8 +204,9 @@ typedef struct {
     float    level_mv;  // the battery reading, mean of the load-off readings
     float    dip_mv;    // how far the reading fell under the load
     float    spread_mv; // how far apart the load-off readings of its two halves were
-    bool     disturbed; // a key or a screen change fell inside it
+    bool     disturbed; // a key or a screen change fell inside it, or it got too few readings
     bool     screen_on; // the screen was on (its current shifts the reading)
+    uint16_t readings;  // the fewest readings any half of it got (load_test.h)
 } BatteryTest;
 
 // What a test changed (battery_rules_update()).

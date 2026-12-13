@@ -30,7 +30,7 @@ static void start(Sim* s, int last_battery_mv) {
 }
 
 static void feed(Sim* s, float mv, float dip, float spread, bool disturbed) {
-    BatteryTest t = {s->ms, mv, dip, spread, disturbed, s->screen};
+    BatteryTest t = {s->ms, mv, dip, spread, disturbed, s->screen, 80};
     s->u = battery_rules_update(&s->r, &t);
     if(s->u.wake) s->wakes++;
     if(s->u.save) {
@@ -180,7 +180,13 @@ static void test_switch_off_or_full_at_start_up(void) {
     assert(run(&s, 2, 4160, 1.5f) == BatteryFullOrOff);
     start(&s, -1);  // nothing saved, or forgotten after a flash
     assert(run(&s, 2, 4160, 1.5f) == BatteryFullOrOff);
+    // Last seen at 3.97 V at the end of a walk (read while it worked), then
+    // switched on plugged in: charging reads about 0.09 V higher, 4.09 V.
+    // The switch is on, so not "Turn on".
+    start(&s, 3970);
+    assert(run(&s, 2, 4090, 2.0f) == BatteryFullOrOff && s.r.off == BatteryOffNone);
     printf("  high on USB at start-up: switch off if last seen low, else full or off: ok\n");
+    printf("  last seen at 3.97 V, then charging at 4.09 V: not \"Turn on\": ok\n");
 }
 
 static void test_jumps(void) {
@@ -198,10 +204,11 @@ static void test_jumps(void) {
 }
 
 static void test_switch_on_near_full(void) {
-    // Switched on near full, the reading drops only 70 mV, under the 100 mV
-    // jump.
+    // "Turn on" at start-up (the battery last seen low, 3.85 V, as
+    // BioMapping-2C6C once remembered from before a charge), then switched on
+    // near full: the reading drops only 70 mV, under the 100 mV jump.
     Sim s;
-    start(&s, 3990);
+    start(&s, 3850);
     assert(run(&s, 6, 4160, 1.5f) == BatterySwitchOff);
     mid_change(&s, 4120);
     assert(run(&s, 2, 4090, 2) == BatteryCharging);

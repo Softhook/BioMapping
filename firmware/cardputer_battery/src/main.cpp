@@ -326,7 +326,7 @@ static void open_log(void) {
     else snprintf(last, sizeof(last), "none");
     char rules[1100];
     battery_rules_describe(rules, sizeof(rules));
-    char head[2800];
+    char head[3000];
     snprintf(head, sizeof(head),
              "# Battery test log\n"
              "# Firmware:%s\n"
@@ -345,7 +345,7 @@ static void open_log(void) {
              "small on USB power\n"
              "# spread_mv = how far apart the load-off readings of the test's first and second half were; "
              "used = 1 if the cycle counted "
-             "(spread under %.0f and no key or screen change during it)\n"
+             "(spread under %.0f, at least %lu readings in every half, and no key or screen change during it)\n"
              "# slope_mv_min = direction of batt_mv over up to %lu s of counted cycles, blank until it covers %lu s; "
              "emptied when the screen turns on or off\n"
              "# top_mv = highest level of this charge (middle of the last %d counted levels), followed on USB "
@@ -353,12 +353,14 @@ static void open_log(void) {
              "# Rules:%s\n"
              "# usb_link = 1 while a computer is talking to it over USB (a wall plug gives 0)\n"
              "# screen = 1 if the screen was on at the end of the cycle\n"
-             "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict\n",
+             "# readings = the fewest readings any half of the test got: about 80 when nothing else runs\n"
+             "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict,readings\n",
              FIRMWARE, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()), last,
              g_boot_forgot ? 1 : 0, (unsigned long)LOAD_TEST_HALF_MS, (unsigned long)LOAD_TEST_HALF_MS,
              LOAD_TEST_REPS, (unsigned long)LOAD_TEST_SKIP_MS, (unsigned long)CYCLE_MS, (unsigned long)FAST_CYCLE_MS,
              BATTERY_STEP_MV, (unsigned long)(WATCH_PAUSE_MS / 1000), BATTERY_SPREAD_MV,
-             (unsigned long)(BATTERY_SLOPE_WINDOW_MS / 1000), (unsigned long)(BATTERY_SLOPE_SPAN_MS / 1000),
+             (unsigned long)LOAD_TEST_MIN_READINGS, (unsigned long)(BATTERY_SLOPE_WINDOW_MS / 1000),
+             (unsigned long)(BATTERY_SLOPE_SPAN_MS / 1000),
              BATTERY_KEEP, BATTERY_FULL_MV, rules);
     log_text(head);
 }
@@ -368,10 +370,11 @@ static void log_cycle(void) {
     if(!isnan(g_rules.slope)) snprintf(slope, sizeof(slope), "%.2f", g_rules.slope);
     char top[16] = "";
     if(!isnan(g_rules.top)) snprintf(top, sizeof(top), "%.1f", g_rules.top);
-    char line[176];
-    snprintf(line, sizeof(line), "%lu,%lu,%s,%.1f,%.2f,%.1f,%s,%s,%d,%d,%d,%s\n", (unsigned long)g_cycle,
+    char line[184];
+    snprintf(line, sizeof(line), "%lu,%lu,%s,%.1f,%.2f,%.1f,%s,%s,%d,%d,%d,%s,%u\n", (unsigned long)g_cycle,
              (unsigned long)g_cycle_start_ms, g_why, g_test.level_mv, g_test.dip_mv, g_test.spread_mv, slope, top,
-             Serial.isPlugged() ? 1 : 0, g_screen_on ? 1 : 0, g_used ? 1 : 0, battery_verdict_name(g_rules.verdict));
+             Serial.isPlugged() ? 1 : 0, g_screen_on ? 1 : 0, g_used ? 1 : 0, battery_verdict_name(g_rules.verdict),
+             (unsigned)g_test.readings);
     if(g_fd >= 0) {
         log_text(line);
         g_rows++;

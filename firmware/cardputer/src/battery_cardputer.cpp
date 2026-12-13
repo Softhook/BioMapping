@@ -33,6 +33,11 @@ static const uint32_t WATCH_MS = 500;
 // jumpy (with the switch off, some USB ports give a jumpy 4.28 V). Quick
 // readings rest this long; the 10 s tests still catch any real change.
 static const uint32_t WATCH_PAUSE_MS = 60000;
+// The level for the percentage, and the one saved when a recording stops:
+// the mean of this many readings 1 ms apart. Straight after a recording the
+// card has only just written its last block, and a short reading could
+// catch that; a longer one also halves the noise of the 32 ms quick reading.
+static const int LEVEL_READINGS = 128;
 
 // ── Screen ──────────────────────────────────────────────────────────────
 static const uint32_t START_VIEW_MS = 3000;      // the start-up view, once the first answer is in
@@ -138,11 +143,11 @@ static unsigned next_log_number(void) {
 }
 
 static const char LOG_COLUMNS[] =
-    "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict\n";
+    "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict,readings\n";
 
 struct LogHeaderText {
     char rules[1100];
-    char head[3200];
+    char head[3600];
 };
 
 // The header's text is built in memory borrowed for the moment, not on the
@@ -170,7 +175,7 @@ static void write_log_header(void) {
         snprintf(clock, sizeof(clock), "not set yet when this file began");
     }
     battery_rules_describe(text->rules, sizeof(text->rules));
-    snprintf(text->head, sizeof(text->head),
+    int len = snprintf(text->head, sizeof(text->head),
              "# Battery test log\n"
              "# Firmware:%s (Battery Log)\n"
              "# HardwareAddress:%02X:%02X:%02X:%02X:%02X:%02X\n"
@@ -180,19 +185,20 @@ static void write_log_header(void) {
              "# Clock:ms counts from power-on; %s\n"
              "# Cycle:one test, the load (IR LED and one core busy) off %lu ms then on %lu ms, %d times, reading "
              "every 1 ms from %lu ms into each half, at 240 MHz; during the start-up animation once its chime "
-             "has rung out, then only on the menu screens; every %lu ms once "
+             "has rung out (its frames are drawn inside the test), then only on the menu screens; every %lu ms once "
              "settled, every %lu ms while checking, and at once when a quick reading between tests has moved "
              "%.0f mV; when the test then finds no such move, quick readings rest %lu s; a key stops a test "
              "and it isn't written; back on the menu after anything else the check starts again, and a rising "
              "reading doesn't count for %lu min\n"
-             "# why = what started the test: start, timer, fast (checking), step (the reading moved) or break "
-             "(the first test back on the menu)\n"
+             "# why = what started the test: splash (during the start-up animation), start, timer, fast "
+             "(checking), step (the reading moved) or break (the first test back on the menu)\n"
              "# batt_mv = battery reading (G10, the charger's side of the power switch), mean of the load-off "
              "readings\n"
              "# dip_mv = how far the reading fell under the load; big when the battery feeds the Cardputer, "
              "small on USB power\n"
              "# spread_mv = how far apart the load-off readings of the test's first and second half were; "
-             "used = 1 if the test counted (spread under %.0f)\n"
+             "used = 1 if the test counted (spread under %.0f, at least %lu readings in every half, and the "
+             "screen didn't turn on or off during it)\n"
              "# slope_mv_min = direction of batt_mv over up to %lu s of counted tests, blank until it covers "
              "%lu s; emptied when the screen turns on or off, or a key is pressed\n"
              "# top_mv = highest level of this charge (middle of the last %d counted levels), followed on USB "
@@ -200,15 +206,19 @@ static void write_log_header(void) {
              "# Rules:%s\n"
              "# usb_link = 1 while a computer is talking to it over USB (a wall plug gives 0)\n"
              "# screen = 1 if the screen was on during the test\n"
+             "# readings = the fewest readings any half of the test got: about 80 when nothing else runs, fewer "
+             "when the work done between readings (the animation's frames) takes the time\n"
              "%s",
              CARDPUTER_FIRMWARE_TEXT, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()),
              last, g_boot_forgot ? 1 : 0, clock, (unsigned long)LOAD_TEST_HALF_MS,
              (unsigned long)LOAD_TEST_HALF_MS, LOAD_TEST_REPS, (unsigned long)LOAD_TEST_SKIP_MS,
              (unsigned long)CYCLE_MS, (unsigned long)FAST_CYCLE_MS, (double)BATTERY_STEP_MV,
              (unsigned long)(WATCH_PAUSE_MS / 1000), (unsigned long)(BATTERY_RISE_HOLD_MS / 60000),
-             (double)BATTERY_SPREAD_MV, (unsigned long)(BATTERY_SLOPE_WINDOW_MS / 1000),
+             (double)BATTERY_SPREAD_MV, (unsigned long)LOAD_TEST_MIN_READINGS,
+             (unsigned long)(BATTERY_SLOPE_WINDOW_MS / 1000),
              (unsigned long)(BATTERY_SLOPE_SPAN_MS / 1000), BATTERY_KEEP, (double)BATTERY_FULL_MV,
              text->rules, LOG_COLUMNS);
+    if(len >= (int)sizeof(text->head)) Serial.println("[Battery] Battery Log: the file's notes were cut short");
     log_text(text->head);
     free(text);
 }
@@ -256,11 +266,11 @@ static void log_test(const BatteryTest& t, bool used, const char* why) {
     if(!isnan(g_rules.slope)) snprintf(slope, sizeof(slope), "%.2f", (double)g_rules.slope);
     char top[16] = "";
     if(!isnan(g_rules.top)) snprintf(top, sizeof(top), "%.1f", (double)g_rules.top);
-    char line[176];
-    snprintf(line, sizeof(line), "%lu,%lu,%s,%.1f,%.2f,%.1f,%s,%s,%d,%d,%d,%s\n", (unsigned long)g_tests,
+    char line[184];
+    snprintf(line, sizeof(line), "%lu,%lu,%s,%.1f,%.2f,%.1f,%s,%s,%d,%d,%d,%s,%u\n", (unsigned long)g_tests,
              (unsigned long)t.start_ms, why, (double)t.level_mv, (double)t.dip_mv, (double)t.spread_mv, slope,
              top, Serial.isPlugged() ? 1 : 0, t.screen_on ? 1 : 0, used ? 1 : 0,
-             battery_verdict_name(g_rules.verdict));
+             battery_verdict_name(g_rules.verdict), (unsigned)t.readings);
     log_text(line);
     Serial.printf("[Battery] %s", line);
 }
@@ -319,14 +329,15 @@ static bool menu_test_idle(void) {
     return keys_waiting();
 }
 
-// The level for the percentage from one quick reading, when the switch is
-// known to be on (with it off and USB in, the reading is the charger's, not
-// the battery's). After a walk or a Live Stream the last test's level is an
-// hour or more old, and Wi-Fi Files shows the percentage at once, often
-// before a test has run. Returns the reading, or -1 if not taken.
+// The level for the percentage from a reading of LEVEL_READINGS ms, when
+// the switch is known to be on (with it off and USB in, the reading is the
+// charger's, not the battery's). After a walk or a Live Stream the last
+// test's level is an hour or more old, and Wi-Fi Files shows the percentage
+// at once, often before a test has run. Returns the reading, or -1 if not
+// taken.
 static int refresh_level(void) {
     if(g_rules.off != BatteryOffNone || !g_rules.switch_on_known) return -1;
-    float mv = load_test_quick_level();
+    float mv = load_test_level(LEVEL_READINGS);
     g_level_mv = mv;
     return (int)lroundf(mv);
 }
@@ -391,7 +402,7 @@ void battery_cardputer_during_splash(bool quiet, bool (*frame)(void)) {
     g_splash_frame = frame;
     // A test cut off by the animation ending doesn't use up its turn: the
     // battery view starts the next one at once.
-    if(run_test(now, splash_test_idle, next_why()) == TestStopped) g_test_due_from_ms = was_due_from;
+    if(run_test(now, splash_test_idle, "splash") == TestStopped) g_test_due_from_ms = was_due_from;
     g_splash_frame = nullptr;
 }
 

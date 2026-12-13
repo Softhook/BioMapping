@@ -69,10 +69,12 @@ bool battery_cardputer_poll(bool on_menu, void (*idle)(void));
 // the keyboard should then do nothing else.
 bool battery_cardputer_key(void);
 
-// A recording has just stopped: remembers the battery level, if the switch
-// is known to be on, so switching off straight after a walk still leaves
-// it (not during the recording: writing to the chip's memory briefly
-// pauses the processor). The percentage is brought up to date too.
+// A recording has just stopped: remembers the battery level (a 128 ms
+// reading), if the switch is known to be on, so switching off straight
+// after a walk still leaves it (not during the recording: writing to the
+// chip's memory briefly pauses the processor). The percentage is brought
+// up to date too. The reading is taken while the Cardputer still works,
+// so it is a little low; BATTERY_LOW_BEFORE_MV leaves room for that.
 void battery_cardputer_recording_ended(void);
 
 // The battery at the right of the menu's header bar, whose middle is at
@@ -80,7 +82,7 @@ void battery_cardputer_recording_ended(void);
 int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid);
 
 // The battery percentage (M5Stack's straight line, 3.30-4.10 V) from the
-// last test that counted, or from a quick reading taken on coming back to
+// last test that counted, or from a 128 ms reading taken on coming back to
 // the menu or at the end of a recording with the switch known to be on,
 // whichever is newer; -1 before the first.
 int battery_cardputer_pct(void);
