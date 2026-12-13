@@ -46,6 +46,16 @@ export const GSRNotices = {
   },
 
   /**
+   * Show a non-blocking informational/confirmation toast (e.g. after an
+   * in-place file overwrite completes). No-op when there is no DOM.
+   * @param {string} message - The confirmation message.
+   * @param {string} [context=''] - Optional source context.
+   */
+  info(message, context = '') {
+    GSRNotices._toast('info', context, message);
+  },
+
+  /**
    * Show a blocking decision dialog. Creates its own overlay + card on the
    * fly, so it works anywhere a document exists — no index.html elements
    * needed. This is the single place future pop-ups should go.
@@ -223,7 +233,7 @@ export const GSRNotices = {
 
   /**
    * Append a non-blocking toast for a notice. No-op when there is no DOM.
-   * @param {'error'|'warn'} level - Controls the toast styling.
+   * @param {'error'|'warn'|'info'} level - Controls the toast styling.
    * @param {string} context - Source of the notice.
    * @param {*} err - Error, warning message, or anything else thrown.
    * @private
@@ -233,6 +243,7 @@ export const GSRNotices = {
 
     const msg = err?.message ? err.message : String(err);
     const isWarn = level === 'warn';
+    const isInfo = level === 'info';
 
     let container = document.getElementById('gsr-error-toasts');
     if (!container) {
@@ -253,7 +264,7 @@ export const GSRNotices = {
 
     const toast = document.createElement('div');
     Object.assign(toast.style, {
-      background: isWarn ? '#92400e' : '#7f1d1d',
+      background: isInfo ? '#166534' : isWarn ? '#92400e' : '#7f1d1d',
       color: '#fff',
       padding: '8px 12px',
       borderRadius: '6px',
@@ -267,8 +278,12 @@ export const GSRNotices = {
     toast.addEventListener('click', () => toast.remove());
     container.appendChild(toast);
 
-    // Auto-dismiss after 8s; cap the stack so a burst can't flood the screen.
-    setTimeout(() => toast.remove(), 8000);
+    // Auto-dismiss after 4s (info) or 8s (warn/error); cap the stack so a burst
+    // can't flood the screen. Unref in Node so test runners never hang on timers.
+    const timer = setTimeout(() => toast.remove(), isInfo ? 4000 : 8000);
+    if (typeof timer === 'object' && typeof timer.unref === 'function') {
+      timer.unref();
+    }
     while (container.children.length > 5) container.firstChild.remove();
   },
 

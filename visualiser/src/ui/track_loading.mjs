@@ -45,8 +45,10 @@ export const TrackLoading = {
     const TM = Controllers.trackManager;
     const wasFs = TM._browserFsSave;
     TM._browserFsSave = false;
+    let handles;
+    let fellBackToInput = false;
     try {
-      const handles = await window.showOpenFilePicker({
+      handles = await window.showOpenFilePicker({
         multiple: true,
         types: [
           {
@@ -58,28 +60,38 @@ export const TrackLoading = {
           },
         ],
       });
-      const files = [];
-      const fileHandles = new Map();
-      for (const handle of handles) {
-        const file = await handle.getFile();
-        files.push(file);
-        fileHandles.set(file, handle);
-      }
-      if (files.length > 0) {
-        TM.handleIncomingFiles(files, fileHandles);
-      }
     } catch (err) {
       if (err?.name !== 'AbortError') {
         console.warn(
           'showOpenFilePicker failed, falling back to file input:',
           err,
         );
+        TM._browserFsSave = wasFs;
+        fellBackToInput = true;
         AppState.fileInput?.click();
       }
+      return;
     } finally {
-      if (wasFs) {
+      if (wasFs && !fellBackToInput) {
         GSRFullscreen.showRestorePill('.app-container');
       }
+    }
+
+    const files = [];
+    const fileHandles = new Map();
+    for (const handle of handles) {
+      try {
+        const file = await handle.getFile();
+        files.push(file);
+        fileHandles.set(file, handle);
+      } catch (err) {
+        GSRNotices.report(
+          `Could not read "${handle?.name || 'selected file'}": ${err.message}`,
+        );
+      }
+    }
+    if (files.length > 0) {
+      TM.handleIncomingFiles(files, fileHandles);
     }
   },
 

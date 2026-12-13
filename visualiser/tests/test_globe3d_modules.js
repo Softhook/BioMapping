@@ -208,6 +208,10 @@ test('motionEffort is not shifted by electrodermal ResponseDelay in 3D export or
     ...delayedAnalyzer,
     motionEffort: [],
   };
+  assert.deepStrictEqual(
+    GSRGlobe3DExport.resolveSeries(noMotionAnalyzer, 'motionEffort'),
+    [null, null, null, null],
+  );
   stubGlobe._invalidateMetricSeriesCache();
   assert.deepStrictEqual(
     stubGlobe._getMetricSeries(noMotionAnalyzer, 'motionEffort'),

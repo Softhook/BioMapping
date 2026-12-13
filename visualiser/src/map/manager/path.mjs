@@ -351,10 +351,17 @@ export class GSRMapPath extends GSRMapRfFluid {
       ? null
       : MapColors.getColorLut(metric, minVal, maxVal);
     // Colour bucket of the stretch from point i to point i + 1.
+    // When a valid segment begins on a boundary point whose own value is
+    // missing (null/NaN, joined from a grey no-reading stretch), use the
+    // valid endpoint instead of coercing null to 0 or producing NaN.
     const bucketOf = (i) => {
-      const b =
-        ((pooledVals[i] + pooledVals[i + 1]) / 2 - minVal) *
-        (COLOR_BUCKETS / range);
+      const a = pooledVals[i];
+      const bVal = pooledVals[i + 1];
+      const aMissing = a == null || (typeof a === 'number' && Number.isNaN(a));
+      const bMissing =
+        bVal == null || (typeof bVal === 'number' && Number.isNaN(bVal));
+      const mid = aMissing ? bVal : bMissing ? a : (a + bVal) / 2;
+      const b = (mid - minVal) * (COLOR_BUCKETS / range);
       return b < 0 ? 0 : b >= COLOR_BUCKETS ? COLOR_BUCKETS - 1 : b | 0;
     };
 
@@ -376,10 +383,11 @@ export class GSRMapPath extends GSRMapRfFluid {
     if (n > 0) segments.push(segStart, n - 1);
 
     // Split off stretches with no reading (body metrics where cuffs were off
-    // or recording ended before response delay, and motionEffort where IMU
-    // readings were dropped or absent on a non-motion track); the point where
-    // one ends starts the next, so the line stays joined.
-    const splitMissing = isBody || metric === 'motionEffort';
+    // or recording ended before response delay, and non-body derived series
+    // such as motionEffort / emFog where sensor readings were dropped or absent);
+    // the point where one ends starts the next, so the line stays joined.
+    const splitMissing =
+      isBody || metric === 'motionEffort' || metric === 'emFog';
     const isMissingVal = (v) =>
       v == null || (typeof v === 'number' && Number.isNaN(v));
     if (splitMissing) {

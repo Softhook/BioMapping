@@ -35,6 +35,9 @@ export const GSRGlobe3DExport = {
         : vals;
     }
     const raw = analyzer.raw || [];
+    if (field && !MapColors.BODY_METRICS.has(metric)) {
+      return new Array(raw.length).fill(null);
+    }
     return ResponseDelay.byPlace(
       analyzer,
       raw.map((d) =>

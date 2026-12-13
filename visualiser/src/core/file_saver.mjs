@@ -99,22 +99,30 @@ export const GSRFileSaver = {
     }
     const format = this.getFormatInfo(suggestedName);
     const blob = this._toBlob(content, format);
+    let writable = null;
     try {
-      const writable = await fileHandle.createWritable();
+      writable = await fileHandle.createWritable();
       await writable.write(blob);
       await writable.close();
       return true;
     } catch (err) {
-      if (err?.name === 'AbortError' || err?.name === 'NotAllowedError') {
+      if (writable && typeof writable.abort === 'function') {
+        await writable.abort().catch(() => {});
+      }
+      if (
+        err?.name === 'AbortError' ||
+        err?.name === 'NotAllowedError' ||
+        err?.name === 'SecurityError'
+      ) {
         return false;
       }
       console.warn(
         'Direct overwrite failed, falling back to Save As dialog:',
         err,
       );
-      return this.saveFile(content, suggestedName, undefined, {
-        startIn: fileHandle,
-      });
+      const fallbackOptions =
+        err?.name === 'NotFoundError' ? undefined : { startIn: fileHandle };
+      return this.saveFile(content, suggestedName, undefined, fallbackOptions);
     }
   },
 

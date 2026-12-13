@@ -408,9 +408,105 @@ test('GSRFileSaver.overwriteFile: falls back to saveFile on NotFoundError', asyn
     );
     assert.strictEqual(result, true);
     assert.strictEqual(fallbackArgs.name, 'walk_01_processed.csv');
-    assert.deepStrictEqual(fallbackArgs.options, { startIn: staleHandle });
+    assert.strictEqual(
+      fallbackArgs.options,
+      undefined,
+      'omits stale dead handle from startIn on NotFoundError',
+    );
   } finally {
     GSRFileSaver.saveFile = origSaveFile;
+  }
+});
+
+test('GSRFileSaver.overwriteFile: aborts writable on write failure and returns false on SecurityError', async () => {
+  const origSaveFile = GSRFileSaver.saveFile;
+  let fallbackCalled = false;
+  GSRFileSaver.saveFile = async () => {
+    fallbackCalled = true;
+    return true;
+  };
+
+  let aborted = false;
+  const secHandle = {
+    kind: 'file',
+    name: 'walk_01_processed.csv',
+    createWritable: async () => ({
+      write: async () => {
+        const err = new Error('User activation required');
+        err.name = 'SecurityError';
+        throw err;
+      },
+      abort: async () => {
+        aborted = true;
+      },
+      close: async () => {},
+    }),
+  };
+
+  try {
+    const result = await GSRFileSaver.overwriteFile(
+      'Time,GSR\n0,1\n',
+      secHandle,
+      'walk_01_processed.csv',
+    );
+    assert.strictEqual(result, false);
+    assert.strictEqual(aborted, true, 'writable.abort() called on error');
+    assert.strictEqual(
+      fallbackCalled,
+      false,
+      'does not silently download on SecurityError',
+    );
+  } finally {
+    GSRFileSaver.saveFile = origSaveFile;
+  }
+});
+
+test('exportCSV: does not allow in-place overwrite when track was renamed away from sourceFileHandle', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  global.document = dom.window.document;
+
+  // Raw file renamed to end with _processed must NOT overwrite the raw file on disk
+  const rawHandle = makeFakeHandle('raw_walk.csv');
+  const { track, analyzer } = makeFixture('raw_walk_processed', {
+    sourceFileHandle: rawHandle,
+  });
+  const exporter = makeExporter(track, analyzer);
+
+  const origSaveFile = GSRFileSaver.saveFile;
+  const origOverwrite = GSRFileSaver.overwriteFile;
+  let overwriteCalled = false;
+  let savedName = null;
+
+  GSRFileSaver.overwriteFile = async () => {
+    overwriteCalled = true;
+    return true;
+  };
+  GSRFileSaver.saveFile = async (_content, name) => {
+    savedName = name;
+    return true;
+  };
+
+  try {
+    const promise = exporter.exportCSV(track.id);
+    const buttons = [...dom.window.document.querySelectorAll('button')];
+    assert.strictEqual(
+      buttons.find((b) => b.textContent === 'Overwrite'),
+      undefined,
+      'Overwrite button must not be offered when handle does not match target',
+    );
+    const okBtn = buttons.find((b) => b.textContent === 'OK');
+    assert.ok(okBtn, 'falls back to OK/Cancel save dialog');
+    okBtn.click();
+
+    const result = await promise;
+    assert.strictEqual(result, true);
+    assert.strictEqual(overwriteCalled, false);
+    assert.strictEqual(savedName, 'raw_walk_processed.csv');
+  } finally {
+    GSRFileSaver.saveFile = origSaveFile;
+    GSRFileSaver.overwriteFile = origOverwrite;
+    delete global.document;
+    dom.window.close();
   }
 });
 
@@ -544,6 +640,66 @@ test('openFilesWithPicker: restores fullscreen pill even when user cancels (Abor
     else global.window = origWindow;
     Controllers.trackManager = origTM;
     GSRFullscreen.showRestorePill = origRestorePill;
+  }
+});
+
+test('openFilesWithPicker: reports per-handle getFile failure without reopening fileInput', async () => {
+  const origWindow = global.window;
+  const origTM = Controllers.trackManager;
+  const origFileInput = AppState.fileInput;
+  const origReport = GSRNotices.report;
+
+  const goodFile = { name: 'good_processed.csv' };
+  const goodHandle = {
+    kind: 'file',
+    name: 'good_processed.csv',
+    getFile: async () => goodFile,
+  };
+  const badHandle = {
+    kind: 'file',
+    name: 'bad.csv',
+    getFile: async () => {
+      throw new Error('Permission revoked');
+    },
+  };
+
+  let fileInputClicked = false;
+  let receivedFiles = null;
+  let reportedMsg = null;
+
+  AppState.fileInput = {
+    click: () => {
+      fileInputClicked = true;
+    },
+  };
+  GSRNotices.report = (msg) => {
+    reportedMsg = msg;
+  };
+  Controllers.trackManager = {
+    _browserFsSave: false,
+    handleIncomingFiles: (files) => {
+      receivedFiles = files;
+    },
+  };
+  global.window = {
+    showOpenFilePicker: async () => [badHandle, goodHandle],
+  };
+
+  try {
+    await GSRTrackManager.openFilesWithPicker();
+    assert.strictEqual(
+      fileInputClicked,
+      false,
+      'must not reopen fallback fileInput when picker succeeded',
+    );
+    assert.deepStrictEqual(receivedFiles, [goodFile]);
+    assert.ok(reportedMsg?.includes('bad.csv'));
+  } finally {
+    if (origWindow === undefined) delete global.window;
+    else global.window = origWindow;
+    Controllers.trackManager = origTM;
+    AppState.fileInput = origFileInput;
+    GSRNotices.report = origReport;
   }
 });
 

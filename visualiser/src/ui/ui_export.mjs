@@ -53,9 +53,14 @@ export const ExportUI = {
       ? `${baseName}.csv`
       : `${baseName}_processed.csv`;
 
+    const handleName = track?.sourceFileHandle?.name || '';
+    const handleBase = handleName ? this._sanitizeTrackName(handleName) : '';
+    const handleMatchesTarget =
+      /_processed$/i.test(handleBase) &&
+      handleBase.toLowerCase() === baseName.toLowerCase();
     const canOverwriteInPlace = Boolean(
       alreadyProcessed &&
-        track?.sourceFileHandle &&
+        handleMatchesTarget &&
         typeof track.sourceFileHandle.createWritable === 'function',
     );
     let overwriteInPlace = false;
@@ -64,7 +69,7 @@ export const ExportUI = {
       if (canOverwriteInPlace) {
         const choice = await GSRNotices.dialog({
           title: 'Overwrite Existing Track?',
-          message: `This track ("${suggestedName}") has already been processed. Do you want to save over the top of the existing file, or save a new copy?`,
+          message: `This track ("${handleName}") has already been processed. Do you want to save over the top of the existing file, or save a new copy?`,
           buttons: [
             { label: 'Overwrite', value: 'overwrite', style: 'primary' },
             { label: 'Save As…', value: 'save-as', style: 'secondary' },
@@ -78,9 +83,14 @@ export const ExportUI = {
           return false;
         }
       } else {
+        const hasSavePicker =
+          typeof window !== 'undefined' &&
+          typeof window.showSaveFilePicker === 'function';
         const choice = await GSRNotices.dialog({
           title: 'Overwrite Existing Track?',
-          message: `This track ("${suggestedName}") has already been processed. Do you want to save over the top of the existing track?`,
+          message: hasSavePicker
+            ? `This track ("${suggestedName}") has already been processed. Choose a location to overwrite the existing file or save a new copy.`
+            : `This track ("${suggestedName}") has already been processed. Download a new processed CSV copy?`,
           buttons: [{ label: 'OK', value: 'ok', style: 'primary' }],
           dismissLabel: 'Cancel',
           tone: 'warn',
@@ -103,6 +113,9 @@ export const ExportUI = {
         track.sourceFileHandle,
         suggestedName,
       );
+      if (saved !== false) {
+        GSRNotices.info(`Saved "${handleName}"`, 'export');
+      }
     } else {
       const saveOptions = track?.sourceFileHandle
         ? { startIn: track.sourceFileHandle }
