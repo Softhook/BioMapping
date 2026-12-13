@@ -159,6 +159,62 @@ test('resolveSeries: derived field, then raw-GSR fallback for an unknown metric'
   );
 });
 
+test('motionEffort is not shifted by electrodermal ResponseDelay in 3D export or 3D globe, and empty motionEffort does not fall back to raw GSR', () => {
+  const { GSRGlobeBase } = G3D('globe3d_base.mjs');
+  const delayedAnalyzer = {
+    responseDelay: 2,
+    sampleRate: 1,
+    raw: [
+      { time: 0, gsr: 1 },
+      { time: 1, gsr: 2 },
+      { time: 2, gsr: 3 },
+      { time: 3, gsr: 4 },
+    ],
+    phasic: [
+      { time: 0, val: 10 },
+      { time: 1, val: 20 },
+      { time: 2, val: 30 },
+      { time: 3, val: 40 },
+    ],
+    motionEffort: [
+      { time: 0, val: 5 },
+      { time: 1, val: 15 },
+      { time: 2, val: 25 },
+      { time: 3, val: 35 },
+    ],
+    readingAt(i) {
+      return i + 2 < 4 ? i + 2 : -1;
+    },
+  };
+
+  // Phasic shifts by responseDelay; motionEffort stays unshifted.
+  assert.deepStrictEqual(
+    GSRGlobe3DExport.resolveSeries(delayedAnalyzer, 'phasic'),
+    [30, 40, null, null],
+  );
+  assert.deepStrictEqual(
+    GSRGlobe3DExport.resolveSeries(delayedAnalyzer, 'motionEffort'),
+    [5, 15, 25, 35],
+  );
+
+  const stubGlobe = Object.create(GSRGlobeBase.prototype);
+  assert.deepStrictEqual(
+    stubGlobe._getMetricSeries(delayedAnalyzer, 'motionEffort'),
+    [5, 15, 25, 35],
+  );
+
+  // Non-motion track: empty motionEffort must return nulls, not raw GSR [1,2,3,4].
+  const noMotionAnalyzer = {
+    ...delayedAnalyzer,
+    motionEffort: [],
+  };
+  stubGlobe._invalidateMetricSeriesCache();
+  assert.deepStrictEqual(
+    stubGlobe._getMetricSeries(noMotionAnalyzer, 'motionEffort'),
+    [null, null, null, null],
+  );
+});
+
 test('defaults are applied when opts omit baseHeight / extrusionScale / metric', () => {
   const doc = JSON.parse(GSRGlobe3DExport.buildCzml(analyzer, drawPoints, {}));
   const h = doc[1].wall.maximumHeights;

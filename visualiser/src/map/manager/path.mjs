@@ -28,21 +28,9 @@ import { GSRMapRfFluid } from './rf_fluid.mjs';
  * @import { GSRMapManager } from '../map.mjs'
  */
 
-// Colour metrics that are body data (from the skin). A place on the path shows
-// the reading its Response delay later (analyzer.readingAt), so the colour
-// lines up with the peak markers. Everything else — EM fog, HDOP, OSM and
-// satellite metrics — is place data and stays where it was measured.
-const BODY_METRICS = new Set([
-  'gsr',
-  'phasic',
-  'tonic',
-  'peakDensity',
-  'phasicAUC',
-  'arousalIndex',
-  'triIndex',
-  'edasymp',
-  'responseDynamics',
-]);
+// Electrodermal skin metrics that shift by Response delay live in
+// MapColors.BODY_METRICS (shared with the 3D globe and 3D exporters).
+const BODY_METRICS = MapColors.BODY_METRICS;
 
 // Where a place has no reading (the last Response-delay seconds of the
 // route, when the recording ended before its response could arrive, or a
@@ -240,7 +228,7 @@ export class GSRMapPath extends GSRMapRfFluid {
       derivedSeriesKey && analyzer ? analyzer[derivedSeriesKey] : null;
     const isBody = BODY_METRICS.has(metric);
     let getVal = derivedSeries
-      ? (p) => (derivedSeries[p.origIdx] ? derivedSeries[p.origIdx].val : 0)
+      ? (p) => (derivedSeries[p.origIdx] ? derivedSeries[p.origIdx].val : null)
       : (p) => p[key];
     if (isBody && analyzer?.readingAt) {
       // Body data: the reading this place shows (null where the recording
@@ -387,16 +375,20 @@ export class GSRMapPath extends GSRMapRfFluid {
     }
     if (n > 0) segments.push(segStart, n - 1);
 
-    // Split off the stretches with no reading (body metrics only, see
-    // NO_READING_COLOUR); the point where one ends starts the next, so the
-    // line stays joined.
-    if (isBody) {
+    // Split off stretches with no reading (body metrics where cuffs were off
+    // or recording ended before response delay, and motionEffort where IMU
+    // readings were dropped or absent on a non-motion track); the point where
+    // one ends starts the next, so the line stays joined.
+    const splitMissing = isBody || metric === 'motionEffort';
+    const isMissingVal = (v) =>
+      v == null || (typeof v === 'number' && Number.isNaN(v));
+    if (splitMissing) {
       const split = [];
       for (let s = 0; s < segments.length; s += 2) {
         const e = segments[s + 1];
         let cur = segments[s];
         for (let i = cur + 1; i <= e; i++) {
-          if ((vals[i] == null) !== (vals[i - 1] == null)) {
+          if (isMissingVal(vals[i]) !== isMissingVal(vals[i - 1])) {
             split.push(cur, i - 1);
             cur = i - 1;
           }
@@ -419,7 +411,7 @@ export class GSRMapPath extends GSRMapRfFluid {
       const segLast = segments[s + 1];
       if (segLast - segFirst < 1) continue;
 
-      if (isBody && vals[segLast] == null) {
+      if (splitMissing && isMissingVal(vals[segLast])) {
         const poly = L.polyline(latlngsOf(segFirst, segLast), {
           color: NO_READING_COLOUR,
           weight: trackWeight,

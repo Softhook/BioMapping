@@ -12,6 +12,7 @@
  */
 
 import { ResponseDelay } from '../../signal/response_delay.mjs';
+import { MapColors } from '../map_colors.mjs';
 import { SERIES_FIELD, seriesValue } from './globe3d_base.mjs';
 
 export const GSRGlobe3DExport = {
@@ -21,15 +22,17 @@ export const GSRGlobe3DExport = {
   /**
    * Per-sample float series for `metric`, indexed like analyzer.raw and
    * arranged by place, as the wall is drawn: skin data
-   * shows the reading its Response delay later (ResponseDelay.byPlace); EM
-   * fog is place data and stays where it was measured.
+   * shows the reading its Response delay later (ResponseDelay.byPlace);
+   * non-skin data (EM fog, physical effort) stays where it was measured.
    */
   resolveSeries(analyzer, metric) {
     const field =
       metric !== 'responseDynamics' ? SERIES_FIELD[metric] : undefined;
     if (field && analyzer[field] && analyzer[field].length > 0) {
       const vals = analyzer[field].map(seriesValue);
-      return field === 'em_fog' ? vals : ResponseDelay.byPlace(analyzer, vals);
+      return MapColors.BODY_METRICS.has(metric)
+        ? ResponseDelay.byPlace(analyzer, vals)
+        : vals;
     }
     const raw = analyzer.raw || [];
     return ResponseDelay.byPlace(

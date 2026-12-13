@@ -30,6 +30,26 @@ export const MapColors = {
   },
 
   /**
+   * Colouring metrics that are electrodermal skin data and should be shifted
+   * along the route by the track's Response delay (`ResponseDelay.byPlace` /
+   * `readingAt`) so colour lines up with peak markers. Shared by the 2D path
+   * renderer, 3D globe wall, and 3D exporters. Everything else — physical
+   * effort (MAD), EM fog, HDOP, OSM, and satellite metrics — stays where it
+   * was measured.
+   */
+  BODY_METRICS: new Set([
+    'gsr',
+    'phasic',
+    'tonic',
+    'peakDensity',
+    'phasicAUC',
+    'arousalIndex',
+    'triIndex',
+    'edasymp',
+    'responseDynamics',
+  ]),
+
+  /**
    * Colourings whose values change when the detected peaks change. A
    * peak-slider drag redraws the path for these; for any other colouring it
    * redraws only the peak markers (GSRMapRender.canRefreshPeaksWithoutPath).

@@ -493,16 +493,14 @@ export const Junctions = {
     };
 
     return passages.map((p, idxP) => {
+      const isReverse = p.decision === 'reverse';
       if (
-        (p.decision !== 'turn' && p.decision !== 'reverse') ||
+        (p.decision !== 'turn' && !isReverse) ||
         !Number.isFinite(p.turnAngleDeg) ||
-        p.turnAngleDeg === 0
+        (!isReverse && p.turnAngleDeg === 0)
       ) {
         return p;
       }
-      // turnAngleDeg is clockwise-positive (bearing change); yawRateRadS is
-      // anticlockwise-positive.
-      const expectedSign = -Math.sign(p.turnAngleDeg);
       const tEnter = p.timeEnter ?? p.time;
       const tExit = p.timeExit ?? p.time;
       const prev = idxP > 0 ? passages[idxP - 1] : null;
@@ -523,57 +521,61 @@ export const Junctions = {
         tEnter - this.GYRO_TURN_SEARCH_S,
       );
       const hiTime = Math.min(armEnd, nextMid, tExit + this.GYRO_TURN_SEARCH_S);
-      if (!(hiTime > loTime)) return p;
+      if (
+        !(hiTime > loTime) ||
+        raw[n - 1].time < loTime ||
+        raw[0].time > hiTime
+      ) {
+        return p;
+      }
 
       const kLo = findIdxAtOrAfter(loTime);
       let kHi = findIdxAtOrAfter(hiTime);
-      while (kHi > kLo && raw[kHi].time > hiTime) kHi--;
+      if (raw[kHi].time > hiTime) kHi--;
+      if (kHi < kLo) return p;
 
+      // turnAngleDeg is clockwise-positive (bearing change); yawRateRadS is
+      // anticlockwise-positive. For a ~180° U-turn ('reverse'), GPS bearing
+      // wraps at ±180° so its sign is arbitrary — accept whichever turn
+      // direction has the strongest physical gyro peak.
+      let expectedSign = isReverse ? 0 : -Math.sign(p.turnAngleDeg);
       let kPeak = -1;
       let peakSigned = 0;
       for (let k = kLo; k <= kHi; k++) {
         if (!motion.turnValid[k]) continue;
-        const s = expectedSign * motion.yawRateRadS[k];
+        const rate = motion.yawRateRadS[k];
+        const s = isReverse ? Math.abs(rate) : expectedSign * rate;
         if (s > peakSigned) {
           peakSigned = s;
           kPeak = k;
         }
       }
       if (kPeak < 0 || peakSigned < peakMinRad) return p;
+      if (isReverse) expectedSign = Math.sign(motion.yawRateRadS[kPeak]);
 
       // Walk outward from kPeak, bridging brief pauses (e.g. checking traffic
       // mid-corner) up to GYRO_TURN_GAP_S as long as the walker doesn't turn
       // strongly back the opposite way.
-      let kStart = kPeak;
-      let lastActive = kPeak;
-      for (let k = kPeak - 1; k >= kLo; k--) {
-        if (!motion.turnValid[k]) break;
-        const s = expectedSign * motion.yawRateRadS[k];
-        if (s >= onsetRad) {
-          kStart = k;
-          lastActive = k;
-        } else if (
-          s <= -onsetRad ||
-          raw[lastActive].time - raw[k].time > this.GYRO_TURN_GAP_S
-        ) {
-          break;
+      const walkBound = (dir, limit) => {
+        let bound = kPeak;
+        let lastActive = kPeak;
+        for (let k = kPeak + dir; dir < 0 ? k >= limit : k <= limit; k += dir) {
+          if (!motion.turnValid[k]) break;
+          const s = expectedSign * motion.yawRateRadS[k];
+          if (s >= onsetRad) {
+            bound = k;
+            lastActive = k;
+          } else if (
+            s <= -onsetRad ||
+            Math.abs(raw[k].time - raw[lastActive].time) > this.GYRO_TURN_GAP_S
+          ) {
+            break;
+          }
         }
-      }
-      let kEnd = kPeak;
-      lastActive = kPeak;
-      for (let k = kPeak + 1; k <= kHi; k++) {
-        if (!motion.turnValid[k]) break;
-        const s = expectedSign * motion.yawRateRadS[k];
-        if (s >= onsetRad) {
-          kEnd = k;
-          lastActive = k;
-        } else if (
-          s <= -onsetRad ||
-          raw[k].time - raw[lastActive].time > this.GYRO_TURN_GAP_S
-        ) {
-          break;
-        }
-      }
+        return bound;
+      };
+      const kStart = walkBound(-1, kLo);
+      const kEnd = walkBound(1, kHi);
 
       let integratedDeg = 0;
       for (let k = kStart; k <= kEnd; k++) {

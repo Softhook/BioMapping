@@ -958,3 +958,53 @@ test('refineTurnTimingWithGyro: snaps turn timing to physical gyro peak/onset an
     `bridged angle ${pausedOut[0].gyroTurnDeg}`,
   );
 });
+
+test('refineTurnTimingWithGyro: U-turn ("reverse") accepts either gyro sign regardless of ±180° GPS wrap, and ignores out-of-range raw windows', () => {
+  const FS = 10;
+  const n = 20 * FS;
+  const raw = Array.from({ length: n }, (_, k) => ({ time: k / FS }));
+  const yawRateRadS = new Float64Array(n);
+  const turnValid = new Uint8Array(n).fill(1);
+  // Physical 180° anticlockwise (+yawRateRadS) U-turn from 6.0..10.0 s (peak at 8.0 s)
+  for (let k = 60; k <= 100; k++) {
+    const u = (k - 60) / 40;
+    const dps = 180 * Math.sin(Math.PI * u) * (Math.PI / 2) * 0.25;
+    yawRateRadS[k] = (dps * Math.PI) / 180;
+  }
+  // GPS bearing wrapped to +179° (clockwise sign) despite physical anticlockwise turn
+  const uTurnPassage = {
+    decision: 'reverse',
+    turnAngleDeg: 179,
+    time: 9.0,
+    timeEnter: 8.5,
+    timeExit: 9.5,
+    idx: 90,
+  };
+  const out = Junctions.refineTurnTimingWithGyro([uTurnPassage], null, raw, {
+    yawRateRadS,
+    turnValid,
+  });
+  assert.strictEqual(out[0].gyroTurnTimed, true);
+  assert.ok(Math.abs(out[0].time - 8.0) <= 0.15, `peak ${out[0].time}`);
+  assert.ok(
+    Math.abs(out[0].gyroTurnDeg + 180) < 15,
+    `expected ~-180° (anticlockwise), got ${out[0].gyroTurnDeg}`,
+  );
+
+  // Passage whose entire search window lies past the end of raw must not inspect raw[n - 1]
+  yawRateRadS[n - 1] = (90 * Math.PI) / 180;
+  const latePassage = {
+    decision: 'turn',
+    turnAngleDeg: -90,
+    time: 100.0,
+    timeEnter: 100.0,
+    timeExit: 100.0,
+    idx: n - 1,
+  };
+  const lateOut = Junctions.refineTurnTimingWithGyro([latePassage], null, raw, {
+    yawRateRadS,
+    turnValid,
+  });
+  assert.strictEqual(lateOut[0].gyroTurnTimed, undefined);
+  assert.strictEqual(lateOut[0].time, 100.0);
+});

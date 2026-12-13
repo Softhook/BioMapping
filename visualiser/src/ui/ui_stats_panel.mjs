@@ -80,26 +80,23 @@ export const StatsPanelUI = {
   },
 
   /**
-   * The 'motion' graph view and 'motionEffort' map colouring plot Cardputer
-   * accelerometer data, which is only present on recordings with motion
-   * columns. Disable both options otherwise and fall back cleanly when
-   * switching to a non-motion recording.
+   * Enable or disable a paired `#graphView` and `#mapColoringMetric` option,
+   * falling back cleanly to `'signal'` / `'phasic'` / `'gsr'` when disabled.
+   * @private
    */
-  syncGraphViewMotionOption() {
-    const hasMotion = !!AppState.analyzer?.hasMotionData;
-
-    const sel =
+  _syncConditionalOption({ enabled, graphValue, mapValue }) {
+    const graphSel =
       AppState.sliders?.graphView ||
       (typeof document !== 'undefined' && document.getElementById('graphView'));
-    if (sel && typeof sel.querySelector === 'function') {
-      const opt = sel.querySelector('option[value="motion"]');
-      if (opt) opt.disabled = !hasMotion;
-      if (!hasMotion) {
-        if (AppState.lowerGraphMode === 'motion') {
+    if (graphSel && typeof graphSel.querySelector === 'function') {
+      const opt = graphSel.querySelector(`option[value="${graphValue}"]`);
+      if (opt) opt.disabled = !enabled;
+      if (!enabled) {
+        if (AppState.lowerGraphMode === graphValue) {
           AppState.lowerGraphMode = 'phasic';
         }
-        if (sel.value === 'motion') {
-          sel.value = 'signal';
+        if (graphSel.value === graphValue) {
+          graphSel.value = 'signal';
           Controllers.events?.applyGraphView();
         }
       }
@@ -111,16 +108,30 @@ export const StatsPanelUI = {
     );
     if (mapSel && typeof mapSel.querySelector === 'function') {
       const opt = /** @type {HTMLOptionElement} */ (
-        mapSel.querySelector('option[value="motionEffort"]')
+        mapSel.querySelector(`option[value="${mapValue}"]`)
       );
-      if (opt) opt.disabled = !hasMotion;
-      if (!hasMotion && mapSel.value === 'motionEffort') {
+      if (opt) opt.disabled = !enabled;
+      if (!enabled && mapSel.value === mapValue) {
         mapSel.value = 'gsr';
         if (typeof Event !== 'undefined') {
           mapSel.dispatchEvent(new Event('change'));
         }
       }
     }
+  },
+
+  /**
+   * The 'motion' graph view and 'motionEffort' map colouring plot Cardputer
+   * accelerometer data, which is only present on recordings with motion
+   * columns. Disable both options otherwise and fall back cleanly when
+   * switching to a non-motion recording.
+   */
+  syncGraphViewMotionOption() {
+    this._syncConditionalOption({
+      enabled: !!AppState.analyzer?.hasMotionData,
+      graphValue: 'motion',
+      mapValue: 'motionEffort',
+    });
   },
 
   /**
@@ -131,45 +142,13 @@ export const StatsPanelUI = {
    * away from SparsEDA, fall back cleanly to 'signal' (graph) or 'gsr' (map).
    */
   syncResponseDynamicsOptions() {
-    const isSparsEDA = !!(
-      AppState.analyzer && AppState.analyzer._driverAlgorithm === 'sparseda'
-    );
-
-    // 1. Graph view dropdown
-    const graphSel =
-      AppState.sliders?.graphView ||
-      (typeof document !== 'undefined' && document.getElementById('graphView'));
-    if (graphSel && typeof graphSel.querySelector === 'function') {
-      const opt = graphSel.querySelector('option[value="responseDynamics"]');
-      if (opt) opt.disabled = !isSparsEDA;
-      if (!isSparsEDA) {
-        if (AppState.lowerGraphMode === 'responseDynamics') {
-          AppState.lowerGraphMode = 'phasic';
-        }
-        if (graphSel.value === 'responseDynamics') {
-          graphSel.value = 'signal';
-          Controllers.events?.applyGraphView();
-        }
-      }
-    }
-
-    // 2. Map metric dropdown
-    const mapSel = /** @type {HTMLSelectElement} */ (
-      typeof document !== 'undefined' &&
-        document.getElementById('mapColoringMetric')
-    );
-    if (mapSel && typeof mapSel.querySelector === 'function') {
-      const opt = /** @type {HTMLOptionElement} */ (
-        mapSel.querySelector('option[value="responseDynamics"]')
-      );
-      if (opt) opt.disabled = !isSparsEDA;
-      if (!isSparsEDA && mapSel.value === 'responseDynamics') {
-        mapSel.value = 'gsr';
-        if (typeof Event !== 'undefined') {
-          mapSel.dispatchEvent(new Event('change'));
-        }
-      }
-    }
+    this._syncConditionalOption({
+      enabled: !!(
+        AppState.analyzer && AppState.analyzer._driverAlgorithm === 'sparseda'
+      ),
+      graphValue: 'responseDynamics',
+      mapValue: 'responseDynamics',
+    });
   },
 
   _pulseCardRaf: null,

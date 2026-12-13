@@ -1939,19 +1939,26 @@ export class GSRGlobeBase {
       analyzer[field] &&
       analyzer[field].length > 0
     );
+    // A known non-body derived metric (e.g. motionEffort on a non-motion track)
+    // with an empty series has no data — don't silently paint it as raw GSR.
+    const emptyNonBodyDerived =
+      !!field && !useDerived && !MapColors.BODY_METRICS.has(metric);
     const src = useDerived ? analyzer[field] : analyzer.raw || null;
     // Raw-field metrics each key their own cache entry: two colour metrics
     // (e.g. greenPct vs distWater) read different raw columns, so a single
     // '__raw__' key would collide within one render.
-    const rawField = useDerived ? null : rawMetricField(metric);
+    const rawField =
+      useDerived || emptyNonBodyDerived ? null : rawMetricField(metric);
     // Skin data is drawn along the route by place: each place shows the
-    // reading its Response delay later (ResponseDelay.byPlace). Place data
-    // (EM fog, OSM, HDOP) stays where it was measured.
-    const isBody = useDerived
-      ? field !== 'em_fog'
-      : !rawField || rawField === 'gsr';
+    // reading its Response delay later (ResponseDelay.byPlace). Place and
+    // inertial data (motionEffort, EM fog, OSM, HDOP) stays where measured.
+    const isBody = emptyNonBodyDerived
+      ? false
+      : MapColors.BODY_METRICS.has(metric) || (!useDerived && !rawField);
     const delay = isBody ? analyzer.responseDelay || 0 : 0;
-    const key = `${useDerived ? field : `raw:${rawField || 'gsr'}`}|${delay}`;
+    const key = emptyNonBodyDerived
+      ? `empty:${field}`
+      : `${useDerived ? field : `raw:${rawField || 'gsr'}`}|${delay}`;
 
     this._metricSeriesCache ??= new Map();
     const cache = this._metricSeriesCache;
@@ -1959,7 +1966,9 @@ export class GSRGlobeBase {
     if (hit && hit.src === src) return hit.out;
 
     let out;
-    if (useDerived) {
+    if (emptyNonBodyDerived) {
+      out = new Array(src ? src.length : 0).fill(null);
+    } else if (useDerived) {
       out = src.map(seriesValue);
     } else if (src && src.length > 0) {
       if (rawField && rawField !== 'gsr') {

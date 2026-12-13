@@ -221,38 +221,49 @@ export const MotionImu = {
     }
     if (rawValidCount < this.MIN_VALID_ROWS) return null;
 
+    // Linearly bridge interior gaps (and hold endpoints at edges) so the
+    // 0.3 Hz gravity filter and 0.6–3.0 Hz step band-pass see no step jump.
+    this._bridgeGaps([ax, ay, az], valid);
+    return { ax, ay, az, gx, gy, gz, valid };
+  },
+
+  /**
+   * Fill masked-out (`!mask[i]`) spans in-place across one or more parallel
+   * typed arrays: linear interpolation for interior gaps, nearest valid value
+   * for leading/trailing spans.
+   * @private
+   */
+  _bridgeGaps(arrays, mask) {
+    const n = mask.length;
     let i = 0;
     while (i < n) {
-      if (valid[i]) {
+      if (mask[i]) {
         i++;
         continue;
       }
       const gapStart = i;
-      while (i < n && !valid[i]) i++;
+      while (i < n && !mask[i]) i++;
       const gapEnd = i;
       if (gapStart > 0 && gapEnd < n) {
-        // Linearly bridge interior gaps so the 0.3 Hz gravity filter and
-        // 0.6–3.0 Hz step band-pass see no artificial step jump at gapEnd.
         const a0 = gapStart - 1;
         const span = gapEnd - a0;
-        for (let k = gapStart; k < gapEnd; k++) {
-          const t = (k - a0) / span;
-          ax[k] = ax[a0] + t * (ax[gapEnd] - ax[a0]);
-          ay[k] = ay[a0] + t * (ay[gapEnd] - ay[a0]);
-          az[k] = az[a0] + t * (az[gapEnd] - az[a0]);
+        for (const arr of arrays) {
+          const v0 = arr[a0];
+          const dv = arr[gapEnd] - v0;
+          for (let k = gapStart; k < gapEnd; k++) {
+            arr[k] = v0 + ((k - a0) / span) * dv;
+          }
         }
       } else {
         const src = gapStart > 0 ? gapStart - 1 : gapEnd < n ? gapEnd : -1;
         if (src >= 0) {
-          for (let k = gapStart; k < gapEnd; k++) {
-            ax[k] = ax[src];
-            ay[k] = ay[src];
-            az[k] = az[src];
+          for (const arr of arrays) {
+            const v = arr[src];
+            for (let k = gapStart; k < gapEnd; k++) arr[k] = v;
           }
         }
       }
     }
-    return { ax, ay, az, gx, gy, gz, valid };
   },
 
   /**
@@ -341,29 +352,7 @@ export const MotionImu = {
       this.YAW_CUTOFF_HZ < fs * 0.45
     ) {
       const bridged = new Float64Array(yawRateRadS);
-      let i = 0;
-      while (i < n) {
-        if (turnValid[i]) {
-          i++;
-          continue;
-        }
-        const gapStart = i;
-        while (i < n && !turnValid[i]) i++;
-        const gapEnd = i;
-        if (gapStart > 0 && gapEnd < n) {
-          const a0 = gapStart - 1;
-          const span = gapEnd - a0;
-          for (let k = gapStart; k < gapEnd; k++) {
-            const t = (k - a0) / span;
-            bridged[k] = bridged[a0] + t * (bridged[gapEnd] - bridged[a0]);
-          }
-        } else {
-          const src = gapStart > 0 ? gapStart - 1 : gapEnd < n ? gapEnd : -1;
-          if (src >= 0) {
-            for (let k = gapStart; k < gapEnd; k++) bridged[k] = bridged[src];
-          }
-        }
-      }
+      this._bridgeGaps([bridged], turnValid);
       const smoothed = GsrFilter.applyZeroPhaseButterworth(
         bridged,
         this.YAW_CUTOFF_HZ,
