@@ -1057,6 +1057,7 @@ export const OSMEnricher = {
         points,
         gpsIndices,
         snapParams.radiusOut,
+        analyzer.motionSummary || null,
       );
       analyzer.snappedGps = snap.snappedGps;
       matched = snap.matched;
@@ -1113,18 +1114,19 @@ export const OSMEnricher = {
    * @returns {{snappedGps: Array<GSRSnapPoint>, matched: Map<number, GSRSnapPoint>}}
    *   snappedGps has one entry per raw row; matched holds the points' own.
    */
-  _snapTrack(raw, points, positions, radius) {
+  _snapTrack(raw, points, positions, radius, motion = null) {
     const matched = MapMatcher.match(
       points,
       raw,
       radius || MapMatcher.MATCH_RADIUS,
+      motion,
     );
     const snappedGps = Array.from({ length: raw.length }, () => ({
       lat: NaN,
       lon: NaN,
     }));
     for (const [idx, r] of matched) snappedGps[idx] = r;
-    this._interpolateSnappedGps(snappedGps, raw, positions);
+    this._interpolateSnappedGps(snappedGps, raw, positions, points);
     return { snappedGps, matched };
   },
 
@@ -1146,7 +1148,7 @@ export const OSMEnricher = {
    * further: rows before the first GPS fix or after the last have no
    * position, so no snap either.
    */
-  _interpolateSnappedGps(sg, raw, positions = null) {
+  _interpolateSnappedGps(sg, raw, positions = null, evalPoints = null) {
     const valid = [];
     for (let i = 0; i < sg.length; i++) {
       if (!isNaN(sg[i].lat) && !isNaN(sg[i].lon)) valid.push(i);
@@ -1164,6 +1166,17 @@ export const OSMEnricher = {
       return p && Number.isFinite(p.lat) && Number.isFinite(p.lon) ? p : null;
     };
 
+    // Reuse the buildings already attached to each matched eval point — no
+    // extra spatial-index queries needed.
+    const buildingsByIdx = new Map();
+    if (evalPoints) {
+      for (const pt of evalPoints) {
+        if (!pt.nearby?.length) continue;
+        const bldgs = pt.nearby.filter((g) => MapMatcher._isSolidBuilding(g));
+        if (bldgs.length > 0) buildingsByIdx.set(pt.idx, bldgs);
+      }
+    }
+
     const shifts = valid.map((k) => {
       const e = sg[k];
       const p = pos(k) || { lat: e.roadLat, lon: e.roadLon };
@@ -1173,16 +1186,18 @@ export const OSMEnricher = {
         alpha: e.alpha,
         dist: e.dist,
         wayId: e.wayId,
+        indoor: !!e.indoor,
+        passage: !!e.passage,
       };
     });
 
-    const place = (i, s) => {
+    const place = (i, s, buildings, prevAnchor = null, nextAnchor = null) => {
       const p = pos(i);
       if (!p) {
         sg[i] = { lat: NaN, lon: NaN };
         return;
       }
-      sg[i] = {
+      const entry = {
         lat: p.lat + s.alpha * s.dLat,
         lon: p.lon + s.alpha * s.dLon,
         roadLat: p.lat + s.dLat,
@@ -1191,39 +1206,95 @@ export const OSMEnricher = {
         dist: s.dist,
         wayId: s.wayId,
       };
+      if (
+        buildings &&
+        !s.indoor &&
+        !s.passage &&
+        s.wayId != null &&
+        s.alpha > 0
+      ) {
+        const push = MapMatcher._computeBuildingPush(
+          p.lat,
+          p.lon,
+          entry,
+          buildings,
+        );
+        if (push) {
+          const hairpin =
+            prevAnchor &&
+            nextAnchor &&
+            MapMatcher.isHairpinTurn(prevAnchor, push, nextAnchor, entry);
+          if (!hairpin) {
+            entry.alpha = push.alpha;
+            entry.lat = push.lat;
+            entry.lon = push.lon;
+          }
+        }
+      }
+      sg[i] = entry;
     };
 
     const { first: firstPos, last: lastPos } = this._positionedRange(
       raw,
       positions,
     );
-    for (let i = firstPos; i < valid[0]; i++) place(i, shifts[0]);
+    const firstBldgs = !shifts[0].indoor
+      ? buildingsByIdx.get(valid[0]) || null
+      : null;
+    for (let i = firstPos; i < valid[0]; i++) {
+      place(i, shifts[0], firstBldgs);
+    }
 
     for (let k = 0; k < valid.length - 1; k++) {
       const a = valid[k];
       const b = valid[k + 1];
       const A = shifts[k];
       const B = shifts[k + 1];
+      const segIndoor = A.indoor || B.indoor;
+      let segBldgs = null;
+      if (!segIndoor) {
+        const ba = buildingsByIdx.get(a);
+        const bb = buildingsByIdx.get(b);
+        if (ba && bb && ba !== bb) {
+          const seen = new Set(ba);
+          segBldgs = ba.slice();
+          for (const g of bb) if (!seen.has(g)) segBldgs.push(g);
+        } else {
+          segBldgs = ba || bb || null;
+        }
+      }
       for (let i = a + 1; i < b; i++) {
         const t = (i - a) / (b - a);
         const near = t < 0.5 ? A : B;
-        place(i, {
-          dLat: A.dLat + t * (B.dLat - A.dLat),
-          dLon: A.dLon + t * (B.dLon - A.dLon),
-          alpha: A.alpha + t * (B.alpha - A.alpha),
-          // A row matched to no road has no distance (Infinity) to blend.
-          dist:
-            Number.isFinite(A.dist) && Number.isFinite(B.dist)
-              ? A.dist + t * (B.dist - A.dist)
-              : near.dist,
-          wayId: near.wayId,
-        });
+        place(
+          i,
+          {
+            dLat: A.dLat + t * (B.dLat - A.dLat),
+            dLon: A.dLon + t * (B.dLon - A.dLon),
+            alpha: A.alpha + t * (B.alpha - A.alpha),
+            // A row matched to no road has no distance (Infinity) to blend.
+            dist:
+              Number.isFinite(A.dist) && Number.isFinite(B.dist)
+                ? A.dist + t * (B.dist - A.dist)
+                : near.dist,
+            wayId: near.wayId,
+            indoor: segIndoor,
+            passage: near.passage,
+          },
+          segBldgs,
+          sg[a],
+          sg[b],
+        );
       }
     }
 
     const last = valid[valid.length - 1];
+    const lastShift = shifts[shifts.length - 1];
+    const lastBldgs = !lastShift.indoor
+      ? buildingsByIdx.get(last) || null
+      : null;
     for (let i = last + 1; i <= lastPos; i++) {
-      place(i, shifts[shifts.length - 1]);
+      place(i, lastShift, lastBldgs);
     }
   },
 
@@ -1260,6 +1331,7 @@ export const OSMEnricher = {
       this._withNearby(evalPoints, this.buildSpatialIndex(geoms)),
       gpsIndices,
       snapRadius,
+      analyzer.motionSummary || null,
     );
     if (commit) {
       analyzer.snappedGps = snappedGps;

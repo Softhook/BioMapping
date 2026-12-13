@@ -2353,6 +2353,64 @@ const NAN_ROW = () => ({ lat: NaN, lon: NaN });
   assertEq(sg[2].dist, Infinity, '_interpolateSnappedGps — and no distance');
 }
 
+// 8k. _interpolateSnappedGps — an in-between row grazing a building wall is
+//     pushed out onto the pavement when evalPoints with nearby buildings are given.
+{
+  const m = (x) => x / 111320;
+  const bldg = {
+    type: 'way',
+    id: 9001,
+    nodes: [1, 2, 3, 4, 1],
+    tags: { building: 'yes' },
+    coordinates: [
+      { lat: m(4), lon: m(10) },
+      { lat: m(4), lon: m(90) },
+      { lat: m(24), lon: m(90) },
+      { lat: m(24), lon: m(10) },
+      { lat: m(4), lon: m(10) },
+    ],
+  };
+  const raw = [
+    { lat: m(8), lon: m(20) }, // matched endpoint (shift -8 m, alpha 0.6 -> lat 3.2 m, outside)
+    { lat: m(9.5), lon: m(50) }, // in-between row (shift -8 m, alpha 0.6 -> lat 4.7 m, 0.7 m inside wall)
+    { lat: m(8), lon: m(80) }, // matched endpoint outside
+  ];
+  const sg = [
+    {
+      lat: m(3.2),
+      lon: m(20),
+      roadLat: 0,
+      roadLon: m(20),
+      alpha: 0.6,
+      wayId: 1,
+      dist: 8,
+    },
+    { lat: NaN, lon: NaN },
+    {
+      lat: m(3.2),
+      lon: m(80),
+      roadLat: 0,
+      roadLon: m(80),
+      alpha: 0.6,
+      wayId: 1,
+      dist: 8,
+    },
+  ];
+  const evalPoints = [
+    { idx: 0, nearby: [bldg] },
+    { idx: 2, nearby: [bldg] },
+  ];
+  OSMEnricher._interpolateSnappedGps(sg, raw, null, evalPoints);
+  assert(
+    !MapMatcher._pointInBuilding(sg[1].lat, sg[1].lon, bldg),
+    `_interpolateSnappedGps — in-between row grazing building is pushed onto pavement (lat=${(sg[1].lat * 111320).toFixed(2)}m)`,
+  );
+  assert(
+    sg[1].alpha > 0.6 && sg[1].alpha < 0.9,
+    `_interpolateSnappedGps — alpha raised just enough to clear wall onto pavement (got ${sg[1].alpha.toFixed(3)})`,
+  );
+}
+
 // ════════════════════════════════════════════════════════════════════════
 //  9. MapMatcher — geometric helpers
 // ════════════════════════════════════════════════════════════════════════

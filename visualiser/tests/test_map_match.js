@@ -866,3 +866,602 @@ test('match: a finely drawn footpath beside the road does not crowd the road out
     ways.join(','),
   );
 });
+
+// ─── Building avoidance ──────────────────────────────────────────────────
+
+function rectBuilding(id, latMinM, latMaxM, lonMinM, lonMaxM, type = 'yes') {
+  const m = metersToLatDeg;
+  const coords = [
+    { lat: m(latMinM), lon: m(lonMinM) },
+    { lat: m(latMinM), lon: m(lonMaxM) },
+    { lat: m(latMaxM), lon: m(lonMaxM) },
+    { lat: m(latMaxM), lon: m(lonMinM) },
+    { lat: m(latMinM), lon: m(lonMinM) },
+  ];
+  return {
+    type: 'way',
+    id,
+    nodes: [1, 2, 3, 4, 1],
+    tags: { building: type },
+    coordinates: coords,
+  };
+}
+
+test('building avoidance: GPS drift skirting a building edge is pulled onto the pavement, not the road centre', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(100) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 24, 10, 90);
+  const nearby = [road, bldg];
+
+  // GPS fix 13 m north of the road (9 m inside the building). With radius 25 m,
+  // default alpha ≈ 0.47 would place the blended point at ~6.9 m (2.9 m inside
+  // the wall at 4 m). Building avoidance should pull it just past the wall by
+  // BUILDING_MARGIN_M (~0.4 m → lat ≈ 3.6 m, on the pavement), NOT to lat = 0.
+  const evalPoints = [
+    { idx: 0, lat: m(13), lon: m(30), nearby },
+    { idx: 1, lat: m(13), lon: m(40), nearby },
+    { idx: 2, lat: m(13), lon: m(50), nearby },
+  ];
+  const raw = [{ time: 0 }, { time: 5 }, { time: 10 }];
+
+  const result = MapMatcher.match(evalPoints, raw, 25);
+  for (const pt of evalPoints) {
+    const r = result.get(pt.idx);
+    assert.strictEqual(r.wayId, 'R1');
+    assert.ok(
+      !MapMatcher._pointInBuilding(r.lat, r.lon, bldg),
+      `point ${pt.idx} should be pushed outside building (lat=${(r.lat * METERS_PER_DEG_LAT).toFixed(2)}m)`,
+    );
+    const latM = r.lat * METERS_PER_DEG_LAT;
+    assert.ok(
+      latM <= 3.7 && latM >= 3.2,
+      `expected point on pavement ~0.4 m outside wall (3.2..3.7 m), got ${latM.toFixed(2)} m`,
+    );
+    assert.ok(
+      r.alpha < 0.85,
+      `should stay on pavement, not road centre (alpha=${r.alpha.toFixed(3)})`,
+    );
+  }
+});
+
+test('building avoidance: long walk shallowly grazing a building edge is still pushed outside', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(120) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 24, 0, 120);
+  const nearby = [road, bldg];
+
+  // 30 s sustained walk moving steadily (3 s per step), blended point is ~2.9 m
+  // inside the wall (≤ BUILDING_MAX_PUSH_DEPTH_M) → skirting, pushed to pavement.
+  const evalPoints = [];
+  const raw = [];
+  for (let i = 0; i <= 10; i++) {
+    evalPoints.push({ idx: i, lat: m(13), lon: m(10 + i * 10), nearby });
+    raw.push({ time: i * 3 });
+  }
+
+  const result = MapMatcher.match(evalPoints, raw, 25);
+  for (const pt of evalPoints) {
+    const r = result.get(pt.idx);
+    assert.ok(
+      !MapMatcher._pointInBuilding(r.lat, r.lon, bldg),
+      `shallow grazing point ${pt.idx} should be pushed outside even over 30 s`,
+    );
+  }
+});
+
+test('building avoidance: stationary indoor stay collapsed to one eval point is preserved', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(100) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 24, 10, 90);
+  const nearby = [road, bldg];
+
+  // Walker enters a café (lat 13 m → blended ~6.9 m, 2.9 m inside wall) and
+  // sits still for 60 s — 3 m thinning collapses the whole stay to ONE eval
+  // point (idx 1 at t=5, next eval point idx 2 exiting the door at t=65).
+  const evalPoints = [
+    { idx: 0, lat: m(2), lon: m(38), nearby },
+    { idx: 1, lat: m(13), lon: m(40), nearby },
+    { idx: 2, lat: m(2), lon: m(42), nearby },
+  ];
+  const raw = [{ time: 0 }, { time: 5 }, { time: 65 }];
+
+  const result = MapMatcher.match(evalPoints, raw, 25);
+  const stay = result.get(1);
+  assert.strictEqual(
+    stay.indoor,
+    true,
+    'stationary café stay should be flagged indoor',
+  );
+  assert.ok(
+    MapMatcher._pointInBuilding(stay.lat, stay.lon, bldg),
+    'stationary café stay should remain inside the building',
+  );
+});
+
+test('building avoidance: deep indoor position or weak far-side match is not yanked across a building', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(100) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 34, 10, 90);
+  const nearby = [road, bldg];
+
+  // Fix at 18 m from road (radius 25 m → default alpha ≈ 0.18, blended lat ≈ 14.7 m,
+  // 10.7 m inside wall > BUILDING_MAX_PUSH_DEPTH_M): kept inside, not yanked.
+  const evalPoints = [
+    { idx: 0, lat: m(2), lon: m(20), nearby },
+    { idx: 1, lat: m(18), lon: m(40), nearby },
+    { idx: 2, lat: m(2), lon: m(60), nearby },
+  ];
+  const raw = [{ time: 0 }, { time: 3 }, { time: 6 }];
+
+  const result = MapMatcher.match(evalPoints, raw, 25);
+  const deep = result.get(1);
+  assert.strictEqual(deep.indoor, true);
+  assert.ok(
+    MapMatcher._pointInBuilding(deep.lat, deep.lon, bldg),
+    'point >5 m inside building should not be yanked across the building',
+  );
+});
+
+test('building avoidance: multipolygon courtyard (inner ring) is not treated as indoors', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(100) },
+  ]);
+  const outer = rectBuilding('B_OUT', 4, 40, 10, 90);
+  const inner = rectBuilding('B_IN', 12, 32, 25, 75);
+  const bldgRel = {
+    type: 'relation',
+    id: 'REL1',
+    tags: { building: 'yes' },
+    outerWays: [outer],
+    innerWays: [inner],
+  };
+  const nearby = [road, bldgRel];
+
+  // Fix at lat 18 m (blended lat ~14.7 m) is inside the courtyard [12..32 m].
+  const evalPoints = [{ idx: 0, lat: m(18), lon: m(50), nearby }];
+  const raw = [{ time: 0 }];
+  const defaultAlpha = MapMatcher._snapAlpha(18, 25);
+
+  const result = MapMatcher.match(evalPoints, raw, 25);
+  const r = result.get(0);
+  assert.ok(
+    Math.abs(r.alpha - defaultAlpha) < 1e-6,
+    `courtyard point should keep default alpha (${defaultAlpha.toFixed(3)}), got ${r.alpha.toFixed(3)}`,
+  );
+});
+
+test('building avoidance: building passages and open roofs are exempted', () => {
+  const m = metersToLatDeg;
+  const passage = {
+    type: 'way',
+    id: 'P1',
+    tags: { highway: 'footway', tunnel: 'building_passage' },
+    coordinates: [
+      { lat: m(10), lon: 0 },
+      { lat: m(10), lon: m(100) },
+    ],
+  };
+  const solidBldg = rectBuilding('B1', 4, 24, 10, 90, 'yes');
+  const evalPassage = [
+    { idx: 0, lat: m(11), lon: m(50), nearby: [passage, solidBldg] },
+  ];
+  const resPassage = MapMatcher.match(evalPassage, [{ time: 0 }], 25).get(0);
+  assert.strictEqual(resPassage.passage, true);
+  assert.ok(
+    MapMatcher._pointInBuilding(resPassage.lat, resPassage.lon, solidBldg),
+    'point on tunnel=building_passage should stay inside building footprint',
+  );
+
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(100) },
+  ]);
+  const canopy = rectBuilding('B2', 4, 24, 10, 90, 'roof');
+  const evalCanopy = [
+    { idx: 0, lat: m(13), lon: m(50), nearby: [road, canopy] },
+  ];
+  const resCanopy = MapMatcher.match(evalCanopy, [{ time: 0 }], 25).get(0);
+  assert.ok(
+    Math.abs(resCanopy.alpha - MapMatcher._snapAlpha(13, 25)) < 1e-6,
+    'building=roof should not push points out',
+  );
+});
+
+test('building avoidance: GPS dropout while walking past is not misread as a stationary indoor dwell', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(120) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 24, 10, 90);
+  const nearby = [road, bldg];
+
+  // Walker grazes building wall at x=30 m (t=5 s), then GPS drops out for 20 s
+  // while they keep walking 30 m down the street to x=60 m (t=25 s, ~1.5 m/s).
+  // That's a walking dropout, NOT a stationary indoor stay → push to pavement.
+  const evalPoints = [
+    { idx: 0, lat: m(2), lon: m(10), nearby },
+    { idx: 1, lat: m(13), lon: m(30), nearby },
+    { idx: 2, lat: m(2), lon: m(60), nearby },
+  ];
+  const raw = [{ time: 0 }, { time: 5 }, { time: 25 }];
+
+  const result = MapMatcher.match(evalPoints, raw, 25);
+  const graze = result.get(1);
+  assert.ok(
+    !MapMatcher._pointInBuilding(graze.lat, graze.lon, bldg),
+    'walking GPS dropout while grazing wall should still be pushed onto pavement',
+  );
+});
+
+test('building avoidance: never introduces a doubling-back hairpin tail around a building corner', () => {
+  const m = metersToLatDeg;
+  // Road ends at lon = 45 m (a dead-end / corner). Walker passes east at
+  // lon = 45 → 46 → 49 m; point 1 drifts north into a building at lat 10 m,
+  // lon 47 m, so its nearest road point is backwards at (0, 45). Pushing it
+  // strongly along (10, 47) → (0, 45) would pull it west of point 0, creating
+  // a doubling-back hairpin tail. The hairpin guard must reject that push.
+  const entries = [
+    {
+      pt: { idx: 0, lat: m(3), lon: m(46), nearby: [] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(3),
+        lon: m(46),
+        roadLat: 0,
+        roadLon: m(45),
+        alpha: 0.5,
+        wayId: 'R1',
+        dist: 3,
+      },
+    },
+    {
+      pt: {
+        idx: 1,
+        lat: m(10),
+        lon: m(47),
+        nearby: [rectBuilding('B1', 4, 20, 40, 60)],
+      },
+      cand: { isPassage: false },
+      res: {
+        lat: m(7),
+        lon: m(46.2),
+        roadLat: 0,
+        roadLon: m(43), // oblique backwards pull
+        alpha: 0.3,
+        wayId: 'R1',
+        dist: 10.8,
+      },
+    },
+    {
+      pt: { idx: 2, lat: m(3), lon: m(50), nearby: [] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(3),
+        lon: m(50),
+        roadLat: 0,
+        roadLon: m(50),
+        alpha: 0.5,
+        wayId: 'R1',
+        dist: 3,
+      },
+    },
+  ];
+  const raw = [{ time: 0 }, { time: 2 }, { time: 4 }];
+  const lonBefore = entries[1].res.lon;
+  MapMatcher._avoidBuildings(entries, raw);
+  assert.strictEqual(
+    entries[1].res.lon,
+    lonBefore,
+    'push that would pull point backwards into a hairpin tail must be rejected',
+  );
+});
+
+test('building avoidance: all-or-nothing run commit prevents a single stranded spike inside a building', () => {
+  const m = metersToLatDeg;
+  const bldg = rectBuilding('B1', 4, 24, 10, 90);
+  // 3-point run inside a building: points 0 and 2 need a 3 m push (≤ 6 m),
+  // but point 1 needs a 7 m oblique push (> BUILDING_MAX_PUSH_M = 6 m).
+  // Pushing 0 and 2 while leaving 1 inside would create a 7 m spike/tail.
+  const entries = [
+    {
+      pt: { idx: 0, lat: m(12), lon: m(30), nearby: [bldg] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(6),
+        lon: m(30),
+        roadLat: 0,
+        roadLon: m(30),
+        alpha: 0.5,
+        wayId: 'R1',
+        dist: 12,
+      },
+    },
+    {
+      pt: { idx: 1, lat: m(12), lon: m(40), nearby: [bldg] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(8.5),
+        lon: m(40),
+        roadLat: 0,
+        roadLon: m(25),
+        alpha: 0.29,
+        wayId: 'R1',
+        dist: 19,
+      },
+    },
+    {
+      pt: { idx: 2, lat: m(12), lon: m(50), nearby: [bldg] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(6),
+        lon: m(50),
+        roadLat: 0,
+        roadLon: m(50),
+        alpha: 0.5,
+        wayId: 'R1',
+        dist: 12,
+      },
+    },
+  ];
+  const raw = [{ time: 0 }, { time: 3 }, { time: 6 }];
+  MapMatcher._avoidBuildings(entries, raw);
+  // None of the three points should have been pushed (all stay consistently inside).
+  for (let i = 0; i < 3; i++) {
+    assert.strictEqual(
+      entries[i].res.indoor,
+      true,
+      `point ${i} should stay consistent with its run`,
+    );
+  }
+});
+
+test('spur-hop collapse: 1-point A -> B -> A hop onto a connected spur while walking straight is collapsed back onto A', () => {
+  const m = metersToLatDeg;
+  // Straight walk along A; point 1 is matched onto B (e.g. a nearby driveway
+  // or parallel path) even though the raw GPS walked straight along A.
+  const evalPoints = [
+    { idx: 0, lat: m(1), lon: m(0) },
+    { idx: 1, lat: m(2), lon: m(10) }, // raw GPS stays within 1 m of straight line
+    { idx: 2, lat: m(1), lon: m(20) },
+  ];
+  const allCands = [
+    [{ wayId: 'A', dist: 1 }],
+    [
+      { wayId: 'B', dist: 1.5 },
+      { wayId: 'A', dist: 2.0 },
+    ],
+    [{ wayId: 'A', dist: 1 }],
+  ];
+  const path = new Int32Array([0, 0, 0]);
+  MapMatcher._collapseSpurHops(evalPoints, path, allCands);
+  assert.strictEqual(
+    allCands[1][path[1]].wayId,
+    'A',
+    '1-point A->B->A snap tail should collapse back onto A',
+  );
+});
+
+test('spur-hop collapse: genuine side-street excursion (> 6 m raw deviation) is preserved', () => {
+  const m = metersToLatDeg;
+  const evalPoints = [
+    { idx: 0, lat: m(0), lon: m(0) },
+    { idx: 1, lat: m(12), lon: m(10) }, // walked 12 m up the side street
+    { idx: 2, lat: m(0), lon: m(20) },
+  ];
+  const allCands = [
+    [{ wayId: 'A', dist: 0 }],
+    [
+      { wayId: 'B', dist: 1 },
+      { wayId: 'A', dist: 12 },
+    ],
+    [{ wayId: 'A', dist: 0 }],
+  ];
+  const path = new Int32Array([0, 0, 0]);
+  MapMatcher._collapseSpurHops(evalPoints, path, allCands);
+  assert.strictEqual(
+    allCands[1][path[1]].wayId,
+    'B',
+    'real 12 m detour down B must not be collapsed back onto A',
+  );
+});
+
+test('building avoidance: never mutates roadLat/roadLon when a road itself overlaps a building', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: m(5), lon: 0 },
+    { lat: m(5), lon: m(100) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 24, 10, 90);
+  const nearby = [road, bldg];
+
+  const evalPoints = [{ idx: 0, lat: m(5), lon: m(50), nearby }];
+  const r = MapMatcher.match(evalPoints, [{ time: 0 }], 25).get(0);
+  assert.ok(
+    Math.abs(r.roadLat - m(5)) < 1e-9,
+    'roadLat must stay on the mapped road geometry',
+  );
+});
+
+// ─── IMU motion & gyroscope integration ──────────────────────────────────
+
+test('IMU gyro turn: anticlockwise (+90°) gyro matches a left turn and penalises straight or right', () => {
+  // Walking East (90° CW from North), then turning left (North, 0° CW) = −90° CW = +90° CCW.
+  const cEast = {
+    wayId: 'E',
+    segIdx: 0,
+    alignedBearingRad: Math.PI / 2,
+    segBearing: Math.PI / 2,
+  };
+  const cNorth = {
+    wayId: 'N',
+    segIdx: 0,
+    alignedBearingRad: 0,
+    segBearing: 0,
+  };
+  const cSouth = {
+    wayId: 'S',
+    segIdx: 0,
+    alignedBearingRad: Math.PI,
+    segBearing: Math.PI,
+  };
+
+  // Integrate +π/2 rad over 1 s (anticlockwise = left turn) → CW turn = −π/2.
+  const raw = [{ time: 0 }, { time: 0.5 }, { time: 1.0 }];
+  const motion = {
+    turnValid: new Uint8Array([1, 1, 1]),
+    yawRateRadS: new Float64Array([Math.PI / 2, Math.PI / 2, Math.PI / 2]),
+  };
+  const gyroCW = MapMatcher._integratedGyroTurnCWRad(raw, 0, 2, motion);
+  assert.ok(Math.abs(gyroCW - -Math.PI / 2) < 1e-9);
+
+  const penLeft = MapMatcher._gyroTurnPenalty(cEast, cNorth, gyroCW);
+  const penStraight = MapMatcher._gyroTurnPenalty(cEast, cEast, gyroCW);
+  const penRight = MapMatcher._gyroTurnPenalty(cEast, cSouth, gyroCW);
+  assert.strictEqual(
+    penLeft,
+    0,
+    'matching left turn should incur zero penalty',
+  );
+  assert.ok(
+    penStraight > 2,
+    `staying straight should be penalised (got ${penStraight})`,
+  );
+  assert.ok(
+    penRight > penStraight,
+    `opposite right turn should be penalised most (got ${penRight})`,
+  );
+
+  // When device was flipped (turnValid = 0), gyro turn returns NaN and penalty is 0.
+  const flipped = {
+    turnValid: new Uint8Array([1, 0, 0]),
+    yawRateRadS: new Float64Array([Math.PI / 2, Math.PI / 2, Math.PI / 2]),
+  };
+  assert.ok(isNaN(MapMatcher._integratedGyroTurnCWRad(raw, 0, 2, flipped)));
+  assert.strictEqual(MapMatcher._gyroTurnPenalty(cEast, cSouth, NaN), 0);
+});
+
+test('IMU speed & stillness: isStill caps allowed step to slack, and step speed replaces 3 m/s fallback', () => {
+  const raw = Array.from({ length: 11 }, (_, i) => ({ time: i })); // 10 s, no speedKts
+  const stillMotion = {
+    valid: new Uint8Array(11).fill(1),
+    isStill: new Uint8Array(11).fill(1),
+    speedMs: new Float64Array(11).fill(0),
+  };
+  const allowedStill = MapMatcher._allowedStepM(raw, 0, 10, stillMotion);
+  assert.strictEqual(
+    allowedStill,
+    MapMatcher.SPEED_SLACK_M,
+    'when IMU says still, allowed step should collapse to SPEED_SLACK_M',
+  );
+
+  const walkMotion = {
+    valid: new Uint8Array(11).fill(1),
+    isStill: new Uint8Array(11).fill(0),
+    speedMs: new Float64Array(11).fill(1.2),
+  };
+  const allowedWalk = MapMatcher._allowedStepM(raw, 0, 10, walkMotion);
+  const allowedNoImu = MapMatcher._allowedStepM(raw, 0, 10, null);
+  assert.ok(
+    allowedWalk < allowedNoImu - 10,
+    `IMU walking speed (1.2 m/s → ${allowedWalk.toFixed(1)}m) should be tighter than 3 m/s fallback (${allowedNoImu.toFixed(1)}m)`,
+  );
+});
+
+test('IMU stillness in building avoidance: sitting still in a café stays inside even when GPS drifts', () => {
+  const m = metersToLatDeg;
+  const road = way('R1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(100) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 24, 10, 90);
+  const nearby = [road, bldg];
+
+  // Raw timeline of 21 seconds; walker is still inside café from t=1..20,
+  // even though GPS drifted 15 m away at idx 20 (which would fail the
+  // GPS-only speed check stepM / dwellS < 0.3).
+  const raw = Array.from({ length: 21 }, (_, i) => ({ time: i }));
+  const motion = {
+    valid: new Uint8Array(21).fill(1),
+    isStill: new Uint8Array(21).fill(1),
+    turnValid: new Uint8Array(21).fill(1),
+    yawRateRadS: new Float64Array(21).fill(0),
+    speedMs: new Float64Array(21).fill(0),
+  };
+  motion.isStill[0] = 0;
+
+  const evalPoints = [
+    { idx: 0, lat: m(2), lon: m(30), nearby },
+    { idx: 1, lat: m(13), lon: m(40), nearby }, // inside café
+    { idx: 20, lat: m(2), lon: m(55), nearby }, // 18 m jump on exit
+  ];
+
+  const result = MapMatcher.match(evalPoints, raw, 25, motion);
+  const stay = result.get(1);
+  assert.strictEqual(
+    stay.indoor,
+    true,
+    'IMU-confirmed stationary café stay must stay indoor',
+  );
+  assert.ok(MapMatcher._pointInBuilding(stay.lat, stay.lon, bldg));
+});
+
+test('IMU fixes: long pause disables gyro integration, near-90° course leaves alignedBearingRad NaN, and pause+walk uses moving time', () => {
+  // 1. Long 30 s pause (> GYRO_MAX_SPAN_S = 10 s) returns NaN from gyro integration.
+  const pauseRaw = [{ time: 0 }, { time: 30 }];
+  const pauseMotion = {
+    turnValid: new Uint8Array([1, 1]),
+    yawRateRadS: new Float64Array([0.1, 0.1]),
+  };
+  assert.ok(
+    isNaN(MapMatcher._integratedGyroTurnCWRad(pauseRaw, 0, 1, pauseMotion)),
+    'gyro turn should not integrate across a 30 s pause',
+  );
+
+  // 2. Near-perpendicular course (89° vs 0° north road) leaves alignedBearingRad NaN.
+  const northRoad = way('N', [
+    { lat: 0, lon: 0 },
+    { lat: metersToLatDeg(50), lon: 0 },
+  ]);
+  const cands = MapMatcher._getCandidates(0, 0, [northRoad], 25, 1.5, 89);
+  assert.ok(
+    isNaN(cands[0].alignedBearingRad),
+    'near-90° course must not lock in a fragile signed road bearing',
+  );
+
+  // 3. Waiting still for 20 s then walking for 3 s at 1.5 m/s allows moving time
+  //    (3 * (1.5 + 1.0) + 5 = 12.5 m), not just SPEED_SLACK_M (5 m).
+  const raw23 = Array.from({ length: 24 }, (_, i) => ({ time: i }));
+  const isStill = new Uint8Array(24).fill(1);
+  const speedMs = new Float64Array(24).fill(0);
+  for (let i = 21; i <= 23; i++) {
+    isStill[i] = 0;
+    speedMs[i] = 1.5;
+  }
+  const allowed = MapMatcher._allowedStepM(raw23, 0, 23, {
+    valid: new Uint8Array(24).fill(1),
+    isStill,
+    speedMs,
+  });
+  assert.ok(
+    Math.abs(
+      allowed -
+        (3 * (1.5 + MapMatcher.SPEED_MARGIN_MS) + MapMatcher.SPEED_SLACK_M),
+    ) < 1e-6,
+    `expected 12.5 m allowed step for 20 s still + 3 s walking, got ${allowed.toFixed(2)} m`,
+  );
+});

@@ -488,6 +488,7 @@ export const GpsPipeline = {
     timeGap,
     maxSpeed,
     gapSpeedMult,
+    anySnapped = false,
   ) {
     // Across a multi-second GPS gap (dropout or slower GPS rate), prefer
     // 10 Hz gyro + step dead-reckoning when motion data is available so
@@ -536,8 +537,20 @@ export const GpsPipeline = {
       const v1 = GpsPipeline._velocityDegPerSec(cB.velE, cB.velN, scale);
       const chordMagDeg = Math.hypot(cB.lat - cA.lat, cB.lon - cA.lon);
 
+      // When road-snapping shifted either anchor, its pre-snap Kalman velocity
+      // can point opposite to the snapped chord (> 90° off), which makes a
+      // cubic Hermite curve hook back on itself. Fall back to a straight line.
+      let tangentsOk = true;
+      if (anySnapped && v0 && v1 && chordMagDeg > 0) {
+        const chordE = (cB.lon - cA.lon) * scale.degToMeterLon;
+        const chordN = (cB.lat - cA.lat) * scale.degToMeterLat;
+        const dot0 = cA.velE * chordE + cA.velN * chordN;
+        const dot1 = cB.velE * chordE + cB.velN * chordN;
+        if (dot0 < 0 || dot1 < 0) tangentsOk = false;
+      }
+
       curvePts =
-        v0 && v1 && chordMagDeg > 0
+        tangentsOk && v0 && v1 && chordMagDeg > 0
           ? GpsPipeline._buildHermiteSegment(
               data,
               idxA,
@@ -650,6 +663,10 @@ export const GpsPipeline = {
         idxA,
         idxB,
       );
+      const anySnapped = !!(
+        analyzer.snappedGps?.[idxA]?.alpha > 0 ||
+        analyzer.snappedGps?.[idxB]?.alpha > 0
+      );
       if (GpsPipeline.isImpossibleJump(gapDistM, timeGap)) {
         for (let i = idxA + 1; i < idxB; i++) {
           filteredGps[i] = { lat: NaN, lon: NaN };
@@ -666,6 +683,7 @@ export const GpsPipeline = {
           timeGap,
           maxSpeed,
           gapSpeedMult,
+          anySnapped,
         );
       }
     }

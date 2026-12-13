@@ -136,3 +136,27 @@ test('road snap applied after Kalman does not drag genuine fixes that follow a w
     );
   }
 });
+
+test('snapped Hermite fill-in falls back to straight line when pre-snap velocity points opposite to snapped chord', () => {
+  const { GpsPipeline } = require('../src/gps/gps_pipeline.mjs');
+  const data = [];
+  for (let i = 0; i <= 10; i++) data.push({ time: i * 0.1 });
+  // Snapped anchors move EAST (lon 0 → +0.0001), but pre-snap Kalman velocity
+  // at cA points WEST (velE = -2 m/s), which would make a cubic Hermite curve
+  // hook backwards west of cA before doubling back east to cB.
+  const pts = [
+    { origIdx: 0, lat: 51.5, lon: 0.0, velE: -2.0, velN: 0 },
+    { origIdx: 10, lat: 51.5, lon: 0.0001, velE: 1.0, velN: 0 },
+  ];
+  const analyzer = {
+    snappedGps: { 0: { alpha: 0.8 }, 10: { alpha: 0.8 } },
+    filteredGps: [],
+  };
+  GpsPipeline.reconstructFilteredGps(analyzer, data, pts, 3.0, null);
+  for (let i = 1; i < 10; i++) {
+    assert.ok(
+      analyzer.filteredGps[i].lon >= 0 && analyzer.filteredGps[i].lon <= 0.0001,
+      `row ${i} should not hook backwards west of cA (lon=${analyzer.filteredGps[i].lon})`,
+    );
+  }
+});

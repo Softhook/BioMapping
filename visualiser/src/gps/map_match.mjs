@@ -104,6 +104,78 @@ export const MapMatcher = {
   /** Minimum fix separation (m) for a bearing to be trusted. */
   MIN_CHORD_M: 6,
 
+  /** Clearance (m) placed outside a building wall when pushing a skirting
+   *  track point out onto the pavement. Kept small so the track sits on the
+   *  pavement beside the building rather than jumping toward the road centre. */
+  BUILDING_MARGIN_M: 0.4,
+
+  /** Maximum depth (m) inside a building wall that still counts as edge
+   *  skirting/GPS drift. Deeper points are left alone so genuine indoor
+   *  visits aren't ejected and weak matches aren't yanked across a building. */
+  BUILDING_MAX_PUSH_DEPTH_M: 5.0,
+
+  /** Maximum extra distance (m) building avoidance may pull a point toward
+   *  the road (guards against amplifying a weak or wrong-street match). */
+  BUILDING_MAX_PUSH_M: 6.0,
+
+  /** Depth (m) inside a building wall that, together with a stationary dwell
+   *  of BUILDING_INDOOR_DURATION_S, marks a genuine indoor stop (e.g. sitting
+   *  near the front of a café). */
+  BUILDING_INDOOR_DEPTH_M: 2.0,
+
+  /** Stationary dwell time (s) inside a building (at < 0.3 m/s) that marks a
+   *  genuine indoor visit rather than walking past. */
+  BUILDING_INDOOR_DURATION_S: 15,
+
+  /** Max average speed (m/s) across a long gap to count as a stationary
+   *  indoor dwell rather than a GPS dropout while walking past. */
+  BUILDING_DWELL_MAX_SPEED_MS: 0.3,
+
+  /** Max consecutive points in an A → B → A excursion that can be collapsed
+   *  back onto road A when the raw GPS itself didn't detour out and back. */
+  SPUR_MAX_RUN_LEN: 2,
+
+  /** Max sideways deviation (m) of raw GPS from the straight line between the
+   *  bracketing points on road A for an A → B → A hop to count as a snap tail
+   *  rather than a genuine side-street excursion. */
+  SPUR_MAX_RAW_DEVIATION_M: 6.0,
+
+  /** Max extra distance (m) from the raw fix to road A compared to road B
+   *  when collapsing an A → B → A spur hop back onto road A. */
+  SPUR_MAX_EXTRA_DIST_M: 8.0,
+
+  /** Gyroscope turn-mismatch dead zone (deg): absorbs normal wrist/body sway
+   *  and gentle road curvature before penalising a candidate transition. */
+  GYRO_TURN_DEAD_DEG: 25,
+
+  /** Gyroscope turn-mismatch Gaussian scale (deg). */
+  GYRO_TURN_SIGMA_DEG: 25,
+
+  /** Cap on the gyroscope turn log-penalty so a casual wrist twist can never
+   *  override a clear sequence of GPS fixes. */
+  GYRO_TURN_MAX_PENALTY: 6.0,
+
+  /** Minimum fraction of samples between two eval points with valid (non-
+   *  flipped) gyro readings required to apply the gyro turn transition term. */
+  GYRO_MIN_VALID_FRAC: 0.8,
+
+  /** Maximum time span (s) over which to integrate gyro yaw for a transition:
+   *  longer intervals are pauses where bias drift and standing-around body
+   *  turns accumulate. */
+  GYRO_MAX_SPAN_S: 10,
+
+  /** Open-sided roofed structures people legitimately walk under. */
+  _OPEN_BUILDING_TYPES: new Set([
+    'roof',
+    'carport',
+    'bridge',
+    'grandstand',
+    'pavilion',
+    'pergola',
+    'canopy',
+    'ruins',
+  ]),
+
   /**
    * Run HMM-Viterbi map matching over a sequence of GPS evaluation points.
    *
@@ -111,25 +183,46 @@ export const MapMatcher = {
    *                               spatial-index query result for that point.
    * @param {Array}  raw         — full raw data array (used for .time values).
    * @param {number} [matchRadius] - override for MATCH_RADIUS in metres.
+   * @param {import('./motion_imu.mjs').MotionSummary|null} [motion] - optional
+   *                               IMU motion summary (gyro yaw, stillness, speed).
    * @returns {Map<number, GSRSnapPoint>}  Map from raw-array index to snapped position:
    *   { lat, lon, roadLat, roadLon, alpha, wayId, dist }
    */
-  match(evalPoints, raw, matchRadius) {
+  match(evalPoints, raw, matchRadius, motion = null) {
     const radius = matchRadius != null ? matchRadius : this.MATCH_RADIUS;
     const n = evalPoints.length;
     if (n === 0) return new Map();
 
-    const allCands = this._collectAllCandidates(evalPoints, raw, radius);
+    const allCands = this._collectAllCandidates(
+      evalPoints,
+      raw,
+      radius,
+      motion,
+    );
     const graph = this._buildGraph(allCands, evalPoints);
-    const { V, B } = this._viterbiForward(evalPoints, raw, allCands, graph);
+    const { V, B } = this._viterbiForward(
+      evalPoints,
+      raw,
+      allCands,
+      graph,
+      motion,
+    );
     const path = this._viterbiBacktrace(V, B, allCands);
-    return this._buildResultsMap(evalPoints, path, allCands, radius);
+    this._collapseSpurHops(evalPoints, path, allCands);
+    return this._buildResultsMap(
+      evalPoints,
+      path,
+      allCands,
+      radius,
+      raw,
+      motion,
+    );
   },
 
   /**
    * 1. Build candidate road segment lists for each evaluation point.
    */
-  _collectAllCandidates(evalPoints, raw, radius) {
+  _collectAllCandidates(evalPoints, raw, radius, motion = null) {
     const n = evalPoints.length;
     const allCands = new Array(n);
     for (let i = 0; i < n; i++) {
@@ -138,6 +231,13 @@ export const MapMatcher = {
       let speedMs = !isNaN(rawPt.speedKts)
         ? rawPt.speedKts * GeoUtils.KNOTS_TO_MS
         : NaN;
+      // When the IMU says the device is held still, suppress the heading term
+      // even if GPS wander spans several metres and fakes a chord bearing.
+      if (motion?.valid?.[pt.idx] && motion.isStill?.[pt.idx] === 1) {
+        speedMs = 0;
+      } else if (isNaN(speedMs) && Number.isFinite(motion?.speedMs?.[pt.idx])) {
+        speedMs = motion.speedMs[pt.idx];
+      }
       // Prefer the heading implied by the fixes either side over the
       // reported course: it's available wherever there is movement and isn't
       // hostage to a stale or missing RMC course field.
@@ -168,7 +268,7 @@ export const MapMatcher = {
    * V[t] = Float64Array of log-probs for each candidate at time t.
    * B[t] = Int32Array of backpointers into allCands[t-1].
    */
-  _viterbiForward(evalPoints, raw, allCands, graph) {
+  _viterbiForward(evalPoints, raw, allCands, graph, motion = null) {
     const n = evalPoints.length;
     const V = new Array(n);
     const B = new Array(n);
@@ -215,6 +315,13 @@ export const MapMatcher = {
         raw,
         evalPoints[t - 1].idx,
         evalPoints[t].idx,
+        motion,
+      );
+      const gyroTurnCWRad = this._integratedGyroTurnCWRad(
+        raw,
+        evalPoints[t - 1].idx,
+        evalPoints[t].idx,
+        motion,
       );
 
       for (let j = 0; j < currCands.length; j++) {
@@ -237,19 +344,21 @@ export const MapMatcher = {
           if (!isFinite(vPrev[i])) continue;
           if (!routes[i])
             routes[i] = this._routesFrom(graph, prevCands[i], limit);
-          const logT = this._logTrans(
-            dGPS,
-            this._routeDist(prevCands[i], currCands[j], routes[i]),
-            this._stepMismatchM(
-              prevCands[i],
-              currCands[j],
-              gLat1,
-              gLon1,
-              gLat2,
-              gLon2,
-            ),
-            allowedM,
-          );
+          const logT =
+            this._logTrans(
+              dGPS,
+              this._routeDist(prevCands[i], currCands[j], routes[i]),
+              this._stepMismatchM(
+                prevCands[i],
+                currCands[j],
+                gLat1,
+                gLon1,
+                gLat2,
+                gLon2,
+              ),
+              allowedM,
+            ) -
+            this._gyroTurnPenalty(prevCands[i], currCands[j], gyroTurnCWRad);
           const score = vPrev[i] + logT;
           if (score > bestScore) {
             bestScore = score;
@@ -302,11 +411,101 @@ export const MapMatcher = {
   },
 
   /**
-   * 4. Build result map (raw-array index → snapped position).
+   * Collapse 1–2 point A → B → A out-and-back hops back onto road A when the
+   * raw GPS itself walked straight past (didn't actually detour out and back)
+   * and road A is still a close candidate. Prevents little snap tails onto
+   * driveways, parallel footpaths, or side streets while leaving real turns
+   * (A → link → C) and genuine side-street detours untouched.
    */
-  _buildResultsMap(evalPoints, path, allCands, radius) {
+  _collapseSpurHops(evalPoints, path, allCands) {
+    const n = path.length;
+    if (n < 3) return;
+    const wayAt = (t) =>
+      path[t] >= 0 ? (allCands[t][path[t]]?.wayId ?? null) : null;
+
+    let t = 1;
+    while (t < n - 1) {
+      const mainWay = wayAt(t - 1);
+      const curWay = wayAt(t);
+      if (mainWay == null || curWay == null || curWay === mainWay) {
+        t++;
+        continue;
+      }
+      // Find end of this short excursion off mainWay.
+      let e = t;
+      while (
+        e + 1 < n - 1 &&
+        e - t + 1 < this.SPUR_MAX_RUN_LEN &&
+        wayAt(e + 1) != null &&
+        wayAt(e + 1) !== mainWay
+      ) {
+        e++;
+      }
+      if (wayAt(e + 1) !== mainWay) {
+        t = e + 1;
+        continue;
+      }
+
+      // Check every point in [t..e]: road A must be a close candidate AND the
+      // raw GPS must lie near the straight line between the bracketing fixes.
+      const pBefore = evalPoints[t - 1];
+      const pAfter = evalPoints[e + 1];
+      const replacements = [];
+      let canCollapse = true;
+      for (let k = t; k <= e; k++) {
+        const pt = evalPoints[k];
+        const rawDevM = GeoUtils.distanceToSegmentMeters(
+          pt.lat,
+          pt.lon,
+          pBefore.lat,
+          pBefore.lon,
+          pAfter.lat,
+          pAfter.lon,
+        );
+        if (rawDevM > this.SPUR_MAX_RAW_DEVIATION_M) {
+          canCollapse = false;
+          break;
+        }
+        const curDist = allCands[k][path[k]].dist;
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        for (let ci = 0; ci < allCands[k].length; ci++) {
+          const c = allCands[k][ci];
+          if (c.wayId === mainWay && c.dist < bestDist) {
+            bestDist = c.dist;
+            bestIdx = ci;
+          }
+        }
+        if (bestIdx < 0 || bestDist - curDist > this.SPUR_MAX_EXTRA_DIST_M) {
+          canCollapse = false;
+          break;
+        }
+        replacements.push(bestIdx);
+      }
+
+      if (canCollapse) {
+        for (let k = t; k <= e; k++) path[k] = replacements[k - t];
+      }
+      t = e + 1;
+    }
+  },
+
+  /**
+   * 4. Build result map (raw-array index → snapped position), then push
+   *    skirting/drifting points outside OSM building footprints while leaving
+   *    genuine indoor visits and mapped building passages alone.
+   */
+  _buildResultsMap(
+    evalPoints,
+    path,
+    allCands,
+    radius,
+    raw = [],
+    motion = null,
+  ) {
     const n = evalPoints.length;
     const results = new Map();
+    const entries = new Array(n);
 
     for (let t = 0; t < n; t++) {
       const pt = evalPoints[t];
@@ -315,7 +514,7 @@ export const MapMatcher = {
 
       if (ci < 0 || cands.length === 0) {
         // No suitable road nearby — pass through the raw GPS fix unchanged.
-        results.set(pt.idx, {
+        const res = {
           lat: pt.lat,
           lon: pt.lon,
           roadLat: pt.lat,
@@ -323,14 +522,15 @@ export const MapMatcher = {
           alpha: 0,
           wayId: null,
           dist: Infinity,
-        });
+        };
+        results.set(pt.idx, res);
+        entries[t] = { pt, cand: null, res };
         continue;
       }
 
       const cand = cands[ci];
       const alpha = this._snapAlpha(cand.dist, radius);
-
-      results.set(pt.idx, {
+      const res = {
         lat: alpha * cand.snapLat + (1 - alpha) * pt.lat,
         lon: alpha * cand.snapLon + (1 - alpha) * pt.lon,
         roadLat: cand.snapLat,
@@ -338,9 +538,13 @@ export const MapMatcher = {
         alpha,
         wayId: cand.wayId,
         dist: cand.dist,
-      });
+      };
+      if (cand.isPassage) res.passage = true;
+      results.set(pt.idx, res);
+      entries[t] = { pt, cand, res };
     }
 
+    this._avoidBuildings(entries, raw, motion);
     return results;
   },
 
@@ -458,14 +662,23 @@ export const MapMatcher = {
 
         let effDist = dist + classPenalty;
         let bearingDiffRad = NaN;
+        const segBearing = GeoUtils.bearingRad(a.lat, a.lon, b.lat, b.lon);
+        let alignedBearingRad = NaN;
 
-        // While moving, rank segments running across the walker's course lower.
+        // While moving, rank segments running across the walker's course lower,
+        // and resolve which direction along the segment the walker is heading
+        // (only when course is within 60° of the segment so near-90° noise
+        // cannot randomly flip the signed direction by 180°).
         if (!isNaN(courseRad)) {
-          const segBearing = GeoUtils.bearingRad(a.lat, a.lon, b.lat, b.lon);
-          bearingDiffRad = Math.min(
-            this._angularDiff(courseRad, segBearing),
-            this._angularDiff(courseRad, segBearing + Math.PI),
-          );
+          const diffFwd = this._angularDiff(courseRad, segBearing);
+          const diffRev = this._angularDiff(courseRad, segBearing + Math.PI);
+          if (diffFwd <= diffRev) {
+            bearingDiffRad = diffFwd;
+            if (diffFwd < Math.PI / 3) alignedBearingRad = segBearing;
+          } else {
+            bearingDiffRad = diffRev;
+            if (diffRev < Math.PI / 3) alignedBearingRad = segBearing + Math.PI;
+          }
           // Up to HEADING_W × 25 m for a segment at right angles.
           effDist += HEADING_W * (bearingDiffRad / Math.PI) * 25;
         }
@@ -478,7 +691,10 @@ export const MapMatcher = {
           dist,
           effDist,
           coords: coords,
+          segBearing,
+          alignedBearingRad,
           bearingDiffRad,
+          isPassage: this._isBuildingPassage(geom.tags),
         });
       }
     }
@@ -546,20 +762,122 @@ export const MapMatcher = {
    * matcher swapping paths, not the walker moving.  Rows without a speed
    * fall back to the default Max Speed.
    */
-  _allowedStepM(raw, i0, i1) {
+  _allowedStepM(raw, i0, i1, motion = null) {
     const dt = (raw[i1]?.time ?? 0) - (raw[i0]?.time ?? 0);
     if (!(dt > 0)) return Infinity;
     let sum = 0;
     let n = 0;
+    let imuSum = 0;
+    let imuN = 0;
+    let movingDt = 0;
+    let hasImuStill = false;
     for (let i = i0; i <= i1; i++) {
       const kts = raw[i]?.speedKts;
       if (Number.isFinite(kts) && kts >= 0) {
         sum += kts * GeoUtils.KNOTS_TO_MS;
         n++;
       }
+      if (motion?.valid?.[i]) {
+        hasImuStill = true;
+        const sp = motion.speedMs?.[i];
+        if (Number.isFinite(sp) && sp >= 0 && motion.isStill?.[i] !== 1) {
+          imuSum += sp;
+          imuN++;
+        }
+      }
+      if (i > i0) {
+        const stepDt = Math.max(
+          0,
+          (raw[i]?.time ?? 0) - (raw[i - 1]?.time ?? 0),
+        );
+        const still = motion?.valid?.[i] && motion.isStill?.[i] === 1;
+        if (!still) movingDt += stepDt;
+      }
     }
-    const speed = n > 0 ? sum / n : GSR_CONST.GPS_DEFAULT.maxSpeed;
-    return (speed + this.SPEED_MARGIN_MS) * dt + this.SPEED_SLACK_M;
+    const activeDt = hasImuStill ? movingDt : dt;
+    if (activeDt <= 0) return this.SPEED_SLACK_M;
+    let speed;
+    if (n > 0 && imuN > 0) {
+      speed = 0.5 * (sum / n + imuSum / imuN);
+    } else if (n > 0) {
+      speed = sum / n;
+    } else if (imuN > 0) {
+      speed = imuSum / imuN;
+    } else {
+      speed = GSR_CONST.GPS_DEFAULT.maxSpeed;
+    }
+    return (speed + this.SPEED_MARGIN_MS) * activeDt + this.SPEED_SLACK_M;
+  },
+
+  /**
+   * Integrate horizontal gyroscope turn angle (radians, clockwise-positive to
+   * match compass bearings) across raw rows `(i0, i1]`, or NaN when IMU data
+   * is absent, the span exceeds GYRO_MAX_SPAN_S (long pause), or too many
+   * samples were flagged as device handling/flips.
+   */
+  _integratedGyroTurnCWRad(raw, i0, i1, motion) {
+    if (!motion?.yawRateRadS || !motion?.turnValid || i1 <= i0) return NaN;
+    const spanS = (raw[i1]?.time ?? 0) - (raw[i0]?.time ?? 0);
+    if (!(spanS > 0) || spanS > this.GYRO_MAX_SPAN_S) return NaN;
+    const steps = i1 - i0;
+    let validCount = 0;
+    let ccwRad = 0;
+    for (let k = i0 + 1; k <= i1; k++) {
+      if (motion.turnValid[k]) {
+        validCount++;
+        const dt = Math.max(0, (raw[k]?.time ?? 0) - (raw[k - 1]?.time ?? 0));
+        ccwRad += motion.yawRateRadS[k] * dt;
+      }
+    }
+    if (validCount / steps < this.GYRO_MIN_VALID_FRAC) return NaN;
+    return -ccwRad; // yawRateRadS is anticlockwise; compass bearings are clockwise
+  },
+
+  /**
+   * Log-penalty for transitioning from candidate `c1` to `c2` when the road
+   * bearing change disagrees with the gyroscope's measured turn angle
+   * `gyroTurnCWRad`. Uses a dead zone and cap so normal wrist sway never
+   * overrides a clear GPS sequence. Returns 0 when gyro data is unavailable.
+   */
+  _gyroTurnPenalty(c1, c2, gyroTurnCWRad) {
+    if (isNaN(gyroTurnCWRad)) return 0;
+    let errRad;
+    if (c1.wayId === c2.wayId && c1.segIdx === c2.segIdx) {
+      errRad = Math.abs(this._wrapPi(gyroTurnCWRad));
+    } else if (
+      Number.isFinite(c1.alignedBearingRad) &&
+      Number.isFinite(c2.alignedBearingRad)
+    ) {
+      const roadTurnRad = this._wrapPi(
+        c2.alignedBearingRad - c1.alignedBearingRad,
+      );
+      errRad = this._angularDiff(roadTurnRad, gyroTurnCWRad);
+    } else if (
+      Number.isFinite(c1.segBearing) &&
+      Number.isFinite(c2.segBearing)
+    ) {
+      // Undirected fallback when course is unknown: compare modulo π.
+      const d1 = this._wrapPi(c2.segBearing - c1.segBearing);
+      errRad = Math.min(
+        this._angularDiff(d1, gyroTurnCWRad),
+        this._angularDiff(d1 + Math.PI, gyroTurnCWRad),
+      );
+    } else {
+      return 0;
+    }
+
+    const dead = (this.GYRO_TURN_DEAD_DEG * Math.PI) / 180;
+    const sigma = (this.GYRO_TURN_SIGMA_DEG * Math.PI) / 180;
+    const excess = Math.max(0, errRad - dead) / sigma;
+    return Math.min(this.GYRO_TURN_MAX_PENALTY, 0.5 * excess * excess);
+  },
+
+  /** Wrap an angle in radians to (−π, π]. */
+  _wrapPi(rad) {
+    const TWO_PI = 2 * Math.PI;
+    let d = ((((rad + Math.PI) % TWO_PI) + TWO_PI) % TWO_PI) - Math.PI;
+    if (d <= -Math.PI) d += TWO_PI;
+    return d;
   },
 
   /**
@@ -759,6 +1077,462 @@ export const MapMatcher = {
     let d = (((a - b) % TWO_PI) + TWO_PI) % TWO_PI;
     if (d > Math.PI) d = TWO_PI - d;
     return d;
+  },
+
+  // ─── Building avoidance ──────────────────────────────────────────────────
+
+  /**
+   * True when a highway way legitimately runs under, over, or through a
+   * building (arcade, building passage, footbridge, underpass, indoor
+   * corridor), so points snapped to it should not be pushed outside.
+   */
+  _isBuildingPassage(tags) {
+    if (!tags) return false;
+    return (
+      tags.tunnel === 'building_passage' ||
+      tags.tunnel === 'yes' ||
+      tags.covered === 'yes' ||
+      tags.covered === 'arcade' ||
+      tags.covered === 'colonnade' ||
+      tags.indoor === 'yes' ||
+      tags.highway === 'corridor' ||
+      tags.bridge === 'yes' ||
+      Number(tags.layer) < 0
+    );
+  },
+
+  /** True when a way has at least 3 vertices and forms a closed ring. */
+  _isClosedRing(way) {
+    const coords = way?.coordinates;
+    if (!coords || coords.length < 3) return false;
+    const nodes = way.nodes;
+    if (nodes?.length && nodes[0] !== nodes[nodes.length - 1]) return false;
+    return true;
+  },
+
+  /** True when geom is a solid OSM building footprint (closed way or multipolygon). */
+  _isSolidBuilding(geom) {
+    const b = geom?.tags?.building;
+    if (!b || b === 'no' || this._OPEN_BUILDING_TYPES.has(b)) return false;
+    if (geom.type === 'way') return this._isClosedRing(geom);
+    if (geom.type === 'relation') return (geom.outerWays?.length || 0) > 0;
+    return false;
+  },
+
+  /**
+   * True when `(lat, lon)` lies inside a solid building footprint (handling
+   * both simple ways and multipolygon relations whose inner rings are open
+   * courtyards).
+   */
+  _pointInBuilding(lat, lon, geom) {
+    const bb = geom._bbox;
+    if (
+      bb &&
+      (lat < bb.minLat || lat > bb.maxLat || lon < bb.minLon || lon > bb.maxLon)
+    ) {
+      return false;
+    }
+    if (geom.type === 'way') {
+      return (
+        this._isClosedRing(geom) &&
+        GeoUtils.pointInPolygon(lat, lon, geom.coordinates)
+      );
+    }
+    if (geom.type === 'relation' && geom.outerWays) {
+      for (const way of geom.outerWays) {
+        if (!this._isClosedRing(way)) continue;
+        if (GeoUtils.pointInPolygon(lat, lon, way.coordinates)) {
+          if (geom.innerWays) {
+            let inCourtyard = false;
+            for (const iway of geom.innerWays) {
+              if (!this._isClosedRing(iway)) continue;
+              if (GeoUtils.pointInPolygon(lat, lon, iway.coordinates)) {
+                inCourtyard = true;
+                break;
+              }
+            }
+            if (inCourtyard) continue;
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  },
+
+  /** First solid building in `nearby` that contains `(lat, lon)`, or null. */
+  _findContainingBuilding(lat, lon, nearby) {
+    if (!nearby) return null;
+    for (const geom of nearby) {
+      if (
+        this._isSolidBuilding(geom) &&
+        this._pointInBuilding(lat, lon, geom)
+      ) {
+        return geom;
+      }
+    }
+    return null;
+  },
+
+  /** Invoke `fn(a, b)` for every non-degenerate edge of a building's rings. */
+  _forEachBuildingEdge(geom, fn) {
+    const visitRing = (coords) => {
+      const n = coords.length;
+      if (n < 2) return;
+      for (let i = 0; i < n; i++) {
+        const a = coords[i];
+        const b = coords[(i + 1) % n];
+        if (a.lat === b.lat && a.lon === b.lon) continue;
+        fn(a, b);
+      }
+    };
+    if (geom.type === 'way' && this._isClosedRing(geom)) {
+      visitRing(geom.coordinates);
+    } else if (geom.type === 'relation') {
+      for (const w of geom.outerWays || []) {
+        if (this._isClosedRing(w)) visitRing(w.coordinates);
+      }
+      for (const w of geom.innerWays || []) {
+        if (this._isClosedRing(w)) visitRing(w.coordinates);
+      }
+    }
+  },
+
+  /** Shortest distance (m) from `(lat, lon)` to a building's walls. */
+  _distanceToBuildingWall(lat, lon, geom) {
+    let best = Infinity;
+    this._forEachBuildingEdge(geom, (a, b) => {
+      const d = GeoUtils.distanceToSegmentMeters(
+        lat,
+        lon,
+        a.lat,
+        a.lon,
+        b.lat,
+        b.lon,
+      );
+      if (d < best) best = d;
+    });
+    return best;
+  },
+
+  /**
+   * Largest parameter s ∈ [minAlpha, 1] where the straight segment from
+   * `p = (pLat, pLon)` (s = 0) to `road = (rLat, rLon)` (s = 1) crosses any
+   * wall of `bldg`. Falls back to a short binary search if a vertex/collinear
+   * edge hides the analytic intersection.
+   */
+  _segmentExitAlpha(pLat, pLon, rLat, rLon, minAlpha, bldg) {
+    const rx = rLon - pLon;
+    const ry = rLat - pLat;
+    let bestS = -1;
+    const EPS = 1e-9;
+
+    this._forEachBuildingEdge(bldg, (a, b) => {
+      const ex = b.lon - a.lon;
+      const ey = b.lat - a.lat;
+      const denom = rx * ey - ry * ex;
+      if (Math.abs(denom) < 1e-18) return;
+      const dx = a.lon - pLon;
+      const dy = a.lat - pLat;
+      const s = (dx * ey - dy * ex) / denom;
+      const u = (dx * ry - dy * rx) / denom;
+      if (s >= minAlpha - EPS && s <= 1 + EPS && u >= -EPS && u <= 1 + EPS) {
+        const clamped = Math.max(minAlpha, Math.min(1, s));
+        if (clamped > bestS) bestS = clamped;
+      }
+    });
+
+    if (bestS >= 0) return bestS;
+
+    // Fallback: P(minAlpha) is inside and P(1) is outside, so bisect.
+    let lo = minAlpha;
+    let hi = 1.0;
+    for (let k = 0; k < 12; k++) {
+      const mid = 0.5 * (lo + hi);
+      if (this._pointInBuilding(pLat + mid * ry, pLon + mid * rx, bldg)) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    return hi;
+  },
+
+  /**
+   * Compute a candidate outside-building position for a road-matched snap
+   * result `res` without mutating it. Returns `{ alpha, lat, lon }` when the
+   * point can be cleanly pulled onto the pavement, or `null` otherwise.
+   *
+   * Only increases `alpha` along the existing `p → road` line so the point
+   * clears the building wall by BUILDING_MARGIN_M (staying on the pavement
+   * beside the building rather than snapping to the road centreline). Never
+   * mutates `roadLat`/`roadLon`, never pulls more than BUILDING_MAX_PUSH_M,
+   * and only pushes shallow overlaps (≤ BUILDING_MAX_PUSH_DEPTH_M).
+   */
+  _computeBuildingPush(pLat, pLon, res, nearby, precomputed = null) {
+    if (!res || !nearby || nearby.length === 0) return null;
+    const bldg =
+      precomputed?.bldg ||
+      this._findContainingBuilding(res.lat, res.lon, nearby);
+    if (!bldg) return null;
+
+    const rLat = res.roadLat;
+    const rLon = res.roadLon;
+    // Only pull when the matched road point itself is outside this building;
+    // never move roadLat/roadLon off the road geometry.
+    if (this._pointInBuilding(rLat, rLon, bldg)) return null;
+
+    const depthM =
+      precomputed?.depthM ??
+      this._distanceToBuildingWall(res.lat, res.lon, bldg);
+    if (depthM > this.BUILDING_MAX_PUSH_DEPTH_M) return null;
+
+    const segLenM = GeoUtils.haversineMeters(pLat, pLon, rLat, rLon);
+    if (!(segLenM > 1e-3)) return null;
+
+    const sExit = this._segmentExitAlpha(
+      pLat,
+      pLon,
+      rLat,
+      rLon,
+      res.alpha,
+      bldg,
+    );
+    const marginAlpha = this.BUILDING_MARGIN_M / segLenM;
+    let nextAlpha = Math.min(1.0, sExit + marginAlpha);
+    if (nextAlpha <= res.alpha) return null;
+
+    // Guard against amplifying a weak / wrong-street match across a building.
+    if ((nextAlpha - res.alpha) * segLenM > this.BUILDING_MAX_PUSH_M) {
+      return null;
+    }
+
+    let finalLat = pLat + nextAlpha * (rLat - pLat);
+    let finalLon = pLon + nextAlpha * (rLon - pLon);
+    // If the margin stepped into a neighbouring building across a tight gap,
+    // stop just outside the wall instead of jumping to the road centreline.
+    if (this._findContainingBuilding(finalLat, finalLon, nearby)) {
+      nextAlpha = Math.min(1.0, sExit + 0.05 / segLenM);
+      finalLat = pLat + nextAlpha * (rLat - pLat);
+      finalLon = pLon + nextAlpha * (rLon - pLon);
+      if (this._findContainingBuilding(finalLat, finalLon, nearby)) {
+        return null;
+      }
+    }
+
+    return { alpha: nextAlpha, lat: finalLat, lon: finalLon };
+  },
+
+  /**
+   * Push a road-matched snap result `res` outside a solid building in
+   * `nearby` onto the pavement, mutating `res` in place.
+   *
+   * @returns {boolean} true if `res` was moved
+   */
+  pushOutsideBuilding(pLat, pLon, res, nearby, precomputed = null) {
+    const push = this._computeBuildingPush(
+      pLat,
+      pLon,
+      res,
+      nearby,
+      precomputed,
+    );
+    if (!push) return false;
+    res.alpha = push.alpha;
+    res.lat = push.lat;
+    res.lon = push.lon;
+    return true;
+  },
+
+  /**
+   * Cosine of the turning angle at `mid` along `prev → mid → next` (+1 =
+   * straight ahead, 0 = 90° corner, −1 = 180° hairpin reversal), or NaN when
+   * either leg is shorter than 0.5 m.
+   */
+  _turnCos(prev, mid, next) {
+    const { degToMeterLat: my, degToMeterLon: mx } = GeoUtils.getGeodesicScale(
+      mid.lat,
+    );
+    const ax = (mid.lon - prev.lon) * mx;
+    const ay = (mid.lat - prev.lat) * my;
+    const bx = (next.lon - mid.lon) * mx;
+    const by = (next.lat - mid.lat) * my;
+    const la = Math.hypot(ax, ay);
+    const lb = Math.hypot(bx, by);
+    if (la < 0.5 || lb < 0.5) return NaN;
+    return (ax * bx + ay * by) / (la * lb);
+  },
+
+  /**
+   * True when moving `midBefore` to `midAfter` between `prev` and `next`
+   * creates a new > 120° hairpin reversal or sharpens an existing bend into
+   * a tighter doubling-back tail.
+   */
+  isHairpinTurn(prev, midAfter, next, midBefore) {
+    const cosAfter = this._turnCos(prev, midAfter, next);
+    if (!(cosAfter < -0.5)) return false; // ≤ 120° turn is fine (incl. 90° corners)
+    const cosBefore = this._turnCos(prev, midBefore, next);
+    return (
+      isNaN(cosBefore) || cosBefore >= -0.25 || cosAfter < cosBefore - 0.15
+    );
+  },
+
+  /**
+   * True when pushing `entries[rStart..rEnd]` to `pushed` would introduce a
+   * sharp (> 120°) hairpin reversal / doubling-back tail at any point in or
+   * immediately bordering the run that was not already a reversal before.
+   */
+  _introducesHairpin(entries, rStart, rEnd, pushed) {
+    const n = entries.length;
+    const before = (k) => entries[k].res;
+    const after = (k) =>
+      k >= rStart && k <= rEnd ? pushed[k - rStart] : entries[k].res;
+    const lo = Math.max(1, rStart - 1);
+    const hi = Math.min(n - 2, rEnd + 1);
+    for (let k = lo; k <= hi; k++) {
+      if (this.isHairpinTurn(after(k - 1), after(k), after(k + 1), before(k))) {
+        return true;
+      }
+    }
+    return false;
+  },
+
+  /**
+   * Post-pass over matched evaluation points: push shallow edge-skirting
+   * points outside OSM building footprints onto the pavement, while leaving
+   * genuine indoor visits (deep inside, or a stationary indoor dwell) and
+   * mapped building passages untouched.
+   */
+  _avoidBuildings(entries, raw, motion = null) {
+    const n = entries.length;
+    const insideInfo = new Array(n).fill(null);
+
+    for (let t = 0; t < n; t++) {
+      const { pt, cand, res } = entries[t];
+      if (!cand || res.wayId == null || cand.isPassage) continue;
+      const nearby = pt.nearby;
+      if (!nearby || nearby.length === 0) continue;
+      const bldg = this._findContainingBuilding(res.lat, res.lon, nearby);
+      if (bldg) {
+        insideInfo[t] = {
+          bldg,
+          depthM: this._distanceToBuildingWall(res.lat, res.lon, bldg),
+        };
+      }
+    }
+
+    const lastRawTime = raw.length > 0 ? (raw[raw.length - 1]?.time ?? 0) : 0;
+    let t = 0;
+    while (t < n) {
+      if (!insideInfo[t]) {
+        t++;
+        continue;
+      }
+      const rStart = t;
+      let maxDepthM = insideInfo[t].depthM;
+      let hasStationaryDwell = false;
+      while (true) {
+        const curPt = entries[t].pt;
+        const curTime = raw[curPt.idx]?.time ?? 0;
+        if (t + 1 < n) {
+          const nextPt = entries[t + 1].pt;
+          const dwellS = Math.max(
+            0,
+            (raw[nextPt.idx]?.time ?? curTime) - curTime,
+          );
+          if (dwellS >= this.BUILDING_INDOOR_DURATION_S) {
+            const stepM = GeoUtils.haversineMeters(
+              curPt.lat,
+              curPt.lon,
+              nextPt.lat,
+              nextPt.lon,
+            );
+            // A real stop inside moves very little over the gap; a GPS dropout
+            // while walking past covers walking-speed distance.
+            if (stepM / dwellS < this.BUILDING_DWELL_MAX_SPEED_MS) {
+              hasStationaryDwell = true;
+            }
+          }
+        } else if (lastRawTime - curTime >= this.BUILDING_INDOOR_DURATION_S) {
+          hasStationaryDwell = true;
+        }
+        if (insideInfo[t].depthM > maxDepthM) maxDepthM = insideInfo[t].depthM;
+        if (t + 1 < n && insideInfo[t + 1]) {
+          t++;
+        } else {
+          break;
+        }
+      }
+      const rEnd = t;
+      t++;
+
+      // When IMU stillness is available, also count sustained stillness across
+      // the run's raw rows as a real indoor stop (even if GPS drifted while
+      // sitting inside a café).
+      if (!hasStationaryDwell && motion?.isStill) {
+        const iStart = entries[rStart].pt.idx;
+        const iEnd = rEnd + 1 < n ? entries[rEnd + 1].pt.idx : raw.length - 1;
+        let stillS = 0;
+        for (let k = iStart + 1; k <= iEnd; k++) {
+          if (motion.isStill[k] === 1) {
+            stillS += Math.max(
+              0,
+              (raw[k]?.time ?? 0) - (raw[k - 1]?.time ?? 0),
+            );
+          }
+        }
+        if (stillS >= this.BUILDING_INDOOR_DURATION_S) {
+          hasStationaryDwell = true;
+        }
+      }
+
+      // Leave the whole run inside when it goes deeper than edge-skirting
+      // (> BUILDING_MAX_PUSH_DEPTH_M) or includes a stationary dwell indoors
+      // (catches someone sitting still in a café, which 3 m thinning collapses
+      // into a single evaluation point).
+      const isIndoorVisit =
+        maxDepthM > this.BUILDING_MAX_PUSH_DEPTH_M ||
+        (maxDepthM >= this.BUILDING_INDOOR_DEPTH_M && hasStationaryDwell);
+
+      if (isIndoorVisit) {
+        for (let k = rStart; k <= rEnd; k++) entries[k].res.indoor = true;
+        continue;
+      }
+
+      // Compute pushes for the entire run first (all-or-nothing): never leave
+      // a single stranded point inside a building between two pushed points,
+      // and never commit a push that introduces a doubling-back hairpin tail.
+      const pushed = [];
+      let allClean = true;
+      for (let k = rStart; k <= rEnd; k++) {
+        const { pt, res } = entries[k];
+        const p = this._computeBuildingPush(
+          pt.lat,
+          pt.lon,
+          res,
+          pt.nearby,
+          insideInfo[k],
+        );
+        if (!p) {
+          allClean = false;
+          break;
+        }
+        pushed.push(p);
+      }
+
+      if (!allClean || this._introducesHairpin(entries, rStart, rEnd, pushed)) {
+        for (let k = rStart; k <= rEnd; k++) entries[k].res.indoor = true;
+        continue;
+      }
+
+      for (let k = rStart; k <= rEnd; k++) {
+        const res = entries[k].res;
+        const p = pushed[k - rStart];
+        res.alpha = p.alpha;
+        res.lat = p.lat;
+        res.lon = p.lon;
+      }
+    }
   },
 
   /**
