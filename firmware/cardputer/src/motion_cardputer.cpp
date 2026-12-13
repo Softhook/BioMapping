@@ -219,9 +219,15 @@ void motion_cardputer_reset_row(void) {
 void motion_cardputer_drain_slice(uint32_t due, uint32_t k) {
     if(!g_ok || due == 0) return;
     uint32_t now = millis();
-    if(due == 1 || k >= due) {
+    if(due == 1) {
         g_slice_left = 0;
         drain(now);
+    } else if(k >= due) {
+        // Drain only the remaining snapshotted frames so any frames that
+        // arrived during a mid-catch-up SD flush stay queued for the next
+        // catch-up pass.
+        if(g_slice_left > 0) drain_n(now, g_slice_left);
+        g_slice_left = 0;
     } else {
         if(k == 1) g_slice_left = read_fifo_frames();
         if(g_slice_left > 0) {

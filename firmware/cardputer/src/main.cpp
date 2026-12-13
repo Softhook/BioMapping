@@ -248,6 +248,10 @@ void setup() {
 
     settings_cardputer_log_in_use();
     draw_screen();
+    // Stray bytes sent in the first second after boot standby sat unpolled
+    // during the splash and start-up battery view; restart the silent-sleep
+    // watch now that loop() is about to poll it.
+    gps_cardputer_idle_watch_reset();
     last_log_ms = millis();
 }
 
@@ -256,22 +260,26 @@ void setup() {
 void loop() {
     M5Cardputer.update();
     keys_unstick_poll();
-    motion_cardputer_poll();
     bool redraw = false;
     if(keys_poll() || serial_keys_poll()) redraw = true;
     if(hold_poll()) redraw = true;
     if(menu_cardputer_poll(canvas)) redraw = true;
+    // Session catch-up slices the BMI270 FIFO across missed ticks, so it
+    // must run before motion_cardputer_poll() drains the FIFO whole.
     if(session_cardputer_poll()) redraw = true;
-    // Battery tests only on the quiet menu screens (battery_cardputer.h).
+    motion_cardputer_poll();
+    if(backlight_cardputer_poll()) redraw = true;  // face up again, or woken
+    // Battery tests only on the quiet menu screens, and never ahead of a
+    // pending redraw or panel sleep/wake transition (battery_cardputer.h).
     bool on_menu = !g_session.open && menu_cardputer_quiet();
-    if(battery_cardputer_poll(on_menu, battery_test_idle)) redraw = true;
+    bool can_test = !redraw && !backlight_cardputer_transitioning();
+    if(battery_cardputer_poll(on_menu, can_test, battery_test_idle)) redraw = true;
     // The hold-to-stop bar fills at 30 FPS; the graph redraws once per 10 Hz
     // session tick (session_cardputer_poll()) so display SPI bursts stay
     // phase-locked to the 10 Hz GSR window at 80 MHz.
     if(session_cardputer_running() && g_hold.holding && millis() - last_anim_ms >= UI_ANIM_MS) {
         redraw = true;
     }
-    if(backlight_cardputer_poll()) redraw = true;  // face up again, or woken
     if(redraw && !backlight_cardputer_dark()) {
         last_anim_ms = millis();
         draw_screen();

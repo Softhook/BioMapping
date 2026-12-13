@@ -2,7 +2,6 @@
 
 #include <M5Cardputer.h>
 
-#include "load_test.h"
 #include "motion_cardputer.h"
 #include "settings_cardputer.h"
 #include "ui_theme.h"
@@ -21,14 +20,11 @@ static bool g_dark = false;  // light off and nothing drawn
 static bool g_menu_off = false;  // the menu's screen timeout
 static bool g_chip_asleep = false;
 static uint32_t g_chip_switched_ms = 0;
-static int g_last_brightness = -1;
 
 void backlight_cardputer_apply(void) {
     uint8_t level = g_settings.backlight_on ? UI_BRIGHTNESS_ON : UI_BRIGHTNESS_DIM;
     if(wifi_files_active()) level = UI_BRIGHTNESS_ON;
     if(g_dark) level = 0;
-    if(g_last_brightness >= 0 && level != (uint8_t)g_last_brightness) load_test_disturb();
-    g_last_brightness = level;
     M5Cardputer.Display.setBrightness(level);
 }
 
@@ -48,7 +44,6 @@ bool backlight_cardputer_poll(void) {
     }
     // Only the chip itself: the light is backlight_cardputer_apply()'s job.
     if(want_dark != g_chip_asleep && now - g_chip_switched_ms >= CHIP_SWITCH_GAP_MS) {
-        load_test_disturb();
         M5Cardputer.Display.getPanel()->setSleep(want_dark);
         g_chip_asleep = want_dark;
         g_chip_switched_ms = now;
@@ -64,6 +59,11 @@ bool backlight_cardputer_poll(void) {
 
 bool backlight_cardputer_dark(void) {
     return g_dark;
+}
+
+bool backlight_cardputer_transitioning(void) {
+    bool want_dark = (motion_cardputer_side() == OrientationFaceDown) || g_menu_off;
+    return want_dark != g_dark || want_dark != g_chip_asleep;
 }
 
 void backlight_cardputer_set_menu_off(bool off) {

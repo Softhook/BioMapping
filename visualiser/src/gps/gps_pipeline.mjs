@@ -100,7 +100,16 @@ export const GpsPipeline = {
    * Returns null when the motion data is incomplete or no initial heading is
    * available (caller falls back to Hermite / lerp).
    */
-  _buildImuBridgeSegment(data, motion, idxA, idxB, cA, cB, timeGap) {
+  _buildImuBridgeSegment(
+    data,
+    motion,
+    idxA,
+    idxB,
+    cA,
+    cB,
+    timeGap,
+    maxBridgeSpeed = Infinity,
+  ) {
     if (!motion || idxB - idxA <= 1 || timeGap < IMU_BRIDGE_MIN_GAP_S) {
       return null;
     }
@@ -179,7 +188,10 @@ export const GpsPipeline = {
     // at cA and ends at cB while keeping the dead-reckoned shape.
     const errE = targetE - endE;
     const errN = targetN - endN;
-    const skipStill = unstillS >= IMU_BRIDGE_MIN_UNSTILL_S;
+    const errDist = Math.hypot(errE, errN);
+    const skipStill =
+      unstillS >= IMU_BRIDGE_MIN_UNSTILL_S &&
+      errDist / unstillS <= maxBridgeSpeed;
     const pts = new Array(steps - 1);
     for (let k = 0; k < steps - 1; k++) {
       const i = idxA + 1 + k;
@@ -490,6 +502,7 @@ export const GpsPipeline = {
             cA,
             cB,
             timeGap,
+            maxSpeed * gapSpeedMult,
           )
         : null;
     if (

@@ -68,9 +68,14 @@ export const StatsPanelUI = {
       AppState.analyzer.phasicDriver.length > 0
     );
     opt.disabled = !hasDriver;
-    if (!hasDriver && sel.value === 'phasicDriver') {
-      sel.value = 'signal';
-      Controllers.events?.applyGraphView();
+    if (!hasDriver) {
+      if (AppState.lowerGraphMode === 'phasicDriver') {
+        AppState.lowerGraphMode = 'phasic';
+      }
+      if (sel.value === 'phasicDriver') {
+        sel.value = 'signal';
+        Controllers.events?.applyGraphView();
+      }
     }
   },
 
@@ -88,9 +93,14 @@ export const StatsPanelUI = {
     if (!opt) return;
     const hasMotion = !!AppState.analyzer?.hasMotionData;
     opt.disabled = !hasMotion;
-    if (!hasMotion && sel.value === 'motion') {
-      sel.value = 'signal';
-      Controllers.events?.applyGraphView();
+    if (!hasMotion) {
+      if (AppState.lowerGraphMode === 'motion') {
+        AppState.lowerGraphMode = 'phasic';
+      }
+      if (sel.value === 'motion') {
+        sel.value = 'signal';
+        Controllers.events?.applyGraphView();
+      }
     }
   },
 
@@ -113,9 +123,14 @@ export const StatsPanelUI = {
     if (graphSel && typeof graphSel.querySelector === 'function') {
       const opt = graphSel.querySelector('option[value="responseDynamics"]');
       if (opt) opt.disabled = !isSparsEDA;
-      if (!isSparsEDA && graphSel.value === 'responseDynamics') {
-        graphSel.value = 'signal';
-        Controllers.events?.applyGraphView();
+      if (!isSparsEDA) {
+        if (AppState.lowerGraphMode === 'responseDynamics') {
+          AppState.lowerGraphMode = 'phasic';
+        }
+        if (graphSel.value === 'responseDynamics') {
+          graphSel.value = 'signal';
+          Controllers.events?.applyGraphView();
+        }
       }
     }
 

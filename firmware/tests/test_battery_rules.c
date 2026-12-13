@@ -389,7 +389,13 @@ static void test_screen_change_restarts_the_rise(void) {
     assert(s.r.verdict == BatteryFullOrOff);
     rise(&s, mv, 1.0f, 1);
     assert(s.r.verdict == BatteryCharging);
-    printf("  a screen change starts the watch again: ok\n");
+    // Stale low NVS reading (BatteryOffOldReading) is only a guess: a genuine
+    // smooth 15-minute rise must still self-correct to Charging.
+    start(&s, 3850);
+    assert(run(&s, 2, 4100, 2) == BatterySwitchOff && s.r.off == BatteryOffOldReading);
+    mv = rise(&s, 4100, 1.0f, 16);
+    assert(s.r.verdict == BatteryCharging && s.r.off == BatteryOffNone && s.r.switch_on_known);
+    printf("  a screen change starts the watch again (and old-reading self-corrects): ok\n");
 }
 
 // ── The rest ────────────────────────────────────────────────────────────

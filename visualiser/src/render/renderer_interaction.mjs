@@ -270,7 +270,12 @@ export const RendererInteraction = {
         : AppState.analyzer[lowerMode] || AppState.analyzer.phasic;
     let dLower = lowerSeries[AppState.hoveredIndex] || dPhasic;
     // Pulse & Steps view: one dot, on whichever rate is found here.
-    const dSteps = AppState.analyzer.stepRate?.[AppState.hoveredIndex];
+    // Guarded on lowerMode so hovering in other views doesn't synchronously
+    // trigger the lazy HeartRate FFT/Viterbi pipeline.
+    const dSteps =
+      lowerMode === 'heartRate'
+        ? AppState.analyzer.stepRate?.[AppState.hoveredIndex]
+        : null;
     const onSteps =
       lowerMode === 'heartRate' &&
       !Number.isFinite(dLower.val) &&

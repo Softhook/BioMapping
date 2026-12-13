@@ -15,10 +15,10 @@
 
 #define RX_LINE_BUF  1024      // max NMEA line length (~80 in practice)
 // Bound main-thread monopolization: drain a chunk, then reschedule if more.
-// This keeps one UART event from consuming an unbounded slice of the app
-// loop when backlog builds.
-#define GPS_RX_MAX_DRAIN_BYTES_PER_CALL 384
-#define GPS_RX_MAX_LINES_PER_CALL       8
+// Sized above one full 4 Hz M10Q epoch (~500 bytes, 7–8 lines) so a complete
+// epoch sitting in the RX buffer isn't split mid-epoch before a 10 Hz CSV tick.
+#define GPS_RX_MAX_DRAIN_BYTES_PER_CALL 768
+#define GPS_RX_MAX_LINES_PER_CALL       12
 #define GPS_WATCHDOG_TIMEOUT_MS         5000
 
 #define GPS_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))

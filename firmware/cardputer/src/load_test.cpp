@@ -15,8 +15,6 @@ static const uint32_t IDLE_EVERY_MS = 20;
 static std::atomic<bool> g_spin{false};
 static volatile uint32_t g_spin_sink = 0;
 static TaskHandle_t g_spin_task = nullptr;
-static bool g_running = false;
-static bool g_disturbed = false;
 
 // The busy core. It sleeps until set_load(true) wakes it, so between tests
 // (all through a recording, say) it costs nothing.
@@ -84,8 +82,6 @@ static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle,
 }
 
 bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
-    g_running = true;
-    g_disturbed = false;
     Sum rest_first, rest_second, loaded;
     bool whole = true;
     uint32_t last_idle = millis();
@@ -95,18 +91,13 @@ bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
                 half(true, &loaded, idle, &last_idle, &fewest);
     }
     set_load(false);
-    g_running = false;
     if(!whole) return false;
     out->level_mv = (rest_first.mean() + rest_second.mean()) / 2.0f;
     out->dip_mv = out->level_mv - loaded.mean();
     out->spread_mv = fabsf(rest_first.mean() - rest_second.mean());
     out->readings = fewest > UINT16_MAX ? UINT16_MAX : (uint16_t)fewest;
-    out->disturbed = g_disturbed || fewest < LOAD_TEST_MIN_READINGS;
+    out->disturbed = fewest < LOAD_TEST_MIN_READINGS;
     return true;
-}
-
-void load_test_disturb(void) {
-    if(g_running) g_disturbed = true;
 }
 
 float load_test_level(int readings) {

@@ -377,15 +377,17 @@ export const MotionImu = {
     }
 
     // Greedy non-maximum suppression by peak height within minDist samples
-    // (matches scipy.signal.find_peaks distance behaviour).
+    // (matches scipy.signal.find_peaks distance behaviour: peaks must be at
+    // least minDist samples apart, so block minDist - 1 on each side).
     const order = candidates.slice().sort((a, b) => band[b] - band[a]);
     const blocked = new Uint8Array(n);
+    const pad = minDist - 1;
     const kept = [];
     for (const idx of order) {
       if (blocked[idx]) continue;
       kept.push(idx);
-      const lo = Math.max(0, idx - minDist);
-      const hi = Math.min(n - 1, idx + minDist);
+      const lo = Math.max(0, idx - pad);
+      const hi = Math.min(n - 1, idx + pad);
       for (let j = lo; j <= hi; j++) blocked[j] = 1;
     }
     kept.sort((a, b) => a - b);

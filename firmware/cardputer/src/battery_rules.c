@@ -251,9 +251,10 @@ static bool decide_verdict(BatteryRules* r, const BatteryTest* t, bool used, boo
     if(r->off == BatteryOffNone && r->last_battery_mv > 0 && r->last_battery_mv < BATTERY_LOW_BEFORE_MV) {
         r->off = BatteryOffOldReading;
     }
-    // Full or switch off, until a steady rise shows a battery charging.
-    if(r->off == BatteryOffNone && rising_steadily(r, t, used)) {
-        r->switch_on_known = true;
+    // Full or switch off (unless confirmed switched off this power-on), until
+    // a steady rise shows a battery charging.
+    if(r->off != BatteryOffSeen && rising_steadily(r, t, used)) {
+        mark_switch_on(r);
         follow_charge(r, used, t->start_ms);
         r->verdict = BatteryCharging;
         *rose = true;
@@ -313,7 +314,10 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
     BatteryVerdict was = r->verdict;
     bool rose = false;
     bool switch_on = decide_verdict(r, t, u.used, &rose);
-    if(r->verdict != BatteryFullOrOff) forget_rise(r);
+    bool watching_rise =
+        r->verdict == BatteryFullOrOff ||
+        (r->verdict == BatterySwitchOff && r->off == BatteryOffOldReading);
+    if(!watching_rise) forget_rise(r);
     // Saved at once when the answer changes, then every few minutes.
     if(switch_on && (r->verdict != was || ++r->save_count >= BATTERY_SAVE_EVERY)) {
         r->save_count = 0;

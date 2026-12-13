@@ -211,7 +211,7 @@ export class GSRAnalyzer {
     this._motionLen = undefined;
     /** @type {import('../gps/motion_imu.mjs').MotionSummary|null|undefined} */
     this._motionSummary = undefined;
-    /** @type {{raw: Array<GSRRow>, series: Array<{time: number, val: number}>}|null} */
+    /** @type {{raw: Array<GSRRow>, len: number, series: Array<{time: number, val: number}>}|null} */
     this._motionSeriesCache = null;
     // Peak object -> its index in peaks (render/renderer_markers.mjs):
     /** @type {Map<GSRPeak, number>|undefined} */
@@ -1787,7 +1787,9 @@ export class GSRAnalyzer {
   get motion() {
     if (!this.hasMotionData || !this.raw || this.raw.length === 0) return [];
     const cache = this._motionSeriesCache;
-    if (cache && cache.raw === this.raw) return cache.series;
+    if (cache && cache.raw === this.raw && cache.len === this.raw.length) {
+      return cache.series;
+    }
     const summary = GpsPipeline.getMotion(this, this.raw);
     if (!summary) return [];
     const n = this.raw.length;
@@ -1798,7 +1800,7 @@ export class GSRAnalyzer {
         val: summary.valid[i] ? (summary.amagG[i] - 1) * 1000 : NaN,
       };
     }
-    this._motionSeriesCache = { raw: this.raw, series };
+    this._motionSeriesCache = { raw: this.raw, len: n, series };
     return series;
   }
 

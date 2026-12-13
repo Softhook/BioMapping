@@ -269,7 +269,7 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
 
 // ── The main loop ───────────────────────────────────────────────────────
 
-bool battery_cardputer_poll(bool on_menu, void (*idle)(void)) {
+bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void)) {
     uint32_t now = millis();
     bool dark = backlight_cardputer_dark();
     if(g_was_dark && !dark) g_screen_since = now;  // face up again, or woken
@@ -296,16 +296,19 @@ bool battery_cardputer_poll(bool on_menu, void (*idle)(void)) {
         redraw = true;
     }
 
-    // A test when one is due; between tests, a quick reading.
+    // A test when one is due (and no redraw/wake transition is pending);
+    // between tests, a quick reading.
     if(g_watch_paused && now - g_watch_paused_ms >= WATCH_PAUSE_MS) g_watch_paused = false;
     const char* why = nullptr;
     bool from_watch = false;
-    if(now - g_test_due_from_ms >= test_period_ms()) {
-        why = next_why();
-    } else if(!g_watch_paused && now - g_last_watch_ms >= WATCH_MS) {
-        g_last_watch_ms = now;
-        from_watch = quick_reading_moved();
-        if(from_watch) why = "step";
+    if(can_test) {
+        if(now - g_test_due_from_ms >= test_period_ms()) {
+            why = next_why();
+        } else if(!g_watch_paused && now - g_last_watch_ms >= WATCH_MS) {
+            g_last_watch_ms = now;
+            from_watch = quick_reading_moved();
+            if(from_watch) why = "step";
+        }
     }
     if(why) {
         g_test_due_from_ms = now;
@@ -339,7 +342,8 @@ bool battery_cardputer_poll(bool on_menu, void (*idle)(void)) {
 bool battery_cardputer_key(void) {
     g_screen_since = millis();
     battery_rules_forget_direction(&g_rules);
-    if(!backlight_cardputer_menu_off()) return false;
+    bool was_dark = backlight_cardputer_dark() || backlight_cardputer_menu_off();
+    if(!was_dark) return false;
     backlight_cardputer_set_menu_off(false);
     return true;
 }

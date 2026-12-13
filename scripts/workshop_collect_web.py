@@ -132,38 +132,51 @@ class Collector:
 
     def update_settings(self, body: dict) -> None:
         """Check and keep whatever settings the page sent."""
-        new = dict(self.settings)
-        if "ssid" in body:
-            new["ssid"] = clean_ssid(body["ssid"])
-        if "label" in body:
-            new["label"] = str(body["label"] or "").strip()
-        if "folder" in body:
-            new["folder"] = str(clean_folder(body["folder"]))
-        self.settings = new
+        with self.lock:
+            new = dict(self.settings)
+            if "ssid" in body:
+                new["ssid"] = clean_ssid(body["ssid"])
+            if "label" in body:
+                new["label"] = str(body["label"] or "").strip()
+            if "folder" in body:
+                new["folder"] = str(clean_folder(body["folder"]))
+            self.settings = new
         if self.settings_path is not None:
             save_settings(self.settings_path, new)
 
-    def spec(self) -> wc.DeviceSpec:
-        ssid = clean_ssid(self.settings.get("ssid"))
-        label = wc.sanitize_label(self.settings.get("label") or ssid, fallback=ssid)
+    def _spec_from(self, settings: dict) -> wc.DeviceSpec:
+        ssid = clean_ssid(settings.get("ssid"))
+        label = wc.sanitize_label(settings.get("label") or ssid, fallback=ssid)
         return wc.DeviceSpec(ssid=ssid, label=label)
 
-    def running(self) -> bool:
+    def spec(self) -> wc.DeviceSpec:
+        with self.lock:
+            settings = dict(self.settings)
+        return self._spec_from(settings)
+
+    def _running_locked(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
+
+    def running(self) -> bool:
+        with self.lock:
+            return self._running_locked()
 
     def snapshot(self) -> dict:
         with self.lock:
             job = json.loads(json.dumps(self.job))
-        return {"settings": dict(self.settings), "job": job, "busy": self.running()}
+            settings = dict(self.settings)
+            busy = self._running_locked()
+        return {"settings": settings, "job": job, "busy": busy}
 
     # -- jobs --
 
     def start(self, *, dry_run: bool, delete: bool) -> None:
-        if self.running():
-            raise RuntimeError("Already busy, wait for it to finish.")
-        spec = self.spec()
-        folder = clean_folder(self.settings.get("folder"))
         with self.lock:
+            if self._running_locked():
+                raise RuntimeError("Already busy, wait for it to finish.")
+            settings = dict(self.settings)
+            spec = self._spec_from(settings)
+            folder = clean_folder(settings.get("folder"))
             self.job = {
                 "state": "joining",
                 "kind": "check" if dry_run else "download",
@@ -178,10 +191,10 @@ class Collector:
                 "log": [],
                 "started": time.time(),
             }
-        self.thread = threading.Thread(
-            target=self._run, args=(spec, folder, dry_run, delete), name="collect", daemon=False
-        )
-        self.thread.start()
+            self.thread = threading.Thread(
+                target=self._run, args=(spec, folder, dry_run, delete), name="collect", daemon=False
+            )
+            self.thread.start()
 
     def _set(self, **fields: Any) -> None:
         with self.lock:

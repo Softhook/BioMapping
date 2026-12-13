@@ -46,17 +46,19 @@ void battery_cardputer_begin(void);
 void battery_cardputer_start_view(M5Canvas& canvas);
 
 // Call every pass of the main loop. `on_menu`: one of the menu screens
-// above is showing and no session is open. `idle` is called about every
-// 20 ms while a test holds up the loop (the motion sensor, the status
-// line). Runs a test when one is due and turns the screen off when the menu
-// has been left alone. Returns true when the menu should be redrawn (once a
-// second for the clock and the battery, more often while the charging
-// picture moves).
-bool battery_cardputer_poll(bool on_menu, void (*idle)(void));
+// above is showing and no session is open. `can_test`: false when a screen
+// redraw or backlight wake/sleep transition is already pending on this pass,
+// so a 1.2 s load test never freezes a key response or screen wake. `idle`
+// is called about every 20 ms while a test holds up the loop (the motion
+// sensor, the status line). Runs a test when one is due and turns the screen
+// off when the menu has been left alone. Returns true when the menu should be
+// redrawn (once a second for the clock and the battery, more often while the
+// charging picture moves).
+bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void));
 
-// A key was pressed (keyboard or USB). Returns true if the screen was off
-// because the menu had been left alone: it comes back on, and a key from
-// the keyboard should then do nothing else.
+// A key was pressed (keyboard or USB). Returns true if the screen is dark
+// (menu timed out or still settling awake): wakes the screen, and a key from
+// the keyboard should then do nothing else so it can't act blind.
 bool battery_cardputer_key(void);
 
 // A recording has just stopped: remembers the battery level (a 128 ms

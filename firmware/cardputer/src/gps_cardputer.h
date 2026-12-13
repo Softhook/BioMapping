@@ -29,6 +29,10 @@ void gps_cardputer_sleep(void);
 // True while the module has been put into software standby.
 bool gps_cardputer_is_asleep(void);
 
+// If the idle-sleep watch is active, drains any stray bytes that arrived
+// before the main loop started polling and restarts the watch clock.
+void gps_cardputer_idle_watch_reset(void);
+
 // Starts a GPS session: reuses the awake module at 115200 (or wakes it from
 // standby if asleep) and applies configuration (core: gps_uart_create()).
 // Always returns a GpsUart; gps_uart_is_ready() is false only if the port

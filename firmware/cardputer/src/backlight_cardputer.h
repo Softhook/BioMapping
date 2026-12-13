@@ -31,6 +31,11 @@ bool backlight_cardputer_poll(void);
 // True while the screen is off: face down, or the menu left alone.
 bool backlight_cardputer_dark(void);
 
+// True while the panel is mid-transition between dark and lit (waiting out
+// ST7789V2 sleep/wake timing). Callers shouldn't start a blocking load test
+// during this window.
+bool backlight_cardputer_transitioning(void);
+
 // The menu's screen timeout: off = true turns the screen off (at the next
 // backlight_cardputer_poll()), false lets it come back on unless face down.
 void backlight_cardputer_set_menu_off(bool off);

@@ -142,6 +142,7 @@ export const RendererHeart = {
     const smooth = count < GSR_CONST.SPLINE_THRESHOLD;
     const v = smooth ? curveVertex : vertex;
     let open = false;
+    let runLen = 0;
     let last = null;
     for (let i = idxStart; i <= idxEnd + 1; i++) {
       const d = i <= idxEnd ? series[i] : null;
@@ -153,13 +154,21 @@ export const RendererHeart = {
           beginShape();
           if (smooth) curveVertex(x, y);
           open = true;
+          runLen = 0;
         }
         v(x, y);
+        runLen++;
         last = [x, y];
       } else if (open) {
         if (smooth && last) curveVertex(last[0], last[1]);
         endShape();
+        // A 1-sample run (e.g. a single-sample hard knock in handling mask)
+        // emits only one vertex and draws nothing in beginShape/endShape.
+        if (runLen === 1 && last) {
+          point(last[0], last[1]);
+        }
         open = false;
+        runLen = 0;
       }
     }
   },

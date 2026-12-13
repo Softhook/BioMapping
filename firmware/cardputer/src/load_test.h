@@ -40,13 +40,9 @@ void load_test_begin(void);
 // meanwhile (for the keys, the motion sensor); if it returns true, the test
 // stops there, with the load off at once, and is thrown away. Returns true
 // and fills in level_mv, dip_mv, spread_mv, readings and disturbed of *out
-// once a whole test has run (disturbed also when a half got fewer than
+// once a whole test has run (disturbed when a half got fewer than
 // LOAD_TEST_MIN_READINGS); start_ms and screen_on are the caller's.
 bool load_test_run(BatteryTest* out, bool (*idle)(void));
-
-// Marks the test running now as disturbed, so it won't count: the screen
-// switching on or off changes the current drawn. Does nothing between tests.
-void load_test_disturb(void);
 
 // A reading with no extra load: the mean of `readings` readings 1 ms apart,
 // in mV.

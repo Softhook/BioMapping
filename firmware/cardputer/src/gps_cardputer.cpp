@@ -363,6 +363,10 @@ bool gps_cardputer_is_asleep(void) {
     return g_gps_asleep;
 }
 
+void gps_cardputer_idle_watch_reset(void) {
+    if(g_idle_watching) idle_watch_start();
+}
+
 GpsUart* gps_cardputer_start(GpsNavModel nav_model, bool super_s) {
     auto* g = new GpsCardputer();
     g->mutex = xSemaphoreCreateMutex();
@@ -411,7 +415,7 @@ bool gps_cardputer_cold_reset(GpsNavModel nav_model, bool super_s) {
         delay(GPS_COLD_START_SETTLE_MS);
     }
     if(gps) gps_cardputer_stop(gps);
-    if(ok) gps_cardputer_sleep();
+    gps_cardputer_sleep();
     return ok;
 }
 
