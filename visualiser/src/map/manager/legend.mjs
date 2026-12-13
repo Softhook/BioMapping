@@ -38,6 +38,7 @@ function rangeFormatter(minV, maxV, fixedDecimals) {
  */
 function metricUnit(metric) {
   if (metric === 'gsr') return 'μS';
+  if (metric === 'motionEffort') return 'mg';
   if (metric === 'greenPct' || metric === 'canopyPct') return '%';
   const graphUnit = GSR_CONST.LOWER_GRAPH_MODES[metric]?.unit;
   if (graphUnit) return graphUnit;
@@ -140,6 +141,7 @@ export class GSRMapLegend extends GSRMapViewport {
         triIndex: 'Tri Index',
         edasymp: 'EDASymp',
         responseDynamics: 'Rise Speed',
+        motionEffort: 'Physical Effort (MAD)',
         em_fog: 'EM Fog Index (0-100)',
         hdopQuality: 'GPS Accuracy (HDOP)',
       };
@@ -228,6 +230,10 @@ export class GSRMapLegend extends GSRMapViewport {
           case 'amenityCount':
             gradient =
               'linear-gradient(90deg, hsl(240,85%,55%), hsl(120,85%,55%), hsl(0,85%,55%))';
+            break;
+          case 'motionEffort':
+            gradient =
+              'linear-gradient(90deg, hsl(185,80%,48%), hsl(100,80%,48%), hsl(15,80%,48%))';
             break;
           case 'em_fog':
             gradient =

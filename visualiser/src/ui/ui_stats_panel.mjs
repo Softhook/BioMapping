@@ -80,26 +80,45 @@ export const StatsPanelUI = {
   },
 
   /**
-   * The 'motion' graph view plots Cardputer accelerometer data, which is only
-   * present on recordings with motion columns. Disable the option otherwise and
-   * fall back to 'signal' when switching to a non-motion recording.
+   * The 'motion' graph view and 'motionEffort' map colouring plot Cardputer
+   * accelerometer data, which is only present on recordings with motion
+   * columns. Disable both options otherwise and fall back cleanly when
+   * switching to a non-motion recording.
    */
   syncGraphViewMotionOption() {
+    const hasMotion = !!AppState.analyzer?.hasMotionData;
+
     const sel =
       AppState.sliders?.graphView ||
       (typeof document !== 'undefined' && document.getElementById('graphView'));
-    if (!sel || typeof sel.querySelector !== 'function') return;
-    const opt = sel.querySelector('option[value="motion"]');
-    if (!opt) return;
-    const hasMotion = !!AppState.analyzer?.hasMotionData;
-    opt.disabled = !hasMotion;
-    if (!hasMotion) {
-      if (AppState.lowerGraphMode === 'motion') {
-        AppState.lowerGraphMode = 'phasic';
+    if (sel && typeof sel.querySelector === 'function') {
+      const opt = sel.querySelector('option[value="motion"]');
+      if (opt) opt.disabled = !hasMotion;
+      if (!hasMotion) {
+        if (AppState.lowerGraphMode === 'motion') {
+          AppState.lowerGraphMode = 'phasic';
+        }
+        if (sel.value === 'motion') {
+          sel.value = 'signal';
+          Controllers.events?.applyGraphView();
+        }
       }
-      if (sel.value === 'motion') {
-        sel.value = 'signal';
-        Controllers.events?.applyGraphView();
+    }
+
+    const mapSel = /** @type {HTMLSelectElement} */ (
+      typeof document !== 'undefined' &&
+        document.getElementById('mapColoringMetric')
+    );
+    if (mapSel && typeof mapSel.querySelector === 'function') {
+      const opt = /** @type {HTMLOptionElement} */ (
+        mapSel.querySelector('option[value="motionEffort"]')
+      );
+      if (opt) opt.disabled = !hasMotion;
+      if (!hasMotion && mapSel.value === 'motionEffort') {
+        mapSel.value = 'gsr';
+        if (typeof Event !== 'undefined') {
+          mapSel.dispatchEvent(new Event('change'));
+        }
       }
     }
   },

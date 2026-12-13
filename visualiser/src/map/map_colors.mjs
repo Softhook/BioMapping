@@ -24,6 +24,7 @@ export const MapColors = {
     triIndex: 'triIndex',
     edasymp: 'edasymp',
     responseDynamics: 'responseDynamics',
+    motionEffort: 'motionEffort',
     em_fog: 'em_fog',
     emFog: 'em_fog',
   },
@@ -210,6 +211,12 @@ export const MapColors = {
       metric === 'edasymp'
     ) {
       return MapColors.getColorForValue(val, minVal, maxVal);
+    }
+
+    if (metric === 'motionEffort') {
+      const ratio = normalize(val, minVal, maxVal);
+      const hue = 185 - ratio * 170; // Teal (185) -> Lime (100) -> Orange-Red (15)
+      return `hsl(${hue}, 80%, 48%)`;
     }
 
     if (metric === 'em_fog' || metric === 'emFog') {
