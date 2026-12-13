@@ -662,6 +662,14 @@ export class GSRAnalyzer {
     const result = GSRCSVParser.parse(csvText);
 
     this.raw = result.raw;
+    this.filteredGps = [];
+    this._pathKey = undefined;
+    this._pathRaw = undefined;
+    this._pathFixes = undefined;
+    this._filteredGpsCacheKey = undefined;
+    this._unsnappedKey = undefined;
+    this._unsnappedRaw = undefined;
+    this._unsnappedPath = undefined;
     this._hasAnalyzed = false;
     this._rawInputVals = null;
     this._lazyOverrides = null;

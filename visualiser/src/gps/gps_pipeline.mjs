@@ -693,16 +693,10 @@ export const GpsPipeline = {
   ) {
     const n = gpsPoints.length;
     if (n === 0) {
-      // Also when a path was built before (every fix now fails the gates):
-      // the old path must not stay behind as if it were still the current one.
+      // A no-fix result is also cacheable, but must not leave an older path
+      // behind when the analyzer is reused for different raw data.
       if (analyzer._filteredGpsCacheKey !== 'empty') {
-        GpsPipeline.reconstructFilteredGps(
-          analyzer,
-          data,
-          gpsPoints,
-          maxSpeed,
-          motion,
-        );
+        analyzer.filteredGps = [];
         analyzer._filteredGpsCacheKey = 'empty';
       }
       return;
@@ -781,8 +775,16 @@ export const GpsPipeline = {
    * @returns {Array<object>} the filtered fixes ([] when the track has none)
    */
   ensureFilteredGps(analyzer, params) {
-    const data = analyzer?.raw;
-    if (!data || data.length === 0) return [];
+    if (!analyzer) return [];
+    const data = analyzer.raw;
+    if (!data || data.length === 0) {
+      analyzer.filteredGps = [];
+      analyzer._filteredGpsCacheKey = 'empty';
+      analyzer._pathKey = undefined;
+      analyzer._pathRaw = undefined;
+      analyzer._pathFixes = [];
+      return [];
+    }
     const { maxHdop, maxSpeed } = GpsPipeline._pathParams(
       params || analyzer._pathParams,
     );
@@ -804,15 +806,16 @@ export const GpsPipeline = {
         data,
         motion,
       );
-      // Back onto the 10 Hz grid (analyzer.filteredGps).
-      GpsPipeline.reconstructFilteredGpsCached(
-        analyzer,
-        data,
-        gpsPoints,
-        maxSpeed,
-        motion,
-      );
     }
+    // Back onto the 10 Hz grid (analyzer.filteredGps), including empty
+    // results that clear a path left by the previously loaded recording.
+    GpsPipeline.reconstructFilteredGpsCached(
+      analyzer,
+      data,
+      gpsPoints,
+      maxSpeed,
+      motion,
+    );
     analyzer._pathKey = key;
     analyzer._pathRaw = data;
     analyzer._pathFixes = gpsPoints;

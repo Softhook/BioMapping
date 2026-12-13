@@ -84,6 +84,20 @@ test('ensureFilteredGps leaves a track with no fixes alone', () => {
   assert.strictEqual(a.getCoordinates(0), null);
 });
 
+test('ensureFilteredGps clears a previous path when reused without fixes', () => {
+  const a = walkAnalyzer();
+  GpsPipeline.ensureFilteredGps(a, { maxHdop: 3, maxSpeed: 3 });
+  assert.ok(a.filteredGps.length > 0);
+
+  a.raw = [{ time: 0, val: 1, lat: NaN, lon: NaN }];
+  assert.deepStrictEqual(
+    GpsPipeline.ensureFilteredGps(a, { maxHdop: 3, maxSpeed: 3 }),
+    [],
+  );
+  assert.deepStrictEqual(a.filteredGps, []);
+  assert.strictEqual(a.getCoordinates(0), null);
+});
+
 test('NDVI sampling positions are the smoothed path, built even if the map never drew the walk', () => {
   const a = walkAnalyzer();
   const positions = NDVISampler._trackPositions({

@@ -81,7 +81,7 @@ The app's only GPS filter. It replaced an earlier chain (stop averaging, speed f
   - starts at Doppler speed ≤ 0.5 kt (≈ 0.26 m/s), ends only above 1.0 kt (2×, as the chip does), so a shuffle doesn't split a stop;
   - also ends if the fixes move more than 2 m within 5 s (walking off slower than the chip's speed shows), cut back to where the movement began, or stray more than 10 m from the stop's mean (safety net);
   - only stops lasting 5 s or more are pinned (the chip's "wait" stage), so slow walking is never pinned in short steps.
-  
+
   Chosen by A/B on the u-blox walks: none of the variants changed street distance; exiting at 3× pinned real walking and caused filter restarts; 1.5 m / 5 s split real stops; a tight zero-velocity measurement instead of pinning still left a 4 m line. Fixes without a speed are never pinned (unless the motion sensor says still, below), so this only acts on recordings from 2026-09-25 on (§2.2).
 - **Motion sensor (Cardputer recordings)**: when the file has the six motion columns, `MotionImu.analyze` (`motion_imu.mjs`) works out turning, stillness and steps, and the filter uses them:
   - *Turning*: the gyro's turning between two fixes (around "up", found from the smoothed accelerometer) rotates the predicted velocity, so the prediction follows a corner instead of running straight on. The smoother uses the same turns. Rows where the device was being flipped or handled, and rows whose readings were lost, add no turning.
