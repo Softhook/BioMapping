@@ -34,28 +34,27 @@ static const int LEVEL_READINGS = 128;
 static const uint32_t START_VIEW_MS = 3000;      // the start-up view, once the first answer is in
 static const uint32_t START_VIEW_MAX_MS = 8000;  // ...but never longer than this
 static const uint32_t START_VIEW_FRAME_MS = BATTERY_ICON_FRAME_MS / 2;
-// The menu left alone: the screen goes off after this long with an answer
-// that needs nothing doing (on battery, charging, full), after
-// UNSURE_OFF_MS when it isn't sure ("full", which may be the switch off, and
-// "Turn on" from an old reading), and stays on while checking or once it
-// has seen the switch go off.
-static const uint32_t CALM_OFF_MS = 20000;
-static const uint32_t UNSURE_OFF_MS = 60000;
+// The menu left alone: the screen goes off after Options > Screen Timeout
+// (default 20 s) with a settled battery answer, after at least 60 s when
+// it isn't sure, and stays on while checking, once it has seen the switch
+// go off, or when Screen Timeout is OFF (screen_timeout_menu_off_ms()).
 static const uint32_t REDRAW_MS = 1000;  // the clock and the battery on the menu
 
 // ── The chip's own memory ───────────────────────────────────────────────
 // The level last seen with the switch on (on battery, charging or full),
 // kept across power-offs. Forgotten after a start-up by USB (a flash):
 // another firmware may have run and charged the battery since, and a stale
-// low level would make it say "Turn on" with the switch on. Battery Log's
-// setting is kept here too: it belongs to this Cardputer, not to the SD
-// card.
+// low level would make it say "Turn on" with the switch on. Battery Log and
+// Screen Timeout are kept here too: they belong to this Cardputer, not to
+// the SD card.
 static const char* const NVS_SPACE = "battlog";
 static const char* const NVS_LAST_MV = "last_mv";
 static const char* const NVS_LOG = "log";
+static const char* const NVS_SCREEN_TIMEOUT = "scr_to";
 
 // ── State ───────────────────────────────────────────────────────────────
 static BatteryRules g_rules;
+static ScreenTimeout g_screen_timeout = ScreenTimeout20s;
 static float g_level_mv = NAN;  // the last counted test's level, kept across breaks
 
 static uint32_t g_tests = 0;  // tests that ran to the end
@@ -164,19 +163,7 @@ static bool quick_reading_moved(void) {
 
 // How long the screen stays on once the menu is left alone; 0 = stays on.
 static uint32_t off_after_ms(void) {
-    switch(g_rules.verdict) {
-    case BatteryOnBattery:
-    case BatteryCharging:
-    case BatteryFull:
-        return CALM_OFF_MS;
-    case BatteryFullOrOff:
-        return UNSURE_OFF_MS;
-    case BatterySwitchOff:  // stays on once it saw the switch go off
-        return g_rules.off == BatteryOffOldReading ? UNSURE_OFF_MS : 0;
-    case BatteryChecking:
-        break;
-    }
-    return 0;
+    return screen_timeout_menu_off_ms(g_screen_timeout, g_rules.verdict, g_rules.off);
 }
 
 // ── Start-up ────────────────────────────────────────────────────────────
@@ -194,6 +181,10 @@ void battery_cardputer_begin(void) {
         boot_forgot = boot_last_mv > 0 && esp_reset_reason() == ESP_RST_USB;
         if(boot_forgot) p.remove(NVS_LAST_MV);
         logging = p.getBool(NVS_LOG, false);
+        uint8_t saved_to = p.getUChar(NVS_SCREEN_TIMEOUT, (uint8_t)ScreenTimeout20s);
+        if(saved_to < (uint8_t)ScreenTimeoutCount) {
+            g_screen_timeout = (ScreenTimeout)saved_to;
+        }
         p.end();
     }
     battery_rules_init(&g_rules, boot_forgot ? -1 : boot_last_mv);
@@ -201,8 +192,9 @@ void battery_cardputer_begin(void) {
     battery_log_begin(logging, boot_last_mv, boot_forgot, timing);
     // The first test is due at once.
     g_test_due_from_ms = millis() - FAST_CYCLE_MS;
-    Serial.printf("[Battery] last level %d mV%s, Battery Log %s\n", boot_last_mv,
-                  boot_forgot ? " (forgotten: started by USB)" : "", logging ? "on" : "off");
+    Serial.printf("[Battery] last level %d mV%s, Battery Log %s, Screen Timeout %s\n", boot_last_mv,
+                  boot_forgot ? " (forgotten: started by USB)" : "", logging ? "on" : "off",
+                  screen_timeout_label(g_screen_timeout));
 }
 
 // Any key on the keyboard, or G0, ends the start-up view. A key already
@@ -381,4 +373,20 @@ void battery_cardputer_set_logging(bool on) {
         p.end();
     }
     Serial.printf("[Battery] Battery Log %s\n", on ? "on" : "off");
+}
+
+ScreenTimeout battery_cardputer_screen_timeout(void) {
+    return g_screen_timeout;
+}
+
+void battery_cardputer_set_screen_timeout(ScreenTimeout timeout) {
+    if((int)timeout < 0 || timeout >= ScreenTimeoutCount) timeout = ScreenTimeout20s;
+    g_screen_timeout = timeout;
+    if(timeout == ScreenTimeoutOff) backlight_cardputer_set_menu_off(false);
+    Preferences p;
+    if(p.begin(NVS_SPACE, false)) {
+        p.putUChar(NVS_SCREEN_TIMEOUT, (uint8_t)timeout);
+        p.end();
+    }
+    Serial.printf("[Battery] Screen Timeout %s\n", screen_timeout_label(timeout));
 }

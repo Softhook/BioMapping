@@ -403,3 +403,43 @@ void battery_rules_describe(char* out, size_t size) {
              (double)BATTERY_RISE_BLOCK_MV, BATTERY_RISE_BLOCKS, (double)BATTERY_RISE_SMOOTH_MV,
              (double)BATTERY_STEP_MV, (double)BATTERY_JUMP_MV);
 }
+
+const char* screen_timeout_label(ScreenTimeout t) {
+    switch(t) {
+    case ScreenTimeout20s: return "20s";
+    case ScreenTimeout60s: return "60s";
+    case ScreenTimeoutOff: return "OFF";
+    default: break;
+    }
+    return "20s";
+}
+
+uint32_t screen_timeout_ms(ScreenTimeout t) {
+    switch(t) {
+    case ScreenTimeout20s: return 20000u;
+    case ScreenTimeout60s: return 60000u;
+    case ScreenTimeoutOff: return 0u;
+    default: break;
+    }
+    return 20000u;
+}
+
+uint32_t screen_timeout_menu_off_ms(ScreenTimeout t, BatteryVerdict verdict,
+                                    BatteryOffEvidence off) {
+    uint32_t base = screen_timeout_ms(t);
+    if(base == 0u) return 0u;
+    switch(verdict) {
+    case BatteryOnBattery:
+    case BatteryCharging:
+    case BatteryFull:
+        return base;
+    case BatteryFullOrOff:
+        return base > SCREEN_TIMEOUT_UNSURE_MS ? base : SCREEN_TIMEOUT_UNSURE_MS;
+    case BatterySwitchOff:
+        if(off != BatteryOffOldReading) return 0u;
+        return base > SCREEN_TIMEOUT_UNSURE_MS ? base : SCREEN_TIMEOUT_UNSURE_MS;
+    case BatteryChecking:
+        break;
+    }
+    return 0u;
+}

@@ -56,6 +56,7 @@ enum {
     OptAutoZoom,
     OptGsrCalibration,
     OptBacklight,
+    OptScreenTimeout,
     OptSound,
     OptDiagnostics,
     OptDebugFields,
@@ -70,6 +71,7 @@ static const char* const OPTIONS_LABELS[OPTIONS_COUNT] = {
     "Auto-zoom GSR",
     "GSR Calibration",
     "Backlight",
+    "Screen Timeout",
     "Sound",
     "Diagnostics",
     "Debug Fields",
@@ -261,6 +263,14 @@ static bool options_key(SessionKey key, M5Canvas& canvas) {
         toggle_option_bool(&g_settings.backlight_on);
         backlight_cardputer_apply();
         return true;
+    case OptScreenTimeout: {
+        ScreenTimeout next = (ScreenTimeout)cycle_selection(
+            (int32_t)battery_cardputer_screen_timeout(), ScreenTimeoutCount,
+            key != SessionKeyLeft);
+        battery_cardputer_set_screen_timeout(next);
+        play_cue(BioMapCueClick);
+        return true;
+    }
     case OptSound:
         toggle_option_bool(&g_settings.sound_enabled, true);
         return true;
@@ -505,6 +515,12 @@ static void option_value(int idx, const char** out_text, uint16_t* out_col) {
         *out_text = g_settings.backlight_on ? "ON" : "DIM";
         *out_col = g_settings.backlight_on ? TFT_GREEN : UI_COL_MUTED;
         break;
+    case OptScreenTimeout: {
+        ScreenTimeout to = battery_cardputer_screen_timeout();
+        *out_text = screen_timeout_label(to);
+        *out_col = (to == ScreenTimeoutOff) ? UI_COL_MUTED : TFT_GREEN;
+        break;
+    }
     case OptSound:
         *out_text = g_settings.sound_enabled ? "ON" : "OFF";
         *out_col = g_settings.sound_enabled ? TFT_GREEN : UI_COL_MUTED;

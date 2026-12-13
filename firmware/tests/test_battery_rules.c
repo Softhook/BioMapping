@@ -512,6 +512,40 @@ static void test_pct_names_and_rules_text(void) {
     printf("  percentage, log names and the rules text: ok\n");
 }
 
+static void test_screen_timeout_menu_off(void) {
+    assert(strcmp(screen_timeout_label(ScreenTimeout20s), "20s") == 0);
+    assert(strcmp(screen_timeout_label(ScreenTimeout60s), "60s") == 0);
+    assert(strcmp(screen_timeout_label(ScreenTimeoutOff), "OFF") == 0);
+    assert(screen_timeout_ms(ScreenTimeout20s) == 20000u);
+    assert(screen_timeout_ms(ScreenTimeout60s) == 60000u);
+    assert(screen_timeout_ms(ScreenTimeoutOff) == 0u);
+
+    // 20s: settled answers use 20s, unsure answers use 60s, checking and
+    // confirmed switch-off stay on.
+    assert(screen_timeout_menu_off_ms(ScreenTimeout20s, BatteryOnBattery, BatteryOffNone) == 20000u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout20s, BatteryCharging, BatteryOffNone) == 20000u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout20s, BatteryFull, BatteryOffNone) == 20000u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout20s, BatteryFullOrOff, BatteryOffNone) == 60000u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout20s, BatterySwitchOff, BatteryOffOldReading) == 60000u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout20s, BatterySwitchOff, BatteryOffSeen) == 0u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout20s, BatteryChecking, BatteryOffNone) == 0u);
+
+    // 60s: settled and unsure both use 60s; checking and confirmed switch-off
+    // still stay on.
+    assert(screen_timeout_menu_off_ms(ScreenTimeout60s, BatteryOnBattery, BatteryOffNone) == 60000u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout60s, BatteryFullOrOff, BatteryOffNone) == 60000u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout60s, BatterySwitchOff, BatteryOffSeen) == 0u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeout60s, BatteryChecking, BatteryOffNone) == 0u);
+
+    // OFF: never times out on the menu, whatever the battery answer is.
+    assert(screen_timeout_menu_off_ms(ScreenTimeoutOff, BatteryOnBattery, BatteryOffNone) == 0u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeoutOff, BatteryCharging, BatteryOffNone) == 0u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeoutOff, BatteryFull, BatteryOffNone) == 0u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeoutOff, BatteryFullOrOff, BatteryOffNone) == 0u);
+    assert(screen_timeout_menu_off_ms(ScreenTimeoutOff, BatterySwitchOff, BatteryOffOldReading) == 0u);
+    printf("  screen timeout menu off: ok\n");
+}
+
 int main(void) {
     printf("Battery rules:\n");
     test_on_battery();
@@ -542,6 +576,7 @@ int main(void) {
     test_key_forgets_the_direction();
     test_low_battery();
     test_pct_names_and_rules_text();
+    test_screen_timeout_menu_off();
     printf("all battery rules tests passed\n");
     return 0;
 }

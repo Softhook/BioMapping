@@ -316,6 +316,29 @@ const char* battery_verdict_name(BatteryVerdict v);
 // The rules in one line of text, for the top of a log file.
 void battery_rules_describe(char* out, size_t size);
 
+// ── Menu screen timeout ─────────────────────────────────────────────────
+// Options > Screen Timeout: how long the menu stays lit with no key press.
+// Recordings never time out — only turning face down turns their screen off.
+typedef enum {
+    ScreenTimeout20s = 0,
+    ScreenTimeout60s,
+    ScreenTimeoutOff,
+    ScreenTimeoutCount,
+} ScreenTimeout;
+
+// When the battery check isn't sure ("full", which may be the switch off,
+// or "Turn on" from an old reading), keep the menu lit at least this long
+// (unless Screen Timeout is OFF, which keeps it lit indefinitely).
+#define SCREEN_TIMEOUT_UNSURE_MS 60000u
+
+const char* screen_timeout_label(ScreenTimeout t);
+uint32_t    screen_timeout_ms(ScreenTimeout t);
+
+// How long the menu stays lit with no key press for the current battery
+// answer; 0 = stays on.
+uint32_t screen_timeout_menu_off_ms(ScreenTimeout t, BatteryVerdict verdict,
+                                    BatteryOffEvidence off);
+
 #ifdef __cplusplus
 }
 #endif

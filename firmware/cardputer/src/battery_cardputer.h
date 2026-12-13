@@ -34,6 +34,8 @@
 
 #include <M5Cardputer.h>
 
+#include "battery_rules.h"
+
 // Sets up the test, the remembered level and the Battery Log setting. Call
 // once at start-up, after the SD card is mounted.
 void battery_cardputer_begin(void);
@@ -84,3 +86,8 @@ float battery_cardputer_level_mv(void);
 // Options > Battery Log, kept in the chip's memory.
 bool battery_cardputer_logging(void);
 void battery_cardputer_set_logging(bool on);
+
+// Options > Screen Timeout (menu only; recordings never time out), kept in
+// the chip's memory.
+ScreenTimeout battery_cardputer_screen_timeout(void);
+void          battery_cardputer_set_screen_timeout(ScreenTimeout timeout);

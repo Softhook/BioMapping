@@ -32,7 +32,7 @@ ESPTOOL = os.path.expanduser("~/.platformio/packages/tool-esptool/esptool")
 UP, DOWN, LEFT, RIGHT, OK, BACK = ";", ".", ",", "/", "\r", "\x1b"
 MAIN_MENU = ["GPS + GSR", "GSR Only", "Live Stream", "Wi-Fi Files", "GSR Audio", "Options"]
 OPTIONS = ["GPS Profile", "Super-S", "Cold Reset GPS", "Auto-zoom GSR", "GSR Calibration",
-           "Backlight", "Sound", "Diagnostics", "Debug Fields", "Battery Log"]
+           "Backlight", "Screen Timeout", "Sound", "Diagnostics", "Debug Fields", "Battery Log"]
 
 STATUS_RE = re.compile(r"^t=\d+ ")
 BANNER = "BioMapping Cardputer start"
