@@ -72,6 +72,18 @@ static void test_on_battery(void) {
     assert(s.saves == 1);
     run(&s, 1, 3890, 14);
     assert(s.saves == 2 && s.last_save == 3890);
+    // A verdict change resets the save counter so it doesn't double-save on
+    // the very next test.
+    run(&s, BATTERY_SAVE_EVERY - 2, 3890, 14);       // save_count = 28
+    assert(s.saves == 2);
+    assert(run(&s, 1, 3890, 2) == BatteryOnBattery); // dips [14,14,2] -> 14, save_count = 29
+    assert(s.saves == 2);
+    assert(run(&s, 1, 3890, 2) == BatteryCharging);  // dips [14,2,2] -> 2, verdict changed -> saves & resets
+    assert(s.saves == 3);
+    run(&s, BATTERY_SAVE_EVERY - 1, 3890, 2);        // full cadence before next save
+    assert(s.saves == 3);
+    run(&s, 1, 3895, 2);
+    assert(s.saves == 4 && s.last_save == 3895);
     printf("  on battery, saved at once then every %u tests: ok\n", BATTERY_SAVE_EVERY);
 }
 
@@ -243,7 +255,20 @@ static void test_off_and_on_within_one_test(void) {
     mid_change(&s, 4160);
     assert(run(&s, 3, 4121, 2) == BatteryCharging);
     assert(s.wakes == 1);
-    printf("  switched off and on within one test: still charging, no wake: ok\n");
+    // Same thing with a >BATTERY_JUMP_MV (+110 mV) transient inside one
+    // uncounted mid-change test (e.g. a 4.28 V port): must not latch
+    // BatteryOffSeen once the voltage settles back to 4121 mV.
+    mid_change(&s, 4235);
+    assert(run(&s, 3, 4121, 2) == BatteryCharging);
+    assert(s.r.off == BatteryOffNone && s.r.switch_on_known && s.wakes == 1);
+    // And in reverse: a >BATTERY_JUMP_MV (-110 mV) transient while switch is
+    // off must not latch switch_on_known once the voltage settles back.
+    start(&s, 3850);
+    assert(run(&s, 2, 4280, 1.5f) == BatterySwitchOff);
+    mid_change(&s, 4160);
+    assert(run(&s, 3, 4280, 1.5f) == BatterySwitchOff);
+    assert(!s.r.switch_on_known && s.r.off == BatteryOffOldReading);
+    printf("  switched off and on within one test (including >100 mV): no false latch: ok\n");
 }
 
 static void test_unplugged_while_charging(void) {
@@ -460,7 +485,17 @@ static void test_disturbed_tests_dont_mutate_state(void) {
     assert(s.r.verdict == BatteryOnBattery && s.r.off == BatteryOffNone && s.r.switch_on_known);
     feed(&s, 3400, 14, 20.0f, false);  // bad spread -> not used
     assert(!s.u.used && !s.u.save && !s.r.low);
-    printf("  disturbed tests don't flip verdict, switch, low, or save: ok\n");
+    // On battery with rise_held expiring on a disturbed test: power must not
+    // flip to USB out of sync with verdict.
+    start(&s, -1);
+    assert(run(&s, 2, 3900, 9.5f) == BatteryOnBattery);
+    battery_rules_restart(&s.r, s.ms, BATTERY_RISE_HOLD_MS);
+    for(int i = 0; i < 20; i++) feed(&s, 3800 + i / 3.0f, 9.5f, 1.0f, false);
+    assert(s.r.slope >= BATTERY_RISE_MV_PER_MIN && s.r.verdict == BatteryOnBattery);
+    s.ms += BATTERY_RISE_HOLD_MS;
+    feed(&s, 3807, 9.5f, 1.0f, true);  // disturbed after hold expired
+    assert(s.r.power == BatteryPowerBattery && s.r.verdict == BatteryOnBattery);
+    printf("  disturbed tests don't flip verdict, switch, power, low, or save: ok\n");
 }
 
 static void test_key_forgets_the_direction(void) {

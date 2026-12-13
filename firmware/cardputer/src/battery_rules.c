@@ -164,33 +164,21 @@ static void switch_flipped(BatteryRules* r) {
 }
 
 // A move of BATTERY_STEP_MV or more since the last counted test: the check
-// starts again, and a big jump settles the switch at once.
-static void start_move(BatteryRules* r, float step) {
+// starts again, and judge_move() settles the switch once two clean tests
+// give the new level and power source.
+static void start_move(BatteryRules* r) {
     // Noted on the first test of the move only, so a test the change fell
     // in the middle of doesn't replace the level before it.
     if(!r->move_pending) {
         r->move_pending = true;
         r->move_from = r->prev_level;
         r->move_power = r->power;
-        r->move_jumped = false;
-    }
-    // Up a lot: the switch has just gone off with USB in (the battery left,
-    // leaving the charger's own output). A battery can't rise that much by
-    // itself, so this holds whatever the last answer was: USB may have gone
-    // in only seconds before, too soon to have answered USB. Down a lot: a
-    // battery is back, so the switch is on.
-    if(step >= BATTERY_JUMP_MV) {
-        mark_switch_off_seen(r);
-        r->move_jumped = true;
-    }
-    if(step <= -BATTERY_JUMP_MV) {
-        mark_switch_on(r);
-        r->move_jumped = true;
     }
     r->ndips = 0;
     r->nlevels = 0;
     r->power = BatteryPowerUnknown;
     r->trend_count = 0;
+    r->slope = NAN;
     forget_charge(r);
     forget_rise(r);
 }
@@ -209,15 +197,23 @@ static void decide_power(BatteryRules* r, uint32_t now_ms) {
     // Otherwise flat, or no direction yet: keeps the answer it has.
 }
 
-// A move is judged once there is an answer again. With USB power before and
-// after, and no jump that already said which way, the switch flipped. On the
-// battery after it, the battery answer settles the switch.
+// A move is judged once there is an answer again (two clean tests at the new
+// level). A big jump settles the switch whatever the power was before: up a
+// lot means the switch went off with USB in (a battery can't rise that much
+// by itself, and USB may have gone in only seconds before); down a lot means
+// a battery is back. A smaller move with USB power before and after means
+// the switch flipped. On the battery after a move, decide_verdict() settles
+// the switch on.
 static void judge_move(BatteryRules* r) {
     if(!r->move_pending || r->power == BatteryPowerUnknown || r->nlevels == 0) return;
     r->move_pending = false;
     float moved_by = median(r->levels, r->nlevels) - r->move_from;
-    if(!r->move_jumped && r->move_power == BatteryPowerUsb && r->power == BatteryPowerUsb &&
-       fabsf(moved_by) >= BATTERY_STEP_MV) {
+    if(moved_by >= BATTERY_JUMP_MV) {
+        mark_switch_off_seen(r);
+    } else if(moved_by <= -BATTERY_JUMP_MV) {
+        mark_switch_on(r);
+    } else if(r->move_power == BatteryPowerUsb && r->power == BatteryPowerUsb &&
+              fabsf(moved_by) >= BATTERY_STEP_MV) {
         switch_flipped(r);
     }
 }
@@ -282,7 +278,6 @@ static void reset_checks(BatteryRules* r) {
     r->move_pending = false;
     r->move_from = NAN;
     r->move_power = BatteryPowerUnknown;
-    r->move_jumped = false;
     forget_charge(r);
     forget_rise(r);
 }
@@ -304,23 +299,24 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
     // move either.
     float step = isnan(r->prev_level) ? 0.0f : t->level_mv - r->prev_level;
     u.moved = !t->disturbed && fabsf(step) >= BATTERY_STEP_MV;
-    if(u.moved) start_move(r, step);
+    if(u.moved) start_move(r);
     if(u.used) {
         r->prev_level = t->level_mv;
         push_recent(r->dips, &r->ndips, t->dip_mv);
         push_recent(r->levels, &r->nlevels, t->level_mv);
         push_trend(r, t->start_ms, t->level_mv, t->screen_on);
+        r->slope = trend_slope(r);
+        decide_power(r, t->start_ms);
+        judge_move(r);
     }
-    r->slope = trend_slope(r);
-    decide_power(r, t->start_ms);
-    judge_move(r);
 
     BatteryVerdict was = r->verdict;
     bool rose = false;
     bool switch_on = decide_verdict(r, t, u.used, &rose);
     if(r->verdict != BatteryFullOrOff) forget_rise(r);
     // Saved at once when the answer changes, then every few minutes.
-    if(switch_on && (r->verdict != was || ++r->save_count % BATTERY_SAVE_EVERY == 0)) {
+    if(switch_on && (r->verdict != was || ++r->save_count >= BATTERY_SAVE_EVERY)) {
+        r->save_count = 0;
         r->last_battery_mv = (int)lroundf(t->level_mv);
         u.save = true;
         u.save_mv = r->last_battery_mv;
@@ -361,7 +357,7 @@ void battery_rules_forget_direction(BatteryRules* r) {
 }
 
 bool battery_rules_wants_fast(const BatteryRules* r) {
-    return r->power == BatteryPowerUnknown && r->ndips < BATTERY_KEEP;
+    return r->power == BatteryPowerUnknown;
 }
 
 int battery_pct(float mv) {

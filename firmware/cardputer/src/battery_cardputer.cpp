@@ -77,11 +77,16 @@ static void (*g_menu_idle)(void) = nullptr;
 
 // ── The chip's own memory ───────────────────────────────────────────────
 
+struct NvsPrefs {
+    Preferences prefs;
+    bool open = false;
+    NvsPrefs() { open = prefs.begin(NVS_SPACE, false); }
+    ~NvsPrefs() { if(open) prefs.end(); }
+};
+
 static void save_last_mv(int mv) {
-    Preferences p;
-    if(!p.begin(NVS_SPACE, false)) return;
-    p.putInt(NVS_LAST_MV, mv);
-    p.end();
+    NvsPrefs nvs;
+    if(nvs.open) nvs.prefs.putInt(NVS_LAST_MV, mv);
 }
 
 // ── Testing ─────────────────────────────────────────────────────────────
@@ -173,19 +178,20 @@ void battery_cardputer_begin(void) {
     int boot_last_mv = -1;
     bool boot_forgot = false;
     bool logging = false;
-    Preferences p;
-    if(p.begin(NVS_SPACE, false)) {
-        boot_last_mv = p.getInt(NVS_LAST_MV, -1);
-        // Started by USB: just flashed (see NVS_SPACE). Removed, not just
-        // ignored, so a power-off before the next save doesn't bring it back.
-        boot_forgot = boot_last_mv > 0 && esp_reset_reason() == ESP_RST_USB;
-        if(boot_forgot) p.remove(NVS_LAST_MV);
-        logging = p.getBool(NVS_LOG, false);
-        uint8_t saved_to = p.getUChar(NVS_SCREEN_TIMEOUT, (uint8_t)ScreenTimeout20s);
-        if(saved_to < (uint8_t)ScreenTimeoutCount) {
-            g_screen_timeout = (ScreenTimeout)saved_to;
+    {
+        NvsPrefs nvs;
+        if(nvs.open) {
+            boot_last_mv = nvs.prefs.getInt(NVS_LAST_MV, -1);
+            // Started by USB: just flashed (see NVS_SPACE). Removed, not just
+            // ignored, so a power-off before the next save doesn't bring it back.
+            boot_forgot = boot_last_mv > 0 && esp_reset_reason() == ESP_RST_USB;
+            if(boot_forgot) nvs.prefs.remove(NVS_LAST_MV);
+            logging = nvs.prefs.getBool(NVS_LOG, false);
+            uint8_t saved_to = nvs.prefs.getUChar(NVS_SCREEN_TIMEOUT, (uint8_t)ScreenTimeout20s);
+            if(saved_to < (uint8_t)ScreenTimeoutCount) {
+                g_screen_timeout = (ScreenTimeout)saved_to;
+            }
         }
-        p.end();
     }
     battery_rules_init(&g_rules, boot_forgot ? -1 : boot_last_mv);
     BatteryLogTiming timing = {CYCLE_MS, FAST_CYCLE_MS, WATCH_PAUSE_MS};
@@ -220,6 +226,7 @@ static void draw_start_view(M5Canvas& canvas, uint32_t now) {
 void battery_cardputer_start_view(M5Canvas& canvas) {
     const uint32_t t0 = millis();
     g_test_due_from_ms = t0 - FAST_CYCLE_MS;  // first test is due at once
+    bool has_answer = false;
     uint32_t first_answer_ms = 0;
     uint32_t last_frame_ms = t0;
     g_skip = false;
@@ -237,9 +244,12 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
             now = millis();
             last_frame_ms = now - START_VIEW_FRAME_MS;  // show the answer at once
         }
-        if(g_rules.verdict != BatteryChecking && first_answer_ms == 0) first_answer_ms = now;
+        if(g_rules.verdict != BatteryChecking && !has_answer) {
+            has_answer = true;
+            first_answer_ms = now;
+        }
         poll_start_keys();
-        if(g_skip || (first_answer_ms != 0 && now - first_answer_ms >= START_VIEW_MS) ||
+        if(g_skip || (has_answer && now - first_answer_ms >= START_VIEW_MS) ||
            now - t0 >= START_VIEW_MAX_MS) {
             break;
         }
@@ -367,10 +377,9 @@ bool battery_cardputer_logging(void) {
 
 void battery_cardputer_set_logging(bool on) {
     battery_log_set_enabled(on);
-    Preferences p;
-    if(p.begin(NVS_SPACE, false)) {
-        p.putBool(NVS_LOG, on);
-        p.end();
+    {
+        NvsPrefs nvs;
+        if(nvs.open) nvs.prefs.putBool(NVS_LOG, on);
     }
     Serial.printf("[Battery] Battery Log %s\n", on ? "on" : "off");
 }
@@ -383,10 +392,9 @@ void battery_cardputer_set_screen_timeout(ScreenTimeout timeout) {
     if((int)timeout < 0 || timeout >= ScreenTimeoutCount) timeout = ScreenTimeout20s;
     g_screen_timeout = timeout;
     if(timeout == ScreenTimeoutOff) backlight_cardputer_set_menu_off(false);
-    Preferences p;
-    if(p.begin(NVS_SPACE, false)) {
-        p.putUChar(NVS_SCREEN_TIMEOUT, (uint8_t)timeout);
-        p.end();
+    {
+        NvsPrefs nvs;
+        if(nvs.open) nvs.prefs.putUChar(NVS_SCREEN_TIMEOUT, (uint8_t)timeout);
     }
     Serial.printf("[Battery] Screen Timeout %s\n", screen_timeout_label(timeout));
 }

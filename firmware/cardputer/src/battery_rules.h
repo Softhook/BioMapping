@@ -253,7 +253,6 @@ typedef struct {
     bool         move_pending;
     float        move_from;    // the last counted level before the move
     BatteryPower move_power;   // the power answer before it
-    bool         move_jumped;  // a jump of BATTERY_JUMP_MV already settled the switch
 
     // Following a charge, once the reading is at BATTERY_FULL_MV or more on
     // USB power with the switch on. top is NAN when not following one.
@@ -301,9 +300,8 @@ void battery_rules_restart(BatteryRules* r, uint32_t now_ms, uint32_t hold_risin
 // direction.
 void battery_rules_forget_direction(BatteryRules* r);
 
-// True while checking with fewer than BATTERY_KEEP dips: tests should run
-// back to back. Once there are that many and it is still checking, it is
-// waiting for the direction, which takes minutes, so fast tests don't help.
+// True while checking (power is still unknown, before two counted dips have
+// arrived): tests should run back to back.
 bool battery_rules_wants_fast(const BatteryRules* r);
 
 // The battery level as a percentage, 0-100, or -1 for NAN.
