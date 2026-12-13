@@ -201,6 +201,7 @@ export const AppState = {
   corrSortDirection: 'asc',
   roadSortColumn: 'meanPhasic',
   roadSortDirection: 'desc',
+  roadChartMetric: 'meanPhasic',
   junctionSortColumn: null, // null preserves default order; or 'phase'|'metric'|'meanTurn'|'meanStraight'|'meanControl'|'diff'|'diffJunction'|'pVal'
   junctionSortDirection: 'asc',
 

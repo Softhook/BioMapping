@@ -30,6 +30,7 @@ import './signal/analyzer_time_format.mjs';
 import './signal/response_dynamics.mjs';
 import './signal/analyzer.mjs';
 import './osm/osm_enrichment.mjs';
+import './osm/road_types.mjs';
 import './osm/ndvi_sampler.mjs';
 import './gps/map_match.mjs';
 import './signal/gsr_filter.mjs';

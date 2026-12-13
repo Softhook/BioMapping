@@ -13,6 +13,7 @@
  */
 import { AppState } from '../../core/app_state.mjs';
 import { GSR_CONST } from '../../core/constants.mjs';
+import { RoadTypes } from '../../osm/road_types.mjs';
 import { ResponseDynamics } from '../../signal/response_dynamics.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { GSRMapViewport } from './viewport.mjs';
@@ -163,7 +164,12 @@ export class GSRMapLegend extends GSRMapViewport {
         for (const [name, color] of Object.entries(allRoadLabels)) {
           if (this._legendUniqueVals && !this._legendUniqueVals.has(name))
             continue;
-          html += `<div class="legend-swatch-row"><span class="legend-swatch" style="background:${color}"></span>${name}</div>`;
+          const label = RoadTypes.label(name);
+          const tier = RoadTypes.tierFor(name);
+          const tip = tier?.description
+            ? `OSM: ${name} · ${tier.label} — ${tier.description}`
+            : `OSM: ${name}`;
+          html += `<div class="legend-swatch-row" title="${tip}"><span class="legend-swatch" style="background:${color}"></span>${label}</div>`;
           count++;
         }
         if (count === 0)

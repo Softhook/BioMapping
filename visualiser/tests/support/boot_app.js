@@ -65,6 +65,7 @@ const SCRIPT_ORDER = [
   'src/signal/response_dynamics.mjs',
   'src/signal/analyzer.mjs',
   'src/osm/osm_enrichment.mjs',
+  'src/osm/road_types.mjs',
   'src/osm/ndvi_sampler.mjs',
   'src/gps/map_match.mjs',
   'src/signal/gsr_filter.mjs',

@@ -1,0 +1,254 @@
+const assert = require('node:assert');
+const test = require('node:test');
+
+const { RoadTypes } = require('../src/osm/road_types.mjs');
+const {
+  EnvironmentalStats,
+} = require('../src/spatial/environmental_stats.mjs');
+
+test('RoadTypes.label maps OSM tags to plain UK English and passes unknown tags through', () => {
+  assert.strictEqual(RoadTypes.label('trunk'), 'Major A-road');
+  assert.strictEqual(RoadTypes.label('primary'), 'Main A-road');
+  assert.strictEqual(RoadTypes.label('secondary'), 'B-road / Main local road');
+  assert.strictEqual(RoadTypes.label('tertiary'), 'Local through-road');
+  assert.strictEqual(RoadTypes.label('unclassified'), 'Minor road / Lane');
+  assert.strictEqual(RoadTypes.label('residential'), 'Residential street');
+  assert.strictEqual(
+    RoadTypes.label('living_street'),
+    'Home zone / Shared street',
+  );
+  assert.strictEqual(RoadTypes.label('footway'), 'Traffic-free footpath');
+  assert.strictEqual(RoadTypes.label('none'), 'Open ground / Off-path');
+  assert.strictEqual(RoadTypes.label('PRIMARY'), 'Main A-road');
+  assert.strictEqual(RoadTypes.label('custom_tag'), 'custom_tag');
+});
+
+test('RoadTypes.tierFor groups OSM tags into meaningful walking-environment tiers', () => {
+  assert.strictEqual(RoadTypes.tierFor('motorway').label, 'Major roads');
+  assert.strictEqual(RoadTypes.tierFor('trunk_link').label, 'Major roads');
+  assert.strictEqual(RoadTypes.tierFor('primary').label, 'Major roads');
+
+  assert.strictEqual(RoadTypes.tierFor('secondary').label, 'Busy local roads');
+  assert.strictEqual(RoadTypes.tierFor('tertiary').label, 'Busy local roads');
+
+  assert.strictEqual(RoadTypes.tierFor('residential').label, 'Quiet streets');
+  assert.strictEqual(RoadTypes.tierFor('unclassified').label, 'Quiet streets');
+  assert.strictEqual(RoadTypes.tierFor('living_street').label, 'Quiet streets');
+  assert.strictEqual(RoadTypes.tierFor('service').label, 'Quiet streets');
+
+  assert.strictEqual(
+    RoadTypes.tierFor('pedestrian').label,
+    'Traffic-free paths',
+  );
+  assert.strictEqual(RoadTypes.tierFor('footway').label, 'Traffic-free paths');
+  assert.strictEqual(RoadTypes.tierFor('path').label, 'Traffic-free paths');
+  assert.strictEqual(RoadTypes.tierFor('cycleway').label, 'Traffic-free paths');
+  assert.strictEqual(RoadTypes.tierFor('track').label, 'Traffic-free paths');
+
+  assert.strictEqual(RoadTypes.tierFor('steps').label, 'Steps');
+  assert.strictEqual(RoadTypes.tierFor('none').label, 'Open ground');
+
+  const custom = RoadTypes.tierFor('custom_csv_type');
+  assert.strictEqual(custom.key, 'custom_csv_type');
+  assert.strictEqual(custom.label, 'custom_csv_type');
+});
+
+test('RoadTypes.tierTooltip includes tier meaning and per-road-type walk breakdown', () => {
+  const tip = RoadTypes.tierTooltip({
+    name: 'Major roads',
+    description: 'Motorways and A-roads.',
+    breakdown: [
+      { raw: 'primary', label: 'Main A-road', timeSpent: 140 },
+      { raw: 'trunk', label: 'Major A-road', timeSpent: 35 },
+    ],
+  });
+  assert.ok(tip.includes('Major roads: Motorways and A-roads.'));
+  assert.ok(
+    tip.includes(
+      'In this walk: Main A-road [OSM: primary] (2 min 20 s), Major A-road [OSM: trunk] (35 s)',
+    ),
+  );
+});
+
+test('EnvironmentalStats.roadProfile merges OSM tags into tiers and preserves breakdown', () => {
+  const raw = [];
+  const phasic = [];
+  const tonic = [];
+  const tags = [
+    ...Array(10).fill('primary'),
+    ...Array(10).fill('trunk'),
+    ...Array(10).fill('footway'),
+    ...Array(10).fill('pedestrian'),
+    ...Array(10).fill('unclassified'),
+  ];
+  tags.forEach((tag, i) => {
+    raw.push({
+      time: i,
+      val: 5,
+      osm_road_class: tag,
+      speedKts: 2,
+    });
+    phasic.push({
+      time: i,
+      val: tag === 'primary' || tag === 'trunk' ? 0.5 : 0.1,
+    });
+    tonic.push({ time: i, val: 5 });
+  });
+  const track = {
+    id: 't1',
+    analyzer: {
+      isEnriched: true,
+      raw,
+      phasic,
+      tonic,
+      peaks: [
+        { index: 2, time: 2, excluded: false },
+        { index: 12, time: 12, excluded: false },
+      ],
+      gsrDisconnectSpans: [],
+      placeRowOf: (i) => i,
+    },
+  };
+
+  const { roadProfile } = EnvironmentalStats.compute([track]);
+  assert.strictEqual(roadProfile.length, 3);
+
+  const major = roadProfile.find((r) => r.key === 'major_roads');
+  assert.ok(major);
+  assert.strictEqual(major.name, 'Major roads');
+  assert.strictEqual(major.timeSpent, 20);
+  assert.strictEqual(major.breakdown.length, 2);
+  // Both peaks (one on primary, one on trunk) count toward Major roads: 2 peaks / (20/60 min) = 6/min
+  assert.strictEqual(major.peakRate, 6);
+
+  const trafficFree = roadProfile.find((r) => r.key === 'traffic_free');
+  assert.ok(trafficFree);
+  assert.strictEqual(trafficFree.name, 'Traffic-free paths');
+  assert.strictEqual(trafficFree.timeSpent, 20);
+
+  const quiet = roadProfile.find((r) => r.key === 'quiet_streets');
+  assert.ok(quiet);
+  assert.strictEqual(quiet.name, 'Quiet streets');
+  assert.strictEqual(quiet.timeSpent, 10);
+  assert.strictEqual(quiet.breakdown[0].label, 'Minor road / Lane');
+});
+
+test('Roads Profile UI renders 5 clean columns (incl. Tonic), brief badges, plain summary, and collapsible stats', async () => {
+  const { bootApp } = require('./support/boot_app.js');
+  const { window, document } = await bootApp();
+  window.setup();
+
+  const profile = [
+    {
+      key: 'major_roads',
+      name: 'Major roads',
+      description: 'Motorways and A-roads.',
+      breakdown: [{ raw: 'primary', label: 'Main A-road', timeSpent: 120 }],
+      timeSpent: 120,
+      effSamples: 20,
+      meanPhasic: 0.4,
+      stdPhasic: 0.1,
+      ciPhasic: 0.04,
+      meanTonic: 5,
+      ciTonic: 0.2,
+      peakRate: 4.5,
+    },
+    {
+      key: 'steps',
+      name: 'Steps',
+      description: 'Flights of steps.',
+      breakdown: [{ raw: 'steps', label: 'Steps', timeSpent: 15 }],
+      timeSpent: 15,
+      effSamples: 3,
+      meanPhasic: 0.2,
+      stdPhasic: 0.08,
+      ciPhasic: 0.12,
+      meanTonic: 5,
+      ciTonic: 0.3,
+      peakRate: 1.5,
+    },
+  ];
+  const comparison = {
+    highKey: 'major_roads',
+    lowKey: 'steps',
+    highName: 'Major roads',
+    lowName: 'Steps',
+    t: 3.12,
+    df: 18,
+    p: 0.006,
+    pAdj: 0.006,
+    nGroups: 2,
+    nWalks: 1,
+  };
+
+  window.GSRUI.renderRoadProfile(profile, comparison);
+
+  const headers = document.querySelectorAll('#roadArousalTable thead th');
+  assert.strictEqual(headers.length, 5);
+
+  const rows = document.querySelectorAll('#roadArousalTable tbody tr');
+  assert.strictEqual(rows.length, 2);
+  assert.ok(rows[0].textContent.includes('5.000 μS'));
+  assert.ok(rows[1].className.includes('road-row-limited'));
+  assert.ok(rows[1].textContent.includes('brief'));
+
+  const bars = document.querySelectorAll(
+    '#roadBarChartContainer .road-bar-row',
+  );
+  assert.strictEqual(bars.length, 2);
+  assert.ok(bars[1].className.includes('is-limited'));
+
+  const summary = document.getElementById('roadInterpretationText').textContent;
+  assert.ok(summary.includes('Major roads'));
+  assert.ok(summary.includes('4.5 peaks/min'));
+  assert.ok(!summary.includes('Welch'));
+  assert.ok(!summary.includes('df ≈'));
+
+  const details = document.getElementById('roadStatsDetails').textContent;
+  assert.ok(details.includes('Welch'));
+  assert.ok(details.includes('p = 0.006'));
+
+  // Clicking Peak Rate / Mean Tonic / Time column headers updates the bar chart underneath.
+  window.AppState.analyzer = {
+    _cachedEnvStats: { roadProfile: profile, roadComparison: comparison },
+  };
+  window.GSRUI.sortRoadArousalTable('peakRate');
+  assert.strictEqual(
+    document.getElementById('roadChartHeading').textContent,
+    'Peak Rate by Street Environment',
+  );
+  assert.ok(
+    document
+      .getElementById('roadBarChartContainer')
+      .textContent.includes('4.5 / min'),
+  );
+
+  window.GSRUI.sortRoadArousalTable('meanTonic');
+  assert.strictEqual(
+    document.getElementById('roadChartHeading').textContent,
+    'Mean Tonic by Street Environment',
+  );
+  assert.ok(
+    document
+      .getElementById('roadBarChartContainer')
+      .textContent.includes('5.000 μS'),
+  );
+
+  // Sorting alphabetically by Street Environment preserves the active chart metric.
+  window.GSRUI.sortRoadArousalTable('name');
+  assert.strictEqual(
+    document.getElementById('roadChartHeading').textContent,
+    'Mean Tonic by Street Environment',
+  );
+
+  window.GSRUI.sortRoadArousalTable('timeSpent');
+  assert.strictEqual(
+    document.getElementById('roadChartHeading').textContent,
+    'Time Spent by Street Environment',
+  );
+  assert.ok(
+    document
+      .getElementById('roadBarChartContainer')
+      .textContent.includes('2 min'),
+  );
+});

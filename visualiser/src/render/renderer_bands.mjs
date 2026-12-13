@@ -14,6 +14,7 @@ import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { MapColors } from '../map/map_colors.mjs';
 import { OSMEnricher } from '../osm/osm_enrichment.mjs';
+import { RoadTypes } from '../osm/road_types.mjs';
 import { PARK_EDGE_TOLERANCE_M } from './renderer_constants.mjs';
 
 export const RendererBands = {
@@ -46,7 +47,7 @@ export const RendererBands = {
     const road = rc
       ? {
           key: rc,
-          label: rc.replace(/_/g, ' ').toUpperCase(),
+          label: RoadTypes.label(rc).toUpperCase(),
           color: MapColors.getColorForMetric('roadClass', rc, 0, 1),
         }
       : null;

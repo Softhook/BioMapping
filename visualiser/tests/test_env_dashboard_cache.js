@@ -236,9 +236,9 @@ test('updateEnvironmentalDashboard (single mode): EM Fog is included as a correl
   );
 });
 
-test('updateEnvironmentalDashboard (single mode): correlation matrix carries FDR q-values, "in park" is a feature, and road profile drops "unclassified"', () => {
+test('updateEnvironmentalDashboard (single mode): correlation matrix carries FDR q-values, "in park" is a feature, and road profile groups UK road types into walking tiers', () => {
   const a = buildEnrichedAnalyzer();
-  // Re-stamp road class so one bucket is the OSM catch-all "unclassified".
+  // Re-stamp road class so one bucket is the UK minor-road tag "unclassified".
   a.raw.forEach((pt, i) => {
     pt.osm_road_class = ['residential', 'unclassified', 'primary'][i % 3];
   });
@@ -280,12 +280,16 @@ test('updateEnvironmentalDashboard (single mode): correlation matrix carries FDR
     'osm_road_class still excluded',
   );
 
-  // "unclassified" road bucket is omitted from the profile.
+  // UK "unclassified" (minor road) is grouped with "residential" under "Quiet streets".
+  const quiet = stats.roadProfile.find((p) => p.key === 'quiet_streets');
+  assert.ok(quiet, 'Quiet streets tier is profiled');
+  assert.strictEqual(quiet.name, 'Quiet streets');
   assert.ok(
-    !stats.roadProfile.some((p) => p.name === 'unclassified'),
-    'unclassified road type dropped from the road profile',
+    quiet.breakdown.some((b) => b.raw === 'unclassified') &&
+      quiet.breakdown.some((b) => b.raw === 'residential'),
+    'Quiet streets breakdown lists both residential and unclassified (Minor road / Lane)',
   );
-  assert.ok(stats.roadProfile.length >= 2, 'other road types still profiled');
+  assert.ok(stats.roadProfile.length >= 2, 'other road tiers still profiled');
 
   // Highest-vs-lowest comparison is a Welch test result, not a CI-overlap flag.
   assert.ok(
@@ -549,24 +553,25 @@ test('updateEnvironmentalDashboard: the road profile groups tonic arousal by the
   });
   GSRUI.updateEnvironmentalDashboard();
   const prof = a._cachedEnvStats.roadProfile;
-  const service = prof.find((p) => p.name === 'service');
-  const primary = prof.find((p) => p.name === 'primary');
-  assert.ok(service && primary, 'both road classes profiled');
+  const quiet = prof.find((p) => p.key === 'quiet_streets');
+  const major = prof.find((p) => p.key === 'major_roads');
+  assert.ok(quiet && major, 'both road tiers profiled');
   assert.ok(
-    service.timeSpent >= 10 && primary.timeSpent >= 10,
-    `sanity: the fixture gave each class enough samples to profile (service ${service.timeSpent}s, primary ${primary.timeSpent}s)`,
+    quiet.timeSpent >= 10 && major.timeSpent >= 10,
+    `sanity: the fixture gave each tier enough samples to profile (quiet ${quiet.timeSpent}s, major ${major.timeSpent}s)`,
   );
 
-  // Paired routing: 'service' collects the high-tonic samples, 'primary' the
-  // low ones (about 85 vs 16; the 1 s averaging window blurs the class
-  // boundaries). Read without the delay they come out about even (≈50 each).
+  // Paired routing: 'service' (Quiet streets) collects the high-tonic samples,
+  // 'primary' (Major roads) the low ones (about 85 vs 16; the 1 s averaging
+  // window blurs the class boundaries). Read without the delay they come out
+  // about even (≈50 each).
   assert.ok(
-    service.meanTonic > 60,
-    `'service' meanTonic (${service.meanTonic.toFixed(1)}) is mostly high`,
+    quiet.meanTonic > 60,
+    `'service' (Quiet streets) meanTonic (${quiet.meanTonic.toFixed(1)}) is mostly high`,
   );
   assert.ok(
-    primary.meanTonic < 40,
-    `'primary' meanTonic (${primary.meanTonic.toFixed(1)}) is mostly low`,
+    major.meanTonic < 40,
+    `'primary' (Major roads) meanTonic (${major.meanTonic.toFixed(1)}) is mostly low`,
   );
 });
 

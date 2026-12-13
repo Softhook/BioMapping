@@ -13,6 +13,7 @@
  */
 import { Controllers } from '../core/controllers.mjs';
 import { GeoUtils } from '../gps/geo_utils.mjs';
+import { RoadTypes } from '../osm/road_types.mjs';
 
 export const MapPopups = {
   /**
@@ -322,7 +323,7 @@ export const MapPopups = {
         'Street context';
       const t2 = L.DomUtil.create('table', 'popup-table', container);
       if (place.osm.roadClass != null)
-        addRow(t2, 'Road class:', String(place.osm.roadClass));
+        addRow(t2, 'Road type:', RoadTypes.label(place.osm.roadClass));
       if (place.osm.distGreen != null)
         addRow(t2, 'Dist. to green:', `${Math.round(place.osm.distGreen)} m`);
       if (place.osm.canopyPct != null)

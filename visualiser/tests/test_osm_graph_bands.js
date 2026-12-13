@@ -54,7 +54,7 @@ test('OSM classification reuses MapColors road/park colours (no separate palette
   });
   assert.ok(primary);
   assert.strictEqual(primary.key, 'primary');
-  assert.strictEqual(primary.label, 'PRIMARY');
+  assert.strictEqual(primary.label, 'MAIN A-ROAD');
   assert.strictEqual(primary.color, MapColors.ROAD_COLORS.primary);
 
   const secondary = GSRRenderer._classifyOsmContext({
@@ -79,7 +79,7 @@ test('OSM classification reuses MapColors road/park colours (no separate palette
     osm_road_class: 'residential',
   });
   assert.ok(residential);
-  assert.strictEqual(residential.label, 'RESIDENTIAL');
+  assert.strictEqual(residential.label, 'RESIDENTIAL STREET');
   assert.strictEqual(residential.color, MapColors.ROAD_COLORS.residential);
 
   const footway = GSRRenderer._classifyOsmContext({
@@ -94,7 +94,7 @@ test('OSM classification reuses MapColors road/park colours (no separate palette
     osm_road_class: 'motorway_link',
   });
   assert.ok(link);
-  assert.strictEqual(link.label, 'MOTORWAY LINK');
+  assert.strictEqual(link.label, 'MOTORWAY SLIP ROAD');
   assert.strictEqual(link.color, '#666666');
 
   assert.strictEqual(GSRRenderer._classifyOsmContext({}), null);

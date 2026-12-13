@@ -4788,6 +4788,10 @@ body:has(.live-mode) {
   font-variant-numeric: tabular-nums;
 }
 
+#environmentalPanel #roadArousalTable tr.road-row-limited {
+  opacity: 0.72;
+}
+
 #environmentalPanel #junctionsTable {
   width: 100%;
   table-layout: auto;
@@ -5136,8 +5140,13 @@ body:has(.live-mode) {
   margin-bottom: 8px;
 }
 
+.road-bar-row.is-limited {
+  opacity: 0.58;
+}
+
 .road-bar-label {
-  width: 100px;
+  width: 145px;
+  flex-shrink: 0;
   text-overflow: ellipsis;
   overflow: hidden;
   white-space: nowrap;
@@ -5148,7 +5157,7 @@ body:has(.live-mode) {
 
 .road-bar-track {
   flex: 1;
-  max-width: 500px;
+  max-width: 460px;
   background: #f0f0f0;
   height: 14px;
   border-radius: 7px;
@@ -5164,12 +5173,47 @@ body:has(.live-mode) {
   transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+.road-bar-row.is-limited .road-bar-fill {
+  background: repeating-linear-gradient(
+    -45deg,
+    #d4a373,
+    #d4a373 5px,
+    #e9c89b 5px,
+    #e9c89b 10px
+  );
+}
+
 .road-bar-val {
-  width: 70px;
+  min-width: 140px;
   text-align: right;
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.road-bar-time {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.road-meta {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  margin-left: 6px;
+}
+
+.road-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: rgba(0, 0, 0, 0.06);
+  vertical-align: middle;
 }
 
 /* Correlation-matrix cells. The effect-size chip is the primary cue; the

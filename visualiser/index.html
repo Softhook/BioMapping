@@ -1109,19 +1109,16 @@
 
           <!-- Tab 3: Roads Profile -->
           <div class="env-tab-content" id="envTabRoads">
-            <p class="help-text" style="margin: 0 0 12px 0;">Average arousal by OpenStreetMap road class; peak rate in spikes per minute. The 95% CI is based on the effective sample size (in brackets after the time) — how much <em>independent</em> data each class has, not raw seconds, estimated within each walk and summed. It still reflects only within-walk sampling, not differences between walks. "unclassified" roads and classes with under 5&nbsp;s are omitted.</p>
+            <p class="help-text" style="margin: 0 0 12px 0;">Phasic arousal, tonic level, and peak rate grouped by walking environment (hover any row to see the specific UK road types from your walk). Walking on a pavement within 25&nbsp;m of a motor road counts under that road, so <strong>Traffic-free paths</strong> means genuinely away from traffic. Environments with under 5&nbsp;s of data are omitted.</p>
             <div class="table-container">
               <table class="peaks-table" id="roadArousalTable">
                 <thead>
                   <tr>
-                    <th class="sortable" data-sort="name" title="Sort by Road Class">Road Type <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="timeSpent" title="Sort by Time Spent">Time Spent <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable sort-desc" data-sort="meanPhasic" title="Sort by Mean Phasic Arousal">Mean Phasic (<span class="unit">μS</span>) <i class="fa-solid fa-sort-down sort-icon"></i></th>
-                    <th class="sortable" data-sort="stdPhasic" title="Sort by Standard Deviation">Std Dev (<span class="unit">μS</span>) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="ciPhasic" title="Sort by 95% Confidence Interval">95% CI <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="meanTonic" title="Sort by Mean Tonic Arousal">Mean Tonic (<span class="unit">μS</span>) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="ciTonic" title="Sort by 95% Confidence Interval">95% CI <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="peakRate" title="Sort by Peak Rate">Peak Rate (per min) <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="name" title="Sort by Street Environment (hover rows for specific UK road types)">Street Environment <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="timeSpent" title="Time spent in this environment and share of your profiled walk">Time <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="peakRate" title="Sort by Peak Rate (peaks per minute)">Peak Rate <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable sort-desc" data-sort="meanPhasic" title="Sort by Mean Phasic arousal (hover values for 95% confidence range)">Mean Phasic (<span class="unit">μS</span>) <i class="fa-solid fa-sort-down sort-icon"></i></th>
+                    <th class="sortable" data-sort="meanTonic" title="Sort by Mean Tonic level (hover values for 95% confidence range)">Mean Tonic (<span class="unit">μS</span>) <i class="fa-solid fa-sort sort-icon"></i></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1129,23 +1126,36 @@
                 </tbody>
               </table>
             </div>
-            <div class="r2-legend" style="font-size: 0.8rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 16px; border-radius: 4px;">
+            <div class="r2-legend" style="font-size: 0.82rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 16px; border-radius: 4px;">
               <strong style="color: #0055cc; font-size: 0.84rem; display: flex; align-items: center; gap: 6px;">
                 <i class="fa-solid fa-circle-info"></i> What this means for your walk
               </strong>
               <div style="margin: 8px 0 0 0; color: var(--text-secondary); line-height: 1.6;">
-                <p id="roadInterpretationText" style="margin: 0;">Loading interpretation…</p>
+                <p id="roadInterpretationText" style="margin: 0;">Loading summary…</p>
               </div>
             </div>
             
             <div class="road-chart-container">
               <div style="font-weight: 600; font-size: 0.84rem; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; gap: 6px;">
-                <i class="fa-solid fa-chart-simple" style="color: #b45309;"></i> Relative Mean Phasic Arousal by Road Class
+                <i class="fa-solid fa-chart-simple" style="color: #b45309;"></i> <span id="roadChartHeading">Mean Phasic Arousal by Street Environment</span>
               </div>
               <div id="roadBarChartContainer">
                 <!-- Bar chart populated dynamically -->
               </div>
             </div>
+
+            <details class="env-guidance-details">
+              <summary>
+                <i class="fa-solid fa-circle-info"></i>
+                <span>Statistical details &amp; reading Tonic across streets</span>
+                <i class="fa-solid fa-chevron-down details-chevron"></i>
+              </summary>
+              <div class="env-guidance-content">
+                <p id="roadStatsDetails">No comparison statistics available yet.</p>
+                <p><strong>Reading Tonic across street types:</strong> Tonic (SCL) drifts slowly over a walk as your hands warm up, cool down, or sweat with exertion — on a single walk, differences in Mean Tonic can reflect which part of the walk came earlier or later as much as the street itself.</p>
+                <p><strong>Why brief stretches are faded:</strong> spending only 15–20&nbsp;seconds somewhere means a single passing event can swing the average. Confidence ranges (shown on hover) are computed from autocorrelation-adjusted effective samples within each walk (and across walks when multiple walks are active).</p>
+              </div>
+            </details>
           </div>
 
           <!-- Tab 4: Junction Turns -->

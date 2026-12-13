@@ -13,6 +13,7 @@
  * decides which walks go in, caches the result and draws it.
  */
 import { GSR_CONST } from '../core/constants.mjs';
+import { RoadTypes } from '../osm/road_types.mjs';
 import { StatsMath } from '../signal/stats_math.mjs';
 
 const KNOTS_TO_MS = 0.514444;
@@ -107,11 +108,15 @@ export const EnvironmentalStats = {
     if (roadComparison) {
       roadComparison.nWalks = new Set(
         allData
-          .filter(
-            (d) =>
-              d.osm_road_class === roadComparison.highName ||
-              d.osm_road_class === roadComparison.lowName,
-          )
+          .filter((d) => {
+            const tierKey = d.osm_road_class
+              ? RoadTypes.tierFor(d.osm_road_class)?.key
+              : null;
+            return (
+              tierKey === roadComparison.highKey ||
+              tierKey === roadComparison.lowKey
+            );
+          })
           .map((d) => d.trackId),
       ).size;
     }
@@ -501,10 +506,12 @@ export const EnvironmentalStats = {
   },
 
   /**
-   * Per-road-class arousal: mean, std, autocorrelation-adjusted 95% CI,
-   * peak rate, sorted by mean phasic (highest first). 'unclassified' (OSM's
-   * mixed-bag minor-road tag) and any class with under 5 s of data are
-   * dropped. Each entry keeps `_sePhasic` for compareRoadExtremes().
+   * Per-walking-environment-tier arousal: mean, std, autocorrelation-adjusted
+   * 95% CI, peak rate, sorted by mean phasic (highest first). Raw OSM road
+   * tags are grouped into plain UK English tiers (via RoadTypes.tierFor),
+   * including UK 'unclassified' minor roads inside 'Quiet streets'; tiers
+   * with under 5 s of data are dropped. Each entry keeps `_sePhasic` for
+   * compareRoadExtremes().
    */
   roadProfile(allData, activeTracks) {
     const roadGroups = EnvironmentalStats._roadGroups(allData);
@@ -513,16 +520,16 @@ export const EnvironmentalStats = {
       const a = track.analyzer;
       countedPeaks(a).forEach((p) => {
         const rc = a.raw[a.placeRowOf(p.index)].osm_road_class;
-        if (rc && roadGroups.has(rc)) {
-          roadGroups.get(rc).peaks++;
+        if (!rc) return;
+        const tier = RoadTypes.tierFor(rc);
+        if (tier && roadGroups.has(tier.key)) {
+          roadGroups.get(tier.key).peaks++;
         }
       });
     });
 
-    const ROAD_SKIP = new Set(['unclassified']);
     const roadProfile = [];
     roadGroups.forEach((val, key) => {
-      if (ROAD_SKIP.has(key)) return;
       if (val.phasicVals.length < 5) return;
       roadProfile.push(EnvironmentalStats._roadClassStats(key, val));
     });
@@ -531,10 +538,10 @@ export const EnvironmentalStats = {
   },
 
   /**
-   * Group samples by road class, with per-walk sub-arrays: the CI's
-   * effective sample size must be estimated *within* each walk and summed,
-   * never off the walks stitched end to end (that autocorrelation runs
-   * across recording boundaries and is meaningless).
+   * Group samples by walking-environment tier, with per-walk sub-arrays: the
+   * CI's effective sample size must be estimated *within* each walk and
+   * summed, never off the walks stitched end to end (that autocorrelation
+   * runs across recording boundaries and is meaningless).
    * @private
    */
   _roadGroups(allData) {
@@ -547,23 +554,34 @@ export const EnvironmentalStats = {
       }
       return w;
     };
-    // Phasic and tonic arousal, keyed by the road class of the place each
-    // sample is paired with. A sample with no road class has no road data at
-    // all (a walk with NDVI only) and is left out: 'none' is the enrichment's
-    // own answer for "no road nearby", not a stand-in for "never looked".
+    // Phasic and tonic arousal, keyed by the walking-environment tier of the
+    // place each sample is paired with. A sample with no road class has no
+    // road data at all (a walk with NDVI only) and is left out: 'none' is the
+    // enrichment's own answer for "no road nearby", not a stand-in for "never
+    // looked".
     allData.forEach((d) => {
       const cls = d.osm_road_class;
       if (!cls) return;
-      let g = roadGroups.get(cls);
+      const tier = RoadTypes.tierFor(cls);
+      if (!tier) return;
+      let g = roadGroups.get(tier.key);
       if (!g) {
-        g = { phasicVals: [], tonicVals: [], byWalk: new Map(), peaks: 0 };
-        roadGroups.set(cls, g);
+        g = {
+          tier,
+          phasicVals: [],
+          tonicVals: [],
+          byWalk: new Map(),
+          rawCounts: new Map(),
+          peaks: 0,
+        };
+        roadGroups.set(tier.key, g);
       }
       const w = walkOf(g, d.trackId);
       g.phasicVals.push(d.phasic);
       w.phasicVals.push(d.phasic);
       g.tonicVals.push(d.tonic);
       w.tonicVals.push(d.tonic);
+      g.rawCounts.set(cls, (g.rawCounts.get(cls) || 0) + 1);
     });
     return roadGroups;
   },
@@ -631,8 +649,18 @@ export const EnvironmentalStats = {
     // t rather than z: a briefly-walked road class has only a handful of
     // effective samples (or walks), where 1.96 would understate the interval.
     const ci95 = ({ se, df }) => (se > 0 ? StatsMath.tCritical(df) * se : 0);
+    const breakdown = [...(val.rawCounts?.entries() || [])]
+      .sort((a, b) => b[1] - a[1])
+      .map(([raw, count]) => ({
+        raw,
+        label: RoadTypes.label(raw),
+        timeSpent: count,
+      }));
     return {
-      name: key,
+      key: val.tier?.key || key,
+      name: val.tier?.label || key,
+      description: val.tier?.description || '',
+      breakdown,
       timeSpent: n,
       effSamples: Math.round(nEffPhasic),
       meanPhasic,
@@ -672,6 +700,8 @@ export const EnvironmentalStats = {
     const p = se > 0 && df > 0 ? StatsMath._tTestPValue(t, df) : 1;
     const nPairs = (roadProfile.length * (roadProfile.length - 1)) / 2;
     return {
+      highKey: hi.key ?? hi.name,
+      lowKey: lo.key ?? lo.name,
       highName: hi.name,
       lowName: lo.name,
       highMean: hi.meanPhasic,

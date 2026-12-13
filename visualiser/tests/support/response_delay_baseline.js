@@ -153,7 +153,14 @@ function dashboardRecord(tracks, EnvironmentalStats) {
       stats.correlationMatrix.map((r) => [r.key, r.rPhasic, r.rTonic]),
     ),
     roads: part(
-      stats.roadProfile.map((r) => [r.roadClass ?? r.name ?? r.key, r]),
+      stats.roadProfile.map((r) => {
+        // The record was saved when rows were keyed by raw OSM tag; project
+        // single-tag walking tiers back to that shape so the numerical stats
+        // at 0 s are still checked byte-for-byte.
+        const rawName = r.breakdown?.[0]?.raw ?? r.roadClass ?? r.name ?? r.key;
+        const { key: _k, description: _d, breakdown: _b, ...metrics } = r;
+        return [rawName, { ...metrics, name: rawName }];
+      }),
     ),
   };
 }
