@@ -174,4 +174,6 @@ interface GSRSnapPoint {
   alpha?: number;
   wayId?: number | string;
   dist?: number;
+  indoor?: boolean;
+  passage?: boolean;
 }

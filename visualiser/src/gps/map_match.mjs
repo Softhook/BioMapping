@@ -48,6 +48,7 @@
  */
 import { GSR_CONST } from '../core/constants.mjs';
 import { SpatialGrid } from '../spatial/spatial_grid.mjs';
+import { BuildingAvoidance } from './building_avoidance.mjs';
 import { GeoUtils } from './geo_utils.mjs';
 import { Junctions } from './junctions.mjs';
 
@@ -104,33 +105,6 @@ export const MapMatcher = {
   /** Minimum fix separation (m) for a bearing to be trusted. */
   MIN_CHORD_M: 6,
 
-  /** Clearance (m) placed outside a building wall when pushing a skirting
-   *  track point out onto the pavement. Kept small so the track sits on the
-   *  pavement beside the building rather than jumping toward the road centre. */
-  BUILDING_MARGIN_M: 0.4,
-
-  /** Maximum depth (m) inside a building wall that still counts as edge
-   *  skirting/GPS drift. Deeper points are left alone so genuine indoor
-   *  visits aren't ejected and weak matches aren't yanked across a building. */
-  BUILDING_MAX_PUSH_DEPTH_M: 5.0,
-
-  /** Maximum extra distance (m) building avoidance may pull a point toward
-   *  the road (guards against amplifying a weak or wrong-street match). */
-  BUILDING_MAX_PUSH_M: 6.0,
-
-  /** Depth (m) inside a building wall that, together with a stationary dwell
-   *  of BUILDING_INDOOR_DURATION_S, marks a genuine indoor stop (e.g. sitting
-   *  near the front of a café). */
-  BUILDING_INDOOR_DEPTH_M: 2.0,
-
-  /** Stationary dwell time (s) inside a building (at < 0.3 m/s) that marks a
-   *  genuine indoor visit rather than walking past. */
-  BUILDING_INDOOR_DURATION_S: 15,
-
-  /** Max average speed (m/s) across a long gap to count as a stationary
-   *  indoor dwell rather than a GPS dropout while walking past. */
-  BUILDING_DWELL_MAX_SPEED_MS: 0.3,
-
   /** Max consecutive points in an A → B → A excursion that can be collapsed
    *  back onto road A when the raw GPS itself didn't detour out and back. */
   SPUR_MAX_RUN_LEN: 2,
@@ -164,39 +138,35 @@ export const MapMatcher = {
    *  turns accumulate. */
   GYRO_MAX_SPAN_S: 10,
 
-  /** Open-sided roofed structures people legitimately walk under. */
-  _OPEN_BUILDING_TYPES: new Set([
-    'roof',
-    'carport',
-    'bridge',
-    'grandstand',
-    'pavilion',
-    'pergola',
-    'canopy',
-    'ruins',
-  ]),
-
   /**
    * Run HMM-Viterbi map matching over a sequence of GPS evaluation points.
    *
    * @param {Array}  evalPoints  — [{idx, lat, lon, nearby}] where nearby is the
    *                               spatial-index query result for that point.
    * @param {Array}  raw         — full raw data array (used for .time values).
-   * @param {number} [matchRadius] - override for MATCH_RADIUS in metres.
+   * @param {number} [matchRadius] - override for MATCH_RADIUS (candidate search
+   *                               radius in metres).
    * @param {import('./motion_imu.mjs').MotionSummary|null} [motion] - optional
    *                               IMU motion summary (gyro yaw, stillness, speed).
+   * @param {number|null} [pullRadius] - optional snap-pull roll-off radius (m);
+   *                               defaults to `matchRadius`. Passing a smaller
+   *                               `pullRadius` than `matchRadius` keeps full
+   *                               HMM route continuity, building avoidance, and
+   *                               junction detection while only gently pulling
+   *                               points close to roads.
    * @returns {Map<number, GSRSnapPoint>}  Map from raw-array index to snapped position:
    *   { lat, lon, roadLat, roadLon, alpha, wayId, dist }
    */
-  match(evalPoints, raw, matchRadius, motion = null) {
-    const radius = matchRadius != null ? matchRadius : this.MATCH_RADIUS;
+  match(evalPoints, raw, matchRadius, motion = null, pullRadius = null) {
+    const searchRadius = matchRadius != null ? matchRadius : this.MATCH_RADIUS;
+    const alphaRadius = pullRadius != null ? pullRadius : searchRadius;
     const n = evalPoints.length;
     if (n === 0) return new Map();
 
     const allCands = this._collectAllCandidates(
       evalPoints,
       raw,
-      radius,
+      searchRadius,
       motion,
     );
     const graph = this._buildGraph(allCands, evalPoints);
@@ -213,7 +183,7 @@ export const MapMatcher = {
       evalPoints,
       path,
       allCands,
-      radius,
+      alphaRadius,
       raw,
       motion,
     );
@@ -442,7 +412,7 @@ export const MapMatcher = {
         e++;
       }
       if (wayAt(e + 1) !== mainWay) {
-        t = e + 1;
+        t++;
         continue;
       }
 
@@ -544,7 +514,7 @@ export const MapMatcher = {
       entries[t] = { pt, cand, res };
     }
 
-    this._avoidBuildings(entries, raw, motion);
+    BuildingAvoidance.avoidBuildings(entries, raw, motion);
     return results;
   },
 
@@ -694,7 +664,7 @@ export const MapMatcher = {
           segBearing,
           alignedBearingRad,
           bearingDiffRad,
-          isPassage: this._isBuildingPassage(geom.tags),
+          isPassage: BuildingAvoidance.isBuildingPassage(geom.tags),
         });
       }
     }
@@ -719,6 +689,17 @@ export const MapMatcher = {
   },
 
   /**
+   * Capped quadratic log-penalty beyond a dead zone (used by both the road
+   * heading and gyroscope turn terms).
+   */
+  _cappedDeadZonePenalty(errRad, deadDeg, sigmaDeg, cap) {
+    const dead = (deadDeg * Math.PI) / 180;
+    const sigma = (sigmaDeg * Math.PI) / 180;
+    const excess = Math.max(0, errRad - dead) / sigma;
+    return Math.min(cap, 0.5 * excess * excess);
+  },
+
+  /**
    * Log-penalty for travelling across a segment rather than along it.
    * Without this, passing a side-road junction lets the path dip onto the
    * side road whenever the fix is momentarily closer to it than to the main
@@ -729,11 +710,12 @@ export const MapMatcher = {
   _headingPenalty(bearingDiffRad) {
     if (isNaN(bearingDiffRad)) return 0;
     const cfg = GSR_CONST.SNAP;
-    const dead = (cfg.HEADING_DEAD_DEG * Math.PI) / 180;
-    const sigma = (cfg.HEADING_SIGMA_DEG * Math.PI) / 180;
-    const cap = cfg.HEADING_MAX_PENALTY;
-    const excess = Math.max(0, bearingDiffRad - dead) / sigma;
-    return Math.min(cap, 0.5 * excess * excess);
+    return this._cappedDeadZonePenalty(
+      bearingDiffRad,
+      cfg.HEADING_DEAD_DEG,
+      cfg.HEADING_SIGMA_DEG,
+      cfg.HEADING_MAX_PENALTY,
+    );
   },
 
   /**
@@ -772,15 +754,16 @@ export const MapMatcher = {
     let movingDt = 0;
     let hasImuStill = false;
     for (let i = i0; i <= i1; i++) {
+      const still = !!(motion?.valid?.[i] && motion.isStill?.[i] === 1);
       const kts = raw[i]?.speedKts;
-      if (Number.isFinite(kts) && kts >= 0) {
+      if (!still && Number.isFinite(kts) && kts >= 0) {
         sum += kts * GeoUtils.KNOTS_TO_MS;
         n++;
       }
       if (motion?.valid?.[i]) {
         hasImuStill = true;
         const sp = motion.speedMs?.[i];
-        if (Number.isFinite(sp) && sp >= 0 && motion.isStill?.[i] !== 1) {
+        if (!still && Number.isFinite(sp) && sp >= 0) {
           imuSum += sp;
           imuN++;
         }
@@ -790,7 +773,6 @@ export const MapMatcher = {
           0,
           (raw[i]?.time ?? 0) - (raw[i - 1]?.time ?? 0),
         );
-        const still = motion?.valid?.[i] && motion.isStill?.[i] === 1;
         if (!still) movingDt += stepDt;
       }
     }
@@ -843,21 +825,21 @@ export const MapMatcher = {
     if (isNaN(gyroTurnCWRad)) return 0;
     let errRad;
     if (c1.wayId === c2.wayId && c1.segIdx === c2.segIdx) {
-      errRad = Math.abs(this._wrapPi(gyroTurnCWRad));
+      errRad = this._angularDiff(gyroTurnCWRad, 0);
     } else if (
       Number.isFinite(c1.alignedBearingRad) &&
       Number.isFinite(c2.alignedBearingRad)
     ) {
-      const roadTurnRad = this._wrapPi(
+      errRad = this._angularDiff(
         c2.alignedBearingRad - c1.alignedBearingRad,
+        gyroTurnCWRad,
       );
-      errRad = this._angularDiff(roadTurnRad, gyroTurnCWRad);
     } else if (
       Number.isFinite(c1.segBearing) &&
       Number.isFinite(c2.segBearing)
     ) {
       // Undirected fallback when course is unknown: compare modulo π.
-      const d1 = this._wrapPi(c2.segBearing - c1.segBearing);
+      const d1 = c2.segBearing - c1.segBearing;
       errRad = Math.min(
         this._angularDiff(d1, gyroTurnCWRad),
         this._angularDiff(d1 + Math.PI, gyroTurnCWRad),
@@ -866,18 +848,12 @@ export const MapMatcher = {
       return 0;
     }
 
-    const dead = (this.GYRO_TURN_DEAD_DEG * Math.PI) / 180;
-    const sigma = (this.GYRO_TURN_SIGMA_DEG * Math.PI) / 180;
-    const excess = Math.max(0, errRad - dead) / sigma;
-    return Math.min(this.GYRO_TURN_MAX_PENALTY, 0.5 * excess * excess);
-  },
-
-  /** Wrap an angle in radians to (−π, π]. */
-  _wrapPi(rad) {
-    const TWO_PI = 2 * Math.PI;
-    let d = ((((rad + Math.PI) % TWO_PI) + TWO_PI) % TWO_PI) - Math.PI;
-    if (d <= -Math.PI) d += TWO_PI;
-    return d;
+    return this._cappedDeadZonePenalty(
+      errRad,
+      this.GYRO_TURN_DEAD_DEG,
+      this.GYRO_TURN_SIGMA_DEG,
+      this.GYRO_TURN_MAX_PENALTY,
+    );
   },
 
   /**
@@ -1079,460 +1055,14 @@ export const MapMatcher = {
     return d;
   },
 
-  // ─── Building avoidance ──────────────────────────────────────────────────
+  // ─── Building avoidance (delegated to BuildingAvoidance) ─────────────────
 
-  /**
-   * True when a highway way legitimately runs under, over, or through a
-   * building (arcade, building passage, footbridge, underpass, indoor
-   * corridor), so points snapped to it should not be pushed outside.
-   */
-  _isBuildingPassage(tags) {
-    if (!tags) return false;
-    return (
-      tags.tunnel === 'building_passage' ||
-      tags.tunnel === 'yes' ||
-      tags.covered === 'yes' ||
-      tags.covered === 'arcade' ||
-      tags.covered === 'colonnade' ||
-      tags.indoor === 'yes' ||
-      tags.highway === 'corridor' ||
-      tags.bridge === 'yes' ||
-      Number(tags.layer) < 0
-    );
-  },
-
-  /** True when a way has at least 3 vertices and forms a closed ring. */
-  _isClosedRing(way) {
-    const coords = way?.coordinates;
-    if (!coords || coords.length < 3) return false;
-    const nodes = way.nodes;
-    if (nodes?.length && nodes[0] !== nodes[nodes.length - 1]) return false;
-    return true;
-  },
-
-  /** True when geom is a solid OSM building footprint (closed way or multipolygon). */
-  _isSolidBuilding(geom) {
-    const b = geom?.tags?.building;
-    if (!b || b === 'no' || this._OPEN_BUILDING_TYPES.has(b)) return false;
-    if (geom.type === 'way') return this._isClosedRing(geom);
-    if (geom.type === 'relation') return (geom.outerWays?.length || 0) > 0;
-    return false;
-  },
-
-  /**
-   * True when `(lat, lon)` lies inside a solid building footprint (handling
-   * both simple ways and multipolygon relations whose inner rings are open
-   * courtyards).
-   */
   _pointInBuilding(lat, lon, geom) {
-    const bb = geom._bbox;
-    if (
-      bb &&
-      (lat < bb.minLat || lat > bb.maxLat || lon < bb.minLon || lon > bb.maxLon)
-    ) {
-      return false;
-    }
-    if (geom.type === 'way') {
-      return (
-        this._isClosedRing(geom) &&
-        GeoUtils.pointInPolygon(lat, lon, geom.coordinates)
-      );
-    }
-    if (geom.type === 'relation' && geom.outerWays) {
-      for (const way of geom.outerWays) {
-        if (!this._isClosedRing(way)) continue;
-        if (GeoUtils.pointInPolygon(lat, lon, way.coordinates)) {
-          if (geom.innerWays) {
-            let inCourtyard = false;
-            for (const iway of geom.innerWays) {
-              if (!this._isClosedRing(iway)) continue;
-              if (GeoUtils.pointInPolygon(lat, lon, iway.coordinates)) {
-                inCourtyard = true;
-                break;
-              }
-            }
-            if (inCourtyard) continue;
-          }
-          return true;
-        }
-      }
-    }
-    return false;
+    return BuildingAvoidance.pointInBuilding(lat, lon, geom);
   },
 
-  /** First solid building in `nearby` that contains `(lat, lon)`, or null. */
-  _findContainingBuilding(lat, lon, nearby) {
-    if (!nearby) return null;
-    for (const geom of nearby) {
-      if (
-        this._isSolidBuilding(geom) &&
-        this._pointInBuilding(lat, lon, geom)
-      ) {
-        return geom;
-      }
-    }
-    return null;
-  },
-
-  /** Invoke `fn(a, b)` for every non-degenerate edge of a building's rings. */
-  _forEachBuildingEdge(geom, fn) {
-    const visitRing = (coords) => {
-      const n = coords.length;
-      if (n < 2) return;
-      for (let i = 0; i < n; i++) {
-        const a = coords[i];
-        const b = coords[(i + 1) % n];
-        if (a.lat === b.lat && a.lon === b.lon) continue;
-        fn(a, b);
-      }
-    };
-    if (geom.type === 'way' && this._isClosedRing(geom)) {
-      visitRing(geom.coordinates);
-    } else if (geom.type === 'relation') {
-      for (const w of geom.outerWays || []) {
-        if (this._isClosedRing(w)) visitRing(w.coordinates);
-      }
-      for (const w of geom.innerWays || []) {
-        if (this._isClosedRing(w)) visitRing(w.coordinates);
-      }
-    }
-  },
-
-  /** Shortest distance (m) from `(lat, lon)` to a building's walls. */
-  _distanceToBuildingWall(lat, lon, geom) {
-    let best = Infinity;
-    this._forEachBuildingEdge(geom, (a, b) => {
-      const d = GeoUtils.distanceToSegmentMeters(
-        lat,
-        lon,
-        a.lat,
-        a.lon,
-        b.lat,
-        b.lon,
-      );
-      if (d < best) best = d;
-    });
-    return best;
-  },
-
-  /**
-   * Largest parameter s ∈ [minAlpha, 1] where the straight segment from
-   * `p = (pLat, pLon)` (s = 0) to `road = (rLat, rLon)` (s = 1) crosses any
-   * wall of `bldg`. Falls back to a short binary search if a vertex/collinear
-   * edge hides the analytic intersection.
-   */
-  _segmentExitAlpha(pLat, pLon, rLat, rLon, minAlpha, bldg) {
-    const rx = rLon - pLon;
-    const ry = rLat - pLat;
-    let bestS = -1;
-    const EPS = 1e-9;
-
-    this._forEachBuildingEdge(bldg, (a, b) => {
-      const ex = b.lon - a.lon;
-      const ey = b.lat - a.lat;
-      const denom = rx * ey - ry * ex;
-      if (Math.abs(denom) < 1e-18) return;
-      const dx = a.lon - pLon;
-      const dy = a.lat - pLat;
-      const s = (dx * ey - dy * ex) / denom;
-      const u = (dx * ry - dy * rx) / denom;
-      if (s >= minAlpha - EPS && s <= 1 + EPS && u >= -EPS && u <= 1 + EPS) {
-        const clamped = Math.max(minAlpha, Math.min(1, s));
-        if (clamped > bestS) bestS = clamped;
-      }
-    });
-
-    if (bestS >= 0) return bestS;
-
-    // Fallback: P(minAlpha) is inside and P(1) is outside, so bisect.
-    let lo = minAlpha;
-    let hi = 1.0;
-    for (let k = 0; k < 12; k++) {
-      const mid = 0.5 * (lo + hi);
-      if (this._pointInBuilding(pLat + mid * ry, pLon + mid * rx, bldg)) {
-        lo = mid;
-      } else {
-        hi = mid;
-      }
-    }
-    return hi;
-  },
-
-  /**
-   * Compute a candidate outside-building position for a road-matched snap
-   * result `res` without mutating it. Returns `{ alpha, lat, lon }` when the
-   * point can be cleanly pulled onto the pavement, or `null` otherwise.
-   *
-   * Only increases `alpha` along the existing `p → road` line so the point
-   * clears the building wall by BUILDING_MARGIN_M (staying on the pavement
-   * beside the building rather than snapping to the road centreline). Never
-   * mutates `roadLat`/`roadLon`, never pulls more than BUILDING_MAX_PUSH_M,
-   * and only pushes shallow overlaps (≤ BUILDING_MAX_PUSH_DEPTH_M).
-   */
-  _computeBuildingPush(pLat, pLon, res, nearby, precomputed = null) {
-    if (!res || !nearby || nearby.length === 0) return null;
-    const bldg =
-      precomputed?.bldg ||
-      this._findContainingBuilding(res.lat, res.lon, nearby);
-    if (!bldg) return null;
-
-    const rLat = res.roadLat;
-    const rLon = res.roadLon;
-    // Only pull when the matched road point itself is outside this building;
-    // never move roadLat/roadLon off the road geometry.
-    if (this._pointInBuilding(rLat, rLon, bldg)) return null;
-
-    const depthM =
-      precomputed?.depthM ??
-      this._distanceToBuildingWall(res.lat, res.lon, bldg);
-    if (depthM > this.BUILDING_MAX_PUSH_DEPTH_M) return null;
-
-    const segLenM = GeoUtils.haversineMeters(pLat, pLon, rLat, rLon);
-    if (!(segLenM > 1e-3)) return null;
-
-    const sExit = this._segmentExitAlpha(
-      pLat,
-      pLon,
-      rLat,
-      rLon,
-      res.alpha,
-      bldg,
-    );
-    const marginAlpha = this.BUILDING_MARGIN_M / segLenM;
-    let nextAlpha = Math.min(1.0, sExit + marginAlpha);
-    if (nextAlpha <= res.alpha) return null;
-
-    // Guard against amplifying a weak / wrong-street match across a building.
-    if ((nextAlpha - res.alpha) * segLenM > this.BUILDING_MAX_PUSH_M) {
-      return null;
-    }
-
-    let finalLat = pLat + nextAlpha * (rLat - pLat);
-    let finalLon = pLon + nextAlpha * (rLon - pLon);
-    // If the margin stepped into a neighbouring building across a tight gap,
-    // stop just outside the wall instead of jumping to the road centreline.
-    if (this._findContainingBuilding(finalLat, finalLon, nearby)) {
-      nextAlpha = Math.min(1.0, sExit + 0.05 / segLenM);
-      finalLat = pLat + nextAlpha * (rLat - pLat);
-      finalLon = pLon + nextAlpha * (rLon - pLon);
-      if (this._findContainingBuilding(finalLat, finalLon, nearby)) {
-        return null;
-      }
-    }
-
-    return { alpha: nextAlpha, lat: finalLat, lon: finalLon };
-  },
-
-  /**
-   * Push a road-matched snap result `res` outside a solid building in
-   * `nearby` onto the pavement, mutating `res` in place.
-   *
-   * @returns {boolean} true if `res` was moved
-   */
-  pushOutsideBuilding(pLat, pLon, res, nearby, precomputed = null) {
-    const push = this._computeBuildingPush(
-      pLat,
-      pLon,
-      res,
-      nearby,
-      precomputed,
-    );
-    if (!push) return false;
-    res.alpha = push.alpha;
-    res.lat = push.lat;
-    res.lon = push.lon;
-    return true;
-  },
-
-  /**
-   * Cosine of the turning angle at `mid` along `prev → mid → next` (+1 =
-   * straight ahead, 0 = 90° corner, −1 = 180° hairpin reversal), or NaN when
-   * either leg is shorter than 0.5 m.
-   */
-  _turnCos(prev, mid, next) {
-    const { degToMeterLat: my, degToMeterLon: mx } = GeoUtils.getGeodesicScale(
-      mid.lat,
-    );
-    const ax = (mid.lon - prev.lon) * mx;
-    const ay = (mid.lat - prev.lat) * my;
-    const bx = (next.lon - mid.lon) * mx;
-    const by = (next.lat - mid.lat) * my;
-    const la = Math.hypot(ax, ay);
-    const lb = Math.hypot(bx, by);
-    if (la < 0.5 || lb < 0.5) return NaN;
-    return (ax * bx + ay * by) / (la * lb);
-  },
-
-  /**
-   * True when moving `midBefore` to `midAfter` between `prev` and `next`
-   * creates a new > 120° hairpin reversal or sharpens an existing bend into
-   * a tighter doubling-back tail.
-   */
-  isHairpinTurn(prev, midAfter, next, midBefore) {
-    const cosAfter = this._turnCos(prev, midAfter, next);
-    if (!(cosAfter < -0.5)) return false; // ≤ 120° turn is fine (incl. 90° corners)
-    const cosBefore = this._turnCos(prev, midBefore, next);
-    return (
-      isNaN(cosBefore) || cosBefore >= -0.25 || cosAfter < cosBefore - 0.15
-    );
-  },
-
-  /**
-   * True when pushing `entries[rStart..rEnd]` to `pushed` would introduce a
-   * sharp (> 120°) hairpin reversal / doubling-back tail at any point in or
-   * immediately bordering the run that was not already a reversal before.
-   */
-  _introducesHairpin(entries, rStart, rEnd, pushed) {
-    const n = entries.length;
-    const before = (k) => entries[k].res;
-    const after = (k) =>
-      k >= rStart && k <= rEnd ? pushed[k - rStart] : entries[k].res;
-    const lo = Math.max(1, rStart - 1);
-    const hi = Math.min(n - 2, rEnd + 1);
-    for (let k = lo; k <= hi; k++) {
-      if (this.isHairpinTurn(after(k - 1), after(k), after(k + 1), before(k))) {
-        return true;
-      }
-    }
-    return false;
-  },
-
-  /**
-   * Post-pass over matched evaluation points: push shallow edge-skirting
-   * points outside OSM building footprints onto the pavement, while leaving
-   * genuine indoor visits (deep inside, or a stationary indoor dwell) and
-   * mapped building passages untouched.
-   */
   _avoidBuildings(entries, raw, motion = null) {
-    const n = entries.length;
-    const insideInfo = new Array(n).fill(null);
-
-    for (let t = 0; t < n; t++) {
-      const { pt, cand, res } = entries[t];
-      if (!cand || res.wayId == null || cand.isPassage) continue;
-      const nearby = pt.nearby;
-      if (!nearby || nearby.length === 0) continue;
-      const bldg = this._findContainingBuilding(res.lat, res.lon, nearby);
-      if (bldg) {
-        insideInfo[t] = {
-          bldg,
-          depthM: this._distanceToBuildingWall(res.lat, res.lon, bldg),
-        };
-      }
-    }
-
-    const lastRawTime = raw.length > 0 ? (raw[raw.length - 1]?.time ?? 0) : 0;
-    let t = 0;
-    while (t < n) {
-      if (!insideInfo[t]) {
-        t++;
-        continue;
-      }
-      const rStart = t;
-      let maxDepthM = insideInfo[t].depthM;
-      let hasStationaryDwell = false;
-      while (true) {
-        const curPt = entries[t].pt;
-        const curTime = raw[curPt.idx]?.time ?? 0;
-        if (t + 1 < n) {
-          const nextPt = entries[t + 1].pt;
-          const dwellS = Math.max(
-            0,
-            (raw[nextPt.idx]?.time ?? curTime) - curTime,
-          );
-          if (dwellS >= this.BUILDING_INDOOR_DURATION_S) {
-            const stepM = GeoUtils.haversineMeters(
-              curPt.lat,
-              curPt.lon,
-              nextPt.lat,
-              nextPt.lon,
-            );
-            // A real stop inside moves very little over the gap; a GPS dropout
-            // while walking past covers walking-speed distance.
-            if (stepM / dwellS < this.BUILDING_DWELL_MAX_SPEED_MS) {
-              hasStationaryDwell = true;
-            }
-          }
-        } else if (lastRawTime - curTime >= this.BUILDING_INDOOR_DURATION_S) {
-          hasStationaryDwell = true;
-        }
-        if (insideInfo[t].depthM > maxDepthM) maxDepthM = insideInfo[t].depthM;
-        if (t + 1 < n && insideInfo[t + 1]) {
-          t++;
-        } else {
-          break;
-        }
-      }
-      const rEnd = t;
-      t++;
-
-      // When IMU stillness is available, also count sustained stillness across
-      // the run's raw rows as a real indoor stop (even if GPS drifted while
-      // sitting inside a café).
-      if (!hasStationaryDwell && motion?.isStill) {
-        const iStart = entries[rStart].pt.idx;
-        const iEnd = rEnd + 1 < n ? entries[rEnd + 1].pt.idx : raw.length - 1;
-        let stillS = 0;
-        for (let k = iStart + 1; k <= iEnd; k++) {
-          if (motion.isStill[k] === 1) {
-            stillS += Math.max(
-              0,
-              (raw[k]?.time ?? 0) - (raw[k - 1]?.time ?? 0),
-            );
-          }
-        }
-        if (stillS >= this.BUILDING_INDOOR_DURATION_S) {
-          hasStationaryDwell = true;
-        }
-      }
-
-      // Leave the whole run inside when it goes deeper than edge-skirting
-      // (> BUILDING_MAX_PUSH_DEPTH_M) or includes a stationary dwell indoors
-      // (catches someone sitting still in a café, which 3 m thinning collapses
-      // into a single evaluation point).
-      const isIndoorVisit =
-        maxDepthM > this.BUILDING_MAX_PUSH_DEPTH_M ||
-        (maxDepthM >= this.BUILDING_INDOOR_DEPTH_M && hasStationaryDwell);
-
-      if (isIndoorVisit) {
-        for (let k = rStart; k <= rEnd; k++) entries[k].res.indoor = true;
-        continue;
-      }
-
-      // Compute pushes for the entire run first (all-or-nothing): never leave
-      // a single stranded point inside a building between two pushed points,
-      // and never commit a push that introduces a doubling-back hairpin tail.
-      const pushed = [];
-      let allClean = true;
-      for (let k = rStart; k <= rEnd; k++) {
-        const { pt, res } = entries[k];
-        const p = this._computeBuildingPush(
-          pt.lat,
-          pt.lon,
-          res,
-          pt.nearby,
-          insideInfo[k],
-        );
-        if (!p) {
-          allClean = false;
-          break;
-        }
-        pushed.push(p);
-      }
-
-      if (!allClean || this._introducesHairpin(entries, rStart, rEnd, pushed)) {
-        for (let k = rStart; k <= rEnd; k++) entries[k].res.indoor = true;
-        continue;
-      }
-
-      for (let k = rStart; k <= rEnd; k++) {
-        const res = entries[k].res;
-        const p = pushed[k - rStart];
-        res.alpha = p.alpha;
-        res.lat = p.lat;
-        res.lon = p.lon;
-      }
-    }
+    return BuildingAvoidance.avoidBuildings(entries, raw, motion);
   },
 
   /**

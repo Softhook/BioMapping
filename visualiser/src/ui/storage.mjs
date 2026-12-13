@@ -291,7 +291,7 @@ export const GSRStorage = {
     return sliderVal(
       AppState.sliders?.gpsSnapRadius,
       GSR_CONST.ENRICHMENT_DEFAULT.snapRadius,
-      parseInt,
+      parseFloat,
     );
   },
 

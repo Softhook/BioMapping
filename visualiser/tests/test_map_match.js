@@ -101,6 +101,43 @@ test('match: matchRadius override excludes roads outside the custom radius', () 
   );
 });
 
+test('match: decoupled pullRadius keeps wayId matched via searchRadius while applying the tighter pull roll-off', () => {
+  const m = metersToLatDeg;
+  const w = way('W1', [
+    { lat: 0, lon: 0 },
+    { lat: 0, lon: m(100) },
+  ]);
+  const bldg = rectBuilding('B1', 4, 24, 10, 90);
+  const raw = [{ time: 0 }, { time: 3 }, { time: 6 }];
+  const evalPoints = [
+    { idx: 0, lat: m(1), lon: m(20), nearby: [w, bldg] }, // within 2 m pullRadius → pulled
+    { idx: 1, lat: m(3), lon: m(40), nearby: [w, bldg] }, // 3 m (> 2 m pullRadius), outside building → alpha=0, wayId still W1
+    { idx: 2, lat: m(6), lon: m(60), nearby: [w, bldg] }, // 6 m (> 2 m pullRadius), 2 m inside building → pushed onto pavement
+  ];
+
+  const result = MapMatcher.match(evalPoints, raw, 25, null, 2);
+  for (let i = 0; i < 3; i++) {
+    assert.strictEqual(
+      result.get(i).wayId,
+      'W1',
+      `point ${i} should stay matched to W1 via 25 m searchRadius`,
+    );
+  }
+  assert.ok(
+    result.get(0).alpha > 0.4 && result.get(0).alpha < 0.6,
+    `point at 1 m with 2 m pullRadius should have alpha ~0.5 (got ${result.get(0).alpha})`,
+  );
+  assert.strictEqual(
+    result.get(1).alpha,
+    0,
+    'point outside 2 m pullRadius and outside buildings should stay unpulled (alpha=0)',
+  );
+  assert.ok(
+    !MapMatcher._pointInBuilding(result.get(2).lat, result.get(2).lon, bldg),
+    'shallow building overlap should still be pushed onto pavement even at 2 m pullRadius',
+  );
+});
+
 // ─── match(): connected multi-way path with a turn (synthetic road network) ─
 
 test('match: sequence turning through two connected ways (L-shaped junction) snaps each leg correctly', () => {
@@ -1280,6 +1317,32 @@ test('spur-hop collapse: genuine side-street excursion (> 6 m raw deviation) is 
   );
 });
 
+test('spur-hop collapse: A -> B -> C -> B sequence still collapses the nested B -> C -> B spur', () => {
+  const m = metersToLatDeg;
+  const evalPoints = [
+    { idx: 0, lat: m(0), lon: m(0) },
+    { idx: 1, lat: m(1), lon: m(10) },
+    { idx: 2, lat: m(2), lon: m(20) },
+    { idx: 3, lat: m(1), lon: m(30) },
+  ];
+  const allCands = [
+    [{ wayId: 'A', dist: 0 }],
+    [{ wayId: 'B', dist: 1 }],
+    [
+      { wayId: 'C', dist: 1.5 },
+      { wayId: 'B', dist: 2.0 },
+    ],
+    [{ wayId: 'B', dist: 1 }],
+  ];
+  const path = new Int32Array([0, 0, 0, 0]);
+  MapMatcher._collapseSpurHops(evalPoints, path, allCands);
+  assert.strictEqual(
+    allCands[2][path[2]].wayId,
+    'B',
+    'nested B->C->B spur immediately after a way transition A->B must not be skipped',
+  );
+});
+
 test('building avoidance: never mutates roadLat/roadLon when a road itself overlaps a building', () => {
   const m = metersToLatDeg;
   const road = way('R1', [
@@ -1464,4 +1527,84 @@ test('IMU fixes: long pause disables gyro integration, near-90° course leaves a
     ) < 1e-6,
     `expected 12.5 m allowed step for 20 s still + 3 s walking, got ${allowed.toFixed(2)} m`,
   );
+
+  // 4. Same 20 s still + 3 s walking when GPS Doppler speedKts is ALSO present
+  //    (0 kts during the pause, ~2.916 kts = 1.5 m/s while walking): the still
+  //    zeros must not dilute the moving-period speed average.
+  const raw23WithGps = Array.from({ length: 24 }, (_, i) => ({
+    time: i,
+    speedKts: i >= 21 ? 1.5 / GeoUtils.KNOTS_TO_MS : 0,
+  }));
+  const allowedBoth = MapMatcher._allowedStepM(raw23WithGps, 0, 23, {
+    valid: new Uint8Array(24).fill(1),
+    isStill,
+    speedMs,
+  });
+  assert.ok(
+    Math.abs(
+      allowedBoth -
+        (3 * (1.5 + MapMatcher.SPEED_MARGIN_MS) + MapMatcher.SPEED_SLACK_M),
+    ) < 1e-6,
+    `expected 12.5 m allowed step with both GPS speedKts and IMU isStill, got ${allowedBoth.toFixed(2)} m`,
+  );
+});
+
+test('building avoidance: boundary hairpin at rStart-1 is caught even when the boundary point itself did not move', () => {
+  const m = metersToLatDeg;
+  const bldg = rectBuilding('B1', 4, 20, 10, 60);
+  // Path moves east: (3, 10) -> (3, 15) -> (6, 16) [inside building, last point].
+  // Point 2's road point is backwards at (0, 11), so pushing point 2 out along
+  // (6, 16) -> (0, 11) puts it at ~(3.6, 14) — west of point 1 (3, 15)!
+  // That creates a >120° hairpin reversal AT point 1 (rStart - 1), which itself
+  // did not move. _introducesHairpin must compare before(k-1,k,k+1) vs after(k-1,k,k+1).
+  const entries = [
+    {
+      pt: { idx: 0, lat: m(3), lon: m(10), nearby: [] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(3),
+        lon: m(10),
+        roadLat: 0,
+        roadLon: m(10),
+        alpha: 0.5,
+        wayId: 'R1',
+        dist: 3,
+      },
+    },
+    {
+      pt: { idx: 1, lat: m(3), lon: m(15), nearby: [] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(3),
+        lon: m(15),
+        roadLat: 0,
+        roadLon: m(15),
+        alpha: 0.5,
+        wayId: 'R1',
+        dist: 3,
+      },
+    },
+    {
+      pt: { idx: 2, lat: m(9), lon: m(18), nearby: [bldg] },
+      cand: { isPassage: false },
+      res: {
+        lat: m(6),
+        lon: m(16),
+        roadLat: 0,
+        roadLon: m(12),
+        alpha: 1 / 3,
+        wayId: 'R1',
+        dist: 10.8,
+      },
+    },
+  ];
+  const raw = [{ time: 0 }, { time: 2 }, { time: 4 }];
+  const lonBefore = entries[2].res.lon;
+  MapMatcher._avoidBuildings(entries, raw);
+  assert.strictEqual(
+    entries[2].res.lon,
+    lonBefore,
+    'push that creates a hairpin reversal at the bordering point rStart-1 must be rejected',
+  );
+  assert.strictEqual(entries[2].res.indoor, true);
 });

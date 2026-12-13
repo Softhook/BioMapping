@@ -5,6 +5,7 @@
  */
 
 import { GSR_CONST } from '../core/constants.mjs';
+import { BuildingAvoidance } from '../gps/building_avoidance.mjs';
 import { GeoUtils } from '../gps/geo_utils.mjs';
 import { GpsPipeline } from '../gps/gps_pipeline.mjs';
 import { Junctions } from '../gps/junctions.mjs';
@@ -1115,11 +1116,20 @@ export const OSMEnricher = {
    *   snappedGps has one entry per raw row; matched holds the points' own.
    */
   _snapTrack(raw, points, positions, radius, motion = null) {
+    const pullRadius = radius || MapMatcher.MATCH_RADIUS;
+    // Keep HMM candidate search at least at the default snap radius (25 m) so
+    // small pull-radius settings (e.g. 2 m) don't shatter the Viterbi chain,
+    // disable building avoidance, or lose junction passages.
+    const searchRadius = Math.max(
+      pullRadius,
+      GSR_CONST.ENRICHMENT_DEFAULT.snapRadius,
+    );
     const matched = MapMatcher.match(
       points,
       raw,
-      radius || MapMatcher.MATCH_RADIUS,
+      searchRadius,
       motion,
+      pullRadius,
     );
     const snappedGps = Array.from({ length: raw.length }, () => ({
       lat: NaN,
@@ -1172,10 +1182,20 @@ export const OSMEnricher = {
     if (evalPoints) {
       for (const pt of evalPoints) {
         if (!pt.nearby?.length) continue;
-        const bldgs = pt.nearby.filter((g) => MapMatcher._isSolidBuilding(g));
+        const bldgs = pt.nearby.filter((g) =>
+          BuildingAvoidance.isSolidBuilding(g),
+        );
         if (bldgs.length > 0) buildingsByIdx.set(pt.idx, bldgs);
       }
     }
+
+    const mergeBuildings = (ba, bb) => {
+      if (!ba || !bb || ba === bb) return ba || bb || null;
+      const seen = new Set(ba);
+      const merged = ba.slice();
+      for (const g of bb) if (!seen.has(g)) merged.push(g);
+      return merged;
+    };
 
     const shifts = valid.map((k) => {
       const e = sg[k];
@@ -1206,30 +1226,15 @@ export const OSMEnricher = {
         dist: s.dist,
         wayId: s.wayId,
       };
-      if (
-        buildings &&
-        !s.indoor &&
-        !s.passage &&
-        s.wayId != null &&
-        s.alpha > 0
-      ) {
-        const push = MapMatcher._computeBuildingPush(
+      if (buildings && !s.indoor && !s.passage && s.wayId != null) {
+        BuildingAvoidance.pushIfClean(
           p.lat,
           p.lon,
           entry,
           buildings,
+          prevAnchor,
+          nextAnchor,
         );
-        if (push) {
-          const hairpin =
-            prevAnchor &&
-            nextAnchor &&
-            MapMatcher.isHairpinTurn(prevAnchor, push, nextAnchor, entry);
-          if (!hairpin) {
-            entry.alpha = push.alpha;
-            entry.lat = push.lat;
-            entry.lon = push.lon;
-          }
-        }
       }
       sg[i] = entry;
     };
@@ -1251,18 +1256,9 @@ export const OSMEnricher = {
       const A = shifts[k];
       const B = shifts[k + 1];
       const segIndoor = A.indoor || B.indoor;
-      let segBldgs = null;
-      if (!segIndoor) {
-        const ba = buildingsByIdx.get(a);
-        const bb = buildingsByIdx.get(b);
-        if (ba && bb && ba !== bb) {
-          const seen = new Set(ba);
-          segBldgs = ba.slice();
-          for (const g of bb) if (!seen.has(g)) segBldgs.push(g);
-        } else {
-          segBldgs = ba || bb || null;
-        }
-      }
+      const segBldgs = segIndoor
+        ? null
+        : mergeBuildings(buildingsByIdx.get(a), buildingsByIdx.get(b));
       for (let i = a + 1; i < b; i++) {
         const t = (i - a) / (b - a);
         const near = t < 0.5 ? A : B;

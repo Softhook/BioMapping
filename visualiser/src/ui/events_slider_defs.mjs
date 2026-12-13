@@ -54,7 +54,11 @@ export const GPS_SLIDER_DEFS = [
     labelId: 'valResponseDelay',
     fmt: (v) => `${v.toFixed(1)} s`,
   },
-  { id: 'gpsSnapRadius', labelId: 'valGpsSnapRadius', fmt: (v) => `${v} m` },
+  {
+    id: 'gpsSnapRadius',
+    labelId: 'valGpsSnapRadius',
+    fmt: (v) => `${Number.isInteger(v) ? v : v.toFixed(1)} m`,
+  },
   {
     id: 'placeMergeDistance',
     labelId: 'valPlaceMergeDistance',
