@@ -45,6 +45,50 @@ export const ExportUI = {
         };
 
     if (!analyzer || analyzer.raw.length === 0) return false;
+    const baseName = track
+      ? this._sanitizeTrackName(track.name)
+      : this._exportFilenameBase();
+    const alreadyProcessed = /_processed$/i.test(baseName);
+    const suggestedName = alreadyProcessed
+      ? `${baseName}.csv`
+      : `${baseName}_processed.csv`;
+
+    const canOverwriteInPlace = Boolean(
+      alreadyProcessed &&
+        track?.sourceFileHandle &&
+        typeof track.sourceFileHandle.createWritable === 'function',
+    );
+    let overwriteInPlace = false;
+
+    if (alreadyProcessed && !track?.isMemoryOnly) {
+      if (canOverwriteInPlace) {
+        const choice = await GSRNotices.dialog({
+          title: 'Overwrite Existing Track?',
+          message: `This track ("${suggestedName}") has already been processed. Do you want to save over the top of the existing file, or save a new copy?`,
+          buttons: [
+            { label: 'Overwrite', value: 'overwrite', style: 'primary' },
+            { label: 'Save As…', value: 'save-as', style: 'secondary' },
+          ],
+          dismissLabel: 'Cancel',
+          tone: 'warn',
+        });
+        if (choice === 'overwrite') {
+          overwriteInPlace = true;
+        } else if (choice !== 'save-as') {
+          return false;
+        }
+      } else {
+        const choice = await GSRNotices.dialog({
+          title: 'Overwrite Existing Track?',
+          message: `This track ("${suggestedName}") has already been processed. Do you want to save over the top of the existing track?`,
+          buttons: [{ label: 'OK', value: 'ok', style: 'primary' }],
+          dismissLabel: 'Cancel',
+          tone: 'warn',
+        });
+        if (choice !== 'ok') return false;
+      }
+    }
+
     const params = track
       ? track.filterParams
       : GSRStorage.readGsrSliderValues();
@@ -52,13 +96,24 @@ export const ExportUI = {
       ? track.gpsFilterParams
       : GSRStorage.readGpsSliderValues();
     const csvContent = analyzer.exportToCSV(params, gpsParams);
-    const baseName = track
-      ? this._sanitizeTrackName(track.name)
-      : this._exportFilenameBase();
-    const saved = await GSRFileSaver.saveFile(
-      csvContent,
-      `${baseName}_processed.csv`,
-    );
+    let saved;
+    if (overwriteInPlace) {
+      saved = await GSRFileSaver.overwriteFile(
+        csvContent,
+        track.sourceFileHandle,
+        suggestedName,
+      );
+    } else {
+      const saveOptions = track?.sourceFileHandle
+        ? { startIn: track.sourceFileHandle }
+        : undefined;
+      saved = await GSRFileSaver.saveFile(
+        csvContent,
+        suggestedName,
+        undefined,
+        saveOptions,
+      );
+    }
     if (saved !== false) {
       if (track) track.hasUnsavedLabels = false;
       return true;

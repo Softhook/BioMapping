@@ -36,6 +36,54 @@ export const TrackLoading = {
   },
 
   /**
+   * Open files via the File System Access API (`showOpenFilePicker`) when
+   * available so each loaded track keeps a reference to its source file handle.
+   * That handle is later passed as `startIn` to `showSaveFilePicker` so
+   * re-saving defaults to the same folder where the track was loaded from.
+   */
+  async openFilesWithPicker() {
+    const TM = Controllers.trackManager;
+    const wasFs = TM._browserFsSave;
+    TM._browserFsSave = false;
+    try {
+      const handles = await window.showOpenFilePicker({
+        multiple: true,
+        types: [
+          {
+            description: 'BioMapping Tracks & Projects (*.csv, *.zip)',
+            accept: {
+              'text/csv': ['.csv'],
+              'application/zip': ['.zip'],
+            },
+          },
+        ],
+      });
+      const files = [];
+      const fileHandles = new Map();
+      for (const handle of handles) {
+        const file = await handle.getFile();
+        files.push(file);
+        fileHandles.set(file, handle);
+      }
+      if (files.length > 0) {
+        TM.handleIncomingFiles(files, fileHandles);
+      }
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        console.warn(
+          'showOpenFilePicker failed, falling back to file input:',
+          err,
+        );
+        AppState.fileInput?.click();
+      }
+    } finally {
+      if (wasFs) {
+        GSRFullscreen.showRestorePill('.app-container');
+      }
+    }
+  },
+
+  /**
    * Single entry point for both the file-browser input and drag & drop —
    * one selector handles everything, same as before the project-export
    * feature existed. A .zip is treated as a previously-exported collective
@@ -45,8 +93,10 @@ export const TrackLoading = {
    * one drop isn't a meaningful combination (importing a project already
    * replaces the track list), so if a zip is present it wins and any other
    * files dropped alongside it are ignored.
+   * @param {File[]} files
+   * @param {Map<File, FileSystemFileHandle>} [fileHandles]
    */
-  handleIncomingFiles(files) {
+  handleIncomingFiles(files, fileHandles) {
     const zipFile = files.find((f) => /\.zip$/i.test(f.name));
     if (zipFile) {
       if (files.length > 1) {
@@ -60,7 +110,7 @@ export const TrackLoading = {
       if (AppState.fileInput) AppState.fileInput.value = '';
       return;
     }
-    Controllers.trackManager.loadFilesSequentially(files);
+    Controllers.trackManager.loadFilesSequentially(files, fileHandles);
   },
 
   /**
@@ -69,8 +119,10 @@ export const TrackLoading = {
    * in turn drew its map, graph and events table only for the next file to
    * replace them (and in Collective view re-analysed and redrew every walk
    * once per file).
+   * @param {File[]} files
+   * @param {Map<File, FileSystemFileHandle>} [fileHandles]
    */
-  loadFilesSequentially(files) {
+  loadFilesSequentially(files, fileHandles) {
     const TM = Controllers.trackManager;
     const total = files.length;
     const canYield =
@@ -111,6 +163,9 @@ export const TrackLoading = {
           GSRNotices.report(`Error parsing "${file.name}": ${err.message}`);
         }
         if (track) {
+          if (fileHandles?.has(file)) {
+            track.sourceFileHandle = fileHandles.get(file);
+          }
           lastTrackId = track.id;
           try {
             track.analyzer.analyze(track.filterParams);
@@ -194,11 +249,14 @@ export const TrackLoading = {
       })
       .then((csvText) => {
         try {
+          const trackId = `track_demo_${Date.now()}`;
           Controllers.trackManager._addParsedTrack(
             csvText,
-            `track_demo_${Date.now()}`,
+            trackId,
             'default_processed.csv',
           );
+          const demoTrack = AppState.collectiveManager.getTrack(trackId);
+          if (demoTrack) demoTrack.isMemoryOnly = true;
         } catch (err) {
           GSRNotices.report(`Error parsing demo data: ${err.message}`);
         }

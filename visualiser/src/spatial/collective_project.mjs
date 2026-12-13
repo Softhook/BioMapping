@@ -327,6 +327,7 @@ export const GSRCollectiveProject = {
             analyzer,
           );
           newTrack.enabled = entry.enabled !== false;
+          newTrack.isMemoryOnly = true;
           analyzer.analyze(newTrack.filterParams); // repopulate filtered/tonic/phasic/peaks so the track is ready to render immediately
           AppState.collectiveManager.addTrack(newTrack);
           if (i === manifest.activeTrackIndex) newActiveId = trackId;

@@ -72,6 +72,13 @@ export const GSRTrackManager = {
       // layerGroup only holds the currently-visible layers. Populated by
       // GSRMapManager._registerTrackLayer().
       _ownedLayers: [],
+      // Optional FileSystemFileHandle from the File System Access API (when
+      // loaded via showOpenFilePicker or drag-and-drop in Chromium). Passed as
+      // `startIn` to showSaveFilePicker or written directly on Overwrite.
+      sourceFileHandle: null,
+      // True for built-in demo / zip-imported tracks that have no standalone
+      // CSV file on disk to overwrite.
+      isMemoryOnly: false,
     };
   },
 

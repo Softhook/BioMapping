@@ -35,7 +35,18 @@ declare global {
     showSaveFilePicker?: (options?: {
       suggestedName?: string;
       types?: Array<{ description: string; accept: Record<string, string[]> }>;
+      startIn?: FileSystemHandle | string;
     }) => Promise<FileSystemFileHandle>;
+    /** File System Access API (Chromium only); ui/track_loading.mjs checks for it. */
+    showOpenFilePicker?: (options?: {
+      multiple?: boolean;
+      types?: Array<{ description: string; accept: Record<string, string[]> }>;
+    }) => Promise<FileSystemFileHandle[]>;
+  }
+
+  interface DataTransferItem {
+    /** File System Access API drag-and-drop handle (Chromium only). */
+    getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
   }
 
   /** The code reads values that may be numbers or text through parseFloat

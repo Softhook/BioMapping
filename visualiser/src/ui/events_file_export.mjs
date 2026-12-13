@@ -37,16 +37,73 @@ export const FileExportEvents = {
     AppState.dropZone.addEventListener('dragleave', () => {
       AppState.dropZone.classList.remove('dragover');
     });
-    AppState.dropZone.addEventListener('drop', (e) => {
+    AppState.dropZone.addEventListener('drop', async (e) => {
       e.preventDefault();
       AppState.dropZone.classList.remove('dragover');
-      // Dragging doesn't exit fullscreen, no save needed
-      if (e.dataTransfer.files.length > 0) {
-        GSRTrackManager.handleIncomingFiles(Array.from(e.dataTransfer.files));
+      // Dragging doesn't exit fullscreen, no save needed.
+      // Capture both plain Files and FileSystemHandle promises synchronously
+      // before any await — DataTransferItemList is cleared once the event yields.
+      const items = e.dataTransfer.items
+        ? Array.from(e.dataTransfer.items)
+        : [];
+      const fallbackFiles = e.dataTransfer.files
+        ? Array.from(e.dataTransfer.files)
+        : [];
+      const fileItemEntries = items
+        .filter((item) => item.kind === 'file')
+        .map((item) => ({
+          fallbackFile:
+            typeof item.getAsFile === 'function' ? item.getAsFile() : null,
+          handlePromise:
+            typeof item.getAsFileSystemHandle === 'function'
+              ? item.getAsFileSystemHandle().catch(() => null)
+              : null,
+        }));
+
+      if (fileItemEntries.some((entry) => entry.handlePromise)) {
+        const resolvedHandles = await Promise.all(
+          fileItemEntries.map((entry) => entry.handlePromise),
+        );
+        const files = [];
+        const fileHandles = new Map();
+        for (let i = 0; i < fileItemEntries.length; i++) {
+          const handle = resolvedHandles[i];
+          const fallbackFile = fileItemEntries[i].fallbackFile;
+          if (handle && handle.kind === 'file') {
+            try {
+              const fileHandle = /** @type {FileSystemFileHandle} */ (handle);
+              const file = await fileHandle.getFile();
+              files.push(file);
+              fileHandles.set(file, fileHandle);
+              continue;
+            } catch {
+              // Fall back to the plain File below so no dropped file is lost
+            }
+          }
+          if (fallbackFile) {
+            files.push(fallbackFile);
+          }
+        }
+        if (files.length > 0) {
+          GSRTrackManager.handleIncomingFiles(files, fileHandles);
+          return;
+        }
+      }
+      if (fallbackFiles.length > 0) {
+        GSRTrackManager.handleIncomingFiles(fallbackFiles);
       }
     });
     AppState.dropZone.addEventListener('click', (e) => {
-      if (!e.target.closest('label') && e.target !== AppState.fileInput) {
+      if (e.target === AppState.fileInput) return;
+      if (typeof window.showOpenFilePicker === 'function') {
+        // Intercept clicks on the drop zone and its <label for="fileInput">
+        // so showOpenFilePicker captures file handles for same-folder saving.
+        e.preventDefault();
+        GSRTrackManager._browserFsSave = AppState.isBrowserFullscreen;
+        GSRTrackManager.openFilesWithPicker();
+        return;
+      }
+      if (!e.target.closest('label')) {
         // Save browser fullscreen state before the file dialog opens
         GSRTrackManager._browserFsSave = AppState.isBrowserFullscreen;
         AppState.fileInput.click();
