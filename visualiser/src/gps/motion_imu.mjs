@@ -44,6 +44,7 @@ const DEG = Math.PI / 180;
  * @property {Array<{index: number, time: number, heightG: number}>} steps
  * @property {number} stepLengthM - calibrated (or default) step length, metres
  * @property {boolean} stepLengthCalibrated
+ * @property {number} yawBiasDps - estimated gyro yaw zero-rate bias subtracted from yawRateRadS (deg/s)
  * @property {Float64Array} speedMs - IMU speed estimate (0 when still, cadence*stepLength when walking, NaN otherwise)
  * @property {number} sampleRate
  */
@@ -51,6 +52,8 @@ const DEG = Math.PI / 180;
 export const MotionImu = {
   /** Low-pass cut-off (Hz) separating steady gravity from walking bounce. */
   GRAVITY_CUTOFF_HZ: 0.3,
+  /** Low-pass cut-off (Hz) smoothing stride-cadence hand/body yaw sway while preserving turns. */
+  YAW_CUTOFF_HZ: 0.7,
   /** Minimum valid motion rows needed before a recording is treated as motion-bearing. */
   MIN_VALID_ROWS: 10,
   /** Sliding window (s) for the stillness standard-deviation check. */
@@ -76,7 +79,7 @@ export const MotionImu = {
   /** Minimum good-GPS walking rows needed to trust the self-calibrated step length. */
   MIN_CAL_SAMPLES: 15,
   /** Off-vertical turn rate (deg/s) above which the device is being flipped/handled. */
-  FLIP_PERP_DPS: 45,
+  FLIP_PERP_DPS: 80,
   /** Horizontal turn rate (deg/s) above which the device is being spun in-hand, not walked. */
   MAX_WALK_YAW_DPS: 180,
   /** Minimum magnitude (g) of the 0.3 Hz smoothed gravity vector; drops below this mid-flip. */
@@ -85,6 +88,10 @@ export const MotionImu = {
   FLIP_PAD_S: 0.5,
   /** Minimum fraction of valid turn samples in a fix interval to use gyro rotation. */
   MIN_TURN_VALID_FRAC: 0.7,
+  /** Minimum straight good-GPS windows needed to estimate gyro yaw zero-rate bias. */
+  MIN_YAW_BIAS_SAMPLES: 30,
+  /** Maximum plausible BMI270 gyro yaw zero-rate bias (deg/s). */
+  MAX_YAW_BIAS_DPS: 5.0,
 
   /**
    * Extract horizontal turning, stillness, steps and speed from a track's
@@ -116,6 +123,13 @@ export const MotionImu = {
       valid,
       fs,
     );
+    const yawBiasDps = this._calibrateYawBias(raw, yawRateRadS, turnValid);
+    if (yawBiasDps !== 0) {
+      const biasRadS = yawBiasDps * DEG;
+      for (let k = 0; k < n; k++) {
+        if (turnValid[k]) yawRateRadS[k] -= biasRadS;
+      }
+    }
     const isStill = this._computeStillness(amagG, valid, fs);
     const rawSteps = this._detectSteps(amagG, raw, valid, turnValid, fs);
     const { steps, cadenceHz, isMoving } = this._buildWalkBouts(
@@ -153,6 +167,7 @@ export const MotionImu = {
       steps,
       stepLengthM,
       stepLengthCalibrated: calibrated,
+      yawBiasDps,
       speedMs,
       sampleRate: fs,
     };
@@ -307,7 +322,121 @@ export const MotionImu = {
       }
     }
 
+    // Zero-phase low-pass filter on yawRateRadS to remove stride-frequency
+    // (~0.9–1.0 Hz) body/hand yaw sway while preserving real walking turns and
+    // their full angle integral. Bridge invalid/flip spans linearly first so
+    // masked zeros never smear into valid neighbours.
+    let validTurnCount = 0;
+    for (let k = 0; k < n; k++) {
+      if (turnValid[k]) validTurnCount++;
+    }
+    if (
+      validTurnCount >= 5 &&
+      this.YAW_CUTOFF_HZ > 0 &&
+      this.YAW_CUTOFF_HZ < fs * 0.45
+    ) {
+      const bridged = new Float64Array(yawRateRadS);
+      let i = 0;
+      while (i < n) {
+        if (turnValid[i]) {
+          i++;
+          continue;
+        }
+        const gapStart = i;
+        while (i < n && !turnValid[i]) i++;
+        const gapEnd = i;
+        if (gapStart > 0 && gapEnd < n) {
+          const a0 = gapStart - 1;
+          const span = gapEnd - a0;
+          for (let k = gapStart; k < gapEnd; k++) {
+            const t = (k - a0) / span;
+            bridged[k] = bridged[a0] + t * (bridged[gapEnd] - bridged[a0]);
+          }
+        } else {
+          const src = gapStart > 0 ? gapStart - 1 : gapEnd < n ? gapEnd : -1;
+          if (src >= 0) {
+            for (let k = gapStart; k < gapEnd; k++) bridged[k] = bridged[src];
+          }
+        }
+      }
+      const smoothed = GsrFilter.applyZeroPhaseButterworth(
+        bridged,
+        this.YAW_CUTOFF_HZ,
+        2,
+        fs,
+      );
+      for (let k = 0; k < n; k++) {
+        yawRateRadS[k] = turnValid[k] ? smoothed[k] : 0;
+      }
+    }
+
     return { yawRateRadS, perpRateDps, turnValid };
+  },
+
+  /**
+   * Estimate persistent gyro yaw zero-rate bias (deg/s) by comparing
+   * integrated IMU yaw against GPS course changes over straight, steady,
+   * good-GPS ~1 s walking windows. Returns 0 when too few windows exist.
+   * @private
+   */
+  _calibrateYawBias(raw, yawRateRadS, turnValid) {
+    const goodFixes = [];
+    for (let k = 0; k < raw.length; k++) {
+      const r = raw[k];
+      if (!r._isGpsFix) continue;
+      if (!Number.isFinite(r.speedKts) || !Number.isFinite(r.course)) continue;
+      const speedMs = r.speedKts * GeoUtils.KNOTS_TO_MS;
+      if (speedMs < 0.8 || speedMs > 3.5) continue;
+      const goodHacc = Number.isFinite(r.hacc) && r.hacc > 0 && r.hacc <= 6.0;
+      const goodHdop =
+        !Number.isFinite(r.hacc) &&
+        Number.isFinite(r.hdop) &&
+        r.hdop > 0 &&
+        r.hdop <= 2.5;
+      if (!goodHacc && !goodHdop) continue;
+      goodFixes.push(k);
+    }
+    if (goodFixes.length < 2) return 0;
+
+    const errs = [];
+    let j = 0;
+    for (let i = 0; i < goodFixes.length; i++) {
+      const idx0 = goodFixes[i];
+      const t0 = raw[idx0].time;
+      while (j < goodFixes.length && raw[goodFixes[j]].time - t0 < 0.9) j++;
+      if (j >= goodFixes.length) break;
+      const idx1 = goodFixes[j];
+      const dt = raw[idx1].time - t0;
+      if (dt > 1.5) continue;
+
+      let dCourse = raw[idx1].course - raw[idx0].course;
+      while (dCourse > 180) dCourse -= 360;
+      while (dCourse < -180) dCourse += 360;
+      if (Math.abs(dCourse) >= 5) continue;
+
+      let allValid = true;
+      let imuDeg = 0;
+      for (let k = idx0 + 1; k <= idx1; k++) {
+        if (!turnValid[k]) {
+          allValid = false;
+          break;
+        }
+        const stepDt = Math.max(0, raw[k].time - raw[k - 1].time);
+        imuDeg += (yawRateRadS[k] / DEG) * stepDt;
+      }
+      if (!allValid) continue;
+
+      const gpsAnticlockDeg = -dCourse;
+      errs.push((imuDeg - gpsAnticlockDeg) / dt);
+    }
+
+    if (errs.length < this.MIN_YAW_BIAS_SAMPLES) return 0;
+    errs.sort((a, b) => a - b);
+    const bias = errs[errs.length >> 1];
+    return Math.max(
+      -this.MAX_YAW_BIAS_DPS,
+      Math.min(this.MAX_YAW_BIAS_DPS, bias),
+    );
   },
 
   /**

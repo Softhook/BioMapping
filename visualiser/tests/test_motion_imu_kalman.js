@@ -295,7 +295,7 @@ test('MotionImu: fast device flip sets turnValid = 0, empty motion rows add no t
     Math.abs(turn.dTheta / DEG - 24) < 0.5,
     `yaw across empty rows: expected 24 deg, got ${(turn.dTheta / DEG).toFixed(2)}`,
   );
-  // Flip rows 50..54 have perpRate = 120 deg/s > 45 deg/s -> turnValid = 0.
+  // Flip rows 50..54 have perpRate = 120 deg/s > FLIP_PERP_DPS -> turnValid = 0.
   for (let k = 50; k <= 54; k++) {
     assert.strictEqual(m.turnValid[k], 0, `row ${k} flagged as flip`);
   }
@@ -306,6 +306,107 @@ test('MotionImu: fast device flip sets turnValid = 0, empty motion rows add no t
   assert.ok(
     turnAcrossFlip.dTheta / DEG < 160,
     `partial flip must not inflate yaw: got ${(turnAcrossFlip.dTheta / DEG).toFixed(1)} deg`,
+  );
+});
+
+test('MotionImu: brisk walking tilt (55 deg/s) keeps turnValid and footsteps intact', () => {
+  const raw = [];
+  for (let i = 0; i < 200; i++) {
+    const t = i * 0.1;
+    const bounce = 250 * Math.sin(2 * Math.PI * 1.8 * t);
+    // Periodic 55 deg/s pitch/roll peak at heel-strike (below FLIP_PERP_DPS = 80).
+    const pitchPeak = i % 10 === 0 ? 55 : 5;
+    raw.push({
+      time: t,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000 + bounce,
+      gx_dps: pitchPeak,
+      gy_dps: 0,
+      gz_dps: 0,
+    });
+  }
+  const m = MotionImu.analyze(raw, 10);
+  assert.ok(m);
+  const validFrac = m.turnValid.reduce((s, v) => s + v, 0) / m.turnValid.length;
+  assert.strictEqual(validFrac, 1, 'brisk walking tilt must not trigger flips');
+  assert.ok(
+    m.steps.length >= 30,
+    `expected >=30 walking steps, got ${m.steps.length}`,
+  );
+});
+
+test('MotionImu: yaw LPF suppresses 1 Hz stride sway while preserving a 90° turn integral', () => {
+  const raw = [];
+  for (let i = 0; i < 200; i++) {
+    const t = i * 0.1;
+    // 1 Hz stride-cadence sway (±40 deg/s) plus a 2 s 90° left turn at t ∈ [8, 10).
+    const sway = 40 * Math.sin(2 * Math.PI * 1.0 * t);
+    const turn = t >= 8.0 && t < 10.0 ? 45 : 0;
+    raw.push({
+      time: t,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: -(sway + turn),
+    });
+  }
+  const m = MotionImu.analyze(raw, 10);
+  assert.ok(m);
+  // Straight stretch t ∈ [2, 6): RMS of filtered yaw should be strongly attenuated vs 40/√2 ≈ 28.3 deg/s.
+  let sumSq = 0;
+  let cnt = 0;
+  for (let k = 20; k < 60; k++) {
+    const y = m.yawRateRadS[k] / DEG;
+    sumSq += y * y;
+    cnt++;
+  }
+  const rmsStraight = Math.sqrt(sumSq / cnt);
+  assert.ok(
+    rmsStraight < 10,
+    `expected 1 Hz sway RMS < 10 deg/s after LPF, got ${rmsStraight.toFixed(2)} deg/s`,
+  );
+  // Integrated yaw across the turn window t ∈ [6, 12] preserves the 90° turn.
+  const integrated = MotionImu.integrateYaw(m, raw, 60, 120);
+  assert.strictEqual(integrated.valid, true);
+  assert.ok(
+    Math.abs(integrated.dTheta / DEG - 90) < 3,
+    `expected ~90 deg turn integral, got ${(integrated.dTheta / DEG).toFixed(2)} deg`,
+  );
+});
+
+test('MotionImu: estimates and subtracts persistent gyro yaw bias on straight GPS walks', () => {
+  // 25 s straight north walk at 1.4 m/s (4 Hz fixes) with a +2.0 deg/s gyro bias.
+  const raw = [];
+  for (let i = 0; i < 250; i++) {
+    const t = i * 0.1;
+    const isFix = i % 5 === 0 || i % 5 === 2;
+    raw.push({
+      time: t,
+      _isGpsFix: isFix,
+      hacc: isFix ? 1.5 : NaN,
+      hdop: isFix ? 1.2 : NaN,
+      speedKts: isFix ? 1.4 * MS_TO_KTS : NaN,
+      course: isFix ? 0 : NaN,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: -2.0, // +2.0 deg/s anticlockwise bias (screen-down)
+    });
+  }
+  const m = MotionImu.analyze(raw, 10);
+  assert.ok(m);
+  assert.ok(
+    Math.abs(m.yawBiasDps - 2.0) < 0.1,
+    `expected yawBiasDps ~2.0, got ${m.yawBiasDps.toFixed(3)}`,
+  );
+  assert.ok(
+    Math.abs(m.yawRateRadS[120] / DEG) < 0.1,
+    `expected bias-corrected yaw ~0 deg/s, got ${(m.yawRateRadS[120] / DEG).toFixed(3)}`,
   );
 });
 
