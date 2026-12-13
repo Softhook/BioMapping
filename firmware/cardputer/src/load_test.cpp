@@ -72,7 +72,7 @@ static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle,
         }
         if(millis() - *last_idle >= IDLE_EVERY_MS) {
             *last_idle = millis();
-            if(idle()) {
+            if(idle && idle()) {
                 set_load(false);
                 return false;
             }

@@ -439,19 +439,28 @@ static void test_disturbed_tests_dont_mutate_state(void) {
     start(&s, 3800);
     assert(run(&s, 2, 4090, 2) == BatterySwitchOff);
     feed(&s, 4070, 2, 1.0f, true);  // disturbed, under 4080 mV (step < 30 mV)
-    assert(!s.u.used && !s.u.save);
+    assert(!s.u.used && !s.u.moved && !s.u.save);
     assert(s.r.verdict == BatterySwitchOff && !s.r.switch_on_known);
+    // Even with a big step or jump, a disturbed test (screen switch or too few
+    // readings) must not trigger a move, reset to checking, or flip the switch.
+    feed(&s, 3950, 2, 1.0f, true);  // -140 mV jump, but disturbed
+    assert(!s.u.used && !s.u.moved && !s.u.save);
+    assert(s.r.verdict == BatterySwitchOff && s.r.off == BatteryOffOldReading && !s.r.switch_on_known);
 
-    // On battery: a disturbed test with NAN (0 readings) or a low dip must
-    // not raise low-battery or save to NVS.
+    // On battery: a disturbed test with NAN (0 readings), a big jump, or a low
+    // dip must not flip the switch, reset the verdict, raise low-battery, or
+    // save to NVS.
     start(&s, -1);
     assert(run(&s, 2, 3900, 14) == BatteryOnBattery);
     assert(!s.r.low);
     feed(&s, NAN, NAN, NAN, true);
-    assert(!s.u.used && !s.u.save && !s.r.low);
+    assert(!s.u.used && !s.u.moved && !s.u.save && !s.r.low);
+    feed(&s, 4160, 2, 1.0f, true);  // +260 mV jump, but disturbed
+    assert(!s.u.used && !s.u.moved && !s.u.save);
+    assert(s.r.verdict == BatteryOnBattery && s.r.off == BatteryOffNone && s.r.switch_on_known);
     feed(&s, 3400, 14, 20.0f, false);  // bad spread -> not used
     assert(!s.u.used && !s.u.save && !s.r.low);
-    printf("  disturbed tests don't flip verdict, low, or save: ok\n");
+    printf("  disturbed tests don't flip verdict, switch, low, or save: ok\n");
 }
 
 static void test_key_forgets_the_direction(void) {

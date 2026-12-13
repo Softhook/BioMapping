@@ -165,6 +165,7 @@ static bool log_open(void) {
         Serial.println("[Battery] Battery Log: could not make a file on the card");
         return false;
     }
+    g_write_errors = 0;
     Serial.printf("[Battery] Battery Log: writing to %s\n", g_log_name);
     write_log_header();
     return true;

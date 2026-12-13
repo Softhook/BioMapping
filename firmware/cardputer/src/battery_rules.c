@@ -299,9 +299,11 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
     BatteryUpdate u = {0};
     u.used = !t->disturbed && t->spread_mv < BATTERY_SPREAD_MV;
     // Measured against the last test that counted, so a test the change
-    // fell in the middle of doesn't hide the size of the change.
+    // fell in the middle of doesn't hide the size of the change. A disturbed
+    // test (screen switch or too few readings) can't be trusted to judge a
+    // move either.
     float step = isnan(r->prev_level) ? 0.0f : t->level_mv - r->prev_level;
-    u.moved = fabsf(step) >= BATTERY_STEP_MV;
+    u.moved = !t->disturbed && fabsf(step) >= BATTERY_STEP_MV;
     if(u.moved) start_move(r, step);
     if(u.used) {
         r->prev_level = t->level_mv;

@@ -259,7 +259,10 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
     }
     keys_drain_skip(g_skip);
     g_on_menu = true;
-    g_screen_since = millis();
+    uint32_t done_ms = millis();
+    g_screen_since = done_ms;
+    g_last_draw_ms = done_ms;
+    g_last_watch_ms = done_ms;
 }
 
 // ── The main loop ───────────────────────────────────────────────────────
@@ -306,6 +309,7 @@ bool battery_cardputer_poll(bool on_menu, void (*idle)(void)) {
         g_test_due_from_ms = now;
         g_menu_idle = idle;
         TestResult r = run_test(now, menu_test_idle, why);
+        g_menu_idle = nullptr;
         if(r != TestStopped) {
             g_after_break = false;
             redraw = true;
@@ -317,10 +321,9 @@ bool battery_cardputer_poll(bool on_menu, void (*idle)(void)) {
         now = millis();
     }
 
-    // The menu left alone: the screen goes off. A fresh time: a key read
-    // inside the test may have set g_screen_since after `now`.
+    // The menu left alone: the screen goes off.
     uint32_t off = off_after_ms();
-    if(!dark && off && millis() - g_screen_since >= off) backlight_cardputer_set_menu_off(true);
+    if(!dark && off && now - g_screen_since >= off) backlight_cardputer_set_menu_off(true);
 
     // Often enough for the charging picture to move; otherwise once a second.
     uint32_t every = battery_show_animates(current_show()) ? BATTERY_ICON_FRAME_MS / 2 : REDRAW_MS;

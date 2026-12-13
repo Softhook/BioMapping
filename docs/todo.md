@@ -61,26 +61,23 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     screen's own chip to sleep (and skips
     `draw_screen()` / `pushSprite()`) whenever the BMI270 reads face-down for
     0.3 s, saving ~30–60 mA on its own.
-  - **Device check owed: screen chip sleep** (commit `bcfb5dc`; the battery
-    logger has it on both Cardputers, the main firmware isn't flashed with
-    it yet). Both firmwares now put the screen's own chip to sleep when the
-    screen goes off, and keep the chip's timing rules (120 ms between sleep
-    and wake, 5 ms after waking before drawing).
-    - Main firmware: turn it face down and back up quickly, many times. The
-      screen must always come back with a picture, never lit but blank.
-    - Main firmware, if a crash can be forced while face down: the red
-      "BioMapping stopped" screen must still show.
-    - Battery logger (`firmware/cardputer_battery`): press D, then another key
-      straight away. The screen must come back on.
+  - **Device check owed: screen chip sleep** (commit `bcfb5dc`). The firmware
+    puts the screen's own chip to sleep when the screen goes off, and keeps
+    the chip's timing rules (120 ms between sleep and wake, 5 ms after waking
+    before drawing).
+    - Turn it face down and back up quickly, many times. The screen must
+      always come back with a picture, never lit but blank.
+    - If a crash can be forced while face down: the red "BioMapping stopped"
+      screen must still show.
   - **80 MHz CPU (`setCpuFrequencyMhz(80)`):** *Built* (`cpu_cardputer.cpp`,
     `cpu_speed.h`). Drops from 240 MHz to 80 MHz right after start-up,
     keeping the ESP32-S3's 80 MHz APB peripheral bus intact (so GPS
     UART, GSR I2C, SD SPI, I2S audio, USB, and BLE clocks all stay normal) while
     cutting active CPU draw roughly in half, and still works when the microphone
     is running continuously (unlike Light Sleep).
-  - **Keep 240 MHz only where it helps:** *Built.* Start-up (the battery
-    view), `Wi-Fi Files` (faster downloads so the Wi-Fi radio shuts off
-    sooner), `GSR Audio` (48 kHz live synth), and each 1.2 s battery check
+  - **Keep 240 MHz only where it helps:** *Built.* Start-up (the animation and
+    the battery view), `Wi-Fi Files` (faster downloads so the Wi-Fi radio shuts
+    off sooner), `GSR Audio` (48 kHz live synth), and each 1.2 s battery check
     on the menu, switching only at clean mode boundaries when no
     SD/UART/I2C/speaker transfer is in flight.
 
@@ -335,7 +332,7 @@ What was fixed, tested and rejected, or left alone is in
     the ordinary: the slowest write creeping up, run time per charge
     falling, GSR read success under 99%.
   - **Size:** about 200 bytes a line, a few KB a day.
-  - The battery logger (`firmware/cardputer_battery/`) already does part
+  - `Options > Battery Log` (`battery_log_cardputer.cpp`) already does part
     of this for the battery: each file's header records why it restarted
     and the battery reading it last saw.
 - **Typographic long annotations (visualiser)** — peak labels can now hold long,

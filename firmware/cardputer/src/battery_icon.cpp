@@ -124,7 +124,7 @@ BatteryShow battery_show_for(BatteryVerdict verdict, bool low) {
 
 static const char* show_title(BatteryShow show) {
     switch(show) {
-    case BATT_SHOW_BATTERY: return "On battery";
+    case BATT_SHOW_BATTERY: return "Ready";
     case BATT_SHOW_LOW: return "Battery low";
     case BATT_SHOW_CHARGING: return "Charging";
     case BATT_SHOW_FULL: return "Full";
@@ -135,10 +135,7 @@ static const char* show_title(BatteryShow show) {
 
 static void show_line(BatteryShow show, int pct, char* line_out, size_t line_size) {
     switch(show) {
-    case BATT_SHOW_BATTERY:
-        if(pct >= 0) snprintf(line_out, line_size, "%d%% left", pct);
-        else snprintf(line_out, line_size, "Running on its battery");
-        return;
+    case BATT_SHOW_BATTERY: snprintf(line_out, line_size, "Running on its battery"); return;
     case BATT_SHOW_LOW:
         if(pct >= 0) snprintf(line_out, line_size, "Only %d%% left: charge it soon", pct);
         else snprintf(line_out, line_size, "Charge it soon");
@@ -196,21 +193,21 @@ void battery_icon_flash(M5Canvas& c, BatteryShow show, int pct, uint32_t now_ms)
     const int w = 100;
     const int h = 48;
     const int x = (c.width() - w - 7) / 2;  // 7 px nub
-    draw_battery(c, x, 12, w, h, show, pct, now_ms);
+    const int y = 12;
+    draw_battery(c, x, y, w, h, show, pct, now_ms);
 
     // On battery, somewhere between empty and full: the percentage across
     // the battery, black over the filled part and white over the empty part,
     // so it reads everywhere and the edge of the fill still shows.
-    const bool pct_on_icon = show == BATT_SHOW_BATTERY && pct >= 0;
-    if(pct_on_icon) {
+    if(show == BATT_SHOW_BATTERY && pct >= 0) {
         char num[16];
         snprintf(num, sizeof(num), "%d%%", pct);
-        const Inside in = inside_of(x, 12, w, h);
+        const Inside in = inside_of(x, y, w, h);
         const int fw = fill_width(in, pct);
         c.setFont(&fonts::Font4);
         c.setTextDatum(textdatum_t::middle_center);
         const int nx = x + w / 2;
-        const int ny = 12 + h / 2 + 1;
+        const int ny = y + h / 2 + 1;
         c.setClipRect(in.x, in.y, fw, in.h);
         c.setTextColor(TFT_BLACK);
         c.drawString(num, nx, ny);
@@ -224,11 +221,10 @@ void battery_icon_flash(M5Canvas& c, BatteryShow show, int pct, uint32_t now_ms)
     c.setTextDatum(textdatum_t::top_center);
     c.setFont(&fonts::Font4);
     c.setTextColor(show_colour(show));
-    c.drawString(show == BATT_SHOW_BATTERY ? "Ready" : show_title(show), cx, 72);
+    c.drawString(show_title(show), cx, 72);
 
     char line[48];
-    if(pct_on_icon) snprintf(line, sizeof(line), "Running on its battery");
-    else show_line(show, pct, line, sizeof(line));
+    show_line(show, pct, line, sizeof(line));
     c.setFont(&fonts::Font2);
     c.setTextColor(TFT_WHITE);
     c.drawString(line, cx, 104);
