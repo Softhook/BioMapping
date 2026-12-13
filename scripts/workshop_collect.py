@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import filecmp
-import hashlib
 import json
 import os
 import platform
@@ -141,73 +139,14 @@ def is_cardputer_name(ssid: str) -> bool:
     )
 
 
-def build_local_filename(label: str, remote_name: str, device_id: str = "") -> str:
-    """Build an unambiguous saved filename in the shared folder.
-
-    Labels cannot contain ``~``, because sanitize_label() replaces it with
-    ``_``. The first tilde therefore marks the exact boundary between the
-    device label and the remote name, even when either can contain ``_``.
-    """
+def build_local_filename(label: str, remote_name: str) -> str:
+    """Build the saved filename in the shared folder, including the device name."""
     if not remote_name_valid(remote_name):
         raise ValueError(f"Unsafe remote filename: {remote_name!r}")
-    safe_label = sanitize_label(label, fallback="device")
-    identity = device_id or label
-    tag = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:8]
-    return f"{safe_label}~{tag}~{remote_name}"
-
-
-def legacy_local_filename(label: str, remote_name: str) -> str:
     prefix = f"{label}_"
-    return remote_name if remote_name.startswith(prefix) else prefix + remote_name
-
-
-def recorded_legacy_files(out_dir: Path, spec: DeviceSpec, log: Callable[[str], None]) -> dict[str, str]:
-    """Find legacy names with a single recorded device/remote-file owner."""
-    path = out_dir / "collection_log.json"
-    if not path.exists():
-        return {}
-    try:
-        history = json.loads(path.read_text(encoding="utf-8"))
-        owners: dict[str, set[tuple[str, str]]] = {}
-        confirmed: set[tuple[str, str, str]] = set()
-        for run in history["runs"]:
-            for device in run["devices"]:
-                for entry in device["files"]:
-                    name, remote = entry["local_name"], entry["remote_name"]
-                    if (entry["action"] in ("downloaded", "skipped")
-                            and entry["verify_status"] in ("checksum_ok", "no_checksum_header")
-                            and remote_name_valid(remote)
-                            and name == legacy_local_filename(device["label"], remote)):
-                        owners.setdefault(name, set()).add((device["ssid"], remote))
-                        if (entry["action"] == "downloaded"
-                                or entry.get("verify_detail") == "matched legacy copy after download"):
-                            confirmed.add((name, device["ssid"], remote))
-    except (OSError, ValueError, KeyError, TypeError) as exc:
-        log(f"  Warning: cannot read previous collection log: {exc}")
-        return {}
-    return {
-        remote: name
-        for name, identities in owners.items()
-        if len(identities) == 1
-        for ssid, remote in identities
-        if (ssid == spec.ssid
-            and name == legacy_local_filename(spec.label, remote)
-            and (name, ssid, remote) in confirmed)
-    }
-
-
-def matching_legacy_file(
-    dest: Path, spec: DeviceSpec, remote_name: str, log: Callable[[str], None]
-) -> Optional[Path]:
-    """Use an unrecorded legacy copy only after comparing the downloaded bytes."""
-    legacy = dest.parent / legacy_local_filename(spec.label, remote_name)
-    try:
-        if dest != legacy and legacy.is_file() and filecmp.cmp(dest, legacy, shallow=False):
-            dest.unlink()
-            return legacy
-    except OSError as exc:
-        log(f"  Warning: could not compare or remove duplicate {dest.name}: {exc}")
-    return None
+    if remote_name.startswith(prefix):
+        return remote_name
+    return f"{prefix}{remote_name}"
 
 
 def parse_device_entry(text: str) -> Optional[DeviceSpec]:
@@ -775,7 +714,6 @@ def _unpack_zip_into_shared_dir(
     result: DeviceResult,
     log: Callable[[str], None],
     add_file: Callable[[FileRecord], None],
-    legacy_files: dict[str, str],
 ) -> None:
     """Extract every valid .csv from a Cardputer ZIP into the shared folder with device prefix."""
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -785,14 +723,8 @@ def _unpack_zip_into_shared_dir(
             remote_name = Path(info.filename).name
             if not remote_name_valid(remote_name):
                 continue
-            local_name = build_local_filename(spec.label, remote_name, spec.ssid)
+            local_name = build_local_filename(spec.label, remote_name)
             dest_path = out_dir / local_name
-            legacy_name = legacy_files.get(remote_name)
-            legacy_path = out_dir / legacy_name if legacy_name else None
-            if (not dest_path.exists() and legacy_path and legacy_path.is_file()
-                    and verify_csv_file(legacy_path, info.file_size).ok):
-                dest_path = legacy_path
-                local_name = legacy_name
             if dest_path.exists() and dest_path.stat().st_size == info.file_size:
                 existing_ver = verify_csv_file(dest_path, expected_size=info.file_size)
                 if existing_ver.ok:
@@ -838,15 +770,8 @@ def _unpack_zip_into_shared_dir(
                 continue
 
             ver = verify_csv_file(dest_path, expected_size=info.file_size)
-            result.bytes_downloaded += info.file_size
-            matched = matching_legacy_file(dest_path, spec, remote_name, log) if ver.ok else None
-            if matched:
-                result.skipped_count += 1
-                log(f"    = {matched.name} (matches existing copy)")
-                add_file(FileRecord(remote_name, matched.name, info.file_size, "skipped",
-                                    ver.status, "matched legacy copy after download"))
-                continue
             result.new_count += 1
+            result.bytes_downloaded += info.file_size
             for w in ver.warnings:
                 result.warnings.append(f"{local_name}: {w}")
             if not ver.ok:
@@ -896,7 +821,7 @@ def collect_device(
         res.files.append(rec)
         if on_file is not None:
             on_file(rec)
-    label_note = f" (saved as {spec.label}~...)" if spec.label != spec.ssid else ""
+    label_note = f" (saved as {spec.label}_...)" if spec.label != spec.ssid else ""
     if not quiet_offline:
         log(f"\n[{spec.ssid}]{label_note}")
         log("  Joining Wi-Fi...")
@@ -929,7 +854,6 @@ def collect_device(
         return res
 
     files = listing.get("files", [])
-    legacy_files = recorded_legacy_files(out_dir, spec, log)
     truncated = bool(listing.get("truncated", False))
     total_reported = int(listing.get("total", len(files)))
     if on_listing is not None:
@@ -952,13 +876,8 @@ def collect_device(
             rsize = int(entry.get("size", 0))
             if not remote_name_valid(rname):
                 continue
-            lname = build_local_filename(spec.label, rname, spec.ssid)
+            lname = build_local_filename(spec.label, rname)
             dest = out_dir / lname
-            legacy_name = legacy_files.get(rname)
-            legacy = out_dir / legacy_name if legacy_name else None
-            if (not dest.exists() and legacy and legacy.is_file()
-                    and verify_csv_file(legacy, rsize).ok):
-                lname, dest = legacy_name, legacy
             if dest.exists() and dest.stat().st_size == rsize and verify_csv_file(dest, rsize).ok:
                 res.skipped_count += 1
                 add_file(FileRecord(rname, lname, rsize, "skipped", "already_present"))
@@ -979,7 +898,7 @@ def collect_device(
         try:
             log("  Downloading full ZIP archive...")
             _download_zip_with_retry(client, tmp_zip, retries=1)
-            _unpack_zip_into_shared_dir(tmp_zip, spec, out_dir, res, log, add_file, legacy_files)
+            _unpack_zip_into_shared_dir(tmp_zip, spec, out_dir, res, log, add_file)
         except Exception as exc:
             res.status = "error"
             res.error = f"ZIP download failed: {exc}"
@@ -995,13 +914,8 @@ def collect_device(
             if not remote_name_valid(rname):
                 res.warnings.append(f"skipped unsafe remote filename {rname!r}")
                 continue
-            lname = build_local_filename(spec.label, rname, spec.ssid)
+            lname = build_local_filename(spec.label, rname)
             dest_path = out_dir / lname
-            legacy_name = legacy_files.get(rname)
-            legacy_path = out_dir / legacy_name if legacy_name else None
-            if (not dest_path.exists() and legacy_path and legacy_path.is_file()
-                    and verify_csv_file(legacy_path, rsize).ok):
-                lname, dest_path = legacy_name, legacy_path
 
             if dest_path.exists() and dest_path.stat().st_size == rsize:
                 existing_ver = verify_csv_file(dest_path, expected_size=rsize)
@@ -1041,15 +955,8 @@ def collect_device(
                 continue
 
             ver = verify_csv_file(dest_path, expected_size=rsize)
-            res.bytes_downloaded += got
-            matched = matching_legacy_file(dest_path, spec, rname, log) if ver.ok else None
-            if matched:
-                res.skipped_count += 1
-                log(f"    = {matched.name} (matches existing copy)")
-                add_file(FileRecord(rname, matched.name, rsize, "skipped",
-                                    ver.status, "matched legacy copy after download"))
-                continue
             res.new_count += 1
+            res.bytes_downloaded += got
             for w in ver.warnings:
                 res.warnings.append(f"{lname}: {w}")
             if not ver.ok:

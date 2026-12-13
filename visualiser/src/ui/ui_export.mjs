@@ -108,12 +108,14 @@ export const ExportUI = {
     const csvContent = analyzer.exportToCSV(params, gpsParams);
     let saved;
     if (overwriteInPlace) {
+      let fellBack = false;
       saved = await GSRFileSaver.overwriteFile(
         csvContent,
         track.sourceFileHandle,
         suggestedName,
+        { onFallback: () => (fellBack = true) },
       );
-      if (saved !== false) {
+      if (saved !== false && !fellBack) {
         GSRNotices.info(`Saved "${handleName}"`, 'export');
       }
     } else {

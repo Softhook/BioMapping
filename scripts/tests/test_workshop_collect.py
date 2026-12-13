@@ -244,21 +244,13 @@ class TestWorkshopCollect(unittest.TestCase):
             )
 
     def test_build_local_filename(self) -> None:
-        self.assertRegex(
+        self.assertEqual(
             wc.build_local_filename("BioMapping-3E5C", "biomap_0042_2026-11-22_14-00-00.csv"),
-            r"^BioMapping-3E5C~[0-9a-f]{8}~biomap_0042_2026-11-22_14-00-00\.csv$",
+            "BioMapping-3E5C_biomap_0042_2026-11-22_14-00-00.csv",
         )
-        self.assertRegex(
+        self.assertEqual(
             wc.build_local_filename("Kit-02", "Kit-02_biomap_0042.csv"),
-            r"^Kit-02~[0-9a-f]{8}~Kit-02_biomap_0042\.csv$",
-        )
-        self.assertNotEqual(
-            wc.build_local_filename("Kit", "01_walk.csv"),
-            wc.build_local_filename("Kit_01", "walk.csv"),
-        )
-        self.assertNotEqual(
-            wc.build_local_filename("Kit 01", "walk.csv"),
-            wc.build_local_filename("Kit_01", "walk.csv"),
+            "Kit-02_biomap_0042.csv",
         )
         with self.assertRaises(ValueError):
             wc.build_local_filename("Kit-02", "../secret.csv")
@@ -339,12 +331,8 @@ class TestWorkshopCollect(unittest.TestCase):
                 self.assertEqual(r2.new_count, 1)
                 self.assertEqual(r3.status, "offline")
 
-                p1 = out_dir / wc.build_local_filename(
-                    s1.label, "biomap_0001_nodate.csv", s1.ssid
-                )
-                p2 = out_dir / wc.build_local_filename(
-                    s2.label, "biomap_0001_nodate.csv", s2.ssid
-                )
+                p1 = out_dir / "BioMapping-3E5C_biomap_0001_nodate.csv"
+                p2 = out_dir / "Kit-02_biomap_0001_nodate.csv"
                 self.assertTrue(p1.is_file())
                 self.assertTrue(p2.is_file())
                 self.assertEqual(p1.read_bytes(), csv_a)
@@ -360,132 +348,6 @@ class TestWorkshopCollect(unittest.TestCase):
                 data = json.loads(log_path.read_text(encoding="utf-8"))
                 self.assertEqual(len(data["runs"]), 1)
                 self.assertEqual(len(data["runs"][0]["devices"]), 3)
-        finally:
-            fleet.stop()
-
-    def test_legacy_file_reused_only_for_matching_recording(self) -> None:
-        csv_a = make_valid_csv(["0.0,1.0"])
-        csv_b = make_valid_csv(["0.0,2.0"])
-        self.assertEqual(len(csv_a), len(csv_b))
-        for use_zip in (False, True):
-            with self.subTest(use_zip=use_zip), tempfile.TemporaryDirectory() as td:
-                fleet = FakeCardputerFleet(
-                    {
-                        "BioMapping-3E5C": {"01_walk.csv": csv_a},
-                        "BioMapping-A1B2": {"walk.csv": csv_b},
-                    },
-                    truncated={"BioMapping-3E5C", "BioMapping-A1B2"} if use_zip else None,
-                )
-                base_url = fleet.start()
-                try:
-                    wifi = MockWifiBackend(fleet, online_ssids=set(fleet.devices))
-                    client = wc.CardputerClient(base_url=base_url)
-                    folder = Path(td)
-                    legacy = folder / "Kit_01_walk.csv"
-                    legacy.write_bytes(csv_a)
-                    a = wc.DeviceSpec("BioMapping-3E5C", "Kit")
-                    b = wc.DeviceSpec("BioMapping-A1B2", "Kit_01")
-
-                    first = wc.collect_device(a, folder, wifi, client, log=lambda _m: None)
-                    self.assertEqual((first.new_count, first.skipped_count), (0, 1))
-                    self.assertEqual(first.files[0].local_name, legacy.name)
-                    self.assertEqual(legacy.read_bytes(), csv_a)
-                    wc.write_collection_log(folder, [first])
-
-                    again = wc.collect_device(a, folder, wifi, client, log=lambda _m: None)
-                    self.assertEqual((again.new_count, again.skipped_count), (0, 1))
-                    self.assertEqual(again.bytes_downloaded, 0)
-                    dry = wc.collect_device(a, folder, wifi, client, dry_run=True, log=lambda _m: None)
-                    self.assertEqual((dry.new_count, dry.skipped_count), (0, 1))
-
-                    other = wc.collect_device(b, folder, wifi, client, log=lambda _m: None)
-                    self.assertEqual((other.new_count, other.skipped_count), (1, 0))
-                    self.assertEqual(legacy.read_bytes(), csv_a)
-                    self.assertEqual(
-                        (folder / wc.build_local_filename(b.label, "walk.csv", b.ssid)).read_bytes(),
-                        csv_b,
-                    )
-                finally:
-                    fleet.stop()
-
-    def test_old_skipped_log_does_not_prove_legacy_file_belongs_to_device(self) -> None:
-        old = make_valid_csv(["0.0,1.0"])
-        remote = make_valid_csv(["0.0,2.0"])
-        self.assertEqual(len(old), len(remote))
-        fleet = FakeCardputerFleet({"BioMapping-A1B2": {"walk.csv": remote}})
-        base_url = fleet.start()
-        try:
-            wifi = MockWifiBackend(fleet, online_ssids=set(fleet.devices))
-            client = wc.CardputerClient(base_url=base_url)
-            spec = wc.DeviceSpec("BioMapping-A1B2", "Kit_01")
-            with tempfile.TemporaryDirectory() as td:
-                folder = Path(td)
-                legacy = folder / "Kit_01_walk.csv"
-                legacy.write_bytes(old)
-                prior = wc.DeviceResult(spec=spec, status="ok", files=[
-                    wc.FileRecord("walk.csv", legacy.name, len(old), "skipped", "checksum_ok")
-                ])
-                wc.write_collection_log(folder, [prior])
-                result = wc.collect_device(
-                    spec, folder, wifi, client, delete_after_download=True, log=lambda _m: None
-                )
-                self.assertEqual(result.new_count, 1)
-                self.assertEqual(legacy.read_bytes(), old)
-                saved = folder / wc.build_local_filename(spec.label, "walk.csv", spec.ssid)
-                self.assertEqual(saved.read_bytes(), remote)
-                self.assertEqual(fleet.deleted, [(spec.ssid, "walk.csv")])
-        finally:
-            fleet.stop()
-
-    def test_ambiguous_label_and_remote_names_cannot_collide_or_delete_wrong_file(self) -> None:
-        csv_a = make_valid_csv(["0.0,1.0"])
-        csv_b = make_valid_csv(["0.0,2.0"])
-        self.assertEqual(len(csv_a), len(csv_b))
-        fleet = FakeCardputerFleet(
-            {
-                "BioMapping-3E5C": {"01_walk.csv": csv_a},
-                "BioMapping-A1B2": {"walk.csv": csv_b},
-            }
-        )
-        base_url = fleet.start()
-        try:
-            wifi = MockWifiBackend(fleet, online_ssids=set(fleet.devices))
-            client = wc.CardputerClient(base_url=base_url)
-            with tempfile.TemporaryDirectory() as td:
-                out_dir = Path(td)
-                r1 = wc.collect_device(
-                    wc.DeviceSpec("BioMapping-3E5C", "Kit"),
-                    out_dir,
-                    wifi,
-                    client,
-                    delete_after_download=True,
-                    log=lambda _m: None,
-                )
-                r2 = wc.collect_device(
-                    wc.DeviceSpec("BioMapping-A1B2", "Kit_01"),
-                    out_dir,
-                    wifi,
-                    client,
-                    delete_after_download=True,
-                    log=lambda _m: None,
-                )
-                self.assertEqual((r1.new_count, r2.new_count), (1, 1))
-                self.assertEqual(
-                    (out_dir / wc.build_local_filename(
-                        "Kit", "01_walk.csv", "BioMapping-3E5C"
-                    )).read_bytes(),
-                    csv_a,
-                )
-                self.assertEqual(
-                    (out_dir / wc.build_local_filename(
-                        "Kit_01", "walk.csv", "BioMapping-A1B2"
-                    )).read_bytes(),
-                    csv_b,
-                )
-                self.assertEqual(
-                    fleet.deleted,
-                    [("BioMapping-3E5C", "01_walk.csv"), ("BioMapping-A1B2", "walk.csv")],
-                )
         finally:
             fleet.stop()
 
@@ -516,12 +378,8 @@ class TestWorkshopCollect(unittest.TestCase):
                 )
                 self.assertEqual(res.status, "ok")
                 self.assertEqual(res.new_count, 1)
-                self.assertTrue((out_dir / wc.build_local_filename(
-                    "BioMapping-A1B2", "walk.csv", "BioMapping-A1B2"
-                )).is_file())
-                self.assertFalse((out_dir / wc.build_local_filename(
-                    "BioMapping-A1B2", "old.csv", "BioMapping-A1B2"
-                )).exists())
+                self.assertTrue((out_dir / "BioMapping-A1B2_walk.csv").is_file())
+                self.assertFalse((out_dir / "BioMapping-A1B2_old.csv").exists())
         finally:
             fleet.stop()
 
@@ -547,12 +405,8 @@ class TestWorkshopCollect(unittest.TestCase):
                 )
                 self.assertEqual(res.status, "ok")
                 self.assertEqual(res.new_count, 2)
-                self.assertEqual((out_dir / wc.build_local_filename(
-                    "Kit-01", "a.csv", "BioMapping-3E5C"
-                )).read_bytes(), csv_1)
-                self.assertEqual((out_dir / wc.build_local_filename(
-                    "Kit-01", "b.csv", "BioMapping-3E5C"
-                )).read_bytes(), csv_2)
+                self.assertEqual((out_dir / "Kit-01_a.csv").read_bytes(), csv_1)
+                self.assertEqual((out_dir / "Kit-01_b.csv").read_bytes(), csv_2)
         finally:
             fleet.stop()
 
@@ -583,9 +437,7 @@ class TestWorkshopCollect(unittest.TestCase):
                 self.assertEqual(fleet.deleted, [("BioMapping-3E5C", "good.csv")])
                 # Corrupt file stays untouched on the Cardputer AND kept on disk for inspection.
                 self.assertIn("bad.csv", fleet.devices["BioMapping-3E5C"])
-                self.assertTrue((out_dir / wc.build_local_filename(
-                    "BioMapping-3E5C", "bad.csv", "BioMapping-3E5C"
-                )).is_file())
+                self.assertTrue((out_dir / "BioMapping-3E5C_bad.csv").is_file())
         finally:
             fleet.stop()
 
@@ -601,9 +453,7 @@ class TestWorkshopCollect(unittest.TestCase):
             client = wc.CardputerClient(base_url=base_url)
             with tempfile.TemporaryDirectory() as td:
                 out_dir = Path(td)
-                local_path = out_dir / wc.build_local_filename(
-                    "BioMapping-3E5C", "walk.csv", "BioMapping-3E5C"
-                )
+                local_path = out_dir / "BioMapping-3E5C_walk.csv"
                 local_path.write_bytes(corrupt_same_size)
 
                 res = wc.collect_device(
@@ -629,9 +479,7 @@ class TestWorkshopCollect(unittest.TestCase):
             client = wc.CardputerClient(base_url=base_url)
             with tempfile.TemporaryDirectory() as td:
                 out_dir = Path(td)
-                (out_dir / wc.build_local_filename(
-                    "Kit-01", "a.csv", "BioMapping-3E5C"
-                )).write_bytes(csv_1)
+                (out_dir / "Kit-01_a.csv").write_bytes(csv_1)
 
                 res = wc.collect_device(
                     wc.DeviceSpec("BioMapping-3E5C", "Kit-01"),
@@ -734,12 +582,8 @@ class TestWorkshopCollect(unittest.TestCase):
                 self.assertEqual(rc, 0)
                 # Released Cardputer Wi-Fi after pass 1 and pass 2.
                 self.assertEqual(len(wifi.restored), 2)
-                self.assertTrue((out_dir / wc.build_local_filename(
-                    "BioMapping-3E5C", "w1.csv", "BioMapping-3E5C"
-                )).is_file())
-                self.assertTrue((out_dir / wc.build_local_filename(
-                    "Kit-02", "w2.csv", "BioMapping-A1B2"
-                )).is_file())
+                self.assertTrue((out_dir / "BioMapping-3E5C_w1.csv").is_file())
+                self.assertTrue((out_dir / "Kit-02_w2.csv").is_file())
 
                 # collection_log.json must have ONE clean session entry, preserving 3E5C's download count!
                 log_data = json.loads((out_dir / "collection_log.json").read_text(encoding="utf-8"))

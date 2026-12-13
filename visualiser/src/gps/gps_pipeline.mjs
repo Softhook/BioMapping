@@ -690,14 +690,28 @@ export const GpsPipeline = {
     gpsPoints,
     maxSpeed = 3.0,
     motion = null,
+    { preserveBlankRows = false } = {},
   ) {
     const n = gpsPoints.length;
     if (n === 0) {
       // A no-fix result is also cacheable, but must not leave an older path
-      // behind when the analyzer is reused for different raw data.
-      if (analyzer._filteredGpsCacheKey !== 'empty') {
-        analyzer.filteredGps = [];
-        analyzer._filteredGpsCacheKey = 'empty';
+      // behind when the analyzer is reused for different raw data. When raw
+      // positions existed and all fixes were rejected, preserve a blank
+      // per-row array so export does not fall back to raw coordinates.
+      const key = preserveBlankRows ? `rejected|${data.length}` : 'empty';
+      if (analyzer._filteredGpsCacheKey !== key) {
+        if (preserveBlankRows) {
+          GpsPipeline.reconstructFilteredGps(
+            analyzer,
+            data,
+            gpsPoints,
+            maxSpeed,
+            motion,
+          );
+        } else {
+          analyzer.filteredGps = [];
+        }
+        analyzer._filteredGpsCacheKey = key;
       }
       return;
     }
@@ -809,26 +823,14 @@ export const GpsPipeline = {
     }
     // Back onto the 10 Hz grid (analyzer.filteredGps), including empty
     // results that clear a path left by the previously loaded recording.
-    if (fixes.length > 0 && gpsPoints.length === 0) {
-      // The track has positions, but the gates rejected all of them. Preserve
-      // a blank per-row path so export does not substitute the raw positions.
-      GpsPipeline.reconstructFilteredGps(
-        analyzer,
-        data,
-        gpsPoints,
-        maxSpeed,
-        motion,
-      );
-      analyzer._filteredGpsCacheKey = 'rejected';
-    } else {
-      GpsPipeline.reconstructFilteredGpsCached(
-        analyzer,
-        data,
-        gpsPoints,
-        maxSpeed,
-        motion,
-      );
-    }
+    GpsPipeline.reconstructFilteredGpsCached(
+      analyzer,
+      data,
+      gpsPoints,
+      maxSpeed,
+      motion,
+      { preserveBlankRows: fixes.length > 0 },
+    );
     analyzer._pathKey = key;
     analyzer._pathRaw = data;
     analyzer._pathFixes = gpsPoints;

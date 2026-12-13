@@ -91,10 +91,12 @@ export const GSRFileSaver = {
    * @param {Blob|string|ArrayBuffer} content - Content to write
    * @param {FileSystemFileHandle} fileHandle - Existing file handle to overwrite
    * @param {string} suggestedName - Fallback filename if the handle can't be written
+   * @param {{onFallback?: () => void}} [options] - Optional callback invoked if falling back to saveFile()
    * @returns {Promise<boolean>} True if saved, false if denied or cancelled
    */
-  async overwriteFile(content, fileHandle, suggestedName) {
+  async overwriteFile(content, fileHandle, suggestedName, options) {
     if (!fileHandle || typeof fileHandle.createWritable !== 'function') {
+      options?.onFallback?.();
       return this.saveFile(content, suggestedName);
     }
     const format = this.getFormatInfo(suggestedName);
@@ -120,6 +122,7 @@ export const GSRFileSaver = {
         'Direct overwrite failed, falling back to Save As dialog:',
         err,
       );
+      options?.onFallback?.();
       const fallbackOptions =
         err?.name === 'NotFoundError' ? undefined : { startIn: fileHandle };
       return this.saveFile(content, suggestedName, undefined, fallbackOptions);

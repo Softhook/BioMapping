@@ -111,12 +111,7 @@ class WebPageTest(unittest.TestCase):
         self.assertEqual(code, 200)
         state = self.wait_done()
         self.assertEqual(set(self.statuses(state).values()), {"saved"})
-        self.assertEqual(
-            (self.folder / wc.build_local_filename(
-                SSID, "biomap_0002_nodate.csv", SSID
-            )).read_bytes(),
-            self.good,
-        )
+        self.assertEqual((self.folder / f"{SSID}_biomap_0002_nodate.csv").read_bytes(), self.good)
         self.assertEqual(state["job"]["done_bytes"], state["job"]["new_bytes"])
         self.assertTrue((self.folder / "collection_log.json").is_file())
         self.assertEqual(self.wifi.restored[-1], (None, [SSID], True))
@@ -127,34 +122,11 @@ class WebPageTest(unittest.TestCase):
         self.assertEqual(set(self.statuses(state).values()), {"have"})
         self.assertEqual(state["job"]["new_bytes"], 0)
 
-    def test_confirmed_legacy_files_show_as_have_in_listing(self) -> None:
-        self.folder.mkdir(parents=True, exist_ok=True)
-        legacy1 = self.folder / f"{SSID}_biomap_0001_nodate.csv"
-        legacy2 = self.folder / f"{SSID}_biomap_0002_nodate.csv"
-        legacy1.write_bytes(self.other)
-        legacy2.write_bytes(self.good)
-        spec = wc.DeviceSpec(SSID, SSID)
-        prior = wc.DeviceResult(spec=spec, status="ok", files=[
-            wc.FileRecord("biomap_0001_nodate.csv", legacy1.name, len(self.other), "downloaded", "checksum_ok"),
-            wc.FileRecord("biomap_0002_nodate.csv", legacy2.name, len(self.good), "downloaded", "checksum_ok"),
-        ])
-        wc.write_collection_log(self.folder, [prior])
-
-        code, _ = self.request("/api/check", {})
-        self.assertEqual(code, 200)
-        state = self.wait_done()
-        self.assertEqual(set(self.statuses(state).values()), {"have"})
-        self.assertEqual(state["job"]["new_bytes"], 0)
-
     def test_settings_from_page_are_used_and_remembered(self) -> None:
         other = Path(self.tmp.name) / "elsewhere"
         self.request("/api/download", {"folder": str(other), "label": "Kit 2", "ssid": SSID})
         self.wait_done()
-        self.assertTrue(
-            (other / wc.build_local_filename(
-                "Kit_2", "biomap_0001_nodate.csv", SSID
-            )).is_file()
-        )
+        self.assertTrue((other / "Kit_2_biomap_0001_nodate.csv").is_file())
         saved = json.loads(self.settings_path.read_text())
         self.assertEqual(saved["folder"], str(other.resolve()))
         self.assertEqual(saved["label"], "Kit 2")

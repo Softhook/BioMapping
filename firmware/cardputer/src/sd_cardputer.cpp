@@ -205,6 +205,11 @@ struct SdCardputer {
     // the main loop as they used to.
     bool direct = false;
     uint32_t direct_write_ms = 0;  // time in write() since the last sync
+    // Pre-allocation seeks past EOF, writes one optional dummy byte, rewinds,
+    // and syncs. Doing that dummy write synchronously keeps a disk-full
+    // pre-allocation failure from poisoning the async queue and aborting start.
+    bool in_prealloc = false;
+    bool prealloc_sync_pending = false;
 };
 
 static SdOpenResult plat_open_new(void* ctx, const char* name) {
@@ -216,6 +221,8 @@ static SdOpenResult plat_open_new(void* ctx, const char* name) {
     c->fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
     if(c->fd >= 0) {
         c->direct_write_ms = 0;
+        c->in_prealloc = false;
+        c->prealloc_sync_pending = false;
         q_lock();
         g_q_fd = c->fd;
         g_write_failed = false;
@@ -232,10 +239,10 @@ static SdOpenResult plat_open_new(void* ctx, const char* name) {
 // and takes nothing while bytes are stuck (see above).
 static size_t plat_write(void* ctx, const void* data, size_t len) {
     auto* c = static_cast<SdCardputer*>(ctx);
-    if(c->direct) {
+    if(c->direct || c->in_prealloc) {
         uint32_t start = millis();
         size_t w = sd_write_all(c->fd, data, len);
-        c->direct_write_ms += millis() - start;
+        if(c->direct) c->direct_write_ms += millis() - start;
         return w;
     }
     const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -257,6 +264,8 @@ static bool plat_sync(void* ctx) {
     auto* c = static_cast<SdCardputer*>(ctx);
     bool start_sync = g_start_sync_pending;
     if(start_sync) g_start_sync_pending = false;
+    bool prealloc_sync = c->prealloc_sync_pending;
+    c->prealloc_sync_pending = false;
     if(c->direct) {
         uint32_t start = millis();
         bool ok = fsync(c->fd) == 0;
@@ -275,6 +284,9 @@ static bool plat_sync(void* ctx) {
         q_unlock();
         return ok && !failed;
     }
+    if(prealloc_sync) {
+        return drain() && fsync(c->fd) == 0;
+    }
     q_lock();
     bool ok = !g_write_failed && !g_sync_failed;
     g_sync_failed = false;
@@ -284,8 +296,17 @@ static bool plat_sync(void* ctx) {
 
 // FatFs grows the file when asked to move past its end.
 static bool plat_seek(void* ctx, uint32_t pos) {
+    auto* c = static_cast<SdCardputer*>(ctx);
     if(!drain()) return false;
-    return lseek(static_cast<SdCardputer*>(ctx)->fd, (off_t)pos, SEEK_SET) == (off_t)pos;
+    off_t cur = lseek(c->fd, 0, SEEK_CUR);
+    bool ok = lseek(c->fd, (off_t)pos, SEEK_SET) == (off_t)pos;
+    if(c->in_prealloc) {
+        c->in_prealloc = false;
+        c->prealloc_sync_pending = ok;
+    } else if(ok && cur >= 0 && (off_t)pos > cur) {
+        c->in_prealloc = true;
+    }
+    return ok;
 }
 
 static bool plat_truncate(void* ctx) {
