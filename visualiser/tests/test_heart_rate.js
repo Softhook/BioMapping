@@ -108,6 +108,17 @@ test('a once-a-second device dip is not read as a 60/min pulse', () => {
   const { vals, times } = synth({ noiseNs: 0.4, dipNs: 2.5 });
   const r = HeartRate.analyse(vals, times, FS);
   assert.strictEqual(r.summary.foundSec, 0);
+
+  // Even if a dropped row shifts the dip's slot halfway through the recording,
+  // chunked dip detection still catches and removes it.
+  const slipped = synth({ noiseNs: 0.4, dipNs: 0 });
+  const mid = slipped.vals.length >> 1;
+  for (let i = 0; i < slipped.vals.length; i++) {
+    const slot = i < mid ? 3 : 8; // 180° phase slip at midpoint
+    if (i % FS === slot) slipped.vals[i] -= 2.5 / 1000;
+  }
+  const r2 = HeartRate.analyse(slipped.vals, slipped.times, FS);
+  assert.strictEqual(r2.summary.foundSec, 0);
 });
 
 test('a real 60/min pulse on a clean board is not erased by dip removal', () => {

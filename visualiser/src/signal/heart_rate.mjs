@@ -63,10 +63,12 @@ export const HeartRate = {
   MAX_JUMP_BPM: 15, // biggest change allowed between neighbouring windows
   CLOCK_AVG_SEC: 10, // ± seconds for the 1-second-tick average
   // Minimum z-score on the 3..Nyquist Hz harmonics of the 1-second slot
-  // profile to treat the recording as having a sharp once-a-second hardware
-  // dip. Real 60 bpm pulses put their energy at 1–2 Hz (3–5 Hz stays ~1);
-  // sharp device dips ring across 3–5 Hz (4–19 on affected boards).
+  // profile to treat the recording as having a sharp hardware dip. Checked
+  // over the whole recording (catches faint steady dips) and in overlapping
+  // 60 s chunks (catches dips that slipped phase or sit inside a short stop).
   CLOCK_DIP_MIN_Z: 3.5,
+  CLOCK_DIP_CHUNK_SEC: 60,
+  CLOCK_DIP_CHUNK_MIN_Z: 4.0,
   FOUND_HALF_SEC: 10,
   FOUND_MIN_SNR: 6,
   FOUND_MIN_AGREE: 0.8,
@@ -122,9 +124,10 @@ export const HeartRate = {
   /**
    * Whether the high-passed signal carries a sharp once-a-second hardware dip
    * locked to the device's 1-second tick (such as the prototype's GPS/tick
-   * dip). Averages each row slot within the second across the whole recording
-   * and checks the 3 Hz+ harmonics: a real 60/min heartbeat sits at 1–2 Hz,
-   * whereas a 1–2 sample device dip rings strongly at 3–5 Hz.
+   * dip). Checks overlapping `CLOCK_DIP_CHUNK_SEC` chunks so a mid-recording
+   * phase slip or long walking stretch cannot hide a dip during stops. A real
+   * 60/min heartbeat puts its energy at 1–2 Hz, whereas a 1–2 sample device
+   * dip rings strongly at 3–5 Hz.
    * @param {Float64Array} x - high-passed signal (before 3 Hz low-pass)
    * @param {number} fs
    * @returns {boolean}
@@ -134,38 +137,59 @@ export const HeartRate = {
     if (Math.abs(P - fs) > 0.01 || P < 6) return false;
     const n = x.length;
     if (n < P * 10) return false;
+
+    const maxH = Math.floor(P / 2);
     const abs = new Float64Array(n);
-    for (let i = 0; i < n; i++) abs[i] = Math.abs(x[i]);
-    const sig = HeartRate._median(abs) * 1.4826;
-    if (!(sig >= HeartRate.MIN_PULSE_SD)) return false;
-    const lim = 4 * sig;
     const sum = new Float64Array(P);
     const cnt = new Float64Array(P);
-    for (let i = 0; i < n; i++) {
-      const v = x[i];
-      sum[i % P] += v > lim ? lim : v < -lim ? -lim : v;
-      cnt[i % P]++;
-    }
     const slot = new Float64Array(P);
-    let mean = 0;
-    for (let k = 0; k < P; k++) {
-      slot[k] = cnt[k] > 0 ? sum[k] / cnt[k] : 0;
-      mean += slot[k];
-    }
-    mean /= P;
-    for (let k = 0; k < P; k++) slot[k] -= mean;
 
-    const se = sig / Math.sqrt(n);
-    const maxH = Math.floor(P / 2);
-    for (let h = 3; h <= maxH; h++) {
-      let re = 0;
-      let im = 0;
-      for (let k = 0; k < P; k++) {
-        const ang = (2 * Math.PI * h * k) / P;
-        re += slot[k] * Math.cos(ang);
-        im -= slot[k] * Math.sin(ang);
+    const checkSpan = (start, len, minZ) => {
+      for (let i = 0; i < len; i++) abs[i] = Math.abs(x[start + i]);
+      const sig = HeartRate._median(abs.subarray(0, len)) * 1.4826;
+      if (!(sig >= HeartRate.MIN_PULSE_SD)) return false;
+      const lim = 4 * sig;
+      sum.fill(0);
+      cnt.fill(0);
+      for (let i = 0; i < len; i++) {
+        const v = x[start + i];
+        const k = i % P;
+        sum[k] += v > lim ? lim : v < -lim ? -lim : v;
+        cnt[k]++;
       }
-      if (Math.hypot(re, im) / P / se >= HeartRate.CLOCK_DIP_MIN_Z) return true;
+      let mean = 0;
+      for (let k = 0; k < P; k++) {
+        slot[k] = cnt[k] > 0 ? sum[k] / cnt[k] : 0;
+        mean += slot[k];
+      }
+      mean /= P;
+      for (let k = 0; k < P; k++) slot[k] -= mean;
+
+      const se = sig / Math.sqrt(len);
+      for (let h = 3; h <= maxH; h++) {
+        let re = 0;
+        let im = 0;
+        for (let k = 0; k < P; k++) {
+          const ang = (2 * Math.PI * h * k) / P;
+          re += slot[k] * Math.cos(ang);
+          im -= slot[k] * Math.sin(ang);
+        }
+        if (Math.hypot(re, im) / P / se >= minZ) return true;
+      }
+      return false;
+    };
+
+    if (checkSpan(0, n, HeartRate.CLOCK_DIP_MIN_Z)) return true;
+
+    const chunkLen = Math.round(HeartRate.CLOCK_DIP_CHUNK_SEC * P);
+    if (n <= chunkLen) return false;
+    const step = Math.max(P * 10, chunkLen >> 1);
+    for (let s = 0; s + chunkLen <= n; s += step) {
+      if (checkSpan(s, chunkLen, HeartRate.CLOCK_DIP_CHUNK_MIN_Z)) return true;
+    }
+    if ((n - chunkLen) % step !== 0) {
+      if (checkSpan(n - chunkLen, chunkLen, HeartRate.CLOCK_DIP_CHUNK_MIN_Z))
+        return true;
     }
     return false;
   },

@@ -177,6 +177,8 @@ export const JunctionResponse = {
         time: p.time,
         timeEnter: enter,
         timeExit: exit,
+        gyroTurnTimed: !!p.gyroTurnTimed,
+        gyroTurnDeg: p.gyroTurnDeg ?? null,
         before,
         after,
         delta,

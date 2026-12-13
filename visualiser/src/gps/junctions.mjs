@@ -95,6 +95,8 @@ export const Junctions = {
   GYRO_TURN_PEAK_MIN_DPS: 15,
   /** Turn-rate threshold (deg/s) marking the start and end of a gyro turn. */
   GYRO_TURN_ONSET_DPS: 5,
+  /** Maximum brief pause (s) inside a turn (e.g. checking traffic) to bridge across. */
+  GYRO_TURN_GAP_S: 1.5,
   /** Minimum integrated gyro turn angle (deg) in the junction's direction to trust it. */
   GYRO_TURN_MIN_DEG: 20,
 
@@ -490,7 +492,7 @@ export const Junctions = {
       return lo;
     };
 
-    return passages.map((p) => {
+    return passages.map((p, idxP) => {
       if (
         (p.decision !== 'turn' && p.decision !== 'reverse') ||
         !Number.isFinite(p.turnAngleDeg) ||
@@ -503,12 +505,24 @@ export const Junctions = {
       const expectedSign = -Math.sign(p.turnAngleDeg);
       const tEnter = p.timeEnter ?? p.time;
       const tExit = p.timeExit ?? p.time;
+      const prev = idxP > 0 ? passages[idxP - 1] : null;
+      const next = idxP + 1 < passages.length ? passages[idxP + 1] : null;
+      const prevMid = prev
+        ? 0.5 * ((prev.timeExit ?? prev.time) + tEnter)
+        : -Infinity;
+      const nextMid = next
+        ? 0.5 * (tExit + (next.timeEnter ?? next.time))
+        : Infinity;
       const armStart =
         p.iBefore != null && pts?.[p.iBefore] ? pts[p.iBefore].time : -Infinity;
       const armEnd =
         p.iAfter != null && pts?.[p.iAfter] ? pts[p.iAfter].time : Infinity;
-      const loTime = Math.max(armStart, tEnter - this.GYRO_TURN_SEARCH_S);
-      const hiTime = Math.min(armEnd, tExit + this.GYRO_TURN_SEARCH_S);
+      const loTime = Math.max(
+        armStart,
+        prevMid,
+        tEnter - this.GYRO_TURN_SEARCH_S,
+      );
+      const hiTime = Math.min(armEnd, nextMid, tExit + this.GYRO_TURN_SEARCH_S);
       if (!(hiTime > loTime)) return p;
 
       const kLo = findIdxAtOrAfter(loTime);
@@ -527,21 +541,38 @@ export const Junctions = {
       }
       if (kPeak < 0 || peakSigned < peakMinRad) return p;
 
+      // Walk outward from kPeak, bridging brief pauses (e.g. checking traffic
+      // mid-corner) up to GYRO_TURN_GAP_S as long as the walker doesn't turn
+      // strongly back the opposite way.
       let kStart = kPeak;
-      while (
-        kStart > kLo &&
-        motion.turnValid[kStart - 1] &&
-        expectedSign * motion.yawRateRadS[kStart - 1] >= onsetRad
-      ) {
-        kStart--;
+      let lastActive = kPeak;
+      for (let k = kPeak - 1; k >= kLo; k--) {
+        if (!motion.turnValid[k]) break;
+        const s = expectedSign * motion.yawRateRadS[k];
+        if (s >= onsetRad) {
+          kStart = k;
+          lastActive = k;
+        } else if (
+          s <= -onsetRad ||
+          raw[lastActive].time - raw[k].time > this.GYRO_TURN_GAP_S
+        ) {
+          break;
+        }
       }
       let kEnd = kPeak;
-      while (
-        kEnd < kHi &&
-        motion.turnValid[kEnd + 1] &&
-        expectedSign * motion.yawRateRadS[kEnd + 1] >= onsetRad
-      ) {
-        kEnd++;
+      lastActive = kPeak;
+      for (let k = kPeak + 1; k <= kHi; k++) {
+        if (!motion.turnValid[k]) break;
+        const s = expectedSign * motion.yawRateRadS[k];
+        if (s >= onsetRad) {
+          kEnd = k;
+          lastActive = k;
+        } else if (
+          s <= -onsetRad ||
+          raw[k].time - raw[lastActive].time > this.GYRO_TURN_GAP_S
+        ) {
+          break;
+        }
       }
 
       let integratedDeg = 0;

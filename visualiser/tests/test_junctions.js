@@ -927,4 +927,34 @@ test('refineTurnTimingWithGyro: snaps turn timing to physical gyro peak/onset an
   assert.strictEqual(straightOut.length, 1);
   assert.strictEqual(straightOut[0].decision, 'straight');
   assert.strictEqual(straightOut[0].gyroTurnTimed, undefined);
+
+  // Mid-turn 1 s pause (checking traffic): both halves are bridged into one turn.
+  const pausedYaw = new Float64Array(n);
+  // First 45° from 7.0..8.0 s, 1 s pause at 8.0..9.0 s, second 45° at 9.0..10.0 s
+  for (let k = 70; k <= 80; k++) {
+    const u = (k - 70) / 10;
+    pausedYaw[k] = (45 * Math.sin(Math.PI * u) * (Math.PI / 2) * Math.PI) / 180;
+  }
+  for (let k = 90; k <= 100; k++) {
+    const u = (k - 90) / 10;
+    pausedYaw[k] = (45 * Math.sin(Math.PI * u) * (Math.PI / 2) * Math.PI) / 180;
+  }
+  const pausedOut = Junctions.classifyPassages(pList, [MAIN_W, MAIN_E, SIDE], {
+    raw,
+    motion: { yawRateRadS: pausedYaw, turnValid },
+  });
+  assert.strictEqual(pausedOut.length, 1);
+  assert.strictEqual(pausedOut[0].gyroTurnTimed, true);
+  assert.ok(
+    Math.abs(pausedOut[0].timeEnter - 7.1) <= 0.2,
+    `bridged enter ${pausedOut[0].timeEnter}`,
+  );
+  assert.ok(
+    Math.abs(pausedOut[0].timeExit - 9.9) <= 0.2,
+    `bridged exit ${pausedOut[0].timeExit}`,
+  );
+  assert.ok(
+    Math.abs(pausedOut[0].gyroTurnDeg + 90) < 12,
+    `bridged angle ${pausedOut[0].gyroTurnDeg}`,
+  );
 });

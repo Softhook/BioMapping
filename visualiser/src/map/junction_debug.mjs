@@ -166,7 +166,8 @@ export const JunctionDebug = {
             `<b>${p.decision}</b> (${p.kind})<br>` +
               `track ${id}, t=${Math.round(p.time)}<br>` +
               `degree ${p.degree}, turn ${fmt(p.turnAngleDeg)} ` +
-              `(raw ${fmt(p.rawTurnAngleDeg)})<br>` +
+              `(raw ${fmt(p.rawTurnAngleDeg)}` +
+              `${p.gyroTurnTimed ? `, gyro ${fmt(p.gyroTurnDeg)}` : ''})<br>` +
               `in ${GSRNotices.escapeHtml(p.inClass ?? '–')} → ` +
               `out ${GSRNotices.escapeHtml(p.outClass ?? '–')}<br>` +
               `ways here:<br>&nbsp;&nbsp;${describeWays(p.key) || '–'}`,

@@ -22,19 +22,28 @@ function motionBannerStats(m) {
   let walkCnt = 0;
   let stillCnt = 0;
   let handleCnt = 0;
-  const mads = [];
+  const allMads = [];
+  const walkMads = [];
   for (let i = 0; i < m.valid.length; i++) {
     if (!m.valid[i]) continue;
     validCnt++;
-    if (MovementJolts.isMotionJolt(m, i)) handleCnt++;
-    else if (m.isMoving[i]) walkCnt++;
-    else if (m.isStill[i]) stillCnt++;
-    if (m.madMg && Number.isFinite(m.madMg[i])) mads.push(m.madMg[i]);
+    const hasMad = !!(m.madMg && Number.isFinite(m.madMg[i]));
+    if (hasMad) allMads.push(m.madMg[i]);
+    if (MovementJolts.isMotionJolt(m, i)) {
+      handleCnt++;
+    } else if (m.isMoving[i]) {
+      walkCnt++;
+      if (hasMad) walkMads.push(m.madMg[i]);
+    } else if (m.isStill[i]) {
+      stillCnt++;
+    }
   }
+  const effortWalking = walkMads.length > 0;
+  const effortSrc = effortWalking ? walkMads : allMads;
   let effortMg = NaN;
-  if (mads.length > 0) {
-    mads.sort((a, b) => a - b);
-    effortMg = mads[mads.length >> 1];
+  if (effortSrc.length > 0) {
+    effortSrc.sort((a, b) => a - b);
+    effortMg = effortSrc[effortSrc.length >> 1];
   }
   const rates = [];
   for (let s = 1; s < m.steps.length; s++) {
@@ -58,6 +67,7 @@ function motionBannerStats(m) {
     handlePct: validCnt > 0 ? Math.round((100 * handleCnt) / validCnt) : 0,
     paceBpm,
     effortMg,
+    effortWalking,
   };
   _motionBannerCache.set(m, cached);
   return cached;
@@ -219,8 +229,8 @@ export const RendererHeart = {
       this._drawHeartLine(series, isHandling, frame, yOf, warn, 1.6);
 
       const effortSeries = A.motionEffort || [];
+      const effortColor = this.getThemeColor('--color-effort', '#0d9488');
       if (effortSeries.length === series.length) {
-        const effortColor = this.getThemeColor('--color-phasic', '#008f3c');
         this._drawHeartLine(
           effortSeries,
           (i) => Number.isFinite(effortSeries[i]?.val),
@@ -263,8 +273,11 @@ export const RendererHeart = {
         }
         parts.push([`Still ${ms.stillPct}%`, muted]);
         if (Number.isFinite(ms.effortMg)) {
-          const effortColor = this.getThemeColor('--color-phasic', '#008f3c');
-          parts.push([`Effort ${Math.round(ms.effortMg)} mg`, effortColor]);
+          const effortLabel = ms.effortWalking ? 'Walk effort' : 'Effort';
+          parts.push([
+            `${effortLabel} ${Math.round(ms.effortMg)} mg`,
+            effortColor,
+          ]);
         }
         if (ms.handlePct > 0)
           parts.push([`Handling / jolts ${ms.handlePct}%`, warn]);
