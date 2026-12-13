@@ -54,6 +54,13 @@ static void sd_flipper_close(void* ctx) {
     f->file = NULL;
 }
 
+static bool sd_flipper_remove(void* ctx, const char* name) {
+    SdFlipper* f = ctx;
+    char full_path[96];
+    snprintf(full_path, sizeof(full_path), EXT_PATH(BIOMAP_DIR_NAME "/%s"), name);
+    return storage_simply_remove(f->storage, full_path);
+}
+
 static uint32_t sd_flipper_now_ms(void* ctx) {
     (void)ctx;
     return furi_get_tick();
@@ -84,6 +91,7 @@ SdLogger* sd_logger_alloc(Storage* storage) {
         .seek     = sd_flipper_seek,
         .truncate = sd_flipper_truncate,
         .close    = sd_flipper_close,
+        .remove   = sd_flipper_remove,
         .now_ms   = sd_flipper_now_ms,
         .log      = sd_flipper_log,
     };

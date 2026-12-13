@@ -65,6 +65,9 @@ typedef struct {
     // Cut the file off at the current position.
     bool (*truncate)(void* ctx);
     void (*close)(void* ctx);
+    // Optional: remove the currently named file after a failed start. When
+    // NULL, the closed incomplete file is left for the next tool to ignore.
+    bool (*remove)(void* ctx, const char* name);
     // A millisecond clock that counts up and wraps at 2^32 (for the
     // flush and pre-allocation timings).
     uint32_t (*now_ms)(void* ctx);

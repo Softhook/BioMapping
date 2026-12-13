@@ -39,6 +39,7 @@ VOLTS_PER_COUNT = 7.8125e-6       # one normalised count at the ADC
 JUMP_SIDE_ROWS = 15               # 1.5 s either side of a jump
 JUMP_SIGMAS = 6                   # a jump must be this many times the step measure's own noise
 FROZEN_NS = 0.2                   # rows this close count as "nearly equal" (files print 0.1 nS)
+MIN_REPORT_ROWS = 20              # enough for trend and each tenth-of-a-second slot
 
 
 def load(path):
@@ -54,8 +55,20 @@ def load(path):
         v = line.strip().split(',')
         if len(v) == len(names):
             rows.append(v)
-    cols = {name: np.array([float(r[i]) if r[i] else np.nan for r in rows])
-            for i, name in enumerate(names)}
+    if names is None:
+        raise ValueError("no CSV header found")
+    missing = [name for name in ("timestamp", "gsr_raw") if name not in names]
+    if missing:
+        raise ValueError(f"missing required column(s): {', '.join(missing)}")
+    if not rows:
+        raise ValueError("CSV contains no data rows")
+    try:
+        cols = {
+            name: np.array([float(r[i]) if r[i] else np.nan for r in rows])
+            for i, name in enumerate(names)
+        }
+    except ValueError as exc:
+        raise ValueError(f"invalid numeric data: {exc}") from exc
     return bias_mv, cols
 
 
@@ -290,6 +303,15 @@ def report(path):
     bias_mv, cols = load(path)
     cols, lost_at = cut_at_sensor_loss(cols)
     t, g = cols['timestamp'], cols['gsr_raw']
+    if len(g) < MIN_REPORT_ROWS:
+        raise ValueError(
+            f"only {len(g)} usable rows after sensor-loss filtering; "
+            f"need at least {MIN_REPORT_ROWS}"
+        )
+    if not np.all(np.isfinite(t) & np.isfinite(g)):
+        raise ValueError("timestamp and gsr_raw must be finite on every row")
+    if not np.allclose(np.diff(t), ROW_S, rtol=0, atol=0.005):
+        raise ValueError("rows must be evenly spaced at 10 Hz; recording has gaps or irregular timestamps")
     spread = cols.get('gsr_spread_ns')
     if spread is not None and np.all(np.isnan(spread)):
         spread = None
@@ -319,8 +341,20 @@ def report(path):
     print()
 
 
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) < 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    failed = False
+    for path in args:
+        try:
+            report(path)
+        except (OSError, ValueError) as exc:
+            failed = True
+            print(f"{path}: error: {exc}", file=sys.stderr)
+    return 1 if failed else 0
+
+
 if __name__ == '__main__':
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    for p in sys.argv[1:]:
-        report(p)
+    sys.exit(main())

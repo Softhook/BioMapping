@@ -51,6 +51,8 @@ To go back to Bio Mapping, flash the main firmware again from `../cardputer/`.
 - About **1.9 MB per minute** (32 KB/s).
 - Files are saved in `/sd/biomapping/` as `audio_0001.wav`, `audio_0002.wav`,
   and so on. Nothing is ever overwritten.
+- At the FAT32 file-size limit (just under 4 GiB, about 37 hours), recording
+  stops, saves and disarms; the screen reports the limit.
 - Uses the ES8311 microphone at its cleanest analog gain (+21 dB), fixed
   digital gain (+24 dB scale, +10 dB volume, hardware ALC off so pauses don't
   pump up background hiss), 2× oversampling (32 kHz averaged to 16 kHz), a

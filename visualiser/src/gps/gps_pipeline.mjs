@@ -809,13 +809,26 @@ export const GpsPipeline = {
     }
     // Back onto the 10 Hz grid (analyzer.filteredGps), including empty
     // results that clear a path left by the previously loaded recording.
-    GpsPipeline.reconstructFilteredGpsCached(
-      analyzer,
-      data,
-      gpsPoints,
-      maxSpeed,
-      motion,
-    );
+    if (fixes.length > 0 && gpsPoints.length === 0) {
+      // The track has positions, but the gates rejected all of them. Preserve
+      // a blank per-row path so export does not substitute the raw positions.
+      GpsPipeline.reconstructFilteredGps(
+        analyzer,
+        data,
+        gpsPoints,
+        maxSpeed,
+        motion,
+      );
+      analyzer._filteredGpsCacheKey = 'rejected';
+    } else {
+      GpsPipeline.reconstructFilteredGpsCached(
+        analyzer,
+        data,
+        gpsPoints,
+        maxSpeed,
+        motion,
+      );
+    }
     analyzer._pathKey = key;
     analyzer._pathRaw = data;
     analyzer._pathFixes = gpsPoints;

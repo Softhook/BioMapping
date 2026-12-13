@@ -150,6 +150,26 @@ static void test_millis_wraparound(void) {
     assert(r.state == FLIP_STATE_ARMED);
 }
 
+static void test_size_limit_disarms_after_save(void) {
+    FlipRecorder r;
+    flip_recorder_init(&r);
+    r.state = FLIP_STATE_RECORDING;
+    flip_recorder_limit_reached(&r);
+    assert(r.state == FLIP_STATE_SAVING);
+    flip_recorder_save_done(&r);
+    assert(r.state == FLIP_STATE_IDLE);
+
+    r.state = FLIP_STATE_SAVING;
+    r.disarm_after_save = false;
+    flip_recorder_limit_reached(&r);
+    flip_recorder_save_done(&r);
+    assert(r.state == FLIP_STATE_IDLE);
+
+    r.state = FLIP_STATE_ARMED;
+    flip_recorder_limit_reached(&r);
+    assert(r.state == FLIP_STATE_IDLE);
+}
+
 static void test_wav_header(void) {
     uint8_t hdr[WAV_HEADER_BYTES];
     wav_header_build(hdr, 16000u, 1u, 16u, 320000u);
@@ -167,6 +187,16 @@ static void test_wav_header(void) {
     assert(read_u16_le(hdr + 34) == 16u);      // bits per sample
     assert(memcmp(hdr + 36, "data", 4) == 0);
     assert(read_u32_le(hdr + 40) == 320000u);
+
+    assert(wav_data_write_bytes(0, 4096) == 4096);
+    assert(wav_data_write_bytes(WAV_MAX_DATA_BYTES - 36u, 100) == 36);
+    assert((WAV_MAX_DATA_BYTES & 1u) == 0);
+    assert(wav_data_write_bytes(WAV_MAX_DATA_BYTES, 100) == 0);
+    wav_header_build(hdr, 16000u, 1u, 16u, WAV_MAX_DATA_BYTES);
+    assert((uint64_t)WAV_MAX_DATA_BYTES + WAV_HEADER_BYTES <= UINT32_MAX);
+    assert((uint64_t)WAV_MAX_DATA_BYTES + WAV_HEADER_BYTES + 2u > UINT32_MAX);
+    assert(read_u32_le(hdr + 4) == WAV_MAX_DATA_BYTES + 36u);
+    assert(read_u32_le(hdr + 40) == WAV_MAX_DATA_BYTES);
 }
 
 static void test_audio_limiter(void) {
@@ -197,6 +227,7 @@ int main(void) {
     test_already_face_up_when_delay_ends();
     test_manual_cancel_stop_and_failure();
     test_millis_wraparound();
+    test_size_limit_disarms_after_save();
     test_wav_header();
     test_audio_limiter();
     printf("test_audio_recorder: all tests passed\n");

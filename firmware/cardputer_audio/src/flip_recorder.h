@@ -72,6 +72,9 @@ void flip_recorder_save_done(FlipRecorder* r);
 // Call if opening the WAV file failed after FLIP_ACTION_START_RECORDING.
 void flip_recorder_start_failed(FlipRecorder* r);
 
+// The writer stopped at the file-size limit; save and disarm.
+void flip_recorder_limit_reached(FlipRecorder* r);
+
 // Milliseconds left in the 10-second delay, or 0 if not in FLIP_STATE_DELAY.
 uint32_t flip_recorder_delay_remaining_ms(const FlipRecorder* r, uint32_t now_ms);
 

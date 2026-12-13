@@ -145,6 +145,22 @@ static void test_sd_logger_start_creates_file_with_header(void) {
     printf("  -> Pass\n");
 }
 
+static void test_sd_logger_header_sync_failure_removes_file(void) {
+    printf("Running test_sd_logger_header_sync_failure_removes_file...\n");
+    Storage* storage = storage_mock_alloc();
+    SdLogger* l = sd_logger_alloc(storage);
+    storage_mock_fail_next_sync(storage, true);
+
+    assert(!sd_logger_start(l, "timestamp,lat,lon\n", STAMP));
+    assert(!storage_mock_file_exists(
+        storage, "/ext/biomapping/biomap_" STAMP ".csv"));
+    assert(sd_logger_get_filename(l)[0] == '\0');
+
+    sd_logger_free(l);
+    storage_mock_free(storage);
+    printf("  -> Pass\n");
+}
+
 static void test_sd_logger_start_adds_suffix_when_name_taken(void) {
     printf("Running test_sd_logger_start_adds_suffix_when_name_taken...\n");
     Storage* storage = storage_mock_alloc();
@@ -1142,6 +1158,7 @@ int main(void) {
     printf("SD LOGGER (auto-index / header / batch write)\n");
     printf("========================================\n");
     test_sd_logger_start_creates_file_with_header();
+    test_sd_logger_header_sync_failure_removes_file();
     test_sd_logger_start_adds_suffix_when_name_taken();
     test_sd_logger_start_uses_first_free_suffix();
     test_sd_logger_start_fails_when_open_fails();

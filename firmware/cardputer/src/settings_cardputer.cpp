@@ -31,9 +31,10 @@ static bool read_file_exact(const char* path, void* out, size_t size) {
     return got == size;
 }
 
-// Writes `size` bytes to `tmp_path`, syncs, and renames over `path`, so a
-// power cut mid-save never leaves a half-written record. On FAT, rename()
-// fails if the target exists, so unlink(path) runs just before rename().
+// Writes `size` bytes to `tmp_path`, syncs, and renames over `path`. FAT
+// rename cannot replace an existing target, so the old live file is removed
+// just before rename. If power fails in that gap, load recovers the complete,
+// validated temporary record below.
 static bool write_file_atomic(const char* tmp_path, const char* path,
                               const void* data, size_t size, const char* what) {
     if(!sd_card_mount()) return false;
@@ -59,6 +60,15 @@ static bool write_file_atomic(const char* tmp_path, const char* path,
     return true;
 }
 
+static void promote_recovered(const char* tmp_path, const char* path, const char* what) {
+    unlink(path);
+    if(rename(tmp_path, path) == 0) {
+        Serial.printf("[Settings] Recovered %s from interrupted save\n", what);
+    } else {
+        Serial.printf("[Settings] warning: recovered %s but could not promote temp file\n", what);
+    }
+}
+
 void settings_cardputer_log_in_use(void) {
     const CardputerSettings& s = g_settings;
     Serial.printf("[Settings] In use: zoom=%d backlight=%d sound=%d nav=%lu super_s=%d debug=%d cal=%d\n",
@@ -71,35 +81,47 @@ void settings_cardputer_load(void) {
     if(!sd_card_mount()) return;
 
     BioMapSettings s = {};
-    if(read_file_exact(SETTINGS_PATH, &s, sizeof(s))) {
-        if(biomap_settings_valid(&s)) {
-            g_settings.zoom_enabled         = s.zoom_enabled;
-            g_settings.backlight_on         = s.backlight_on;
-            g_settings.sound_enabled        = s.sound_enabled;
-            g_settings.nav_model            = (GpsNavModel)s.nav_model;
-            g_settings.super_s              = s.super_s;
-            g_settings.debug_fields_enabled = s.debug_fields_enabled;
-            Serial.printf("[Settings] Loaded settings: zoom=%d backlight=%d sound=%d nav=%lu super_s=%d debug=%d\n",
-                          s.zoom_enabled, s.backlight_on, s.sound_enabled,
-                          (unsigned long)s.nav_model, s.super_s, s.debug_fields_enabled);
-        } else {
-            Serial.println("[Settings] warning: settings file invalid — using defaults");
-        }
+    bool settings_read = read_file_exact(SETTINGS_PATH, &s, sizeof(s));
+    bool settings_ok = settings_read && biomap_settings_valid(&s);
+    if(!settings_ok && read_file_exact(SETTINGS_PATH_TMP, &s, sizeof(s)) &&
+       biomap_settings_valid(&s)) {
+        settings_ok = true;
+        promote_recovered(SETTINGS_PATH_TMP, SETTINGS_PATH, "settings");
+    }
+    if(settings_ok) {
+        g_settings.zoom_enabled         = s.zoom_enabled;
+        g_settings.backlight_on         = s.backlight_on;
+        g_settings.sound_enabled        = s.sound_enabled;
+        g_settings.nav_model            = (GpsNavModel)s.nav_model;
+        g_settings.super_s              = s.super_s;
+        g_settings.debug_fields_enabled = s.debug_fields_enabled;
+        Serial.printf("[Settings] Loaded settings: zoom=%d backlight=%d sound=%d nav=%lu super_s=%d debug=%d\n",
+                      s.zoom_enabled, s.backlight_on, s.sound_enabled,
+                      (unsigned long)s.nav_model, s.super_s, s.debug_fields_enabled);
+    } else if(settings_read) {
+        Serial.println("[Settings] warning: settings file invalid — using defaults");
     }
 
     BioMapCalibration cal = {};
-    if(read_file_exact(CAL_PATH, &cal, sizeof(cal))) {
-        CalRecordStatus status = biomap_calibration_check(&cal);
-        if(status == CalRecordOk) {
-            g_settings.set_calibration(cal.gain, cal.zero_counts, cal.timestamp,
-                                       cal.r_squared, cal.noise_std_dev);
-            Serial.printf("[Settings] Loaded calibration v%lu: gain=%.4f zero=%.1f r2=%.4f time=%lu\n",
-                          (unsigned long)cal.version, (double)cal.gain, (double)cal.zero_counts,
-                          (double)cal.r_squared, (unsigned long)cal.timestamp);
-        } else {
-            Serial.printf("[Settings] warning: calibration file ignored: %s\n",
-                          biomap_calibration_status_text(status));
-        }
+    CalRecordStatus cal_status = CalRecordBadChecksum;
+    bool cal_read = read_file_exact(CAL_PATH, &cal, sizeof(cal));
+    if(cal_read) cal_status = biomap_calibration_check(&cal);
+    bool cal_ok = cal_read && cal_status == CalRecordOk;
+    if(!cal_ok && read_file_exact(CAL_PATH_TMP, &cal, sizeof(cal)) &&
+       biomap_calibration_check(&cal) == CalRecordOk) {
+        cal_ok = true;
+        cal_status = CalRecordOk;
+        promote_recovered(CAL_PATH_TMP, CAL_PATH, "calibration");
+    }
+    if(cal_ok) {
+        g_settings.set_calibration(cal.gain, cal.zero_counts, cal.timestamp,
+                                   cal.r_squared, cal.noise_std_dev);
+        Serial.printf("[Settings] Loaded calibration v%lu: gain=%.4f zero=%.1f r2=%.4f time=%lu\n",
+                      (unsigned long)cal.version, (double)cal.gain, (double)cal.zero_counts,
+                      (double)cal.r_squared, (unsigned long)cal.timestamp);
+    } else if(cal_read) {
+        Serial.printf("[Settings] warning: calibration file ignored: %s\n",
+                      biomap_calibration_status_text(cal_status));
     }
 }
 

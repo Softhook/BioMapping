@@ -127,6 +127,9 @@ void storage_mock_fail_next_dir_open(Storage* storage, bool fail);
 // unmounted/full SD card). Auto-clears after one use.
 void storage_mock_fail_next_open(Storage* storage, bool fail);
 
+// Next storage_file_sync() call returns false. Auto-clears after one use.
+void storage_mock_fail_next_sync(Storage* storage, bool fail);
+
 // While true, storage_file_write() writes 0 bytes regardless of the
 // requested length (simulates a failed/full SD write).
 void storage_mock_fail_writes(Storage* storage, bool fail);

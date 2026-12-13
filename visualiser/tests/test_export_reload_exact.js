@@ -74,6 +74,50 @@ test('saving a reloaded export again gives a byte-identical file', () => {
   assert.strictEqual(second, first);
 });
 
+test('processed CSV preserves sparse fix markers without GPS quality columns', () => {
+  const input = [
+    '# RecordingStartTime:0',
+    'timestamp,gsr_raw,lat,lon',
+    '0.0,1.0,51.0,0.0',
+    '0.1,1.1,,',
+    '0.2,1.2,,',
+    '0.3,1.3,51.3,0.3',
+    '0.4,1.4,,',
+    '0.5,1.5,51.5,0.5',
+  ].join('\n');
+  const original = loadAndExport(input).a;
+  const exported = loadAndExport(input).csv;
+  const reloaded = loadAndExport(exported).a;
+
+  assert.deepStrictEqual(
+    reloaded.raw.map((row) => row._isGpsFix),
+    original.raw.map((row) => row._isGpsFix),
+  );
+});
+
+test('export leaves filtered positions blank when every fix is rejected', () => {
+  const input = [
+    'timestamp,gsr_raw,lat,lon,hdop',
+    '0.0,1.0,51.0,0.0,9.0',
+    '0.1,1.1,51.0,0.0,9.0',
+    '0.2,1.2,51.0,0.0,9.0',
+  ].join('\n');
+  const a = new GSRAnalyzer();
+  a.parseCSV(input);
+  const p = structuredClone(GSR_CONST.GSR_DEFAULT);
+  a.analyze(p, 0);
+  assert.deepStrictEqual(GpsPipeline.ensureFilteredGps(a, { maxHdop: 3 }), []);
+  const lines = a
+    .exportToCSV(p)
+    .split('\n')
+    .filter((s) => !s.startsWith('#'));
+  const headers = lines[0].split(',');
+  const row = lines[1].split(',');
+  assert.strictEqual(row[headers.indexOf('Latitude')], '');
+  assert.strictEqual(row[headers.indexOf('Longitude')], '');
+  assert.strictEqual(row[headers.indexOf('Pre-Kalman Latitude')], '51.0000000');
+});
+
 test('EM fog is rebuilt exactly from the RF bands, not read back rounded', () => {
   const orig = loadAndExport(DEVICE_CSV).a;
   const back = loadAndExport(loadAndExport(DEVICE_CSV).csv).a;

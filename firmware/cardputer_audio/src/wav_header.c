@@ -22,7 +22,7 @@ void wav_header_build(
     uint32_t data_bytes) {
     uint16_t block_align = (uint16_t)(channels * (bits_per_sample / 8u));
     uint32_t byte_rate = sample_rate * (uint32_t)block_align;
-    uint32_t riff_size = (data_bytes <= 0xFFFFFFFFu - 36u) ? (36u + data_bytes) : 0xFFFFFFFFu;
+    uint32_t riff_size = (data_bytes <= WAV_MAX_DATA_BYTES) ? (36u + data_bytes) : 0xFFFFFFFFu;
 
     memcpy(out + 0, "RIFF", 4);
     put_u32_le(out + 4, riff_size);
@@ -39,4 +39,10 @@ void wav_header_build(
 
     memcpy(out + 36, "data", 4);
     put_u32_le(out + 40, data_bytes);
+}
+
+size_t wav_data_write_bytes(uint32_t current, size_t requested) {
+    if(current >= WAV_MAX_DATA_BYTES) return 0;
+    uint32_t room = WAV_MAX_DATA_BYTES - current;
+    return requested < (size_t)room ? requested : (size_t)room;
 }

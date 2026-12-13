@@ -113,6 +113,7 @@ static std::atomic<uint32_t> g_dropped_blocks{0};
 static std::atomic<uint32_t> g_clipped_samples{0};
 static std::atomic<uint32_t> g_write_errors{0};
 static std::atomic<uint32_t> g_write_peak_ms{0};
+static std::atomic<bool> g_limit_reached{false};
 static std::atomic<int32_t> g_live_peak{0};  // 0..32768 for screen level bar
 static std::atomic<bool> g_live_limited{false};
 static std::atomic<bool> g_live_clipped{false};
@@ -123,6 +124,7 @@ static char g_name[40] = "";
 static uint32_t g_rec_start_ms = 0;
 static uint32_t g_clips_saved = 0;
 static bool g_start_err = false;
+static bool g_size_limit_notice = false;
 static bool g_serial_transfer = false;
 
 // Screen brightness, stepped with D: bright, dim, off.
@@ -267,6 +269,7 @@ static bool write_all(int fd, const uint8_t* p, size_t len) {
 static void writer_task(void*) {
     static uint8_t chunk[4096];
     size_t fill = 0;
+    bool limit_notified = false;
     uint32_t last_write = millis();
     uint32_t last_sync = millis();
 
@@ -278,17 +281,27 @@ static void writer_task(void*) {
                        xStreamBufferIsEmpty(g_stream) == pdTRUE;
         if(fd < 0) {
             fill = 0;
+            limit_notified = false;
             continue;
         }
         if(fill > 0 && (fill == sizeof(chunk) || now - last_write >= 500 || closing)) {
             uint32_t t0 = millis();
-            if(write_all(fd, chunk, fill)) {
-                g_data_bytes += (uint32_t)fill;
+            size_t to_write = wav_data_write_bytes(g_data_bytes.load(), fill);
+            if(to_write > 0 && write_all(fd, chunk, to_write)) {
+                g_data_bytes += (uint32_t)to_write;
             } else {
-                g_write_errors++;
+                if(to_write > 0) g_write_errors++;
             }
             uint32_t dt = millis() - t0;
             if(dt > g_write_peak_ms.load()) g_write_peak_ms.store(dt);
+            if(!limit_notified && (to_write < fill || g_data_bytes.load() >= WAV_MAX_DATA_BYTES)) {
+                limit_notified = true;
+                g_recording.store(false);
+                g_close_req.store(true);
+                g_limit_reached.store(true);
+                Serial.printf("[Audio] stopped at WAV format size limit (%lu bytes)\n",
+                              (unsigned long)g_data_bytes.load());
+            }
             fill = 0;
             last_write = now;
         }
@@ -350,6 +363,7 @@ static bool start_recording(void) {
     }
 
     g_start_err = false;
+    g_size_limit_notice = false;
     g_data_bytes.store(0);
     g_dropped_blocks.store(0);
     g_clipped_samples.store(0);
@@ -591,6 +605,10 @@ static void draw_screen(uint32_t now) {
     } else if(g_flip.state == FLIP_STATE_RECORDING) {
         snprintf(line, sizeof(line), "%s (face down: stop)", g_name);
         canvas.drawString(line, 0, y);
+    } else if(g_size_limit_notice) {
+        canvas.setTextColor(TFT_RED);
+        canvas.drawString("WAV size limit reached", 0, y);
+        canvas.setTextColor(TFT_WHITE);
     } else if(g_name[0]) {
         snprintf(line, sizeof(line), "Last: %s", g_name);
         canvas.drawString(line, 0, y);
@@ -703,6 +721,11 @@ void loop() {
     M5Cardputer.update();
     keys_unstick_poll();
     uint32_t now = millis();
+
+    if(g_limit_reached.exchange(false)) {
+        flip_recorder_limit_reached(&g_flip);
+        g_size_limit_notice = true;
+    }
 
     if(g_imu_ok && now - last_imu_ms >= 50) {
         last_imu_ms = now;

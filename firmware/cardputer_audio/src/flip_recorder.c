@@ -117,6 +117,12 @@ void flip_recorder_start_failed(FlipRecorder* r) {
     }
 }
 
+void flip_recorder_limit_reached(FlipRecorder* r) {
+    if(r->state == FLIP_STATE_RECORDING) r->state = FLIP_STATE_SAVING;
+    if(r->state == FLIP_STATE_SAVING) r->disarm_after_save = true;
+    if(r->state == FLIP_STATE_ARMED) r->state = FLIP_STATE_IDLE;
+}
+
 uint32_t flip_recorder_delay_remaining_ms(const FlipRecorder* r, uint32_t now_ms) {
     if(r->state != FLIP_STATE_DELAY) return 0;
     uint32_t elapsed = (uint32_t)(now_ms - r->delay_start_ms);

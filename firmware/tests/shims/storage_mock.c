@@ -34,6 +34,7 @@ struct Storage {
     MockFile files[MOCK_MAX_FILES];
     bool     fail_next_dir_open;
     bool     fail_next_open;
+    bool     fail_next_sync;
     bool     fail_writes;
     bool     next_write_short;
     size_t   next_write_short_cap;
@@ -111,6 +112,7 @@ bool storage_file_exists(Storage* storage, const char* path) {
 
 void storage_mock_fail_next_dir_open(Storage* storage, bool fail) { storage->fail_next_dir_open = fail; }
 void storage_mock_fail_next_open(Storage* storage, bool fail) { storage->fail_next_open = fail; }
+void storage_mock_fail_next_sync(Storage* storage, bool fail) { storage->fail_next_sync = fail; }
 void storage_mock_fail_writes(Storage* storage, bool fail) { storage->fail_writes = fail; }
 
 void storage_mock_set_next_write_short(Storage* storage, size_t max_bytes) {
@@ -207,9 +209,12 @@ bool storage_file_close(File* file) {
 // The mock's "storage" is just process memory — storage_file_write()
 // already wrote directly into it, so there's no separate cache to commit.
 // It only notes the file's size, so a test can check what had been saved
-// by a given moment. Always succeeds; no fail-injection hook exists for
-// this yet since no test currently needs to exercise a sync failure.
+// by a given moment.
 bool storage_file_sync(File* file) {
+    if(file->storage->fail_next_sync) {
+        file->storage->fail_next_sync = false;
+        return false;
+    }
     if(file->vfile) file->vfile->synced_size = file->vfile->size;
     return true;
 }

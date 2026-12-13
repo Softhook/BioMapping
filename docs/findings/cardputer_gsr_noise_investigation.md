@@ -453,6 +453,9 @@ seconds, then jumps again.
 python3 scripts/gsr_noise_check.py tracks/biomap_0006_nodate.csv "tracks/biomap_0012 220_nodate.csv"
 ```
 
+The script requires finite readings at evenly spaced 10 Hz timestamps. It
+reports an error rather than treating missing rows as adjacent samples.
+
 For each file the script prints:
 - the reading, the ADC range and the nS per ADC step
 - noise: overall, without the SD-write rows, in 20 s windows and in 30 s

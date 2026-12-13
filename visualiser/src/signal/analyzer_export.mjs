@@ -69,6 +69,9 @@ export const AnalyzerExport = {
         d.fixType ||
         d.sats,
     );
+    const hasGpsPositions = raw.some(
+      (d) => Number.isFinite(d.lat) || Number.isFinite(d.lon),
+    );
 
     const activeBands = SUB_GHZ_BANDS.filter((b) =>
       raw.some((d) => !isNaN(d[b.prop])),
@@ -114,7 +117,10 @@ export const AnalyzerExport = {
       csv += ',Pre-Kalman Latitude,Pre-Kalman Longitude';
     }
     if (hasGpsQuality) {
-      csv += ',hdop,pdop,hacc_m,fix_type,sats,speed_kts,course_deg,is_gps_fix';
+      csv += ',hdop,pdop,hacc_m,fix_type,sats,speed_kts,course_deg';
+    }
+    if (hasGpsQuality || hasGpsPositions) {
+      csv += ',is_gps_fix';
     }
     if (hasRf) {
       for (const b of activeBands) csv += `,${b.prop}`;
@@ -257,7 +263,10 @@ export const AnalyzerExport = {
         const courseStr = isFix && !isNaN(r.course) ? r.course.toFixed(1) : '';
         const fixTypeStr = isFix ? r.fixType || 0 : '';
         const satsStr = isFix ? r.sats || 0 : '';
-        csv += `,${hdopStr},${pdopStr},${haccStr},${fixTypeStr},${satsStr},${speedKtsStr},${courseStr},${isFix ? 1 : 0}`;
+        csv += `,${hdopStr},${pdopStr},${haccStr},${fixTypeStr},${satsStr},${speedKtsStr},${courseStr}`;
+      }
+      if (hasGpsQuality || hasGpsPositions) {
+        csv += `,${raw[i]._isGpsFix ? 1 : 0}`;
       }
 
       if (hasRf) {

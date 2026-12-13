@@ -101,6 +101,7 @@ static int  g_q_fd = -1;             // the recording file, -1 when none
 static bool g_writer_busy = false;   // a write or sync is under way
 static bool g_write_failed = false;  // bytes are stuck at the front of the queue
 static bool g_sync_failed = false;   // a sync failed; the next plat_sync() says so
+static bool g_start_sync_pending = false;  // next sync must confirm queued header
 static uint32_t g_write_peak_ms = 0; // slowest write + sync this recording
 static bool g_writer_stop = false;   // asks the task to end
 static TaskHandle_t g_writer = nullptr;  // nullptr once the task has ended
@@ -167,16 +168,25 @@ static void writer_task(void* arg) {
     vTaskDelete(nullptr);
 }
 
-// Waits until the queue is on the card. If the card has failed, drops what
-// is stuck instead: only the start or end of a recording waits here, and
-// a recording whose card failed has already counted the failure.
-static void drain(void) {
+// Waits until the queue is on the card. When drop_on_fail is false, a failed
+// queue is retained so a caller can abort safely instead of seeking over bytes
+// that never reached the card. When drop_on_fail is true (closing the file),
+// any stuck bytes are dropped and g_q_fd is detached under the same lock so
+// writer_task cannot start another write on the closing fd.
+static bool drain(bool drop_on_fail = false) {
     for(;;) {
         q_lock();
-        bool idle = !g_writer_busy && (g_q.count == 0 || g_write_failed);
-        if(idle) write_queue_clear(&g_q);
+        bool failed = !g_writer_busy && g_write_failed;
+        bool idle = !g_writer_busy && g_q.count == 0;
+        if(drop_on_fail && (failed || idle)) {
+            write_queue_clear(&g_q);
+            g_q_fd = -1;
+            q_unlock();
+            return !failed;
+        }
         q_unlock();
-        if(idle) return;
+        if(failed) return false;
+        if(idle) return true;
         vTaskDelay(1);
     }
 }
@@ -210,6 +220,7 @@ static SdOpenResult plat_open_new(void* ctx, const char* name) {
         g_q_fd = c->fd;
         g_write_failed = false;
         g_sync_failed = false;
+        g_start_sync_pending = true;
         g_write_peak_ms = 0;
         q_unlock();
         return SdOpenOk;
@@ -244,6 +255,8 @@ static size_t plat_write(void* ctx, const void* data, size_t len) {
 
 static bool plat_sync(void* ctx) {
     auto* c = static_cast<SdCardputer*>(ctx);
+    bool start_sync = g_start_sync_pending;
+    if(start_sync) g_start_sync_pending = false;
     if(c->direct) {
         uint32_t start = millis();
         bool ok = fsync(c->fd) == 0;
@@ -254,6 +267,14 @@ static bool plat_sync(void* ctx) {
         q_unlock();
         return ok;
     }
+    if(start_sync) {
+        bool ok = drain();
+        q_lock();
+        bool failed = g_write_failed || g_sync_failed;
+        g_sync_failed = false;
+        q_unlock();
+        return ok && !failed;
+    }
     q_lock();
     bool ok = !g_write_failed && !g_sync_failed;
     g_sync_failed = false;
@@ -263,12 +284,12 @@ static bool plat_sync(void* ctx) {
 
 // FatFs grows the file when asked to move past its end.
 static bool plat_seek(void* ctx, uint32_t pos) {
-    drain();
+    if(!drain()) return false;
     return lseek(static_cast<SdCardputer*>(ctx)->fd, (off_t)pos, SEEK_SET) == (off_t)pos;
 }
 
 static bool plat_truncate(void* ctx) {
-    drain();
+    if(!drain()) return false;
     int fd = static_cast<SdCardputer*>(ctx)->fd;
     off_t pos = lseek(fd, 0, SEEK_CUR);
     return pos >= 0 && ftruncate(fd, pos) == 0;
@@ -277,13 +298,17 @@ static bool plat_truncate(void* ctx) {
 static void plat_close(void* ctx) {
     auto* c = static_cast<SdCardputer*>(ctx);
     if(c->fd >= 0) {
-        drain();
-        q_lock();
-        g_q_fd = -1;
-        q_unlock();
+        drain(true);
         close(c->fd);
         c->fd = -1;
     }
+}
+
+static bool plat_remove(void* ctx, const char* name) {
+    (void)ctx;
+    char path[96];
+    snprintf(path, sizeof(path), "%s/%s", SD_BIOMAP_DIR, name);
+    return unlink(path) == 0 || errno == ENOENT;
 }
 
 static uint32_t plat_now_ms(void* ctx) {
@@ -308,6 +333,7 @@ SdLogger* sd_cardputer_alloc(void) {
     platform.seek = plat_seek;
     platform.truncate = plat_truncate;
     platform.close = plat_close;
+    platform.remove = plat_remove;
     platform.now_ms = plat_now_ms;
     platform.log = plat_log;
     // The logger's own buffer first: it can't do without it. After Wi-Fi

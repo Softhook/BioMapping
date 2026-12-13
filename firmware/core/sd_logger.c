@@ -143,6 +143,16 @@ static void close_file(SdLogger* l) {
     l->file_open = false;
 }
 
+static void abort_file(SdLogger* l) {
+    char name[sizeof(l->filename)];
+    snprintf(name, sizeof(name), "%s", l->filename);
+    close_file(l);
+    if(l->platform.remove && !l->platform.remove(l->platform.ctx, name)) {
+        sd_log(l, SdLogWarning, "Could not remove incomplete file %s", name);
+    }
+    l->filename[0] = '\0';
+}
+
 // Grows the just-opened file to SD_LOGGER_PREALLOC_BYTES once, up front, by
 // seeking past the current end and writing one byte there. On the Flipper this
 // is the only pre-allocation the app SDK offers (no f_expand binding exists;
@@ -154,14 +164,16 @@ static void close_file(SdLogger* l) {
 // header) so the first batch flush lands contiguously, never inside the
 // pre-allocated tail. sd_logger_stop() trims the unused tail back to the real
 // data length.
-static void preallocate_log_file(SdLogger* l) {
+static bool preallocate_log_file(SdLogger* l) {
     uint32_t real_pos = l->crc_bytes; // right after header write+sync
     uint32_t target = real_pos + SD_LOGGER_PREALLOC_BYTES;
 
     uint32_t start_ms = l->platform.now_ms(l->platform.ctx);
     if(l->platform.seek(l->platform.ctx, target - 1)) {
         uint8_t dummy = 0;
-        l->platform.write(l->platform.ctx, &dummy, 1);
+        if(l->platform.write(l->platform.ctx, &dummy, 1) != 1) {
+            sd_log(l, SdLogWarning, "Pre-allocation write failed — continuing without it");
+        }
     } else {
         // Real FatFs still expands as far as it can on disk-full rather than
         // failing outright (elm-chan.org/fsw/ff/doc/lseek.html) -- this
@@ -173,7 +185,10 @@ static void preallocate_log_file(SdLogger* l) {
     }
     // Always rewind to the real data boundary, whatever happened above, so
     // the next batch flush resumes exactly where the header left off.
-    l->platform.seek(l->platform.ctx, real_pos);
+    bool rewound = l->platform.seek(l->platform.ctx, real_pos);
+    if(!rewound) {
+        sd_log(l, SdLogError, "Could not restore the real data position after pre-allocation");
+    }
     // Save the reserved space now, before the recording starts. Without it
     // the card's file table changes for the whole 8 MB wait in the cache
     // until the first flush's sync, 10 s into the recording, which then
@@ -183,6 +198,7 @@ static void preallocate_log_file(SdLogger* l) {
         sd_log(l, SdLogWarning, "Pre-allocation sync failed — the first flush will save it");
     }
     l->prealloc_ms = l->platform.now_ms(l->platform.ctx) - start_ms;
+    return rewound;
 }
 
 // Create a new CSV file named from `stamp` and write a header row.
@@ -219,8 +235,7 @@ static bool open_log_file(SdLogger* l, const char* header, const char* stamp) {
     if(iwritten != ilen || written != hlen) {
         sd_log(l, SdLogError, "Header write failed (%d/%d + %d/%d)",
                (int)iwritten, (int)ilen, (int)written, (int)hlen);
-        close_file(l);
-        l->filename[0] = '\0';
+        abort_file(l);
         return false;
     }
 
@@ -233,10 +248,15 @@ static bool open_log_file(SdLogger* l, const char* header, const char* stamp) {
     // "successful" write only means FatFs accepted the bytes into its
     // cache, not that they reached physical media.
     if(!l->platform.sync(l->platform.ctx)) {
-        sd_log(l, SdLogWarning, "Header sync failed (written, not yet confirmed durable)");
+        sd_log(l, SdLogError, "Header sync failed — recording not started");
+        abort_file(l);
+        return false;
     }
 
-    preallocate_log_file(l);
+    if(!preallocate_log_file(l)) {
+        abort_file(l);
+        return false;
+    }
 
     l->active = true;
     sd_log(l, SdLogInfo, "Recording to %s", l->filename);

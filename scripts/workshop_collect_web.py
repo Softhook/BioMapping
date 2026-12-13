@@ -211,13 +211,19 @@ class Collector:
         def on_listing(files: list[dict], total: int, truncated: bool) -> None:
             rows = []
             new_bytes = 0
+            legacy_files = wc.recorded_legacy_files(folder, spec, lambda _m: None)
             for entry in files:
                 name = str(entry.get("name", ""))
                 size = int(entry.get("size", 0))
                 if not wc.remote_name_valid(name):
                     continue
-                local = wc.build_local_filename(spec.label, name)
+                local = wc.build_local_filename(spec.label, name, spec.ssid)
                 dest = folder / local
+                legacy_name = legacy_files.get(name)
+                if not dest.exists() and legacy_name:
+                    legacy = folder / legacy_name
+                    if legacy.is_file() and legacy.stat().st_size == size:
+                        local, dest = legacy_name, legacy
                 # Same first test collect_device makes (it then also checks the
                 # checksum), so the progress bar counts only files it will fetch.
                 have = dest.is_file() and dest.stat().st_size == size
@@ -240,8 +246,9 @@ class Collector:
             if row is None:  # A ZIP can hold files beyond the listed 256.
                 row = {"name": rec.remote_name, "local_name": rec.local_name, "size": rec.size}
                 self.job["files"].append(row)
+            row["local_name"] = rec.local_name
             row.update(_row_status(rec))
-            if rec.action in ("downloaded", "failed"):
+            if rec.action in ("downloaded", "failed") or rec.verify_detail == "matched legacy copy after download":
                 self.job["state"] = "downloading"
                 self.job["done_bytes"] += rec.size
                 saved = sum(1 for r in self.job["files"] if r.get("status") in ("saved", "bad"))
