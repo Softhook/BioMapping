@@ -397,13 +397,18 @@ export const RendererInteraction = {
       extraValStr = tip.valueStr;
       extraColor = tip.color;
     }
-    // Motion view: show dynamic acceleration in mg and movement state.
+    // Motion view: show dynamic acceleration in mg, movement state, and 5 s effort (MAD).
     if (lowerMode === 'motion') {
       if (!motionState) {
         extraValStr = 'no data';
       } else {
         const sign = dLower.val > 0 ? '+' : '';
-        extraValStr = `${sign}${Math.round(dLower.val)} mg (${motionState})`;
+        const mad =
+          AppState.analyzer.motionSummary?.madMg?.[AppState.hoveredIndex];
+        const effortPart = Number.isFinite(mad)
+          ? ` · effort ${Math.round(mad)} mg`
+          : '';
+        extraValStr = `${sign}${Math.round(dLower.val)} mg (${motionState}${effortPart})`;
       }
     }
     // Pulse & Steps view: say so where neither a pulse nor steps were found.

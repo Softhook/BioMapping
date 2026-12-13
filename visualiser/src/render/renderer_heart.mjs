@@ -22,12 +22,19 @@ function motionBannerStats(m) {
   let walkCnt = 0;
   let stillCnt = 0;
   let handleCnt = 0;
+  const mads = [];
   for (let i = 0; i < m.valid.length; i++) {
     if (!m.valid[i]) continue;
     validCnt++;
     if (MovementJolts.isMotionJolt(m, i)) handleCnt++;
     else if (m.isMoving[i]) walkCnt++;
     else if (m.isStill[i]) stillCnt++;
+    if (m.madMg && Number.isFinite(m.madMg[i])) mads.push(m.madMg[i]);
+  }
+  let effortMg = NaN;
+  if (mads.length > 0) {
+    mads.sort((a, b) => a - b);
+    effortMg = mads[mads.length >> 1];
   }
   const rates = [];
   for (let s = 1; s < m.steps.length; s++) {
@@ -50,6 +57,7 @@ function motionBannerStats(m) {
     stillPct: validCnt > 0 ? Math.round((100 * stillCnt) / validCnt) : 0,
     handlePct: validCnt > 0 ? Math.round((100 * handleCnt) / validCnt) : 0,
     paceBpm,
+    effortMg,
   };
   _motionBannerCache.set(m, cached);
   return cached;
@@ -210,6 +218,19 @@ export const RendererHeart = {
       this._drawHeartLine(series, isWalking, frame, yOf, steps, 1.6);
       this._drawHeartLine(series, isHandling, frame, yOf, warn, 1.6);
 
+      const effortSeries = A.motionEffort || [];
+      if (effortSeries.length === series.length) {
+        const effortColor = this.getThemeColor('--color-phasic', '#008f3c');
+        this._drawHeartLine(
+          effortSeries,
+          (i) => Number.isFinite(effortSeries[i]?.val),
+          frame,
+          yOf,
+          effortColor,
+          1.8,
+        );
+      }
+
       const pxPerSec = (right - left) / (bodyEndTime - bodyStartTime);
       if (pxPerSec >= 15 && m.steps.length > 0) {
         // Draw step dots in a fixed horizontal row near the bottom of the
@@ -241,6 +262,10 @@ export const RendererHeart = {
           parts.push([`Walking ${ms.walkPct}%`, steps]);
         }
         parts.push([`Still ${ms.stillPct}%`, muted]);
+        if (Number.isFinite(ms.effortMg)) {
+          const effortColor = this.getThemeColor('--color-phasic', '#008f3c');
+          parts.push([`Effort ${Math.round(ms.effortMg)} mg`, effortColor]);
+        }
         if (ms.handlePct > 0)
           parts.push([`Handling / jolts ${ms.handlePct}%`, warn]);
       }

@@ -862,3 +862,69 @@ test('_label: the turn bands are as documented (≤25° straight, 40°+ turn, 13
     assert.strictEqual(Junctions._label(-deg), want, `${deg}° right`);
   }
 });
+
+test('refineTurnTimingWithGyro: snaps turn timing to physical gyro peak/onset and ignores invalid/straight', () => {
+  // Left turn (-90°) onto SIDE; GPS closest fix lands at t = 10 s,
+  // while the physical gyro turn actually happens from 7.0 s to 9.0 s (peak 8.0 s).
+  const track = [];
+  for (let x = 60; x < 100; x += 4) track.push([0, m(x), 'MAIN_W']);
+  for (let y = 0; y <= 40; y += 4) track.push([m(y), J, 'SIDE']);
+  const pList = pts(track); // 1 Hz fixes, t = 0..20, node hit at t = 10
+
+  // 10 Hz raw rows covering t = 0..20 s
+  const FS = 10;
+  const n = 21 * FS;
+  const raw = Array.from({ length: n }, (_, k) => ({ time: k / FS }));
+  const yawRateRadS = new Float64Array(n);
+  const turnValid = new Uint8Array(n).fill(1);
+  // Smooth bell-shaped left turn (+anticlockwise) from 7.0 s to 9.0 s (~90° total)
+  for (let k = 70; k <= 90; k++) {
+    const u = (k - 70) / 20;
+    const dps = 90 * Math.sin(Math.PI * u) * (Math.PI / 2) * 0.5; // integral over 2 s = 90°
+    yawRateRadS[k] = (dps * Math.PI) / 180;
+  }
+
+  const out = Junctions.classifyPassages(pList, [MAIN_W, MAIN_E, SIDE], {
+    raw,
+    motion: { yawRateRadS, turnValid },
+  });
+  assert.strictEqual(out.length, 1);
+  assert.strictEqual(out[0].gyroTurnTimed, true);
+  assert.ok(Math.abs(out[0].time - 8.0) <= 0.15, `peak time ${out[0].time}`);
+  assert.ok(
+    Math.abs(out[0].timeEnter - 7.1) <= 0.2,
+    `enter time ${out[0].timeEnter}`,
+  );
+  assert.ok(
+    Math.abs(out[0].timeExit - 8.9) <= 0.2,
+    `exit time ${out[0].timeExit}`,
+  );
+  assert.ok(
+    Math.abs(out[0].gyroTurnDeg + 90) < 10,
+    `gyroTurnDeg ${out[0].gyroTurnDeg}`,
+  );
+
+  // If the device was flipped mid-corner (turnValid = 0), fall back to GPS timing.
+  const flipped = new Uint8Array(n).fill(1);
+  flipped.fill(0, 68, 93);
+  const fallback = Junctions.classifyPassages(pList, [MAIN_W, MAIN_E, SIDE], {
+    raw,
+    motion: { yawRateRadS, turnValid: flipped },
+  });
+  assert.strictEqual(fallback.length, 1);
+  assert.strictEqual(fallback[0].gyroTurnTimed, undefined);
+  assert.strictEqual(fallback[0].time, 10);
+
+  // Straight passage is never shifted by gyro.
+  const straightTrack = [];
+  for (let x = 60; x <= 140; x += 4)
+    straightTrack.push([0, m(x), x < 100 ? 'MAIN_W' : 'MAIN_E']);
+  const straightOut = Junctions.classifyPassages(
+    pts(straightTrack),
+    [MAIN_W, MAIN_E, SIDE],
+    { raw, motion: { yawRateRadS, turnValid } },
+  );
+  assert.strictEqual(straightOut.length, 1);
+  assert.strictEqual(straightOut[0].decision, 'straight');
+  assert.strictEqual(straightOut[0].gyroTurnTimed, undefined);
+});

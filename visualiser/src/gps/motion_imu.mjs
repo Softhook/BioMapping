@@ -46,6 +46,7 @@ const DEG = Math.PI / 180;
  * @property {boolean} stepLengthCalibrated
  * @property {number} yawBiasDps - estimated gyro yaw zero-rate bias subtracted from yawRateRadS (deg/s)
  * @property {Float64Array} speedMs - IMU speed estimate (0 when still, cadence*stepLength when walking, NaN otherwise)
+ * @property {Float64Array} madMg - 5 s Mean Amplitude Deviation of |a| in mg (physical effort, NaN where invalid)
  * @property {number} sampleRate
  */
 
@@ -58,6 +59,8 @@ export const MotionImu = {
   MIN_VALID_ROWS: 10,
   /** Sliding window (s) for the stillness standard-deviation check. */
   STILL_WINDOW_S: 1.0,
+  /** Sliding window (s) for Mean Amplitude Deviation (MAD) physical effort. */
+  MAD_WINDOW_S: 5.0,
   /** 1 s std of |a| (in g) below which the device counts as still (15 mg at 10 Hz rows). */
   STILL_STD_G: 0.015,
   /** Walking-step band-pass edges (Hz). */
@@ -131,6 +134,7 @@ export const MotionImu = {
       }
     }
     const isStill = this._computeStillness(amagG, valid, fs);
+    const madMg = this._computeMad(amagG, valid, fs);
     const rawSteps = this._detectSteps(amagG, raw, valid, turnValid, fs);
     const { steps, cadenceHz, isMoving } = this._buildWalkBouts(
       rawSteps,
@@ -169,6 +173,7 @@ export const MotionImu = {
       stepLengthCalibrated: calibrated,
       yawBiasDps,
       speedMs,
+      madMg,
       sampleRate: fs,
     };
   },
@@ -468,6 +473,39 @@ export const MotionImu = {
       if (Math.sqrt(variance) < this.STILL_STD_G) isStill[k] = 1;
     }
     return isStill;
+  },
+
+  /**
+   * Physical effort (Mean Amplitude Deviation, Vähä-Ypyä et al. 2015):
+   * centred MAD_WINDOW_S sliding mean of `||a| - localMean(|a|)|`, in mg.
+   * Immune to gravity and per-axis accelerometer offset (~1.027 g at rest).
+   * @private
+   */
+  _computeMad(amagG, valid, fs) {
+    const n = amagG.length;
+    const madMg = new Float64Array(n);
+    madMg.fill(NaN);
+    const halfWin = Math.max(1, Math.round((this.MAD_WINDOW_S * fs) / 2));
+    const pref = new Float64Array(n + 1);
+    const prefValid = new Int32Array(n + 1);
+    for (let k = 0; k < n; k++) {
+      pref[k + 1] = pref[k] + (valid[k] ? amagG[k] : 0);
+      prefValid[k + 1] = prefValid[k] + valid[k];
+    }
+    for (let k = 0; k < n; k++) {
+      if (!valid[k]) continue;
+      const lo = Math.max(0, k - halfWin);
+      const hi = Math.min(n, k + halfWin + 1);
+      const cnt = prefValid[hi] - prefValid[lo];
+      if (cnt < 3) continue;
+      const mean = (pref[hi] - pref[lo]) / cnt;
+      let devSum = 0;
+      for (let j = lo; j < hi; j++) {
+        if (valid[j]) devSum += Math.abs(amagG[j] - mean);
+      }
+      madMg[k] = (devSum / cnt) * 1000;
+    }
+    return madMg;
   },
 
   /**

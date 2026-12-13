@@ -23,14 +23,13 @@ extern "C" {
 #define MOTION_FRAME_BYTES 12
 
 // The ranges motion_cardputer.cpp sets, and what one count is worth in
-// each. The same as the motion logger's (firmware/cardputer_motion/), whose
-// walk the six columns were chosen from (docs/motion_sensing.md): wide
-// enough that a knock or a drop isn't cut off, still 0.5 mg and 0.06 °/s
-// a count.
-#define MOTION_ACC_RANGE_16G     0x03
-#define MOTION_GYR_RANGE_2000DPS 0x00
-#define MOTION_ACC_MG_PER_COUNT  (1000.0f / 2048.0f)
-#define MOTION_GYR_DPS_PER_COUNT (2000.0f / 32768.0f)
+// each: ±8 g (0.244 mg/count) and ±500 °/s (0.015 °/s per count) — 2× finer
+// on pull and 4× finer on turning than the initial ±16 g / ±2000 °/s test
+// logger ranges, while still leaving wide headroom for knocks and hand flips.
+#define MOTION_ACC_RANGE_8G      0x02
+#define MOTION_GYR_RANGE_500DPS  0x02
+#define MOTION_ACC_MG_PER_COUNT  (1000.0f / 4096.0f)
+#define MOTION_GYR_DPS_PER_COUNT (500.0f / 32768.0f)
 
 typedef struct {
     int64_t  acc[3];  // sums of counts along x, y and z

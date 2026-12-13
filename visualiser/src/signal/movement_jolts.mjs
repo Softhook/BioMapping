@@ -105,7 +105,10 @@ export const MovementJolts = {
    *   1. Runs of snap-backs (MIN_COUNT, each within MAX_GAP_SEC), on every
    *      recording.
    *   2. With motion-sensor data (`motion`), each snap-back outside a run
-   *      when the device wasn't still within ±MOTION_CORROBORATE_SEC.
+   *      when the device was knocked/flipped (`isMotionJolt`), handled while
+   *      not in a steady walking bout (`!isStill && !isMoving`), or abruptly
+   *      starting/stopping within ±MOTION_CORROBORATE_SEC. Ordinary steady
+   *      walking alone does not corroborate a lone snap-back.
    * Stretches within MERGE_GAP_SEC of each other are joined.
    *
    * @param {ArrayLike<number>} vals - GSR in µS
@@ -148,11 +151,29 @@ export const MovementJolts = {
     for (const idx of isolatedSnaps) {
       const lo = Math.max(0, idx - corHalf);
       const hi = Math.min(n - 1, idx + corHalf);
-      let movingNearby = false;
-      for (let j = lo; j <= hi && !movingNearby; j++) {
-        movingNearby = motion.valid[j] === 1 && !motion.isStill[j];
+      let joltNearby = false;
+      let hasStill = false;
+      let hasNotStill = false;
+      for (let j = lo; j <= hi && !joltNearby; j++) {
+        if (motion.valid[j] !== 1) continue;
+        if (C.isMotionJolt(motion, j)) {
+          joltNearby = true;
+          break;
+        }
+        if (motion.isStill[j]) {
+          hasStill = true;
+        } else {
+          hasNotStill = true;
+          // Non-walking movement (handling, fidgeting, picking up)
+          if (!motion.isMoving?.[j]) {
+            joltNearby = true;
+            break;
+          }
+        }
       }
-      if (movingNearby) {
+      // Abrupt start or stop transition within the window
+      if (!joltNearby && hasStill && hasNotStill) joltNearby = true;
+      if (joltNearby) {
         spans.push({
           tStart: Math.max(times[0], times[idx] - C.PAD_SEC),
           tEnd: Math.min(times[n - 1], times[idx] + C.PAD_SEC),

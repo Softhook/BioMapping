@@ -89,6 +89,14 @@ export const Junctions = {
   CONTROL_MIN_PASSAGE_DIST_M: 30,
   /** Minimum distance (m of track) between consecutive control samples along the same road. */
   CONTROL_SPACING_M: 25,
+  /** Search radius (s) either side of a GPS junction passage to locate the physical gyro turn. */
+  GYRO_TURN_SEARCH_S: 8,
+  /** Minimum peak horizontal turn rate (deg/s) for a gyro turn to anchor a junction. */
+  GYRO_TURN_PEAK_MIN_DPS: 15,
+  /** Turn-rate threshold (deg/s) marking the start and end of a gyro turn. */
+  GYRO_TURN_ONSET_DPS: 5,
+  /** Minimum integrated gyro turn angle (deg) in the junction's direction to trust it. */
+  GYRO_TURN_MIN_DEG: 20,
 
   nodeKey(lat, lon) {
     if (
@@ -353,7 +361,7 @@ export const Junctions = {
    *   matched fixes in time order (snapped position + way).  When rawLat/rawLon
    *   are given, a passage is only turn/straight/reverse if snapped and raw agree.
    * @param {Array} ways Overpass ways covering the track.
-   * @param {{includeControl?: boolean, index?: JunctionIndex}} [opts] - index: a buildIndex result to reuse
+   * @param {{includeControl?: boolean, index?: JunctionIndex, motion?: import('./motion_imu.mjs').MotionSummary|null, raw?: Array<{time:number}>|null}} [opts] - index: a buildIndex result to reuse
    * @returns {Array<object>} one entry per passage, time-ordered:
    *   {key, lat, lon, i, idx, time, iBefore, iAfter, kind, degree, decision,
    *    turnAngleDeg, rawTurnAngleDeg, inWay, outWay, inClass, outClass}
@@ -418,11 +426,14 @@ export const Junctions = {
       }
       flush();
     }
-    const juncs = this._mergeNearby(
+    let juncs = this._mergeNearby(
       passages.sort((a, b) => a.i - b.i),
       cum,
       pts,
     );
+    if (opts.motion && opts.raw) {
+      juncs = this.refineTurnTimingWithGyro(juncs, pts, opts.raw, opts.motion);
+    }
     if (opts.includeControl) {
       const controls = this.findControlPassages(pts, ways, juncs, cum, {
         nodes,
@@ -433,6 +444,129 @@ export const Junctions = {
       return [...juncs, ...controls].sort((a, b) => a.i - b.i);
     }
     return juncs;
+  },
+
+  /**
+   * Refine turn/reverse junction passage timing using the Cardputer gyroscope
+   * (`motion.yawRateRadS`, anticlockwise from above). GPS snapping places a
+   * passage at the closest fix to the OSM intersection node, which can be
+   * several seconds off the physical corner; the gyro pinpoints the exact turn
+   * onset (`timeEnter`), peak (`time`), and completion (`timeExit`) to 0.1 s.
+   *
+   * Straight, ambiguous, and control passages — and turns where the gyro was
+   * invalid (e.g. device flipped mid-corner) or saw no clear turn — are left
+   * unchanged.
+   *
+   * @param {Array<any>} passages
+   * @param {Array<any>} pts
+   * @param {Array<{time:number}>} raw
+   * @param {import('./motion_imu.mjs').MotionSummary|null|undefined} motion
+   * @returns {Array<any>}
+   */
+  refineTurnTimingWithGyro(passages, pts, raw, motion) {
+    if (
+      !passages?.length ||
+      !raw?.length ||
+      !motion?.yawRateRadS ||
+      !motion?.turnValid ||
+      motion.yawRateRadS.length !== raw.length
+    ) {
+      return passages;
+    }
+    const n = raw.length;
+    const RAD_TO_DEG = 180 / Math.PI;
+    const DEG_TO_RAD = Math.PI / 180;
+    const peakMinRad = this.GYRO_TURN_PEAK_MIN_DPS * DEG_TO_RAD;
+    const onsetRad = this.GYRO_TURN_ONSET_DPS * DEG_TO_RAD;
+
+    const findIdxAtOrAfter = (t) => {
+      let lo = 0;
+      let hi = n - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (raw[mid].time < t) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+
+    return passages.map((p) => {
+      if (
+        (p.decision !== 'turn' && p.decision !== 'reverse') ||
+        !Number.isFinite(p.turnAngleDeg) ||
+        p.turnAngleDeg === 0
+      ) {
+        return p;
+      }
+      // turnAngleDeg is clockwise-positive (bearing change); yawRateRadS is
+      // anticlockwise-positive.
+      const expectedSign = -Math.sign(p.turnAngleDeg);
+      const tEnter = p.timeEnter ?? p.time;
+      const tExit = p.timeExit ?? p.time;
+      const armStart =
+        p.iBefore != null && pts?.[p.iBefore] ? pts[p.iBefore].time : -Infinity;
+      const armEnd =
+        p.iAfter != null && pts?.[p.iAfter] ? pts[p.iAfter].time : Infinity;
+      const loTime = Math.max(armStart, tEnter - this.GYRO_TURN_SEARCH_S);
+      const hiTime = Math.min(armEnd, tExit + this.GYRO_TURN_SEARCH_S);
+      if (!(hiTime > loTime)) return p;
+
+      const kLo = findIdxAtOrAfter(loTime);
+      let kHi = findIdxAtOrAfter(hiTime);
+      while (kHi > kLo && raw[kHi].time > hiTime) kHi--;
+
+      let kPeak = -1;
+      let peakSigned = 0;
+      for (let k = kLo; k <= kHi; k++) {
+        if (!motion.turnValid[k]) continue;
+        const s = expectedSign * motion.yawRateRadS[k];
+        if (s > peakSigned) {
+          peakSigned = s;
+          kPeak = k;
+        }
+      }
+      if (kPeak < 0 || peakSigned < peakMinRad) return p;
+
+      let kStart = kPeak;
+      while (
+        kStart > kLo &&
+        motion.turnValid[kStart - 1] &&
+        expectedSign * motion.yawRateRadS[kStart - 1] >= onsetRad
+      ) {
+        kStart--;
+      }
+      let kEnd = kPeak;
+      while (
+        kEnd < kHi &&
+        motion.turnValid[kEnd + 1] &&
+        expectedSign * motion.yawRateRadS[kEnd + 1] >= onsetRad
+      ) {
+        kEnd++;
+      }
+
+      let integratedDeg = 0;
+      for (let k = kStart; k <= kEnd; k++) {
+        if (!motion.turnValid[k]) continue;
+        const dt =
+          k > 0
+            ? Math.max(0, raw[k].time - raw[k - 1].time)
+            : k + 1 < n
+              ? Math.max(0, raw[k + 1].time - raw[k].time)
+              : 0;
+        integratedDeg += expectedSign * motion.yawRateRadS[k] * dt * RAD_TO_DEG;
+      }
+      if (integratedDeg < this.GYRO_TURN_MIN_DEG) return p;
+
+      return {
+        ...p,
+        time: raw[kPeak].time,
+        timeEnter: raw[kStart].time,
+        timeExit: raw[kEnd].time,
+        idx: kPeak,
+        gyroTurnTimed: true,
+        gyroTurnDeg: -expectedSign * integratedDeg,
+      };
+    });
   },
 
   /**

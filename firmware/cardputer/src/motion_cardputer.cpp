@@ -104,9 +104,9 @@ bool motion_cardputer_begin(void) {
     const uint8_t want[][2] = {
         {REG_PWR_CTRL, PWR_TEMP_ACC_GYR},
         {REG_ACC_CONF, ACC_CONF},
-        {REG_ACC_RANGE, MOTION_ACC_RANGE_16G},
+        {REG_ACC_RANGE, MOTION_ACC_RANGE_8G},
         {REG_GYR_CONF, GYR_CONF},
-        {REG_GYR_RANGE, MOTION_GYR_RANGE_2000DPS},
+        {REG_GYR_RANGE, MOTION_GYR_RANGE_500DPS},
         {REG_FIFO_DOWNS, FIFO_FILTERED},
         {REG_FIFO_CONFIG_0, FIFO_OVERWRITE_OLDEST},
         {REG_FIFO_CONFIG_1, FIFO_ACC_GYR_HEADERLESS},
@@ -129,7 +129,7 @@ bool motion_cardputer_begin(void) {
     fifo_flush();
     g_ok = true;
     g_last_drain_ms = g_rate_since_ms = millis();
-    Serial.printf("[Motion] BMI270 at 0x%02X: 200 Hz, +-16 g, +-2000 dps, gyro x correction %d/512 of z\n",
+    Serial.printf("[Motion] BMI270 at 0x%02X: 200 Hz, +-8 g, +-500 dps, gyro x correction %d/512 of z\n",
                   g_addr, g_gyr_cas_zx);
     return true;
 }

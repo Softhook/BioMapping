@@ -1804,6 +1804,30 @@ export class GSRAnalyzer {
     return series;
   }
 
+  /**
+   * Per-sample 5 s physical effort (Mean Amplitude Deviation of |a|, in mg)
+   * for the Motion graph view (NaN where motion readings are missing).
+   */
+  get motionEffort() {
+    if (!this.hasMotionData || !this.raw || this.raw.length === 0) return [];
+    const cache = this._motionEffortCache;
+    if (cache && cache.raw === this.raw && cache.len === this.raw.length) {
+      return cache.series;
+    }
+    const summary = GpsPipeline.getMotion(this, this.raw);
+    if (!summary?.madMg) return [];
+    const n = this.raw.length;
+    const series = new Array(n);
+    for (let i = 0; i < n; i++) {
+      series[i] = {
+        time: this.raw[i].time,
+        val: summary.madMg[i],
+      };
+    }
+    this._motionEffortCache = { raw: this.raw, len: n, series };
+    return series;
+  }
+
   get movementJolts() {
     if (this._lazyOverrides && 'movementJolts' in this._lazyOverrides) {
       return this._lazyOverrides.movementJolts;

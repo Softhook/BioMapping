@@ -176,7 +176,7 @@ test('motion sensor corroborates an isolated GSR snap-back; movement without a j
     assert.deepStrictEqual(MovementJolts.find(vals, times, FS, off, m), []);
   }
 
-  // 4. Two lone snap-backs close together while moving are drawn as one.
+  // 4. Two lone snap-backs close together while handling are drawn as one.
   {
     const { vals, times } = flat(100);
     addSnaps(vals, [40, 41], 0.15);
@@ -186,6 +186,36 @@ test('motion sensor corroborates an isolated GSR snap-back; movement without a j
     assert.strictEqual(spans.length, 1);
     assert.strictEqual(spans[0].count, 2);
     assert.ok(spans[0].tStart <= 40 && spans[0].tEnd >= 41);
+  }
+
+  // 5. Ordinary steady walking does NOT corroborate a lone snap-back; a knock
+  //    or flip during walking DOES, and an abrupt stop/start transition DOES.
+  {
+    const { vals, times } = flat(100);
+    addSnaps(vals, [50], 0.15);
+    const steadyWalk = makeMotion();
+    steadyWalk.isStill.fill(0);
+    steadyWalk.isMoving.fill(1);
+    for (let i = 0; i < n; i++)
+      steadyWalk.amagG[i] = 1 + 0.25 * Math.sin(i * 0.6);
+    assert.deepStrictEqual(
+      MovementJolts.find(vals, times, FS, null, steadyWalk),
+      [],
+    );
+
+    // Add a hard knock right at 50 s during the walk -> corroborated!
+    steadyWalk.amagG[50 * FS] = 2.0;
+    const knockSpans = MovementJolts.find(vals, times, FS, null, steadyWalk);
+    assert.strictEqual(knockSpans.length, 1);
+    assert.ok(knockSpans[0].tStart <= 50 && knockSpans[0].tEnd >= 50);
+
+    // Abrupt stop transition right at 50 s (walking -> still) -> corroborated!
+    const stopWalk = makeMotion();
+    stopWalk.isStill.fill(0, 0, 50 * FS);
+    stopWalk.isMoving.fill(1, 0, 50 * FS);
+    const stopSpans = MovementJolts.find(vals, times, FS, null, stopWalk);
+    assert.strictEqual(stopSpans.length, 1);
+    assert.ok(stopSpans[0].tStart <= 50 && stopSpans[0].tEnd >= 50);
   }
 });
 

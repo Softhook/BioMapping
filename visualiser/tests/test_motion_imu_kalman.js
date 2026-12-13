@@ -980,6 +980,43 @@ test('MotionImu: interior missing-motion gap bridged smoothly without fake steps
   }
 });
 
+test('MotionImu.analyze computes 5 s MAD physical effort (immune to 1.027 g offset, scales with bounce)', () => {
+  const fs = 10;
+  const n = 30 * fs; // 30 s: 0..10 still (with 1.027 g offset), 10..20 gentle walk, 20..30 brisk walk
+  const raw = [];
+  for (let k = 0; k < n; k++) {
+    const t = k / fs;
+    let bounce = 0;
+    if (t >= 10 && t < 20) bounce = 150 * Math.sin(2 * Math.PI * 1.8 * t);
+    else if (t >= 20) bounce = 350 * Math.sin(2 * Math.PI * 2.1 * t);
+    raw.push({
+      time: t,
+      val: 2,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1027 + bounce,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: 0,
+    });
+  }
+  const m = MotionImu.analyze(raw, fs);
+  assert.ok(m?.madMg);
+  // Still stretch (t = 5 s): MAD ≈ 0 mg despite the +27 mg sensor offset
+  assert.ok(m.madMg[5 * fs] < 1, `still MAD ${m.madMg[5 * fs]}`);
+  // Gentle walk (t = 15 s): mean(|150 * sin|) = 150 * 2/pi ≈ 95.5 mg
+  assert.ok(
+    Math.abs(m.madMg[15 * fs] - 95.5) < 8,
+    `gentle walk MAD ${m.madMg[15 * fs]}`,
+  );
+  // Brisk walk (t = 25 s): mean(|350 * sin|) = 350 * 2/pi ≈ 222.8 mg
+  assert.ok(
+    Math.abs(m.madMg[25 * fs] - 222.8) < 15,
+    `brisk walk MAD ${m.madMg[25 * fs]}`,
+  );
+  assert.ok(m.madMg[25 * fs] > m.madMg[15 * fs] * 2);
+});
+
 // ── 6. Real Cardputer recording check (when tracks/ is present locally) ──────
 
 const REAL_TRACK = path.join(

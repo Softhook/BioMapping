@@ -1838,10 +1838,10 @@ static void make_frame(uint8_t f[MOTION_FRAME_BYTES], const int16_t* gyr, const 
 static void test_motion_sums_average_and_take(void) {
     MotionSums s = {0};
     uint8_t f[MOTION_FRAME_BYTES];
-    // 2048 counts = 1 g on ±16 g; 4096 counts = 250 °/s on ±2000 °/s.
-    make_frame(f, (const int16_t[]){4096, -8192, 0}, (const int16_t[]){2048, 0, -2048});
+    // 4096 counts = 1 g on ±8 g; 16384 counts = 250 °/s on ±500 °/s.
+    make_frame(f, (const int16_t[]){16384, -32768, 0}, (const int16_t[]){4096, 0, -4096});
     motion_sums_add_frame(&s, f);
-    make_frame(f, (const int16_t[]){4096, 0, 0}, (const int16_t[]){4096, -1024, -2048});
+    make_frame(f, (const int16_t[]){16384, 0, 0}, (const int16_t[]){8192, -2048, -4096});
     motion_sums_add_frame(&s, f);
     MotionRow r;
     motion_sums_take(&s, 0, &r);
@@ -1856,11 +1856,11 @@ static void test_motion_sums_average_and_take(void) {
 static void test_motion_sums_markers_left_out(void) {
     MotionSums s = {0};
     uint8_t f[MOTION_FRAME_BYTES];
-    // A marker read as numbers would be about +16 g / +2000 °/s; left out,
+    // A marker read as numbers would be about +8 g / +500 °/s; left out,
     // the averages are only the real readings.
-    make_frame(f, NULL, (const int16_t[]){2048, 2048, 2048});
+    make_frame(f, NULL, (const int16_t[]){4096, 4096, 4096});
     motion_sums_add_frame(&s, f);
-    make_frame(f, (const int16_t[]){-4096, 0, 4096}, NULL);
+    make_frame(f, (const int16_t[]){-16384, 0, 16384}, NULL);
     motion_sums_add_frame(&s, f);
     make_frame(f, NULL, (const int16_t[]){0, 0, 0});
     motion_sums_add_frame(&s, f);
@@ -1879,11 +1879,11 @@ static void test_motion_sums_markers_left_out(void) {
 static void test_motion_sums_add(void) {
     MotionSums row = {0}, batch = {0};
     uint8_t f[MOTION_FRAME_BYTES];
-    make_frame(f, (const int16_t[]){0, 0, 0}, (const int16_t[]){-2048, 0, 0});
+    make_frame(f, (const int16_t[]){0, 0, 0}, (const int16_t[]){-4096, 0, 0});
     motion_sums_add_frame(&batch, f);
     motion_sums_add(&row, &batch);
     motion_sums_add(&row, &batch);
-    assert(row.acc_n == 2 && row.gyr_n == 2 && row.acc[0] == -4096);
+    assert(row.acc_n == 2 && row.gyr_n == 2 && row.acc[0] == -8192);
     MotionRow r;
     motion_sums_take(&row, 0, &r);
     assert(r.acc_mg[0] == -1000.0f);
@@ -1902,26 +1902,26 @@ static void test_motion_gyr_cas(void) {
     assert(motion_gyr_cas_zx(0xFD) == -3);
 
     // x loses factor/512 of z; y and z are left alone, and x doesn't leak
-    // back into z. 8192 counts = 500 °/s; 8 * 500 / 512 = 7.8125.
+    // back into z. 16384 counts = 250 °/s; 8 * 250 / 512 = 3.90625.
     MotionSums s = {0};
     uint8_t f[MOTION_FRAME_BYTES];
-    make_frame(f, (const int16_t[]){4096, 4096, 8192}, (const int16_t[]){2048, 0, 0});
+    make_frame(f, (const int16_t[]){8192, 8192, 16384}, (const int16_t[]){4096, 0, 0});
     motion_sums_add_frame(&s, f);
     MotionRow r;
     motion_sums_take(&s, 8, &r);
-    assert(r.gyr_dps[0] == 250.0f - 7.8125f);
-    assert(r.gyr_dps[1] == 250.0f && r.gyr_dps[2] == 500.0f);
+    assert(r.gyr_dps[0] == 125.0f - 3.90625f);
+    assert(r.gyr_dps[1] == 125.0f && r.gyr_dps[2] == 250.0f);
     assert(r.acc_mg[0] == 1000.0f);
-    // A negative factor adds: -64 * 250 / 512 = -31.25.
-    make_frame(f, (const int16_t[]){0, 0, 4096}, (const int16_t[]){0, 0, 0});
+    // A negative factor adds: -64 * 125 / 512 = -15.625.
+    make_frame(f, (const int16_t[]){0, 0, 8192}, (const int16_t[]){0, 0, 0});
     motion_sums_add_frame(&s, f);
     motion_sums_take(&s, -64, &r);
-    assert(r.gyr_dps[0] == 31.25f && r.gyr_dps[2] == 250.0f);
+    assert(r.gyr_dps[0] == 15.625f && r.gyr_dps[2] == 125.0f);
     // No turning around z: x unchanged.
-    make_frame(f, (const int16_t[]){-4096, 0, 0}, (const int16_t[]){0, 0, 0});
+    make_frame(f, (const int16_t[]){-8192, 0, 0}, (const int16_t[]){0, 0, 0});
     motion_sums_add_frame(&s, f);
     motion_sums_take(&s, 63, &r);
-    assert(r.gyr_dps[0] == -250.0f);
+    assert(r.gyr_dps[0] == -125.0f);
     // No gyroscope readings: x stays missing.
     make_frame(f, NULL, (const int16_t[]){0, 0, 0});
     motion_sums_add_frame(&s, f);

@@ -110,6 +110,16 @@ test('a once-a-second device dip is not read as a 60/min pulse', () => {
   assert.strictEqual(r.summary.foundSec, 0);
 });
 
+test('a real 60/min pulse on a clean board is not erased by dip removal', () => {
+  const { vals, times } = synth({ bpm: 60, pulseNs: 1.5, noiseNs: 1.5 });
+  const r = HeartRate.analyse(vals, times, FS);
+  assert.ok(Math.abs(r.summary.bpm - 60) < 2, `typical rate ${r.summary.bpm}`);
+  assert.ok(
+    r.summary.foundSec / r.summary.totalSec > 0.6,
+    `found in ${r.summary.foundSec} of ${r.summary.totalSec} s`,
+  );
+});
+
 test('where GPS says the walker is moving, the rhythm is read as steps', () => {
   // A footstep-like rhythm at 105/min, while walking at 1.3 m/s.
   const { vals, times } = synth({ bpm: 105, pulseNs: 5, noiseNs: 1 });

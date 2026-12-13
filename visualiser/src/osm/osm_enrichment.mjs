@@ -1316,6 +1316,8 @@ export const OSMEnricher = {
       const passages = Junctions.classifyPassages(pts, ways, {
         includeControl: true,
         index,
+        motion: analyzer.motionSummary,
+        raw: analyzer.raw,
       });
       result = { pts, passages, nodes: index.nodes };
     }
