@@ -1,8 +1,7 @@
-// Host tests for the battery rules (cardputer/src/battery_rules.c, used by
-// the main Cardputer firmware and the battery logger): how each battery
-// test's results become an answer. Each
-// test here feeds in a short made-up story, one battery test every 10 s,
-// and checks the answer. The stories follow what was seen on two Cardputers
+// Host tests for the battery rules (cardputer/src/battery_rules.c): how each
+// battery test's results become an answer. Each test here feeds in a short
+// made-up story, one battery test every 10 s, and checks the answer. The
+// stories follow what was seen on two Cardputers
 // (docs/findings/cardputer_charge_detection_2026_12_11.md).
 
 #include <assert.h>

@@ -1,28 +1,19 @@
 #include "battery_cardputer.h"
 
 #include <Preferences.h>
-#include <dirent.h>
-#include <errno.h>
-#include <esp_mac.h>
 #include <esp_system.h>
-#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
 
 #include "backlight_cardputer.h"
 #include "battery_icon.h"
+#include "battery_log_cardputer.h"
 #include "battery_rules.h"
-#include "clock_cardputer.h"
 #include "cpu_cardputer.h"
-#include "device_cardputer.h"
 #include "keys.h"
 #include "load_test.h"
-#include "sd_cardputer.h"
 
-// ── When tests run (as in the battery logger) ───────────────────────────
+// ── When tests run ──────────────────────────────────────────────────────
 static const uint32_t CYCLE_MS = 10000;      // once settled, a test every 10 s
 static const uint32_t FAST_CYCLE_MS = 1500;  // while checking, one every 1.5 s
 // Between tests, a quick reading this often. If it has moved
@@ -54,11 +45,11 @@ static const uint32_t REDRAW_MS = 1000;  // the clock and the battery on the men
 
 // ── The chip's own memory ───────────────────────────────────────────────
 // The level last seen with the switch on (on battery, charging or full),
-// kept across power-offs. The battery logger uses the same place.
-// Forgotten after a start-up by USB (a flash): another firmware may have
-// run and charged the battery since, and a stale low level would make it
-// say "Turn on" with the switch on. Battery Log's setting is kept here too:
-// it belongs to this Cardputer, not to the SD card.
+// kept across power-offs. Forgotten after a start-up by USB (a flash):
+// another firmware may have run and charged the battery since, and a stale
+// low level would make it say "Turn on" with the switch on. Battery Log's
+// setting is kept here too: it belongs to this Cardputer, not to the SD
+// card.
 static const char* const NVS_SPACE = "battlog";
 static const char* const NVS_LAST_MV = "last_mv";
 static const char* const NVS_LOG = "log";
@@ -66,8 +57,6 @@ static const char* const NVS_LOG = "log";
 // ── State ───────────────────────────────────────────────────────────────
 static BatteryRules g_rules;
 static float g_level_mv = NAN;  // the last counted test's level, kept across breaks
-static int g_boot_last_mv = -1;     // as found at start-up, for the log
-static bool g_boot_forgot = false;  // ...and forgotten, as it started by USB
 
 static uint32_t g_tests = 0;  // tests that ran to the end
 static uint32_t g_test_due_from_ms = 0;  // the next test is due a period after this
@@ -87,13 +76,6 @@ static bool g_prev_pressed = false;
 
 static void (*g_menu_idle)(void) = nullptr;
 
-// Battery Log.
-static bool g_logging = false;
-static int g_fd = -1;
-static char g_log_name[32] = "";  // the file this power-on writes to, "" before the first row
-static bool g_log_failed = false;  // couldn't make a file; tried again when switched off and on
-static uint32_t g_write_errors = 0;  // reported on the first
-
 // ── The chip's own memory ───────────────────────────────────────────────
 
 static void save_last_mv(int mv) {
@@ -101,176 +83,6 @@ static void save_last_mv(int mv) {
     if(!p.begin(NVS_SPACE, false)) return;
     p.putInt(NVS_LAST_MV, mv);
     p.end();
-}
-
-// ── Battery Log ─────────────────────────────────────────────────────────
-
-static const char* reset_text(esp_reset_reason_t r) {
-    switch(r) {
-    case ESP_RST_POWERON: return "power on";
-    case ESP_RST_SW: return "software";
-    case ESP_RST_PANIC: return "crash";
-    case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT: return "watchdog";
-    case ESP_RST_BROWNOUT: return "BROWNOUT";
-    case ESP_RST_USB: return "USB";
-    default: return "other";
-    }
-}
-
-// Writes a whole line and saves the file at once, so a flat battery loses
-// nothing that was written.
-static void log_text(const char* text) {
-    if(g_fd < 0) return;
-    size_t len = strlen(text);
-    if(sd_write_all(g_fd, text, len) == len && fsync(g_fd) == 0) return;
-    if(g_write_errors++ == 0) Serial.printf("[Battery] Battery Log: writing to %s failed\n", g_log_name);
-}
-
-// One more than the highest battery_NNNN file there, from either firmware.
-static unsigned next_log_number(void) {
-    unsigned top = 0;
-    DIR* d = opendir(SD_BIOMAP_DIR);
-    if(!d) return 1;
-    while(struct dirent* e = readdir(d)) {
-        unsigned n = 0;
-        if(sscanf(e->d_name, "battery_%u", &n) == 1 && n > top) top = n;
-    }
-    closedir(d);
-    return top + 1;
-}
-
-static const char LOG_COLUMNS[] =
-    "cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict,readings\n";
-
-struct LogHeaderText {
-    char rules[1100];
-    char head[3600];
-};
-
-// The header's text is built in memory borrowed for the moment, not on the
-// stack: the first header is often written during the start-up animation,
-// whose own state already sits on setup()'s 8 KB stack.
-static void write_log_header(void) {
-    LogHeaderText* text = static_cast<LogHeaderText*>(malloc(sizeof(LogHeaderText)));
-    if(!text) {
-        Serial.println("[Battery] Battery Log: no memory for the file's notes; column names only");
-        log_text(LOG_COLUMNS);
-        return;
-    }
-    uint8_t m[6] = {0};
-    esp_efuse_mac_get_default(m);
-    char last[16];
-    if(g_boot_last_mv > 0) snprintf(last, sizeof(last), "%d", g_boot_last_mv);
-    else snprintf(last, sizeof(last), "none");
-    char clock[64];
-    if(clock_cardputer_is_set()) {
-        SessionDateTime now;
-        clock_cardputer_now(&now);
-        snprintf(clock, sizeof(clock), "at ms=%lu the clock read %04u-%02u-%02u %02u:%02u:%02u (local)",
-                 (unsigned long)millis(), now.year, now.month, now.day, now.hour, now.minute, now.second);
-    } else {
-        snprintf(clock, sizeof(clock), "not set yet when this file began");
-    }
-    battery_rules_describe(text->rules, sizeof(text->rules));
-    int len = snprintf(text->head, sizeof(text->head),
-             "# Battery test log\n"
-             "# Firmware:%s (Battery Log)\n"
-             "# HardwareAddress:%02X:%02X:%02X:%02X:%02X:%02X\n"
-             "# Start:reset=%s,last_battery_mv=%s,forgotten=%d\n"
-             "# forgotten = 1: started by USB (a flash), so last_battery_mv isn't used: another firmware may "
-             "have run since\n"
-             "# Clock:ms counts from power-on; %s\n"
-             "# Cycle:one test, the load (IR LED and one core busy) off %lu ms then on %lu ms, %d times, reading "
-             "every 1 ms from %lu ms into each half, at 240 MHz; at start-up in the battery view, then only on the "
-             "menu screens; every %lu ms once settled, every %lu ms while checking, and at once when a quick "
-             "reading between tests has moved %.0f mV; when the test then finds no such move, quick readings rest "
-             "%lu s; a key stops a test and it isn't written; back on the menu after anything else the check "
-             "starts again, and a rising reading doesn't count for %lu min\n"
-             "# why = what started the test: start, timer, fast (checking), step (the reading moved) or break "
-             "(the first test back on the menu)\n"
-             "# batt_mv = battery reading (G10, the charger's side of the power switch), mean of the load-off "
-             "readings\n"
-             "# dip_mv = how far the reading fell under the load; big when the battery feeds the Cardputer, "
-             "small on USB power\n"
-             "# spread_mv = how far apart the load-off readings of the test's first and second half were; "
-             "used = 1 if the test counted (spread under %.0f, at least %lu readings in every half, and the "
-             "screen didn't turn on or off during it)\n"
-             "# slope_mv_min = direction of batt_mv over up to %lu s of counted tests, blank until it covers "
-             "%lu s; emptied when the screen turns on or off, or a key is pressed\n"
-             "# top_mv = highest level of this charge (middle of the last %d counted levels), followed on USB "
-             "power with the switch on from %.0f mV; blank otherwise\n"
-             "# Rules:%s\n"
-             "# usb_link = 1 while a computer is talking to it over USB (a wall plug gives 0)\n"
-             "# screen = 1 if the screen was on during the test\n"
-             "# readings = the fewest readings any half of the test got: about 80 when nothing else runs, fewer "
-             "when the work done between readings (the animation's frames) takes the time\n"
-             "%s",
-             CARDPUTER_FIRMWARE_TEXT, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()),
-             last, g_boot_forgot ? 1 : 0, clock, (unsigned long)LOAD_TEST_HALF_MS,
-             (unsigned long)LOAD_TEST_HALF_MS, LOAD_TEST_REPS, (unsigned long)LOAD_TEST_SKIP_MS,
-             (unsigned long)CYCLE_MS, (unsigned long)FAST_CYCLE_MS, (double)BATTERY_STEP_MV,
-             (unsigned long)(WATCH_PAUSE_MS / 1000), (unsigned long)(BATTERY_RISE_HOLD_MS / 60000),
-             (double)BATTERY_SPREAD_MV, (unsigned long)LOAD_TEST_MIN_READINGS,
-             (unsigned long)(BATTERY_SLOPE_WINDOW_MS / 1000),
-             (unsigned long)(BATTERY_SLOPE_SPAN_MS / 1000), BATTERY_KEEP, (double)BATTERY_FULL_MV,
-             text->rules, LOG_COLUMNS);
-    if(len >= (int)sizeof(text->head)) Serial.println("[Battery] Battery Log: the file's notes were cut short");
-    log_text(text->head);
-    free(text);
-}
-
-// The file is open only while the menu shows: Wi-Fi Files can delete
-// files, and a recording has the card to itself. Back on the menu it
-// carries on in the same file, or starts a new one if that has gone.
-static bool log_open(void) {
-    if(g_fd >= 0) return true;
-    if(g_log_failed || !sd_card_mount()) return false;
-    char path[64];
-    if(g_log_name[0]) {
-        snprintf(path, sizeof(path), "%s/%s", SD_BIOMAP_DIR, g_log_name);
-        g_fd = open(path, O_WRONLY | O_APPEND);
-        if(g_fd >= 0) return true;
-    }
-    // O_EXCL never overwrites a file; a clash moves to the next number.
-    unsigned n = next_log_number();
-    for(int tries = 0; tries < 10 && g_fd < 0; tries++, n++) {
-        snprintf(g_log_name, sizeof(g_log_name), "battery_%04u.csv", n);
-        snprintf(path, sizeof(path), "%s/%s", SD_BIOMAP_DIR, g_log_name);
-        g_fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0666);
-        if(g_fd < 0 && errno != EEXIST) break;
-    }
-    if(g_fd < 0) {
-        g_log_name[0] = '\0';
-        g_log_failed = true;
-        Serial.println("[Battery] Battery Log: could not make a file on the card");
-        return false;
-    }
-    Serial.printf("[Battery] Battery Log: writing to %s\n", g_log_name);
-    write_log_header();
-    return true;
-}
-
-static void log_close(void) {
-    if(g_fd < 0) return;
-    close(g_fd);
-    g_fd = -1;
-}
-
-static void log_test(const BatteryTest& t, bool used, const char* why) {
-    if(!g_logging || !log_open()) return;
-    char slope[16] = "";
-    if(!isnan(g_rules.slope)) snprintf(slope, sizeof(slope), "%.2f", (double)g_rules.slope);
-    char top[16] = "";
-    if(!isnan(g_rules.top)) snprintf(top, sizeof(top), "%.1f", (double)g_rules.top);
-    char line[184];
-    snprintf(line, sizeof(line), "%lu,%lu,%s,%.1f,%.2f,%.1f,%s,%s,%d,%d,%d,%s,%u\n", (unsigned long)g_tests,
-             (unsigned long)t.start_ms, why, (double)t.level_mv, (double)t.dip_mv, (double)t.spread_mv, slope,
-             top, Serial.isPlugged() ? 1 : 0, t.screen_on ? 1 : 0, used ? 1 : 0,
-             battery_verdict_name(g_rules.verdict), (unsigned)t.readings);
-    log_text(line);
-    Serial.printf("[Battery] %s", line);
 }
 
 // ── Testing ─────────────────────────────────────────────────────────────
@@ -283,6 +95,10 @@ enum TestResult {
 
 static BatteryShow current_show(void) {
     return battery_show_for(g_rules.verdict, g_rules.low);
+}
+
+static uint32_t test_period_ms(void) {
+    return battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
 }
 
 static void wake_screen(void) {
@@ -317,7 +133,7 @@ static TestResult run_test(uint32_t now, bool (*idle)(void), const char* why) {
         Serial.printf("[Battery] %s: %.0f mV, dip %.1f mV\n", battery_verdict_name(g_rules.verdict),
                       (double)t.level_mv, (double)t.dip_mv);
     }
-    log_test(t, u.used, why);
+    battery_log_write(g_tests, g_rules, t, u.used, why);
     return u.moved ? TestMoved : TestDone;
 }
 
@@ -367,21 +183,26 @@ static uint32_t off_after_ms(void) {
 
 void battery_cardputer_begin(void) {
     load_test_begin();
+    int boot_last_mv = -1;
+    bool boot_forgot = false;
+    bool logging = false;
     Preferences p;
     if(p.begin(NVS_SPACE, false)) {
-        g_boot_last_mv = p.getInt(NVS_LAST_MV, -1);
+        boot_last_mv = p.getInt(NVS_LAST_MV, -1);
         // Started by USB: just flashed (see NVS_SPACE). Removed, not just
         // ignored, so a power-off before the next save doesn't bring it back.
-        g_boot_forgot = g_boot_last_mv > 0 && esp_reset_reason() == ESP_RST_USB;
-        if(g_boot_forgot) p.remove(NVS_LAST_MV);
-        g_logging = p.getBool(NVS_LOG, false);
+        boot_forgot = boot_last_mv > 0 && esp_reset_reason() == ESP_RST_USB;
+        if(boot_forgot) p.remove(NVS_LAST_MV);
+        logging = p.getBool(NVS_LOG, false);
         p.end();
     }
-    battery_rules_init(&g_rules, g_boot_forgot ? -1 : g_boot_last_mv);
+    battery_rules_init(&g_rules, boot_forgot ? -1 : boot_last_mv);
+    BatteryLogTiming timing = {CYCLE_MS, FAST_CYCLE_MS, WATCH_PAUSE_MS};
+    battery_log_begin(logging, boot_last_mv, boot_forgot, timing);
     // The first test is due at once.
     g_test_due_from_ms = millis() - FAST_CYCLE_MS;
-    Serial.printf("[Battery] last level %d mV%s, Battery Log %s\n", g_boot_last_mv,
-                  g_boot_forgot ? " (forgotten: started by USB)" : "", g_logging ? "on" : "off");
+    Serial.printf("[Battery] last level %d mV%s, Battery Log %s\n", boot_last_mv,
+                  boot_forgot ? " (forgotten: started by USB)" : "", logging ? "on" : "off");
 }
 
 // Any key on the keyboard, or G0, ends the start-up view. A key already
@@ -417,8 +238,8 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
     // animate the view without blocking it for another 1.2 s test.
     for(;;) {
         uint32_t now = millis();
-        uint32_t period = battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
-        if(!g_skip && g_rules.verdict == BatteryChecking && now - g_test_due_from_ms >= period) {
+        if(!g_skip && g_rules.verdict == BatteryChecking &&
+           now - g_test_due_from_ms >= test_period_ms()) {
             g_test_due_from_ms = now;
             run_test(now, start_view_idle, next_why());
             now = millis();
@@ -436,6 +257,7 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
         }
         delay(10);
     }
+    keys_drain_skip(g_skip);
     g_on_menu = true;
     g_screen_since = millis();
 }
@@ -449,7 +271,7 @@ bool battery_cardputer_poll(bool on_menu, void (*idle)(void)) {
     g_was_dark = dark;
 
     if(!on_menu) {
-        if(g_on_menu) log_close();
+        if(g_on_menu) battery_log_close();
         g_on_menu = false;
         backlight_cardputer_set_menu_off(false);
         return false;
@@ -470,11 +292,10 @@ bool battery_cardputer_poll(bool on_menu, void (*idle)(void)) {
     }
 
     // A test when one is due; between tests, a quick reading.
-    uint32_t period = battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
     if(g_watch_paused && now - g_watch_paused_ms >= WATCH_PAUSE_MS) g_watch_paused = false;
     const char* why = nullptr;
     bool from_watch = false;
-    if(now - g_test_due_from_ms >= period) {
+    if(now - g_test_due_from_ms >= test_period_ms()) {
         why = next_why();
     } else if(!g_watch_paused && now - g_last_watch_ms >= WATCH_MS) {
         g_last_watch_ms = now;
@@ -546,21 +367,15 @@ float battery_cardputer_level_mv(void) {
 }
 
 bool battery_cardputer_logging(void) {
-    return g_logging;
+    return battery_log_enabled();
 }
 
 void battery_cardputer_set_logging(bool on) {
-    g_logging = on;
+    battery_log_set_enabled(on);
     Preferences p;
     if(p.begin(NVS_SPACE, false)) {
         p.putBool(NVS_LOG, on);
         p.end();
     }
-    if(!on) {
-        // Switched on again later: a new file.
-        log_close();
-        g_log_name[0] = '\0';
-    }
-    g_log_failed = false;
     Serial.printf("[Battery] Battery Log %s\n", on ? "on" : "off");
 }

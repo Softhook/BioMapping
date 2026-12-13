@@ -145,17 +145,22 @@ static bool quiet_change(BatteryVerdict from, BatteryVerdict to) {
     return (from == BatteryCharging && to == BatteryFull) || (from == BatteryFull && to == BatteryCharging);
 }
 
+static void mark_switch_on(BatteryRules* r) {
+    r->off = BatteryOffNone;
+    r->switch_on_known = true;
+}
+
+static void mark_switch_off_seen(BatteryRules* r) {
+    r->off = BatteryOffSeen;
+    r->switch_on_known = false;
+}
+
 // The switch flipped (a move with USB power before and after, see
 // BATTERY_STEP_MV): off if it was on, on if it was off. If it wasn't known
 // either way, it still isn't.
 static void switch_flipped(BatteryRules* r) {
-    if(r->off == BatteryOffNone && r->switch_on_known) {
-        r->off = BatteryOffSeen;
-        r->switch_on_known = false;
-    } else if(r->off != BatteryOffNone) {
-        r->off = BatteryOffNone;
-        r->switch_on_known = true;
-    }
+    if(r->off == BatteryOffNone && r->switch_on_known) mark_switch_off_seen(r);
+    else if(r->off != BatteryOffNone) mark_switch_on(r);
 }
 
 // A move of BATTERY_STEP_MV or more since the last counted test: the check
@@ -175,13 +180,11 @@ static void start_move(BatteryRules* r, float step) {
     // in only seconds before, too soon to have answered USB. Down a lot: a
     // battery is back, so the switch is on.
     if(step >= BATTERY_JUMP_MV) {
-        r->off = BatteryOffSeen;
-        r->switch_on_known = false;
+        mark_switch_off_seen(r);
         r->move_jumped = true;
     }
     if(step <= -BATTERY_JUMP_MV) {
-        r->off = BatteryOffNone;
-        r->switch_on_known = true;
+        mark_switch_on(r);
         r->move_jumped = true;
     }
     r->ndips = 0;
@@ -231,15 +234,13 @@ static bool decide_verdict(BatteryRules* r, const BatteryTest* t, bool used, boo
     if(!used) return false;
     if(r->power == BatteryPowerBattery) {
         r->verdict = BatteryOnBattery;
-        r->off = BatteryOffNone;
-        r->switch_on_known = true;
+        mark_switch_on(r);
         forget_charge(r);
         return true;
     }
     if(t->level_mv < BATTERY_FULL_MV) {
         r->verdict = BatteryCharging;
-        r->off = BatteryOffNone;
-        r->switch_on_known = true;
+        mark_switch_on(r);
         forget_charge(r);
         return true;
     }
@@ -267,19 +268,31 @@ static bool decide_verdict(BatteryRules* r, const BatteryTest* t, bool used, boo
     return false;
 }
 
-void battery_rules_init(BatteryRules* r, int last_battery_mv) {
-    memset(r, 0, sizeof(*r));
+// Resets the measurement and move state used to reach a verdict, while leaving
+// what is remembered about the switch, saved level and `shown` untouched.
+static void reset_checks(BatteryRules* r) {
     r->verdict = BatteryChecking;
-    r->shown = BatteryChecking;
     r->power = BatteryPowerUnknown;
-    r->off = BatteryOffNone;
-    r->last_battery_mv = last_battery_mv;
+    r->low = false;
     r->prev_level = NAN;
+    r->ndips = 0;
+    r->nlevels = 0;
+    r->trend_count = 0;
     r->slope = NAN;
+    r->move_pending = false;
     r->move_from = NAN;
     r->move_power = BatteryPowerUnknown;
+    r->move_jumped = false;
     forget_charge(r);
     forget_rise(r);
+}
+
+void battery_rules_init(BatteryRules* r, int last_battery_mv) {
+    memset(r, 0, sizeof(*r));
+    r->shown = BatteryChecking;
+    r->off = BatteryOffNone;
+    r->last_battery_mv = last_battery_mv;
+    reset_checks(r);
 }
 
 BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
@@ -334,20 +347,7 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
 void battery_rules_restart(BatteryRules* r, uint32_t now_ms, uint32_t hold_rising_ms) {
     // Kept: off, switch_on_known, last_battery_mv, save_count, and shown (so
     // the same answer again doesn't wake the screen).
-    r->verdict = BatteryChecking;
-    r->power = BatteryPowerUnknown;
-    r->low = false;
-    r->prev_level = NAN;
-    r->ndips = 0;
-    r->nlevels = 0;
-    r->trend_count = 0;
-    r->slope = NAN;
-    r->move_pending = false;
-    r->move_from = NAN;
-    r->move_power = BatteryPowerUnknown;
-    r->move_jumped = false;
-    forget_charge(r);
-    forget_rise(r);
+    reset_checks(r);
     r->rise_held = hold_rising_ms > 0;
     r->rise_held_until = now_ms + hold_rising_ms;
 }

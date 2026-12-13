@@ -34,13 +34,6 @@ int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint3
 // The start-up view: a big icon in the middle and what it means underneath.
 void battery_icon_flash(M5Canvas& c, BatteryShow show, int pct, uint32_t now_ms);
 
-// What it means, in a few words ("Charging", "Not charging"), and a second
-// line saying what to do. line_out gets the second line; pct fills in a
-// percentage where one is shown.
-const char* battery_show_title(BatteryShow show);
-void battery_show_line(BatteryShow show, int pct, char* line_out, size_t line_size);
-uint16_t battery_show_colour(BatteryShow show);
-
 // True while the picture moves, so the screen needs redrawing every
 // BATTERY_ICON_FRAME_MS.
 bool battery_show_animates(BatteryShow show);

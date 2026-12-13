@@ -343,11 +343,8 @@ const SplashSymPt* splash_symbol_path(size_t* out_vert_count, float* out_total_l
 // Each note plays as one whole buffer on its own speaker channel, so a slow
 // frame can never starve the sound and make it click.
 
-// Only a short chime at the start: the battery checks wait while a bell
-// rings (the speaker's current would spoil the reading), so a quiet
-// animation after it lets them start about 2 s in. The lowest note rings
-// longest, so it comes first: the chime is over at about 1.92 s, no later
-// than G4 alone would be.
+// Short opening chime: the lowest note rings longest, so it comes first and
+// the chime is over at about 1.92 s, no later than G4 alone would be.
 static const SplashMelodyNote MELODY_NOTES[] = {
     // Rising G-major arpeggio as the Earth enters space:
     {350, 392.00f, 0},  // G4 (rings ~1.57 s, to ~1.92 s)

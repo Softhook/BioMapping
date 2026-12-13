@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "keys.h"
 #include "splash_anim.h"
 #include "ui_theme.h"
 
@@ -721,19 +722,7 @@ void splash_cardputer_play(M5Canvas& canvas,
         free(bell_buf);
     }
 
-    // Drain any release event from the skip button so it doesn't trigger a menu item.
-    if(skipping) {
-        uint32_t drain_t0 = millis();
-        while(millis() - drain_t0 < 120) {
-            M5Cardputer.update();
-            if(!M5Cardputer.Keyboard.isPressed() && !M5Cardputer.BtnA.isPressed()) break;
-            delay(5);
-        }
-        M5Cardputer.update();
-    }
-    // Sync Keyboard's internal _last_key_size with whatever is held right now so
-    // a still-held splash-skip key does not fire a fresh isChange() in loop().
-    (void)M5Cardputer.Keyboard.isChange();
+    keys_drain_skip(skipping);
 
     // Restore clean default canvas state so nothing leaks into the rest of the UI.
     ui_reset_canvas(canvas);

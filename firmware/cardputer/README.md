@@ -104,11 +104,12 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | File | What it does |
 |---|---|
 | `src/main.cpp` | Start-up, the main loop, and where keys from the keyboard and USB serial go |
-| `src/battery_cardputer.cpp` | The battery: the checks during the start-up animation, the big battery view after it, when checks run on the menu, the menu's screen timeout, the remembered level, and Battery Log |
-| `src/battery_rules.c` | How each battery check becomes an answer: on battery, charging, full, or the switch off (plain C, host-tested; the battery logger builds the same file) |
+| `src/battery_cardputer.cpp` | The battery: the big start-up battery view, when checks run on the menu, the menu's screen timeout, and the remembered level |
+| `src/battery_log_cardputer.cpp` | Battery Log (`Options > Battery Log`): writes each test to `battery_NNNN.csv` on the SD card |
+| `src/battery_rules.c` | How each battery check becomes an answer: on battery, charging, full, or the switch off (plain C, host-tested) |
 | `src/load_test.cpp` | The battery check itself: the extra load switched on and off, and the readings |
 | `src/battery_icon.cpp` | The battery pictures: the small one in the header and the big start-up one |
-| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) opening with a bell chime, shown while the GPS starts and its backup clock is read; battery checks run between its frames |
+| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) opening with a bell chime, shown while the GPS starts and its backup clock is read |
 | `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, favicon waveform path, and the start-up bell chime (plain C, host-tested) |
 | `src/menu_cardputer.cpp` | The colour main menu, Options and GSR Calibration menus; opens and closes Wi-Fi Files and GSR Audio |
 | `src/cal_wizard_cardputer.cpp` | The 4-step GSR Calibration wizard screen, run without blocking the main loop (the steps are shared, in `core/cal_wizard.c`) |

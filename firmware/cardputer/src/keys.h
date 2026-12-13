@@ -36,3 +36,9 @@ bool keys_serial_read_char(int* out_ch);
 // blocking transfer (Wi-Fi Files streaming) and returns true if Back / Esc
 // was pressed.
 bool keys_poll_back_escape(void);
+
+// After a start-up screen (animation or battery view) finishes: if it was
+// skipped with a key or G0, waits briefly for that key to be released, then
+// syncs the keyboard's change state so a skip press never triggers a menu
+// item in loop().
+void keys_drain_skip(bool skipped);

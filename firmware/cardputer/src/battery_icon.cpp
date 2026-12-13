@@ -100,9 +100,9 @@ static void draw_battery(M5Canvas& c, int x, int y, int w, int h, BatteryShow sh
     }
     case BATT_SHOW_TURN_ON: {
         const int width = big ? 6 : 2;
-        const int in = big ? 6 : 2;
-        thick_line(c, x + in, y + in, x + w - 1 - in, y + h - 1 - in, width, TFT_RED);
-        thick_line(c, x + in, y + h - 1 - in, x + w - 1 - in, y + in, width, TFT_RED);
+        const int inset = big ? 6 : 2;
+        thick_line(c, x + inset, y + inset, x + w - 1 - inset, y + h - 1 - inset, width, TFT_RED);
+        thick_line(c, x + inset, y + h - 1 - inset, x + w - 1 - inset, y + inset, width, TFT_RED);
         break;
     }
     case BATT_SHOW_CHECKING:
@@ -122,7 +122,7 @@ BatteryShow battery_show_for(BatteryVerdict verdict, bool low) {
     return BATT_SHOW_CHECKING;
 }
 
-const char* battery_show_title(BatteryShow show) {
+static const char* show_title(BatteryShow show) {
     switch(show) {
     case BATT_SHOW_BATTERY: return "On battery";
     case BATT_SHOW_LOW: return "Battery low";
@@ -133,7 +133,7 @@ const char* battery_show_title(BatteryShow show) {
     }
 }
 
-void battery_show_line(BatteryShow show, int pct, char* line_out, size_t line_size) {
+static void show_line(BatteryShow show, int pct, char* line_out, size_t line_size) {
     switch(show) {
     case BATT_SHOW_BATTERY:
         if(pct >= 0) snprintf(line_out, line_size, "%d%% left", pct);
@@ -150,7 +150,7 @@ void battery_show_line(BatteryShow show, int pct, char* line_out, size_t line_si
     }
 }
 
-uint16_t battery_show_colour(BatteryShow show) {
+static uint16_t show_colour(BatteryShow show) {
     switch(show) {
     case BATT_SHOW_LOW:
     case BATT_SHOW_TURN_ON: return TFT_RED;
@@ -186,7 +186,7 @@ int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint3
     if(!text[0]) return right;
     c.setFont(&fonts::Font2);
     c.setTextDatum(textdatum_t::middle_right);
-    c.setTextColor(battery_show_colour(show));
+    c.setTextColor(show_colour(show));
     c.drawString(text, right, y_mid + 1);
     c.setTextDatum(textdatum_t::top_left);
     return right - c.textWidth(text);
@@ -223,12 +223,12 @@ void battery_icon_flash(M5Canvas& c, BatteryShow show, int pct, uint32_t now_ms)
     const int cx = c.width() / 2;
     c.setTextDatum(textdatum_t::top_center);
     c.setFont(&fonts::Font4);
-    c.setTextColor(battery_show_colour(show));
-    c.drawString(show == BATT_SHOW_BATTERY ? "Ready" : battery_show_title(show), cx, 72);
+    c.setTextColor(show_colour(show));
+    c.drawString(show == BATT_SHOW_BATTERY ? "Ready" : show_title(show), cx, 72);
 
     char line[48];
     if(pct_on_icon) snprintf(line, sizeof(line), "Running on its battery");
-    else battery_show_line(show, pct, line, sizeof(line));
+    else show_line(show, pct, line, sizeof(line));
     c.setFont(&fonts::Font2);
     c.setTextColor(TFT_WHITE);
     c.drawString(line, cx, 104);

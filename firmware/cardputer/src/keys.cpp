@@ -112,3 +112,18 @@ bool keys_poll_back_escape(void) {
     }
     return false;
 }
+
+void keys_drain_skip(bool skipped) {
+    if(skipped) {
+        uint32_t drain_t0 = millis();
+        while(millis() - drain_t0 < 120) {
+            M5Cardputer.update();
+            if(!M5Cardputer.Keyboard.isPressed() && !M5Cardputer.BtnA.isPressed()) break;
+            delay(5);
+        }
+        M5Cardputer.update();
+    }
+    // Sync Keyboard's internal _last_key_size with whatever is held right now so
+    // a still-held skip key does not fire a fresh isChange() in loop().
+    (void)M5Cardputer.Keyboard.isChange();
+}

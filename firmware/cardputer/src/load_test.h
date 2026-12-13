@@ -16,10 +16,9 @@
 // minus the mean of the "on" readings; because they take turns, a battery
 // slowly rising or falling doesn't count as a dip.
 //
-// The battery logger runs tests all the time. The main firmware runs them
-// only on its menu screens, at 240 MHz (the dip is about 3 mV smaller at the
-// menu's 80 MHz), and stops one the moment a key is pressed
-// (battery_cardputer.cpp).
+// Tests run at start-up (in the big battery view) and on the quiet menu
+// screens, at 240 MHz (the dip is about 3 mV smaller at the menu's 80 MHz),
+// and stop the moment a key is pressed (battery_cardputer.cpp).
 
 #include <stdint.h>
 
@@ -30,11 +29,8 @@ static const uint32_t LOAD_TEST_SKIP_MS = 16;
 static const int LOAD_TEST_REPS = 6;
 // A test counts only if every half got at least this many readings. A
 // half has room for about 80 (one a millisecond after LOAD_TEST_SKIP_MS),
-// less whatever idle() takes. On the menu that is little. During the
-// start-up animation idle() draws a frame, and sending one whole picture
-// to the screen takes about 13 ms by itself (the screen's 40 MHz clock),
-// so few readings may fit between frames, all just after each one. With
-// fewer than this the dip is too unsure: the test is marked disturbed.
+// less whatever idle() takes. With fewer than this the dip is too unsure:
+// the test is marked disturbed.
 static const uint32_t LOAD_TEST_MIN_READINGS = 20;
 
 // Sets up the LED pin, the battery pin and the busy-core task. Call once.

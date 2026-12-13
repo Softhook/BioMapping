@@ -57,10 +57,9 @@ struct Sum {
 // One half of the test: the load on or off for LOAD_TEST_HALF_MS, reading
 // every 1 ms once LOAD_TEST_SKIP_MS has passed. Returns false, with the
 // load off, if idle() asked to stop. *last_idle carries idle()'s beat from
-// one half to the next, so its calls come evenly through the whole test
-// (the start-up animation draws its frames in them). *fewest keeps the
-// smallest number of readings any half got: idle() takes its time out of
-// the half's readings.
+// one half to the next, so its calls come evenly through the whole test.
+// *fewest keeps the smallest number of readings any half got: idle() takes
+// its time out of the half's readings.
 static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle, uint32_t* fewest) {
     set_load(loaded);
     uint32_t t0 = millis();
@@ -101,7 +100,7 @@ bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
     out->level_mv = (rest_first.mean() + rest_second.mean()) / 2.0f;
     out->dip_mv = out->level_mv - loaded.mean();
     out->spread_mv = fabsf(rest_first.mean() - rest_second.mean());
-    out->readings = (uint16_t)fewest;
+    out->readings = fewest > UINT16_MAX ? UINT16_MAX : (uint16_t)fewest;
     out->disturbed = g_disturbed || fewest < LOAD_TEST_MIN_READINGS;
     return true;
 }
@@ -111,6 +110,7 @@ void load_test_disturb(void) {
 }
 
 float load_test_level(int readings) {
+    if(readings <= 0) return NAN;
     double sum = 0;
     for(int i = 0; i < readings; i++) {
         sum += analogReadMilliVolts(BAT_PIN);
