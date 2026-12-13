@@ -278,6 +278,8 @@ def test_battery(dev):
           "the check didn't start again back on the menu")
     dev.pump(7)
     check(dev.statuses(m)[-1].get("batt") != "checking", "no answer 8 s after coming back to the menu")
+    # Cursor is still on GSR Only (index 1); move back to index 0 before opening Options.
+    dev.press(UP)
     # Battery Log on: a row for each test (one every 10 s once settled). Then off again.
     open_options_item(dev, "Battery Log")
     dev.press(OK)

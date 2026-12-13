@@ -228,6 +228,7 @@ static bool decide_verdict(BatteryRules* r, const BatteryTest* t, bool used, boo
         r->verdict = BatteryChecking;
         return false;
     }
+    if(!used) return false;
     if(r->power == BatteryPowerBattery) {
         r->verdict = BatteryOnBattery;
         r->off = BatteryOffNone;
@@ -311,9 +312,11 @@ BatteryUpdate battery_rules_update(BatteryRules* r, const BatteryTest* t) {
     }
 
     if(r->verdict == BatteryOnBattery) {
-        int pct = battery_pct(t->level_mv);
-        if(pct < BATTERY_LOW_PCT) r->low = true;
-        else if(pct >= BATTERY_LOW_CLEAR_PCT) r->low = false;
+        if(u.used) {
+            int pct = battery_pct(t->level_mv);
+            if(pct >= 0 && pct < BATTERY_LOW_PCT) r->low = true;
+            else if(pct >= BATTERY_LOW_CLEAR_PCT) r->low = false;
+        }
     } else {
         r->low = false;
     }
@@ -352,6 +355,7 @@ void battery_rules_restart(BatteryRules* r, uint32_t now_ms, uint32_t hold_risin
 void battery_rules_forget_direction(BatteryRules* r) {
     r->trend_count = 0;
     r->slope = NAN;
+    forget_rise(r);
 }
 
 bool battery_rules_wants_fast(const BatteryRules* r) {

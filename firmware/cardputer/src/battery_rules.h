@@ -2,10 +2,9 @@
 
 // Turns each battery test into an answer: on battery, charging, full, or the
 // switch off. Plain C with no Arduino code, so the host tests can run it
-// (tests/test_battery_rules.c). The main firmware (battery_cardputer.cpp)
-// and the battery logger (../../cardputer_battery) both build this one
-// copy. load_test.cpp runs the tests; they feed the results in here and show
-// the answer. The tests behind the numbers are in
+// (tests/test_battery_rules.c). load_test.cpp runs the tests;
+// battery_cardputer.cpp feeds the results in here and shows the answer. The
+// tests behind the numbers are in
 // docs/findings/cardputer_charge_detection_2026_12_11.md.
 //
 // The Cardputer can't ask its charger what it is doing: the charger chip's

@@ -2,10 +2,9 @@
 
 // The battery in the main firmware: running on its battery, charging, full,
 // or plugged in with the switch off. battery_rules.h turns each test into an
-// answer (shared with the battery logger, ../../cardputer_battery),
-// load_test.h is the test itself and battery_icon.h the pictures. This file
-// decides when tests run and what is done with the answers. The tests
-// behind it are in docs/findings/cardputer_charge_detection_2026_12_11.md.
+// answer, load_test.h is the test itself and battery_icon.h the pictures.
+// This file decides when tests run and what is done with the answers. The
+// tests behind it are in docs/findings/cardputer_charge_detection_2026_12_11.md.
 //
 // Tests run only on the menu screens where nothing else is running (the main
 // menu, Options and the GSR Calibration menu: the GSR sensor is off there).
@@ -16,24 +15,20 @@
 // 240 MHz, and stops the moment a key is pressed, leaving the key for the
 // menu.
 //
-// The first tests run at start-up, while the animation plays
-// (splash_cardputer.h), so the answer is usually in when it ends. Not while
-// the animation's bells ring: the speaker's current would spoil the
-// reading. With Options > Sound on, they start once its opening chime has
-// died away, about 2 s in. A test cut off by the animation ending (a key,
-// or its end) is thrown away, and the big battery view runs the next one
-// at once.
+// The first tests run in the big battery view, after the start-up animation
+// finishes, on a quiet screen (so display rendering doesn't disturb the
+// readings).
 //
 // It also:
 //   - shows the big battery view after the start-up animation;
-//   - turns the screen off once the menu has been left alone for a while,
-//     as the battery logger does (backlight_cardputer.h);
+//   - turns the screen off once the menu has been left alone for a while
+//     (backlight_cardputer.h);
 //   - remembers the battery level last seen with the switch on, in the
 //     chip's own memory (NVS), so that plugging in with the switch off can
 //     say "Turn on" after a walk;
 //   - with Options > Battery Log on, writes every test (at start-up and on
-//     the menu) to /biomapping/battery_NNNN.csv on the SD card, in the
-//     battery logger's columns.
+//     the menu) to /biomapping/battery_NNNN.csv on the SD card, for building
+//     each Cardputer's own battery curves.
 //
 // Everything here runs on the main loop.
 
@@ -43,16 +38,9 @@
 // once at start-up, after the SD card is mounted.
 void battery_cardputer_begin(void);
 
-// At start-up, between the animation's frames (a SplashWork,
-// splash_cardputer.h): runs a test when one is due and `quiet` is true, as
-// on the menu (the first at once, then one every 1.5 s until there is an
-// answer). Meanwhile the test calls `frame` every 20 ms, and stops if it
-// returns true.
-void battery_cardputer_during_splash(bool quiet, bool (*frame)(void));
-
-// The start-up view, after the animation: a big battery, tests going on
-// until the first answer, then the answer for a few seconds (at most 8 s
-// in all, or until a key or G0).
+// The start-up view, after the animation: a big battery, running tests on a
+// quiet screen until the first answer, then showing the answer for a few
+// seconds (at most 8 s in all, or until a key or G0).
 void battery_cardputer_start_view(M5Canvas& canvas);
 
 // Call every pass of the main loop. `on_menu`: one of the menu screens

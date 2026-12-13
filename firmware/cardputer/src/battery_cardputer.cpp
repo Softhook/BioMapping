@@ -86,7 +86,6 @@ static bool g_skip = false;
 static bool g_prev_pressed = false;
 
 static void (*g_menu_idle)(void) = nullptr;
-static bool (*g_splash_frame)(void) = nullptr;
 
 // Battery Log.
 static bool g_logging = false;
@@ -161,7 +160,7 @@ static void write_log_header(void) {
         return;
     }
     uint8_t m[6] = {0};
-    esp_read_mac(m, ESP_MAC_WIFI_STA);
+    esp_efuse_mac_get_default(m);
     char last[16];
     if(g_boot_last_mv > 0) snprintf(last, sizeof(last), "%d", g_boot_last_mv);
     else snprintf(last, sizeof(last), "none");
@@ -184,14 +183,13 @@ static void write_log_header(void) {
              "have run since\n"
              "# Clock:ms counts from power-on; %s\n"
              "# Cycle:one test, the load (IR LED and one core busy) off %lu ms then on %lu ms, %d times, reading "
-             "every 1 ms from %lu ms into each half, at 240 MHz; during the start-up animation once its chime "
-             "has rung out (its frames are drawn inside the test), then only on the menu screens; every %lu ms once "
-             "settled, every %lu ms while checking, and at once when a quick reading between tests has moved "
-             "%.0f mV; when the test then finds no such move, quick readings rest %lu s; a key stops a test "
-             "and it isn't written; back on the menu after anything else the check starts again, and a rising "
-             "reading doesn't count for %lu min\n"
-             "# why = what started the test: splash (during the start-up animation), start, timer, fast "
-             "(checking), step (the reading moved) or break (the first test back on the menu)\n"
+             "every 1 ms from %lu ms into each half, at 240 MHz; at start-up in the battery view, then only on the "
+             "menu screens; every %lu ms once settled, every %lu ms while checking, and at once when a quick "
+             "reading between tests has moved %.0f mV; when the test then finds no such move, quick readings rest "
+             "%lu s; a key stops a test and it isn't written; back on the menu after anything else the check "
+             "starts again, and a rising reading doesn't count for %lu min\n"
+             "# why = what started the test: start, timer, fast (checking), step (the reading moved) or break "
+             "(the first test back on the menu)\n"
              "# batt_mv = battery reading (G10, the charger's side of the power switch), mean of the load-off "
              "readings\n"
              "# dip_mv = how far the reading fell under the load; big when the battery feeds the Cardputer, "
@@ -386,26 +384,6 @@ void battery_cardputer_begin(void) {
                   g_boot_forgot ? " (forgotten: started by USB)" : "", g_logging ? "on" : "off");
 }
 
-// While a test runs during the animation: its frames go on, and the test
-// stops when it ends.
-static bool splash_test_idle(void) {
-    return g_splash_frame();
-}
-
-void battery_cardputer_during_splash(bool quiet, bool (*frame)(void)) {
-    if(!quiet) return;
-    uint32_t now = millis();
-    uint32_t period = battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
-    if(now - g_test_due_from_ms < period) return;
-    uint32_t was_due_from = g_test_due_from_ms;
-    g_test_due_from_ms = now;
-    g_splash_frame = frame;
-    // A test cut off by the animation ending doesn't use up its turn: the
-    // battery view starts the next one at once.
-    if(run_test(now, splash_test_idle, "splash") == TestStopped) g_test_due_from_ms = was_due_from;
-    g_splash_frame = nullptr;
-}
-
 // Any key on the keyboard, or G0, ends the start-up view. A key already
 // down when it starts doesn't: it needs a fresh press.
 static void poll_start_keys(void) {
@@ -427,23 +405,20 @@ static void draw_start_view(M5Canvas& canvas, uint32_t now) {
 }
 
 void battery_cardputer_start_view(M5Canvas& canvas) {
-    // Drawing the animation may load the battery a little differently from
-    // this view and the menu, shifting the reading: a direction across the
-    // two could be that, not the battery.
-    battery_rules_forget_direction(&g_rules);
     const uint32_t t0 = millis();
+    g_test_due_from_ms = t0 - FAST_CYCLE_MS;  // first test is due at once
     uint32_t first_answer_ms = 0;
     uint32_t last_frame_ms = t0;
     g_skip = false;
     M5Cardputer.update();
     g_prev_pressed = M5Cardputer.Keyboard.isPressed();
     draw_start_view(canvas, t0);
-    // Tests go on as during the animation: back to back until there is an
-    // answer, which usually came during it.
+    // Tests go on while checking; once an answer is in, just hold and
+    // animate the view without blocking it for another 1.2 s test.
     for(;;) {
         uint32_t now = millis();
         uint32_t period = battery_rules_wants_fast(&g_rules) ? FAST_CYCLE_MS : CYCLE_MS;
-        if(!g_skip && now - g_test_due_from_ms >= period) {
+        if(!g_skip && g_rules.verdict == BatteryChecking && now - g_test_due_from_ms >= period) {
             g_test_due_from_ms = now;
             run_test(now, start_view_idle, next_why());
             now = millis();
@@ -558,6 +533,7 @@ int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid) {
 }
 
 int battery_cardputer_pct(void) {
+    if(g_rules.verdict == BatterySwitchOff) return -1;
     return battery_pct(g_level_mv);
 }
 

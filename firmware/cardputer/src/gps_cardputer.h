@@ -11,14 +11,13 @@
 #include "gps_uart.h"
 
 // Opens the port, brings the module to 115200 awake (core:
-// gps_uart_wake_to_fast()), and polls UBX-NAV-TIMEUTC once for the module's
-// battery-backed clock (if `boot_utc` is non-NULL). Call once, from setup().
-// Leaves the module awake at 115200 so it begins acquiring satellites
-// immediately; non-GPS modes call gps_cardputer_sleep(). Returns true and
-// fills *boot_utc (including its millis() read_at_ms) when the module had a
-// valid UTC time. The port stays open until power-off: a released port would
-// let the module's receive wire float, and a sleeping M10Q wakes on any
-// signal there.
+// gps_uart_wake_to_fast()), polls UBX-NAV-TIMEUTC once for the module's
+// battery-backed clock (if `boot_utc` is non-NULL), then puts the module back
+// to sleep so it draws no power on the menu or while charging. GPS + GSR
+// wakes it when opened. Returns true and fills *boot_utc (including its
+// millis() read_at_ms) when the module had a valid UTC time. The port stays
+// open until power-off: a released port would let the module's receive wire
+// float, and a sleeping M10Q wakes on any signal there.
 bool gps_cardputer_port_open(GpsUtcTime* boot_utc = nullptr);
 
 // Puts the module into software standby (100 ms; no-op if already asleep or

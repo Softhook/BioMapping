@@ -229,21 +229,20 @@ void setup() {
     battery_cardputer_begin();
 
     // The GPS port is opened once and held until power-off; opening it brings
-    // the module up at 115200, polls its battery-backed RTC, and leaves it
-    // awake acquiring satellites while the start-up animation plays. The
-    // first battery tests run during the animation too; the big battery
-    // view shows their answer after it.
+    // the module up at 115200, polls its battery-backed RTC, and puts it back
+    // to sleep so it draws no power on the menu or while charging. Once the
+    // animation finishes, the big battery view runs its clean start-up checks.
     if(xTaskCreatePinnedToCore(gps_boot_task, "gps_boot", 8192, nullptr,
                                uxTaskPriorityGet(nullptr) + 1, nullptr, xPortGetCoreID()) == pdPASS) {
-        splash_cardputer_play(canvas, gps_boot_done, g_settings.sound_enabled, battery_cardputer_during_splash);
+        splash_cardputer_play(canvas, gps_boot_done, g_settings.sound_enabled);
     } else {
         g_boot_utc_ok = gps_cardputer_port_open(&g_boot_utc);
-        splash_cardputer_play(canvas, nullptr, g_settings.sound_enabled, battery_cardputer_during_splash);
+        splash_cardputer_play(canvas, nullptr, g_settings.sound_enabled);
     }
-    battery_cardputer_start_view(canvas);
     if(g_boot_utc_ok) {
         clock_cardputer_set_from_gps_rtc(&g_boot_utc);
     }
+    battery_cardputer_start_view(canvas);
     cpu_cardputer_apply();
     motion_cardputer_begin();
 

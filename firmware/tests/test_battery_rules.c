@@ -433,6 +433,28 @@ static void test_break_holds_rising(void) {
     printf("  after a break, rising doesn't count for %u minutes: ok\n", BATTERY_RISE_HOLD_MS / 60000u);
 }
 
+static void test_disturbed_tests_dont_mutate_state(void) {
+    // Switch off on USB: a disturbed test reading below BATTERY_FULL_MV must
+    // not flip the verdict to charging, mark the switch on, or save to NVS.
+    Sim s;
+    start(&s, 3800);
+    assert(run(&s, 2, 4090, 2) == BatterySwitchOff);
+    feed(&s, 4070, 2, 1.0f, true);  // disturbed, under 4080 mV (step < 30 mV)
+    assert(!s.u.used && !s.u.save);
+    assert(s.r.verdict == BatterySwitchOff && !s.r.switch_on_known);
+
+    // On battery: a disturbed test with NAN (0 readings) or a low dip must
+    // not raise low-battery or save to NVS.
+    start(&s, -1);
+    assert(run(&s, 2, 3900, 14) == BatteryOnBattery);
+    assert(!s.r.low);
+    feed(&s, NAN, NAN, NAN, true);
+    assert(!s.u.used && !s.u.save && !s.r.low);
+    feed(&s, 3400, 14, 20.0f, false);  // bad spread -> not used
+    assert(!s.u.used && !s.u.save && !s.r.low);
+    printf("  disturbed tests don't flip verdict, low, or save: ok\n");
+}
+
 static void test_key_forgets_the_direction(void) {
     // In between the bands, on battery and flat. A key turns the Backlight
     // option to DIM, and the reading steps up 6 mV and stays there. Fitted
@@ -443,7 +465,16 @@ static void test_key_forgets_the_direction(void) {
     battery_rules_forget_direction(&s.r);
     assert(isnan(s.r.slope) && s.r.trend_count == 0);
     assert(run(&s, 30, 3906, 9.5f) == BatteryOnBattery);
-    printf("  a key empties the direction, so a step isn't a rise: ok\n");
+
+    // In FULL?, a key (e.g. Backlight ON -> DIM) also resets the steady-rise
+    // watch so a brightness step can't fake a charge.
+    start(&s, -1);
+    assert(run(&s, 2, 4100, 2) == BatteryFullOrOff);
+    run(&s, 30, 4100, 2);  // first 5-minute block
+    assert(s.r.rise_n > 0);
+    battery_rules_forget_direction(&s.r);
+    assert(s.r.rise_n == 0 && isnan(s.r.rise_prev) && s.r.rise_count == 0);
+    printf("  a key empties the direction and steady-rise watch: ok\n");
 }
 
 static void test_low_battery(void) {
@@ -499,6 +530,7 @@ int main(void) {
     test_break_while_charging_keeps_charging();
     test_break_near_the_top_starts_the_climb_again();
     test_break_holds_rising();
+    test_disturbed_tests_dont_mutate_state();
     test_key_forgets_the_direction();
     test_low_battery();
     test_pct_names_and_rules_text();

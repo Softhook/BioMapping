@@ -338,12 +338,15 @@ bool gps_cardputer_port_open(GpsUtcTime* boot_utc) {
     g_port_open = true;
 
     // The boot wake + UTC poll sequence doesn't use the lock; a bare context
-    // with no session is enough. Leaves the module awake at 115200.
+    // with no session is enough. Put the module straight back to sleep once
+    // the backup RTC has been read so it doesn't burn power on the menu or
+    // while charging; GPS + GSR wakes it when needed.
     GpsCardputer bare;
     GpsPlatform p = platform_for(&bare);
     bool got_time = gps_uart_wake_to_fast(&p, boot_utc);
     g_gps_asleep = false;
     g_garbled_at_awake = g_garbled;
+    gps_cardputer_sleep();
     return got_time;
 }
 
