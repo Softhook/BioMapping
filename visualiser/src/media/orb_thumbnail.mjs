@@ -132,6 +132,9 @@ function renderOrbFromSquareCanvas(srcCanvas) {
  */
 export function createOrbThumbnail(blob) {
   if (
+    !blob ||
+    typeof Blob === 'undefined' ||
+    !(blob instanceof Blob) ||
     typeof document === 'undefined' ||
     typeof Image === 'undefined' ||
     typeof URL === 'undefined' ||
@@ -142,6 +145,15 @@ export function createOrbThumbnail(blob) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(null), 2500);
     img.onload = () => {
       try {
         const srcCanvas = document.createElement('canvas');
@@ -149,7 +161,7 @@ export function createOrbThumbnail(blob) {
         srcCanvas.height = SRC_SIZE_PX;
         const ctx = srcCanvas.getContext('2d');
         if (!ctx) {
-          resolve(null);
+          finish(null);
           return;
         }
         const side = Math.min(
@@ -159,17 +171,12 @@ export function createOrbThumbnail(blob) {
         const sx = ((img.naturalWidth || img.width) - side) / 2;
         const sy = ((img.naturalHeight || img.height) - side) / 2;
         ctx.drawImage(img, sx, sy, side, side, 0, 0, SRC_SIZE_PX, SRC_SIZE_PX);
-        resolve(renderOrbFromSquareCanvas(srcCanvas));
+        finish(renderOrbFromSquareCanvas(srcCanvas));
       } catch {
-        resolve(null);
-      } finally {
-        URL.revokeObjectURL(url);
+        finish(null);
       }
     };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(null);
-    };
+    img.onerror = () => finish(null);
     img.src = url;
   });
 }
@@ -188,6 +195,8 @@ export function resizePhotoForExport(blob, maxDim = 1600, quality = 0.82) {
   const fallback = { blob, mime: blob?.type || 'image/jpeg' };
   if (
     !blob ||
+    typeof Blob === 'undefined' ||
+    !(blob instanceof Blob) ||
     typeof document === 'undefined' ||
     typeof Image === 'undefined' ||
     typeof URL === 'undefined' ||
@@ -198,13 +207,22 @@ export function resizePhotoForExport(blob, maxDim = 1600, quality = 0.82) {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(val);
+    };
+    const timer = setTimeout(() => finish(fallback), 3000);
     img.onload = () => {
       try {
         const w = img.naturalWidth || img.width;
         const h = img.naturalHeight || img.height;
         const longest = Math.max(w, h);
         if (!longest || (longest <= maxDim && blob.type === 'image/jpeg')) {
-          resolve(fallback);
+          finish(fallback);
           return;
         }
         const scale = Math.min(1, maxDim / longest);
@@ -215,31 +233,26 @@ export function resizePhotoForExport(blob, maxDim = 1600, quality = 0.82) {
         canvas.height = outH;
         const ctx = canvas.getContext('2d');
         if (!ctx || typeof canvas.toBlob !== 'function') {
-          resolve(fallback);
+          finish(fallback);
           return;
         }
         ctx.drawImage(img, 0, 0, outW, outH);
         canvas.toBlob(
           (resized) => {
             if (resized && resized.size > 0 && resized.size < blob.size) {
-              resolve({ blob: resized, mime: 'image/jpeg' });
+              finish({ blob: resized, mime: 'image/jpeg' });
             } else {
-              resolve(fallback);
+              finish(fallback);
             }
           },
           'image/jpeg',
           quality,
         );
       } catch {
-        resolve(fallback);
-      } finally {
-        URL.revokeObjectURL(url);
+        finish(fallback);
       }
     };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      resolve(fallback);
-    };
+    img.onerror = () => finish(fallback);
     img.src = url;
   });
 }

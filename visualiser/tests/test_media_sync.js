@@ -400,4 +400,88 @@ describe('Synchronized media timestamp readers & track matching', () => {
     cleanupTrackMedia(restoredTrack);
     assert.equal(restoredTrack.mediaItems.length, 0);
   });
+
+  it('bootApp integration: Media card hides when empty, shows on media add, hides on view switch, and hides cleanly when deleting the last item', async () => {
+    const { bootApp } = require('./support/boot_app.js');
+    const env = await bootApp();
+    try {
+      const { window } = env;
+      window.setup();
+      const { AppState, GSRTrackManager, GSRMediaUI } = window;
+      const doc = window.document;
+
+      const walkStart = Date.UTC(2026, 11, 14, 10, 0, 0) / 1000;
+      const csvLines = [
+        `# RecordingStartTime:${walkStart}`,
+        'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
+      ];
+      for (let t = 0; t <= 120; t += 1) {
+        csvLines.push(
+          `${t.toFixed(2)},${(51.5 + t * 0.00002).toFixed(7)},-0.1000000,1.0,1.5,8,3,1.5,0.0,${(2.0 + Math.sin(t / 10) * 0.3).toFixed(2)},3.0`,
+        );
+      }
+
+      const track = GSRTrackManager._addTrackFromCsv(
+        csvLines.join('\n'),
+        'track_media_test',
+        'media_walk.csv',
+      );
+      assert.ok(track);
+      GSRTrackManager.switchActiveTrack(track.id);
+
+      const card = doc.getElementById('mediaCard');
+      assert.ok(card);
+      // Hidden before any media is attached
+      assert.equal(card.hidden, true);
+
+      // Drop 2 photos onto the open track
+      const jpg1 = buildSyntheticJpegExif('2026:12:14 10:00:30', '+00:00');
+      const jpg2 = buildSyntheticJpegExif('2026:12:14 10:01:15', '+00:00');
+      const files = [
+        {
+          name: 'photo1.jpg',
+          size: jpg1.byteLength,
+          type: 'image/jpeg',
+          lastModified: 1700000001000,
+          arrayBuffer: async () => jpg1,
+        },
+        {
+          name: 'photo2.jpg',
+          size: jpg2.byteLength,
+          type: 'image/jpeg',
+          lastModified: 1700000002000,
+          arrayBuffer: async () => jpg2,
+        },
+      ];
+      await GSRMediaUI.addFilesToActiveTrack(files);
+
+      assert.equal(card.hidden, false);
+      assert.equal(track.mediaItems.length, 2);
+      assert.equal(doc.querySelectorAll('#mediaItemList li').length, 2);
+
+      // Switching away from Single View hides the Media card
+      AppState.viewMode = 'collective';
+      GSRMediaUI.refresh();
+      assert.equal(card.hidden, true);
+
+      // Switching back to Single View restores it
+      AppState.viewMode = 'single';
+      GSRMediaUI.refresh();
+      assert.equal(card.hidden, false);
+
+      // Delete first photo -> 1 left
+      GSRMediaUI.removeItem(track.mediaItems[0].id);
+      assert.equal(track.mediaItems.length, 1);
+      assert.equal(card.hidden, false);
+      assert.equal(doc.querySelectorAll('#mediaItemList li').length, 1);
+
+      // Delete the LAST photo -> 0 left, card hides, list is cleared
+      GSRMediaUI.removeItem(track.mediaItems[0].id);
+      assert.equal(track.mediaItems.length, 0);
+      assert.equal(card.hidden, true);
+      assert.equal(doc.querySelectorAll('#mediaItemList li').length, 0);
+    } finally {
+      env.cleanup?.();
+    }
+  });
 });
