@@ -6415,6 +6415,9 @@ body:has(.live-mode) {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border-color, rgba(128, 128, 128, 0.2));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .media-card-footer .btn {
@@ -6422,4 +6425,111 @@ body:has(.live-mode) {
   justify-content: center;
   font-size: 0.78rem;
   padding: 6px 10px;
+}
+
+/* ── Shareable HTML Title Card Overlay (?share=1) ────────────────────────── */
+.share-splash-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10010;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(252, 251, 249, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  opacity: 1;
+  transition: opacity 0.22s ease;
+}
+
+.share-splash-overlay[hidden] {
+  display: none;
+}
+
+.share-splash-overlay.is-hiding {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.share-splash-card {
+  max-width: 440px;
+  width: 100%;
+  text-align: center;
+  padding: 36px 30px 30px;
+  background: var(--bg-panel, #ffffff);
+  color: var(--text-primary, #1a1918);
+  border: 1px solid var(--border-color, rgba(26, 25, 24, 0.12));
+  border-radius: 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
+}
+
+.share-splash-kicker {
+  margin: 0 0 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #666666);
+}
+
+.share-splash-title {
+  margin: 0 0 8px;
+  font-size: 1.5rem;
+  line-height: 1.22;
+  font-weight: 700;
+  word-break: break-word;
+}
+
+.share-splash-subtitle {
+  margin: 0 0 22px;
+  font-size: 0.9rem;
+  color: var(--text-secondary, #555555);
+}
+
+.share-splash-error {
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(220, 38, 38, 0.08);
+  color: #b91c1c;
+  font-size: 0.85rem;
+}
+
+.share-splash-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.share-splash-play {
+  width: 100%;
+  justify-content: center;
+  padding: 12px 20px;
+  font-size: 0.98rem;
+  font-weight: 600;
+  border-radius: 10px;
+}
+
+.share-splash-explore {
+  background: none;
+  border: 0;
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  color: var(--text-secondary, #666666);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.share-splash-explore:hover {
+  color: var(--text-primary, #111111);
+}
+
+.share-splash-hint {
+  margin: 14px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-secondary, #666666);
 }

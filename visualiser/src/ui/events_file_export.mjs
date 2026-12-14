@@ -189,6 +189,11 @@ export const FileExportEvents = {
       .addEventListener('click', () => {
         GSRCollectiveProject.exportProject();
       });
+    document
+      .getElementById('exportShareHtmlBtn')
+      ?.addEventListener('click', () => {
+        GSRCollectiveProject.exportShareableHtml();
+      });
 
     // ── Demo Loader ──────────────────────────────────────────────────────────
     document

@@ -48,6 +48,7 @@ export const GSRGlobe3DView = {
   isActive: false,
   _initDone: false,
   _cesiumPromise: null,
+  _readyPromise: null,
   els: {},
 
   // Last track id pushed into the globe. When _pushFromMap sees this change
@@ -1148,25 +1149,59 @@ export const GSRGlobe3DView = {
       typeof window !== 'undefined' && window.requestAnimationFrame
         ? window.requestAnimationFrame.bind(window)
         : (fn) => setTimeout(fn, 16);
-    raf(() =>
-      raf(() => {
-        if (!GSRGlobe3DView.isActive) return;
-        GSRGlobe3DView.onResize();
-        GSRGlobe3DView._pushFromMap({ fly: true });
-        GSRGlobe3DView._updateAttribution();
-        // Guarantee at least one paint even when there's no track to push.
-        const v = GSRGlobe3DView.manager?.viewer;
-        if (v?.scene && typeof v.scene.requestRender === 'function')
-          v.scene.requestRender();
+    const readyPromise = new Promise((resolve) => {
+      raf(() =>
+        raf(() => {
+          if (!GSRGlobe3DView.isActive) {
+            resolve(false);
+            return;
+          }
+          GSRGlobe3DView.onResize();
+          GSRGlobe3DView._pushFromMap({ fly: true });
+          GSRGlobe3DView._updateAttribution();
+          // Guarantee at least one paint even when there's no track to push.
+          const v = GSRGlobe3DView.manager?.viewer;
+          if (v?.scene && typeof v.scene.requestRender === 'function')
+            v.scene.requestRender();
 
-        // The globe manager is now built — re-sync the shared OSM overlay so the
-        // 3D buildings match the toggle. setSurface's own syncOsmOverlay() call
-        // ran before this (manager didn't exist yet), so this is the one that
-        // actually takes effect on a 2D→3D switch. Handles both directions: an
-        // overlay turned off in 2D hides the warm manager's stale tileset here.
-        if (Controllers.ui?.syncOsmOverlay) Controllers.ui.syncOsmOverlay();
-      }),
-    );
+          // The globe manager is now built — re-sync the shared OSM overlay so the
+          // 3D buildings match the toggle. setSurface's own syncOsmOverlay() call
+          // ran before this (manager didn't exist yet), so this is the one that
+          // actually takes effect on a 2D→3D switch. Handles both directions: an
+          // overlay turned off in 2D hides the warm manager's stale tileset here.
+          if (Controllers.ui?.syncOsmOverlay) Controllers.ui.syncOsmOverlay();
+          resolve(true);
+        }),
+      );
+    });
+    GSRGlobe3DView._readyPromise = readyPromise;
+    return readyPromise;
+  },
+
+  /**
+   * Wait until the active 3D globe has finished its initial layout + track
+   * push. Resolves immediately with false if the globe isn't active.
+   */
+  async whenReady() {
+    if (!GSRGlobe3DView.isActive) return false;
+    if (GSRGlobe3DView._readyPromise) return GSRGlobe3DView._readyPromise;
+    return Boolean(GSRGlobe3DView.manager);
+  },
+
+  /**
+   * Start the 3D Replay Tour programmatically and keep the toolbar button
+   * states in sync with a user click on #g3dBtnTour.
+   */
+  startReplayTour() {
+    const mgr = GSRGlobe3DView.manager;
+    if (!GSRGlobe3DView.isActive || !mgr) return false;
+    mgr.startReplayTour();
+    const isTouring = Boolean(mgr._isTouring);
+    GSRGlobe3DView._updateTourBtn(isTouring, false, 'replay');
+    if (isTouring && GSRGlobe3DView.els?.btnOrbit) {
+      GSRGlobe3DView.els.btnOrbit.classList.remove('active');
+    }
+    return isTouring;
   },
 
   /**
@@ -1190,6 +1225,7 @@ export const GSRGlobe3DView = {
 
   deactivate() {
     GSRGlobe3DView.isActive = false;
+    GSRGlobe3DView._readyPromise = null;
     GSRGlobe3DMedia.onTourEnd(GSRGlobe3DView.manager);
     GSRGlobe3DView._closePeakPopup();
     GSRGlobe3DView._setStatus('');

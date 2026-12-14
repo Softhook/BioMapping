@@ -26,4 +26,5 @@ export const Controllers = {
   layoutManager: undefined,
   street: undefined,
   mediaUi: undefined,
+  shareReceiver: undefined,
 };

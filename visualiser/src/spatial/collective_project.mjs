@@ -32,6 +32,7 @@ import {
 } from '../media/track_media.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { GSRStorage } from '../ui/storage.mjs';
+import { buildShareableHtml } from './share_html.mjs';
 
 export const GSRCollectiveProject = {
   MANIFEST_VERSION: 2,
@@ -153,6 +154,102 @@ export const GSRCollectiveProject = {
     };
   },
 
+  /**
+   * Build the project JSZip archive and manifest for the given tracks.
+   * Shared by exportProject() (.zip) and exportShareableHtml() (.html).
+   */
+  async _buildProjectZip(tracks) {
+    const zip = new JSZip();
+    const manifestTracks = [];
+
+    for (let i = 0; i < tracks.length; i++) {
+      const track = tracks[i];
+      // Defensive: a track that's disabled or was never switched to may
+      // never have had analyze() run on it, in which case
+      // filtered/tonic/phasic are still empty and exportToCSV() would
+      // silently return "". Backfill using its own saved params so every
+      // track round-trips regardless of which one happens to be active.
+      if (!track.analyzer.filtered || track.analyzer.filtered.length === 0) {
+        try {
+          track.analyzer.analyze(track.filterParams);
+        } catch (e) {
+          console.warn(
+            `Could not analyze track "${track.name}" for export:`,
+            e,
+          );
+        }
+      }
+
+      const csvText =
+        track.analyzer.exportToCSV(track.filterParams, track.gpsFilterParams) ||
+        '';
+      const slug = `${String(i + 1).padStart(2, '0')}_${this._sanitizeName(track.name)}`;
+      const filename = `${slug}.csv`;
+      zip.file(filename, csvText, {
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 },
+      });
+
+      const mediaMeta = await serializeTrackMediaForZip(track, slug, zip);
+      const entry = {
+        id: track.id,
+        name: track.name,
+        color: track.color,
+        enabled: track.enabled,
+        file: filename,
+      };
+      if (mediaMeta) Object.assign(entry, mediaMeta);
+      manifestTracks.push(entry);
+    }
+
+    const manifest = this._buildManifest(manifestTracks);
+    zip.file('manifest.json', JSON.stringify(manifest, null, 2), {
+      compression: 'DEFLATE',
+      compressionOptions: { level: 6 },
+    });
+
+    return { zip, manifest };
+  },
+
+  /**
+   * Build display title, subtitle, and media flags for a shareable HTML
+   * launcher.
+   */
+  _shareMetadata(tracks) {
+    const first = tracks[0];
+    const cleanName = (first?.name || 'Bio Mapping Walk')
+      .replace(/\.csv$/i, '')
+      .replace(/_/g, ' ')
+      .trim();
+    const title =
+      tracks.length === 1
+        ? cleanName || 'Bio Mapping Walk'
+        : `Bio Mapping Project (${tracks.length} walks)`;
+
+    let photoCount = 0;
+    let audioCount = 0;
+    for (const t of tracks) {
+      for (const item of t.mediaItems || []) {
+        if (item.kind === 'audio') audioCount++;
+        else photoCount++;
+      }
+    }
+    const parts = [];
+    if (tracks.length > 1) parts.push(`${tracks.length} walks`);
+    if (photoCount > 0)
+      parts.push(`${photoCount} photo${photoCount === 1 ? '' : 's'}`);
+    if (audioCount > 0)
+      parts.push(`${audioCount} voice note${audioCount === 1 ? '' : 's'}`);
+
+    return {
+      title,
+      subtitle: parts.join(' · '),
+      trackCount: tracks.length,
+      hasMedia: photoCount + audioCount > 0,
+      hasAudio: audioCount > 0,
+    };
+  },
+
   async exportProject() {
     if (typeof JSZip === 'undefined') {
       GSRNotices.report(
@@ -187,57 +284,7 @@ export const GSRCollectiveProject = {
       : null;
 
     try {
-      const zip = new JSZip();
-      const manifestTracks = [];
-
-      for (let i = 0; i < tracks.length; i++) {
-        const track = tracks[i];
-        // Defensive: a track that's disabled or was never switched to may
-        // never have had analyze() run on it, in which case
-        // filtered/tonic/phasic are still empty and exportToCSV() would
-        // silently return "". Backfill using its own saved params so every
-        // track round-trips regardless of which one happens to be active.
-        if (!track.analyzer.filtered || track.analyzer.filtered.length === 0) {
-          try {
-            track.analyzer.analyze(track.filterParams);
-          } catch (e) {
-            console.warn(
-              `Could not analyze track "${track.name}" for export:`,
-              e,
-            );
-          }
-        }
-
-        const csvText =
-          track.analyzer.exportToCSV(
-            track.filterParams,
-            track.gpsFilterParams,
-          ) || '';
-        const slug = `${String(i + 1).padStart(2, '0')}_${this._sanitizeName(track.name)}`;
-        const filename = `${slug}.csv`;
-        zip.file(filename, csvText, {
-          compression: 'DEFLATE',
-          compressionOptions: { level: 6 },
-        });
-
-        const mediaMeta = await serializeTrackMediaForZip(track, slug, zip);
-        const entry = {
-          id: track.id,
-          name: track.name,
-          color: track.color,
-          enabled: track.enabled,
-          file: filename,
-        };
-        if (mediaMeta) Object.assign(entry, mediaMeta);
-        manifestTracks.push(entry);
-      }
-
-      const manifest = this._buildManifest(manifestTracks);
-      zip.file('manifest.json', JSON.stringify(manifest, null, 2), {
-        compression: 'DEFLATE',
-        compressionOptions: { level: 6 },
-      });
-
+      const { zip } = await this._buildProjectZip(tracks);
       const blob = await zip.generateAsync({ type: 'blob' });
       const stamp = new Date().toISOString().slice(0, 10);
       const suggestedName = `biomapping_project_${stamp}.zip`;
@@ -263,16 +310,97 @@ export const GSRCollectiveProject = {
     }
   },
 
-  async importProject(file) {
+  /**
+   * Export the loaded project as a standalone self-opening .html file.
+   * Double-clicking or dragging the file into any browser opens the live
+   * BioMapping visualiser, loads the embedded project, and presents a clean
+   * title card to launch the 3D Replay Tour.
+   */
+  async exportShareableHtml() {
+    if (typeof JSZip === 'undefined') {
+      GSRNotices.report(
+        'Zip support failed to load (check your internet connection) — cannot build a shareable HTML file right now.',
+      );
+      return;
+    }
+
+    const tracks = AppState.collectiveManager.tracks;
+    if (tracks.length === 0) {
+      GSRNotices.warn('No tracks loaded to share.');
+      return;
+    }
+
+    const btn = document.getElementById('exportShareHtmlBtn');
+    const mediaBtn = document.getElementById('btnShareHtmlProject');
+    const originalHtml = btn ? btn.innerHTML : null;
+    const originalMediaHtml = mediaBtn ? mediaBtn.innerHTML : null;
+    if (btn) {
+      btn.innerHTML =
+        '<i class="fa-solid fa-spinner fa-spin"></i> Packaging...';
+      btn.setAttribute('disabled', 'true');
+    }
+    if (mediaBtn) {
+      mediaBtn.innerHTML =
+        '<i class="fa-solid fa-spinner fa-spin"></i> Packaging...';
+      mediaBtn.setAttribute('disabled', 'true');
+    }
+
+    const releaseBusy = BusyOverlay.begin('Building shareable HTML…');
+
+    try {
+      const { zip } = await this._buildProjectZip(tracks);
+      const zipBase64 = await zip.generateAsync({ type: 'base64' });
+      const stamp = new Date().toISOString().slice(0, 10);
+      const baseSlug =
+        tracks.length === 1
+          ? this._sanitizeName(tracks[0].name)
+          : `biomapping_project_${stamp}`;
+      const zipFilename = `${baseSlug}.zip`;
+      const htmlFilename = `${baseSlug}_biomapping.html`;
+      const meta = this._shareMetadata(tracks);
+      const html = buildShareableHtml({
+        zipBase64,
+        filename: zipFilename,
+        title: meta.title,
+        subtitle: meta.subtitle,
+        trackCount: meta.trackCount,
+        hasMedia: meta.hasMedia,
+        hasAudio: meta.hasAudio,
+        autoTour: tracks.length === 1 ? 'replay' : null,
+      });
+
+      const saved = await GSRFileSaver.saveFile(html, htmlFilename);
+      if (saved !== false) {
+        AppState.collectiveManager.tracks.forEach((t) => {
+          t.hasUnsavedLabels = false;
+        });
+      }
+    } catch (err) {
+      console.error('Shareable HTML export failed:', err);
+      GSRNotices.report(`Error building shareable HTML: ${err.message}`);
+    } finally {
+      releaseBusy?.();
+      if (btn) {
+        btn.innerHTML = originalHtml;
+        btn.removeAttribute('disabled');
+      }
+      if (mediaBtn) {
+        mediaBtn.innerHTML = originalMediaHtml;
+        mediaBtn.removeAttribute('disabled');
+      }
+    }
+  },
+
+  async importProject(file, options = {}) {
     if (typeof JSZip === 'undefined') {
       GSRNotices.report(
         'Zip support failed to load (check your internet connection) — cannot import a project bundle right now.',
       );
-      return;
+      return false;
     }
-    if (!file) return;
+    if (!file) return false;
 
-    if (AppState.collectiveManager.tracks.length > 0) {
+    if (!options.skipConfirm && AppState.collectiveManager.tracks.length > 0) {
       // Ask via the shared notices layer (decision dialog).
       const choice = await GSRNotices.dialog({
         title: 'Replace Loaded Tracks',
@@ -282,7 +410,7 @@ export const GSRCollectiveProject = {
         dismissLabel: 'Cancel',
         tone: 'warn',
       });
-      if (choice !== 'import') return;
+      if (choice !== 'import') return false;
     }
 
     // Tracks whether clearAllTracks() has already run — once true, the catch
@@ -452,6 +580,7 @@ export const GSRCollectiveProject = {
       }
       Controllers.ui?.refreshOsmControls?.();
       Controllers.ui?.updateEnvironmentalDashboard?.();
+      return true;
     } catch (err) {
       console.error('Project import failed:', err);
       GSRNotices.report(`Error importing project: ${err.message}`);
@@ -462,6 +591,7 @@ export const GSRCollectiveProject = {
         // tracks did load or falling back to the normal empty-library view.
         Controllers.trackManager.renderTrackList();
       }
+      return false;
     } finally {
       releaseBusy();
     }
