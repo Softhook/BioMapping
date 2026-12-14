@@ -24,15 +24,19 @@ const ROAD_LABELS = {
   secondary_link: 'B-road slip road',
   tertiary: 'Local through-road',
   tertiary_link: 'Local through-road slip road',
+  busway: 'Busway',
+  bus_guideway: 'Guided busway',
   unclassified: 'Minor road / Lane',
   residential: 'Residential street',
   living_street: 'Home zone / Shared street',
-  service: 'Access road / Alley',
+  road: 'Unclassified road',
+  service: 'Service road / Access lane',
   pedestrian: 'Pedestrianised street / Square',
-  footway: 'Traffic-free footpath',
-  path: 'Unpaved / Park path',
+  corridor: 'Indoor walkway',
+  footway: 'Footpath / Pavement',
+  path: 'Multi-use / Park path',
   cycleway: 'Cycle path',
-  track: 'Track / Bridleway',
+  track: 'Farm / Forestry track',
   bridleway: 'Bridleway',
   steps: 'Steps',
   none: 'Open ground / Off-path',
@@ -49,19 +53,37 @@ const TIERS = {
     key: 'busy_local_roads',
     label: 'Busy local roads',
     description:
-      'B-roads and local through-roads — high streets, buses, and steady traffic.',
+      'B-roads, local through-roads, and busways — high streets, buses, and steady traffic.',
   },
   quiet_streets: {
     key: 'quiet_streets',
     label: 'Quiet streets',
     description:
-      'Residential streets, minor roads, home zones, and access lanes — low local traffic.',
+      'Residential streets, minor local roads, and home zones — lower local traffic.',
   },
-  traffic_free: {
-    key: 'traffic_free',
-    label: 'Traffic-free paths',
+  service_ways: {
+    key: 'service_ways',
+    label: 'Service & access ways',
     description:
-      'Pedestrianised areas, footpaths, park/canal paths, cycle paths, and tracks (more than 25 m from motor traffic).',
+      'Driveways, car park aisles, back alleys, and loading or yard access — kept separate from residential streets.',
+  },
+  pedestrian_zones: {
+    key: 'pedestrian_zones',
+    label: 'Pedestrianised streets',
+    description:
+      'Pedestrianised shopping streets, civic squares, and indoor walkways — urban foot traffic and social activity without general motor traffic.',
+  },
+  paths_cycleways: {
+    key: 'paths_cycleways',
+    label: 'Paths & cycleways',
+    description:
+      'Footpaths, park or canal paths, and cycle paths away from motor traffic (more than 25 m from a motor road).',
+  },
+  rural_tracks: {
+    key: 'rural_tracks',
+    label: 'Tracks & bridleways',
+    description:
+      'Unpaved farm or forestry tracks and bridleways — rural routes with occasional agricultural or equestrian use.',
   },
   steps: {
     key: 'steps',
@@ -72,8 +94,7 @@ const TIERS = {
   open_ground: {
     key: 'open_ground',
     label: 'Open ground',
-    description:
-      'Parks, fields, or open space away from mapped roads and paths.',
+    description: 'Open space away from mapped roads and paths.',
   },
 };
 
@@ -89,18 +110,25 @@ const TAG_TO_TIER_KEY = {
   secondary_link: 'busy_local_roads',
   tertiary: 'busy_local_roads',
   tertiary_link: 'busy_local_roads',
+  busway: 'busy_local_roads',
+  bus_guideway: 'busy_local_roads',
 
   residential: 'quiet_streets',
   unclassified: 'quiet_streets',
   living_street: 'quiet_streets',
-  service: 'quiet_streets',
+  road: 'quiet_streets',
 
-  pedestrian: 'traffic_free',
-  footway: 'traffic_free',
-  path: 'traffic_free',
-  cycleway: 'traffic_free',
-  track: 'traffic_free',
-  bridleway: 'traffic_free',
+  service: 'service_ways',
+
+  pedestrian: 'pedestrian_zones',
+  corridor: 'pedestrian_zones',
+
+  footway: 'paths_cycleways',
+  path: 'paths_cycleways',
+  cycleway: 'paths_cycleways',
+
+  track: 'rural_tracks',
+  bridleway: 'rural_tracks',
 
   steps: 'steps',
   none: 'open_ground',

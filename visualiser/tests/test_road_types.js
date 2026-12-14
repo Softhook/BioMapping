@@ -11,13 +11,19 @@ test('RoadTypes.label maps OSM tags to plain UK English and passes unknown tags 
   assert.strictEqual(RoadTypes.label('primary'), 'Main A-road');
   assert.strictEqual(RoadTypes.label('secondary'), 'B-road / Main local road');
   assert.strictEqual(RoadTypes.label('tertiary'), 'Local through-road');
+  assert.strictEqual(RoadTypes.label('busway'), 'Busway');
   assert.strictEqual(RoadTypes.label('unclassified'), 'Minor road / Lane');
   assert.strictEqual(RoadTypes.label('residential'), 'Residential street');
   assert.strictEqual(
     RoadTypes.label('living_street'),
     'Home zone / Shared street',
   );
-  assert.strictEqual(RoadTypes.label('footway'), 'Traffic-free footpath');
+  assert.strictEqual(RoadTypes.label('service'), 'Service road / Access lane');
+  assert.strictEqual(RoadTypes.label('footway'), 'Footpath / Pavement');
+  assert.strictEqual(RoadTypes.label('path'), 'Multi-use / Park path');
+  assert.strictEqual(RoadTypes.label('track'), 'Farm / Forestry track');
+  assert.strictEqual(RoadTypes.label('bridleway'), 'Bridleway');
+  assert.strictEqual(RoadTypes.label('corridor'), 'Indoor walkway');
   assert.strictEqual(RoadTypes.label('none'), 'Open ground / Off-path');
   assert.strictEqual(RoadTypes.label('PRIMARY'), 'Main A-road');
   assert.strictEqual(RoadTypes.label('custom_tag'), 'custom_tag');
@@ -30,20 +36,36 @@ test('RoadTypes.tierFor groups OSM tags into meaningful walking-environment tier
 
   assert.strictEqual(RoadTypes.tierFor('secondary').label, 'Busy local roads');
   assert.strictEqual(RoadTypes.tierFor('tertiary').label, 'Busy local roads');
+  assert.strictEqual(RoadTypes.tierFor('busway').label, 'Busy local roads');
 
   assert.strictEqual(RoadTypes.tierFor('residential').label, 'Quiet streets');
   assert.strictEqual(RoadTypes.tierFor('unclassified').label, 'Quiet streets');
   assert.strictEqual(RoadTypes.tierFor('living_street').label, 'Quiet streets');
-  assert.strictEqual(RoadTypes.tierFor('service').label, 'Quiet streets');
+  assert.strictEqual(RoadTypes.tierFor('road').label, 'Quiet streets');
+
+  assert.strictEqual(
+    RoadTypes.tierFor('service').label,
+    'Service & access ways',
+  );
 
   assert.strictEqual(
     RoadTypes.tierFor('pedestrian').label,
-    'Traffic-free paths',
+    'Pedestrianised streets',
   );
-  assert.strictEqual(RoadTypes.tierFor('footway').label, 'Traffic-free paths');
-  assert.strictEqual(RoadTypes.tierFor('path').label, 'Traffic-free paths');
-  assert.strictEqual(RoadTypes.tierFor('cycleway').label, 'Traffic-free paths');
-  assert.strictEqual(RoadTypes.tierFor('track').label, 'Traffic-free paths');
+  assert.strictEqual(
+    RoadTypes.tierFor('corridor').label,
+    'Pedestrianised streets',
+  );
+
+  assert.strictEqual(RoadTypes.tierFor('footway').label, 'Paths & cycleways');
+  assert.strictEqual(RoadTypes.tierFor('path').label, 'Paths & cycleways');
+  assert.strictEqual(RoadTypes.tierFor('cycleway').label, 'Paths & cycleways');
+
+  assert.strictEqual(RoadTypes.tierFor('track').label, 'Tracks & bridleways');
+  assert.strictEqual(
+    RoadTypes.tierFor('bridleway').label,
+    'Tracks & bridleways',
+  );
 
   assert.strictEqual(RoadTypes.tierFor('steps').label, 'Steps');
   assert.strictEqual(RoadTypes.tierFor('none').label, 'Open ground');
@@ -111,7 +133,7 @@ test('EnvironmentalStats.roadProfile merges OSM tags into tiers and preserves br
   };
 
   const { roadProfile } = EnvironmentalStats.compute([track]);
-  assert.strictEqual(roadProfile.length, 3);
+  assert.strictEqual(roadProfile.length, 4);
 
   const major = roadProfile.find((r) => r.key === 'major_roads');
   assert.ok(major);
@@ -121,10 +143,15 @@ test('EnvironmentalStats.roadProfile merges OSM tags into tiers and preserves br
   // Both peaks (one on primary, one on trunk) count toward Major roads: 2 peaks / (20/60 min) = 6/min
   assert.strictEqual(major.peakRate, 6);
 
-  const trafficFree = roadProfile.find((r) => r.key === 'traffic_free');
-  assert.ok(trafficFree);
-  assert.strictEqual(trafficFree.name, 'Traffic-free paths');
-  assert.strictEqual(trafficFree.timeSpent, 20);
+  const paths = roadProfile.find((r) => r.key === 'paths_cycleways');
+  assert.ok(paths);
+  assert.strictEqual(paths.name, 'Paths & cycleways');
+  assert.strictEqual(paths.timeSpent, 10);
+
+  const ped = roadProfile.find((r) => r.key === 'pedestrian_zones');
+  assert.ok(ped);
+  assert.strictEqual(ped.name, 'Pedestrianised streets');
+  assert.strictEqual(ped.timeSpent, 10);
 
   const quiet = roadProfile.find((r) => r.key === 'quiet_streets');
   assert.ok(quiet);
@@ -185,10 +212,18 @@ test('Roads Profile UI renders 5 clean columns (incl. Tonic), brief badges, plai
 
   const headers = document.querySelectorAll('#roadArousalTable thead th');
   assert.strictEqual(headers.length, 5);
+  assert.deepStrictEqual(
+    [...headers].map((h) => h.dataset.sort),
+    ['name', 'peakRate', 'meanPhasic', 'meanTonic', 'timeSpent'],
+  );
 
   const rows = document.querySelectorAll('#roadArousalTable tbody tr');
   assert.strictEqual(rows.length, 2);
-  assert.ok(rows[0].textContent.includes('5.000 μS'));
+  const firstCells = rows[0].querySelectorAll('td');
+  assert.ok(firstCells[1].textContent.includes('4.5 / min'));
+  assert.ok(firstCells[2].textContent.includes('0.400 μS'));
+  assert.ok(firstCells[3].textContent.includes('5.000 μS'));
+  assert.ok(firstCells[4].textContent.includes('2 min'));
   assert.ok(rows[1].className.includes('road-row-limited'));
   assert.ok(rows[1].textContent.includes('brief'));
 
@@ -197,6 +232,11 @@ test('Roads Profile UI renders 5 clean columns (incl. Tonic), brief badges, plai
   );
   assert.strictEqual(bars.length, 2);
   assert.ok(bars[1].className.includes('is-limited'));
+  assert.strictEqual(
+    bars[0].querySelector('.road-bar-val').textContent.trim(),
+    '0.400 μS',
+  );
+  assert.strictEqual(bars[0].querySelector('.road-bar-time'), null);
 
   const summary = document.getElementById('roadInterpretationText').textContent;
   assert.ok(summary.includes('Major roads'));

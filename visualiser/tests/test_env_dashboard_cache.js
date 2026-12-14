@@ -553,21 +553,21 @@ test('updateEnvironmentalDashboard: the road profile groups tonic arousal by the
   });
   GSRUI.updateEnvironmentalDashboard();
   const prof = a._cachedEnvStats.roadProfile;
-  const quiet = prof.find((p) => p.key === 'quiet_streets');
+  const service = prof.find((p) => p.key === 'service_ways');
   const major = prof.find((p) => p.key === 'major_roads');
-  assert.ok(quiet && major, 'both road tiers profiled');
+  assert.ok(service && major, 'both road tiers profiled');
   assert.ok(
-    quiet.timeSpent >= 10 && major.timeSpent >= 10,
-    `sanity: the fixture gave each tier enough samples to profile (quiet ${quiet.timeSpent}s, major ${major.timeSpent}s)`,
+    service.timeSpent >= 10 && major.timeSpent >= 10,
+    `sanity: the fixture gave each tier enough samples to profile (service ${service.timeSpent}s, major ${major.timeSpent}s)`,
   );
 
-  // Paired routing: 'service' (Quiet streets) collects the high-tonic samples,
+  // Paired routing: 'service' (Service & access ways) collects the high-tonic samples,
   // 'primary' (Major roads) the low ones (about 85 vs 16; the 1 s averaging
   // window blurs the class boundaries). Read without the delay they come out
   // about even (≈50 each).
   assert.ok(
-    quiet.meanTonic > 60,
-    `'service' (Quiet streets) meanTonic (${quiet.meanTonic.toFixed(1)}) is mostly high`,
+    service.meanTonic > 60,
+    `'service' (Service & access ways) meanTonic (${service.meanTonic.toFixed(1)}) is mostly high`,
   );
   assert.ok(
     major.meanTonic < 40,

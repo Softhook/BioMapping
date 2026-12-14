@@ -852,8 +852,15 @@ export const OSMEnricher = {
     // a couple of metres off hides the residential/primary road just beyond it
     // and the road-class profile fills with 'footway'/'path' rows. A road
     // further than 25 m doesn't relabel where you are — the literal nearest way
-    // stands.
-    if (nearestVehRoadClass && minVehRoadDist <= Math.min(radiusMeters, 25)) {
+    // stands. Exception: if you are actually on a flight of steps (within 5 m
+    // and closer than any road), keep 'steps' because climbing stairs drives
+    // physical-exertion GSR regardless of nearby streets.
+    const onSteps = nearestRoadClass === 'steps' && minRoadDist <= 5;
+    if (
+      !onSteps &&
+      nearestVehRoadClass &&
+      minVehRoadDist <= Math.min(radiusMeters, 25)
+    ) {
       nearestRoadClass = nearestVehRoadClass;
     }
 

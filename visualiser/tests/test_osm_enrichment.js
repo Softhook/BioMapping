@@ -2036,6 +2036,46 @@ console.log('\n── OSMEnricher: enrichTrack (integration, no snapping) ──
   );
 }
 
+// 7l. _evaluatePosition — walking directly on steps (<= 5 m) keeps 'steps'
+// even when a vehicular road is within 25 m, whereas a pavement ('footway')
+// beside the same road still attributes to the vehicular road.
+{
+  const mPerDegLon = 111320 * Math.cos((51.5005 * Math.PI) / 180);
+  const wayAt = (id, highway, eastM) => ({
+    type: 'way',
+    id,
+    tags: { highway },
+    coordinates: [
+      { lat: 51.5, lon: -0.1 + eastM / mPerDegLon },
+      { lat: 51.501, lon: -0.1 + eastM / mPerDegLon },
+    ],
+  });
+  const nearbyRoad = wayAt('r1', 'primary', 15);
+  const stepsHere = wayAt('s1', 'steps', 2);
+  const footwayHere = wayAt('f1', 'footway', 2);
+
+  assertEq(
+    OSMEnricher._evaluatePosition(51.5005, -0.1, [nearbyRoad, stepsHere], 50)
+      .roadClass,
+    'steps',
+    'steps within 5 m are not overwritten by a vehicular road 15 m away',
+  );
+  assertEq(
+    OSMEnricher._evaluatePosition(51.5005, -0.1, [nearbyRoad, footwayHere], 50)
+      .roadClass,
+    'primary',
+    'footway within 5 m is still attributed to a vehicular road 15 m away',
+  );
+  // Steps 8 m away (not on them) still yield to a vehicular road 15 m away.
+  const stepsFar = wayAt('s2', 'steps', 8);
+  assertEq(
+    OSMEnricher._evaluatePosition(51.5005, -0.1, [nearbyRoad, stepsFar], 50)
+      .roadClass,
+    'primary',
+    'steps beyond 5 m yield to a vehicular road within 25 m',
+  );
+}
+
 // ════════════════════════════════════════════════════════════════════════
 //  8. OSMEnricher — _interpolateSnappedGps (road-snap gap fill)
 // ════════════════════════════════════════════════════════════════════════

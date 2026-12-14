@@ -4703,7 +4703,7 @@ body:has(.live-mode) {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 16px;
+  padding: 16px 16px 24px 16px;
   box-sizing: border-box;
 }
 
@@ -5026,15 +5026,19 @@ body:has(.live-mode) {
 
 /* Collapsible methodological guidance box */
 .env-guidance-details {
+  flex: 0 0 auto;
+  width: 100%;
   margin-top: 14px;
   border-radius: 6px;
   border: 1px solid var(--border-glass, #e0e0e0);
   background: rgba(0, 85, 204, 0.03);
   max-width: 950px;
-  overflow: hidden;
+  box-sizing: border-box;
+  overflow: clip;
 }
 
 .env-guidance-details summary {
+  list-style: none;
   cursor: pointer;
   user-select: none;
   display: flex;
@@ -5046,6 +5050,10 @@ body:has(.live-mode) {
   color: var(--text-primary);
   background: rgba(0, 85, 204, 0.05);
   transition: background 0.15s ease;
+}
+
+.env-guidance-details summary::-webkit-details-marker {
+  display: none;
 }
 
 .env-guidance-details summary:hover {
@@ -5061,6 +5069,24 @@ body:has(.live-mode) {
 
 .env-guidance-details[open] summary .details-chevron {
   transform: rotate(180deg);
+}
+
+.env-guidance-details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+
+.env-guidance-details:not([open])::details-content {
+  block-size: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .env-guidance-details::details-content {
+    transition:
+      block-size 0.25s ease-in-out,
+      content-visibility 0.25s ease-in-out allow-discrete;
+  }
 }
 
 .env-guidance-content {
@@ -5092,10 +5118,29 @@ body:has(.live-mode) {
   min-width: 260px;
 }
 
-/* Tab 3 Roads Profile & Tab 4 Junction Turns: one full-width column. */
+/* Tab 3 Roads Profile & Tab 4 Junction Turns: one full-width column.
+   Every direct child must keep flex-shrink: 0 so a short panel viewport scrolls
+   cleanly instead of compressing cards/details and making their content overlap. */
 #envTabRoads,
 #envTabJunctions {
   gap: 16px;
+}
+
+#envTabRoads > *,
+#envTabJunctions > * {
+  flex: 0 0 auto;
+}
+
+#envTabRoads .table-container,
+#envTabRoads .r2-legend {
+  width: 100%;
+  max-width: 950px;
+  box-sizing: border-box;
+}
+
+#envTabRoads .env-guidance-details,
+#envTabJunctions .env-guidance-details {
+  margin-top: 0;
 }
 
 /* Chart container styling — subtle card borders matching application */
@@ -5126,9 +5171,9 @@ body:has(.live-mode) {
 }
 
 .road-chart-container {
+  flex: 0 0 auto;
   width: 100%;
   max-width: 950px;
-  min-height: 0;
   justify-content: flex-start;
 }
 
@@ -5138,6 +5183,10 @@ body:has(.live-mode) {
   gap: 14px;
   font-size: 0.82rem;
   margin-bottom: 8px;
+}
+
+.road-bar-row:last-child {
+  margin-bottom: 0;
 }
 
 .road-bar-row.is-limited {
@@ -5184,7 +5233,7 @@ body:has(.live-mode) {
 }
 
 .road-bar-val {
-  min-width: 140px;
+  min-width: 90px;
   text-align: right;
   font-weight: 700;
   color: var(--text-primary);

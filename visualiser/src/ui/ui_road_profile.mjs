@@ -26,19 +26,16 @@ const CHART_METRICS = {
     title: 'Mean Phasic Arousal by Street Environment',
     value: (p) => p.meanPhasic ?? 0,
     format: (p) => `${(p.meanPhasic ?? 0).toFixed(3)} μS`,
-    showTime: true,
   },
   meanTonic: {
     title: 'Mean Tonic by Street Environment',
     value: (p) => p.meanTonic ?? 0,
     format: (p) => `${(p.meanTonic ?? 0).toFixed(3)} μS`,
-    showTime: true,
   },
   peakRate: {
     title: 'Peak Rate by Street Environment',
     value: (p) => p.peakRate ?? 0,
     format: (p) => `${(p.peakRate ?? 0).toFixed(1)} / min`,
-    showTime: true,
   },
   timeSpent: {
     title: 'Time Spent by Street Environment',
@@ -48,7 +45,6 @@ const CHART_METRICS = {
         totalTime > 0 ? Math.round(((p.timeSpent ?? 0) / totalTime) * 100) : 0;
       return `${RoadTypes.formatDuration(p.timeSpent ?? 0)} <span class="road-bar-time">(${pct}%)</span>`;
     },
-    showTime: false,
   },
 };
 
@@ -161,10 +157,10 @@ export const RoadProfileUI = {
       if (limited) tr.className = 'road-row-limited';
       tr.innerHTML = `
         <td><span style="${nameStyle}" title="${esc(tip)}">${esc(p.name)}</span>${badgeHtml}</td>
-        <td title="${esc(timeTip)}">${esc(dur)}<span class="road-meta">${pct}%</span></td>
         <td title="Arousal peaks per minute">${p.peakRate.toFixed(1)} / min</td>
         <td title="${esc(phasicTip)}">${fmt(p.meanPhasic)} μS</td>
         <td title="${esc(tonicTip)}">${fmt(p.meanTonic)} μS</td>
+        <td title="${esc(timeTip)}">${esc(dur)}<span class="road-meta">${pct}%</span></td>
       `;
       roadBody.appendChild(tr);
 
@@ -175,9 +171,7 @@ export const RoadProfileUI = {
         : tip;
       const barVal = Math.max(0, chartMetric.value(p));
       const percent = maxChartVal > 0 ? (barVal / maxChartVal) * 100 : 0;
-      const valHtml = chartMetric.showTime
-        ? `${chartMetric.format(p, totalTime)} <span class="road-bar-time">· ${esc(dur)}</span>`
-        : chartMetric.format(p, totalTime);
+      const valHtml = chartMetric.format(p, totalTime);
       barRow.innerHTML = `
         <div class="road-bar-label" title="${esc(tip)}">${esc(p.name)}</div>
         <div class="road-bar-track">
