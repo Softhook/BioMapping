@@ -168,22 +168,26 @@ static void writer_task(void* arg) {
     vTaskDelete(nullptr);
 }
 
-// Waits until the queue is on the card. When drop_on_fail is false, a failed
-// queue is retained so a caller can abort safely instead of seeking over bytes
-// that never reached the card. When drop_on_fail is true (closing the file),
-// any stuck bytes are dropped and g_q_fd is detached under the same lock so
-// writer_task cannot start another write on the closing fd.
-static bool drain(bool drop_on_fail = false) {
+// What drain() does with bytes stuck at the front of the queue after a
+// failed write.
+enum class StuckBytes {
+    Keep,   // keep them, so a caller can stop instead of seeking over bytes
+            // that never reached the card
+    Drop,   // drop them, so the end-of-recording trim still cuts where the
+            // card's data ends
+    Close,  // drop them and detach the file under the same lock, so the task
+            // can't start another write on the closing fd
+};
+
+// Waits until the queue is on the card. Returns false if a write has failed
+// (whatever `stuck` then did with the stuck bytes).
+static bool drain(StuckBytes stuck = StuckBytes::Keep) {
     for(;;) {
         q_lock();
         bool failed = !g_writer_busy && g_write_failed;
         bool idle = !g_writer_busy && g_q.count == 0;
-        if(drop_on_fail && (failed || idle)) {
-            write_queue_clear(&g_q);
-            g_q_fd = -1;
-            q_unlock();
-            return !failed;
-        }
+        if(failed && stuck != StuckBytes::Keep) write_queue_clear(&g_q);
+        if((failed || idle) && stuck == StuckBytes::Close) g_q_fd = -1;
         q_unlock();
         if(failed) return false;
         if(idle) return true;
@@ -309,8 +313,12 @@ static bool plat_seek(void* ctx, uint32_t pos) {
     return ok;
 }
 
+// Only the trim at the end of a recording truncates. If a write has failed,
+// its stuck bytes are dropped (the recording has already counted the
+// failure) and the cut still lands where the card's data ends: the space
+// reserved past it isn't wiped, and can hold old, deleted recordings.
 static bool plat_truncate(void* ctx) {
-    if(!drain()) return false;
+    drain(StuckBytes::Drop);
     int fd = static_cast<SdCardputer*>(ctx)->fd;
     off_t pos = lseek(fd, 0, SEEK_CUR);
     return pos >= 0 && ftruncate(fd, pos) == 0;
@@ -319,7 +327,7 @@ static bool plat_truncate(void* ctx) {
 static void plat_close(void* ctx) {
     auto* c = static_cast<SdCardputer*>(ctx);
     if(c->fd >= 0) {
-        drain(true);
+        drain(StuckBytes::Close);
         close(c->fd);
         c->fd = -1;
     }
