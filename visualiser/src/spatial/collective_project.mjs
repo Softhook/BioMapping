@@ -230,8 +230,8 @@ export const GSRCollectiveProject = {
     let audioCount = 0;
     for (const t of tracks) {
       for (const item of t.mediaItems || []) {
-        if (item.kind === 'audio') audioCount++;
-        else photoCount++;
+        if (item.type === 'audio') audioCount++;
+        else if (item.type === 'photo') photoCount++;
       }
     }
     const parts = [];
@@ -369,12 +369,9 @@ export const GSRCollectiveProject = {
         autoTour: tracks.length === 1 ? 'replay' : null,
       });
 
-      const saved = await GSRFileSaver.saveFile(html, htmlFilename);
-      if (saved !== false) {
-        AppState.collectiveManager.tracks.forEach((t) => {
-          t.hasUnsavedLabels = false;
-        });
-      }
+      // Labels stay marked unsaved: a share file can't be loaded back into
+      // the visualiser, so it doesn't count as saving them.
+      await GSRFileSaver.saveFile(html, htmlFilename);
     } catch (err) {
       console.error('Shareable HTML export failed:', err);
       GSRNotices.report(`Error building shareable HTML: ${err.message}`);

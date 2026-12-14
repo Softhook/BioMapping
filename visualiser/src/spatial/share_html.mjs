@@ -58,6 +58,23 @@ function buildIframeUrl(baseUrl) {
 }
 
 /**
+ * The origin (scheme + host) of the visualiser page, so the wrapper hands the
+ * walk only to that site, even if its frame were ever navigated elsewhere.
+ * '*' only when the URL has no real origin (a relative or file:// URL), where
+ * there is nothing narrower to name.
+ * @param {string} url
+ * @returns {string}
+ */
+function targetOriginOf(url) {
+  try {
+    const origin = new URL(url).origin;
+    return origin && origin !== 'null' ? origin : '*';
+  } catch (_e) {
+    return '*';
+  }
+}
+
+/**
  * Build a standalone self-opening HTML document containing an embedded project
  * zip.
  *
@@ -77,6 +94,7 @@ function buildIframeUrl(baseUrl) {
 export function buildShareableHtml(options) {
   const visualiserUrl = options.visualiserUrl || SHARE_VISUALISER_URL;
   const iframeSrc = buildIframeUrl(visualiserUrl);
+  const targetOrigin = targetOriginOf(visualiserUrl);
   const title = options.title || 'Bio Mapping Walk';
   const subtitle = options.subtitle || '';
   const meta = {
@@ -229,6 +247,7 @@ export function buildShareableHtml(options) {
       var MSG_PING = ${safeJsonScript(SHARE_MSG_PING)};
       var MSG_LOAD = ${safeJsonScript(SHARE_MSG_LOAD)};
       var MSG_ACK = ${safeJsonScript(SHARE_MSG_ACK)};
+      var TARGET_ORIGIN = ${safeJsonScript(targetOrigin)};
 
       var iframe = document.getElementById('app');
       var loader = document.getElementById('loader');
@@ -268,7 +287,7 @@ export function buildShareableHtml(options) {
           };
           iframe.contentWindow.postMessage(
             { type: MSG_LOAD, payload: payload },
-            '*',
+            TARGET_ORIGIN,
             [bytes.buffer]
           );
         } catch (_err) {
@@ -279,6 +298,7 @@ export function buildShareableHtml(options) {
       window.addEventListener('message', function (ev) {
         if (!ev.data || typeof ev.data !== 'object') return;
         if (ev.source !== iframe.contentWindow) return;
+        if (TARGET_ORIGIN !== '*' && ev.origin !== TARGET_ORIGIN) return;
         if (ev.data.type === MSG_READY) {
           sendProject();
         } else if (ev.data.type === MSG_ACK) {
@@ -292,7 +312,7 @@ export function buildShareableHtml(options) {
 
       iframe.addEventListener('load', function () {
         if (!sent && !acked && iframe.contentWindow) {
-          iframe.contentWindow.postMessage({ type: MSG_PING }, '*');
+          iframe.contentWindow.postMessage({ type: MSG_PING }, TARGET_ORIGIN);
         }
       });
 

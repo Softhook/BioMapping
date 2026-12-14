@@ -74,6 +74,46 @@ test('buildShareableHtml embeds iframe, metadata, base64 payload, and escapes HT
   );
 });
 
+test('the share wrapper hands the walk only to the visualiser site', () => {
+  const html = buildShareableHtml({
+    zipBase64: Buffer.from('zip bytes').toString('base64'),
+    filename: 'Stokey.zip',
+    title: 'Stokey',
+  });
+  const dom = new JSDOM(html, { runScripts: 'dangerously' });
+  const win = dom.window;
+  const frameWin = win.document.getElementById('app').contentWindow;
+  const sent = [];
+  frameWin.postMessage = (msg, targetOrigin) => {
+    sent.push({ type: msg.type, targetOrigin });
+  };
+  const ready = (origin) =>
+    win.dispatchEvent(
+      new win.MessageEvent('message', {
+        data: { type: SHARE_MSG_READY },
+        origin,
+        source: frameWin,
+      }),
+    );
+
+  try {
+    // A message from any other site is ignored.
+    ready('https://example.com');
+    assert.deepStrictEqual(sent, []);
+
+    // The visualiser asking for the walk gets it, addressed to its site only.
+    ready(new URL(SHARE_VISUALISER_URL).origin);
+    assert.deepStrictEqual(sent, [
+      {
+        type: SHARE_MSG_LOAD,
+        targetOrigin: new URL(SHARE_VISUALISER_URL).origin,
+      },
+    ]);
+  } finally {
+    win.close();
+  }
+});
+
 test('GSRCollectiveProject.exportShareableHtml packages a real round-trippable zip inside HTML', async () => {
   const prevJSZip = global.JSZip;
   const prevDoc = global.document;
@@ -101,8 +141,8 @@ test('GSRCollectiveProject.exportShareableHtml packages a real round-trippable z
         filterParams: {},
         gpsFilterParams: {},
         mediaItems: [
-          { kind: 'photo', id: 'p1' },
-          { kind: 'audio', id: 'a1' },
+          { type: 'photo', id: 'p1' },
+          { type: 'audio', id: 'a1' },
         ],
         analyzer: {
           filtered: [1, 2, 3],
@@ -131,9 +171,20 @@ test('GSRCollectiveProject.exportShareableHtml packages a real round-trippable z
     const manifest = JSON.parse(await manifestEntry.async('string'));
     assert.strictEqual(manifest.tracks.length, 1);
     assert.strictEqual(manifest.tracks[0].name, 'Stokey_Walk.csv');
+
+    // The title card counts photos and voice notes by each item's `type`.
+    const metaMatch = savedContent.match(
+      /<script id="biomap-meta" type="application\/json">([^<]+)<\/script>/,
+    );
+    assert.ok(metaMatch, 'embedded meta script tag should exist');
+    const meta = JSON.parse(metaMatch[1]);
+    assert.strictEqual(meta.subtitle, '1 photo · 1 voice note');
+    assert.strictEqual(meta.hasAudio, true);
+
+    // A share file can't be loaded back in, so labels stay marked unsaved.
     assert.strictEqual(
       AppState.collectiveManager.tracks[0].hasUnsavedLabels,
-      false,
+      true,
     );
   } finally {
     global.JSZip = prevJSZip;
