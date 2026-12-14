@@ -631,6 +631,61 @@ describe('Synchronized media timestamp readers & track matching', () => {
       assert.equal(track.mediaItems.length, 0);
       assert.equal(card.hidden, true);
       assert.equal(doc.querySelectorAll('#mediaItemList li').length, 0);
+
+      // Regression: media markers & audio duration bands must plot on place time
+      // (viewStartTime..viewEndTime), not shifted by the GSR Response delay.
+      globalThis.width = window.width = 1000;
+      globalThis.height = window.height = 400;
+      track.mediaItems.push({
+        id: 'audio-delay-test',
+        type: 'audio',
+        name: 'voice_note.m4a',
+        time: 30,
+        durationSec: 12,
+        matched: true,
+        manualTime: 30,
+        itemOffsetSec: 0,
+      });
+      AppState.viewStartTime = 0;
+      AppState.viewDuration = 100;
+      const expectedX =
+        window.GSR_CONST.MARGIN.left +
+        ((30 - 0) / 100) *
+          (window.width -
+            window.GSR_CONST.MARGIN.left -
+            window.GSR_CONST.MARGIN.right);
+
+      for (const graphView of ['signal', 'phasic', 'motion']) {
+        AppState.graphView = graphView;
+        AppState.setResponseDelay(5);
+        AppState.viewStartTime = 0;
+        AppState.viewDuration = 100;
+        window.draw();
+        const targetDelayed = AppState._mediaClickTargets.find(
+          (t) => t.id === 'audio-delay-test',
+        );
+        assert.ok(
+          targetDelayed,
+          `media marker should be drawn in ${graphView} view`,
+        );
+        assert.ok(
+          Math.abs(targetDelayed.x - expectedX) < 1e-6,
+          `${graphView} view: expected place-time x=${expectedX}, got ${targetDelayed.x}`,
+        );
+
+        AppState.setResponseDelay(0);
+        AppState.viewStartTime = 0;
+        AppState.viewDuration = 100;
+        window.draw();
+        const targetZero = AppState._mediaClickTargets.find(
+          (t) => t.id === 'audio-delay-test',
+        );
+        assert.ok(targetZero);
+        assert.ok(
+          Math.abs(targetDelayed.x - targetZero.x) < 1e-6,
+          `${graphView} view: media marker x should not move with Response delay`,
+        );
+      }
     } finally {
       env.cleanup?.();
     }

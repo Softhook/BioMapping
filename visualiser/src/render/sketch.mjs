@@ -332,9 +332,9 @@ function _layoutFrame() {
 }
 
 /**
- * Shared frame footer: movement strip, grey pre-0 region, exclude buttons,
- * 3D tour playhead, and interactive scrubber. The strip comes before the
- * scrubber so its hover box covers the strip.
+ * Shared frame footer: movement strip, grey pre-0 region, place-time media
+ * markers, exclude buttons, 3D tour playhead, and interactive scrubber. The
+ * strip comes before the scrubber so its hover box covers the strip.
  */
 function _finishPlotFrame(frame, yMin, yMax) {
   GSRRenderer.drawMovementStrip(
@@ -344,6 +344,12 @@ function _finishPlotFrame(frame, yMin, yMax) {
     MOVE_STRIP_H,
   );
   GSRRenderer.drawNoPlaceShade(frame);
+  GSRRenderer.drawMediaMarkers(
+    frame.viewStartTime,
+    frame.viewEndTime,
+    frame.plotTop,
+    frame.plotBottom,
+  );
   GSRRenderer.drawExcludeButtons();
   GSRRenderer.drawTourPlayhead(frame);
   GSRRenderer.handleScrubber(
@@ -605,7 +611,6 @@ function _drawPeakAndHotspotMarkers(
     plotBottom,
     opts,
   );
-  GSRRenderer.drawMediaMarkers(tMin, tMax, plotTop, plotBottom);
 }
 
 // 'Signal' - Raw / Filtered / Tonic (+ optional Phasic overlay), full height (uS)
