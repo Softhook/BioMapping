@@ -18,7 +18,7 @@
 #include "flipper/biomap_cues_flipper.h"
 #include "cue_mock.h"
 
-#define MAX_EXPECTED 3
+#define MAX_EXPECTED 4
 
 typedef struct {
     const char* lights[MAX_EXPECTED]; // NULL-terminated
@@ -58,6 +58,7 @@ static const Expected expected[BioMapCueCount] = {
 
     [BioMapCueGpsColdStartDone]   = {{"sequence_blink_green_100"}, {880.0f, 1174.66f, 1567.98f}, "LSSS", VOL_A},
     [BioMapCueGpsColdStartFailed] = {{"sequence_blink_red_100"}, {600.0f, 450.0f}, "LSS", VOL_A},
+    [BioMapCueGpsReady]           = {{NULL}, {783.99f, 1046.50f, 1318.51f, 1567.98f}, "SSSS", VOL_A},
 };
 
 static NotificationApp* const k_app = (NotificationApp*)0x1; // never dereferenced by the mock

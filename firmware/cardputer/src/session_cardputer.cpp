@@ -45,6 +45,10 @@ static const uint32_t NO_TIME_NOTICE_MS = 3000;
 static uint32_t g_no_time_since_ms = 0;
 static bool     g_no_time_notice = false;
 
+// The GPS ready fanfare (BioMapCueGpsReady) has played on this visit to the
+// screen, or a recording has started here, so it mustn't play.
+static bool g_gps_ready_done = false;
+
 // The tick schedule, with its catch-up after a stall, is in
 // tick_schedule.c. tick_dt_ms in the debug columns records the real gap
 // between ticks either way.
@@ -222,6 +226,7 @@ void session_cardputer_unlock(void) { plat_unlock(nullptr); }
 
 void session_cardputer_begin(BioMapMode mode) {
     g_no_time_notice = false;
+    g_gps_ready_done = false;
     SessionPlatform platform = session_platform();
     SessionSettings cfg = session_settings();
     session_cardputer_lock();
@@ -257,6 +262,29 @@ void session_cardputer_begin(BioMapMode mode) {
     g_session.last_graph_tick_ms = millis();
     session_cardputer_unlock();
     tick_schedule_restart(&g_ticks, millis());
+}
+
+// Plays the GPS ready fanfare the first time this screen could start a
+// recording with a position: a fix with a latitude and longitude, and the
+// clock set (Enter is refused until then, session_cardputer_key()). Only
+// before the first recording here: no sound may play during one (rule 3 in
+// core/biomap_cues.h), and once a walk has started the fanfare means
+// nothing. Lock not held: the cue blocks for about half a second, which the
+// tick catch-up covers.
+static void play_gps_ready_once(GpsUart* gps) {
+    if(g_gps_ready_done || !gps) return;
+    BioMapMode mode = g_session.core.mode;
+    if(!has_gps(mode) || !session_mode_records(mode)) return;
+    if(g_session.core.recording.active) {
+        g_gps_ready_done = true;
+        return;
+    }
+    if(!clock_cardputer_is_set()) return;
+    GpsStatus st = gps_uart_get_status(gps);
+    if(!gps_status_has_fix(&st) || isnan(st.latitude) || isnan(st.longitude)) return;
+    g_gps_ready_done = true;
+    Serial.println("[Session] GPS ready");
+    session_core_cue(&g_session.core, BioMapCueGpsReady);
 }
 
 bool session_cardputer_poll(void) {
@@ -304,6 +332,7 @@ bool session_cardputer_poll(void) {
         redraw = true;
     }
     clock_cardputer_poll(gps);
+    play_gps_ready_once(gps);
     return redraw;
 }
 

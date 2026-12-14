@@ -76,6 +76,11 @@ typedef enum {
     // ── GPS ─────────────────────────────────────────────────────────────
     BioMapCueGpsColdStartDone,    // (light + sound) Options > Cold Reset GPS sent
     BioMapCueGpsColdStartFailed,  // (light + sound) no GPS port, nothing sent
+    // A GPS recording screen is ready to record: position found and clock
+    // set. A short rising fanfare, heard with the screen face down, so the
+    // walker knows to turn the device over and start. Played once per visit
+    // to the screen, and never once a recording has started there.
+    BioMapCueGpsReady,            // (sound)
 
     BioMapCueCount,
 } BioMapCue;
@@ -108,6 +113,9 @@ static inline size_t biomap_cue_notes(BioMapCue cue, const BioMapCueNote** out_n
     static const BioMapCueNote k_success[]   = {{880.0f, 60}, {1174.66f, 60}, {1567.98f, 130}};
     static const BioMapCueNote k_error[]     = {{600.0f, 90}, {450.0f, 130}};
     static const BioMapCueNote k_warning[]   = {{550.0f, 110}, {550.0f, 110}};
+    // G5 C6 E6 G6, the top note held: longer and brighter than k_success.
+    static const BioMapCueNote k_gps_ready[] = {{783.99f, 90}, {1046.50f, 90}, {1318.51f, 90},
+                                                {1567.98f, 260}};
 
     const BioMapCueNote* notes = NULL;
     bool alert = true;
@@ -152,6 +160,10 @@ static inline size_t biomap_cue_notes(BioMapCue cue, const BioMapCueNote** out_n
     case BioMapCueGpsColdStartFailed:
         notes = k_error;
         count = 2;
+        break;
+    case BioMapCueGpsReady:
+        notes = k_gps_ready;
+        count = 4;
         break;
     case BioMapCueRecordingStarted:
         notes = k_rec_start;
