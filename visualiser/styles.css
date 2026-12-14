@@ -2213,6 +2213,7 @@ input[type="range"]:focus-visible,
   min-height: 0 !important;
 }
 
+.panel-fullscreen-overlay #envTabCorrelation,
 .panel-fullscreen-overlay #envTabScatter,
 .panel-fullscreen-overlay #envTabRoads,
 .panel-fullscreen-overlay #envTabJunctions {
@@ -4768,6 +4769,10 @@ body:has(.live-mode) {
   word-break: normal;
 }
 
+#environmentalPanel #correlationTable tr.corr-row-muted {
+  opacity: 0.62;
+}
+
 #environmentalPanel #roadArousalTable {
   width: 100%;
   table-layout: auto;
@@ -4810,6 +4815,16 @@ body:has(.live-mode) {
 
 #environmentalPanel #junctionsTable td:nth-child(n + 2) {
   font-variant-numeric: tabular-nums;
+}
+
+#environmentalPanel #junctionsTable tr.junction-stage-start td {
+  border-top: 2px solid var(--border-glass, #dcdcdc);
+}
+
+.junction-stage-repeat {
+  color: var(--text-muted);
+  opacity: 0.5;
+  font-weight: 400;
 }
 
 .junction-summary-row {
@@ -4865,7 +4880,27 @@ body:has(.live-mode) {
   color: #2b8a3e;
 }
 
-/* Junction insight headline banner */
+/* Junction Part 1 card & Part 2 headline banner */
+.junction-section-card {
+  background: #ffffff;
+  border: 1px solid var(--border-glass, #e0e0e0);
+  border-radius: 6px;
+  padding: 14px 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  width: 100%;
+  max-width: 950px;
+  box-sizing: border-box;
+}
+
+.junction-section-kicker {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
 .junction-insight-banner {
   background: rgba(0, 85, 204, 0.05);
   border: 1px solid rgba(0, 85, 204, 0.2);
@@ -4951,6 +4986,24 @@ body:has(.live-mode) {
   border-radius: 3px;
   margin: 0 10px;
   overflow: hidden;
+  position: relative;
+}
+
+.junction-bar-track.is-delta .junction-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.junction-bar-zero {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: rgba(0, 0, 0, 0.25);
+  transform: translateX(-50%);
+  z-index: 1;
 }
 
 .junction-bar-fill {
@@ -5105,39 +5158,78 @@ body:has(.live-mode) {
 }
 
 /* Tab 2 Regression Plot: controls on the left, the plot on the right,
-   wrapping below each other when narrow. */
+   wrapping below each other when narrow, with collapsible guidance underneath. */
 #envTabScatter {
   flex-direction: row;
   flex-wrap: wrap;
-  align-items: stretch;
+  align-items: flex-start;
+  align-content: flex-start;
   gap: 16px;
 }
 
-#environmentalPanel #envTabScatter > div:first-child {
-  flex: 1 1 300px;
-  min-width: 260px;
+#envTabScatter .scatter-controls-col {
+  flex: 1 1 280px;
+  min-width: 250px;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
 }
 
-/* Tab 3 Roads Profile & Tab 4 Junction Turns: one full-width column.
-   Every direct child must keep flex-shrink: 0 so a short panel viewport scrolls
-   cleanly instead of compressing cards/details and making their content overlap. */
+#envTabScatter .scatter-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+#envTabScatter .scatter-control-row label {
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+#envTabScatter .scatter-guidance {
+  flex: 0 0 100%;
+  margin-top: 0;
+}
+
+/* Tab 1 Correlation Matrix, Tab 3 Roads Profile & Tab 4 Junction Turns: one
+   full-width column. Every direct child must keep flex-shrink: 0 so a short
+   panel viewport scrolls cleanly instead of compressing cards/details and
+   making their content overlap. */
+#envTabCorrelation,
 #envTabRoads,
 #envTabJunctions {
   gap: 16px;
 }
 
+#envTabCorrelation > *,
 #envTabRoads > *,
 #envTabJunctions > * {
   flex: 0 0 auto;
 }
 
+#envTabCorrelation .table-container,
+#envTabCorrelation .r2-legend,
 #envTabRoads .table-container,
-#envTabRoads .r2-legend {
+#envTabRoads .r2-legend,
+#envTabJunctions .table-container,
+#envTabJunctions .junction-summary-row,
+#envTabJunctions .junction-insight-banner,
+#envTabJunctions .junction-cards-grid {
   width: 100%;
   max-width: 950px;
   box-sizing: border-box;
 }
 
+#envTabJunctions .junction-summary-row,
+#envTabJunctions .junction-insight-banner,
+#envTabJunctions .junction-cards-grid {
+  margin-bottom: 0;
+}
+
+#envTabCorrelation .env-guidance-details,
 #envTabRoads .env-guidance-details,
 #envTabJunctions .env-guidance-details {
   margin-top: 0;
@@ -5160,6 +5252,7 @@ body:has(.live-mode) {
 .regression-chart-container {
   flex: 1.8 1 380px;
   min-width: 300px;
+  max-width: 554px;
   min-height: 280px;
 }
 
@@ -5239,6 +5332,73 @@ body:has(.live-mode) {
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.corr-bar-row .road-bar-label {
+  width: 175px;
+}
+
+.corr-bar-row .road-bar-val {
+  min-width: 52px;
+}
+
+.corr-bar-track {
+  flex: 1;
+  max-width: 460px;
+  background: #f0f0f0;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  position: relative;
+  border: 1px solid #cccccc;
+}
+
+.corr-bar-zero {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: rgba(0, 0, 0, 0.28);
+  transform: translateX(-50%);
+  z-index: 1;
+}
+
+.corr-bar-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.corr-bar-fill.is-pos {
+  background: linear-gradient(90deg, #ff7b00, #ffb300);
+  border-radius: 0 7px 7px 0;
+}
+
+.corr-bar-fill.is-neg {
+  background: linear-gradient(270deg, #0055cc, #3b82f6);
+  border-radius: 7px 0 0 7px;
+}
+
+.corr-bar-row.is-limited .corr-bar-fill.is-pos {
+  background: repeating-linear-gradient(
+    -45deg,
+    #d4a373,
+    #d4a373 5px,
+    #e9c89b 5px,
+    #e9c89b 10px
+  );
+}
+
+.corr-bar-row.is-limited .corr-bar-fill.is-neg {
+  background: repeating-linear-gradient(
+    -45deg,
+    #7ca3d4,
+    #7ca3d4 5px,
+    #b6cde9 5px,
+    #b6cde9 10px
+  );
 }
 
 .road-bar-time {

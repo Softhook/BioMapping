@@ -69,10 +69,10 @@ export const JunctionsTableUI = {
 
     const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
     const labels = {
-      meanPhasic: { name: 'Arousal level (phasic)', unit: ' μS', digits: 3 },
-      peakRate: { name: 'Peaks per minute', unit: ' /min', digits: 2 },
+      meanPhasic: { name: 'Mean Phasic', unit: ' μS', digits: 3 },
+      peakRate: { name: 'Peak Rate', unit: ' /min', digits: 2 },
       change: {
-        name: 'Change across the spot (after − before)',
+        name: 'Change (after − before)',
         unit: ' μS',
         digits: 3,
       },
@@ -92,11 +92,12 @@ export const JunctionsTableUI = {
       const availJunction = resp.length - availRoad;
       const why =
         availRoad === 0
-          ? 'No plain-road spot was found: one has to be on a straight stretch at least 30&nbsp;m from any junction, and this walk has none (short walk, or junctions close together).'
+          ? 'No plain-road spot was found (needs a straight stretch at least 30&nbsp;m from any junction).'
           : availJunction === 0
             ? 'No junction passage has enough clean GSR either side of it.'
-            : 'There are too few of one kind, in walks that have both, to compare.';
+            : 'Too few passages of one kind in the same walk to compare.';
       box.innerHTML = `
+        <div class="junction-section-kicker">Part 1 · Near any junction vs. plain road</div>
         <div class="junction-insight-headline">
           <i class="fa-solid fa-ban"></i> Can't compare junctions with plain road here
         </div>
@@ -109,20 +110,19 @@ export const JunctionsTableUI = {
     const lowPower = Math.min(first.nJunction, first.nRoad) < 30;
 
     let icon = 'fa-equals';
-    let headline =
-      'No detectable difference in arousal between junctions and plain road';
+    let headline = 'No clear difference between junctions and plain road';
     if (supported.length) {
       const r = [...supported].sort((a, b) => a.q - b.q)[0];
       icon = r.diff > 0 ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down';
-      headline = `Arousal differs between junctions and plain road in ${supported.length} of ${rows.length} measures`;
+      headline = `Arousal differs near junctions vs. plain road (${supported.length} of ${rows.length} measures)`;
     } else if (suggestive.length) {
       icon = 'fa-circle-question';
       const r = suggestive[0];
-      headline = `No robust difference — one weak hint: ${labels[r.metric].name.toLowerCase()} is ${r.diff > 0 ? 'higher' : 'lower'} near junctions (p=${fmtP(r.p)}, but q=${fmtP(r.q)} after correcting for ${rows.length} tests)`;
+      headline = `No clear difference — slight hint of ${r.diff > 0 ? 'higher' : 'lower'} ${labels[r.metric].name.toLowerCase()} near junctions`;
     }
     const powerNote =
       lowPower && !supported.length
-        ? ' <strong>This sample is small, so a null here is not evidence of no effect.</strong>'
+        ? ' <strong>Small sample — a null here is not evidence of no effect.</strong>'
         : '';
 
     const body = rows
@@ -137,12 +137,12 @@ export const JunctionsTableUI = {
         const sign = r.diff > 0 ? '+' : '';
         const chip =
           r.verdict === 'supported'
-            ? `<span class="mag-chip mag-strong">Supported (q=${fmtP(r.q)})</span>`
+            ? `<span class="mag-chip mag-strong" title="Supported after multiple-test correction (p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)})">Supported</span>`
             : r.verdict === 'suggestive'
-              ? `<span class="mag-chip mag-moderate" title="Uncorrected p&lt;0.05 but q&gt;=0.05 after adjusting for all tests">Weak hint only (p=${fmtP(r.p)}, q=${fmtP(r.q)})</span>`
-              : `<span class="mag-chip mag-negligible">n.s. (p=${fmtP(r.p)}, q=${fmtP(r.q)})</span>`;
+              ? `<span class="mag-chip mag-moderate" title="Uncorrected p=${fmtP(r.p)} &lt; 0.05, but adjusted q=${fmtP(r.q)} &gt;= 0.05 after correcting for ${rows.length} tests">Weak hint</span>`
+              : `<span class="mag-chip mag-negligible mag-ns" title="Not statistically reliable (p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)})">No clear difference</span>`;
         return `<tr>
-          <td>${l.name}</td>
+          <td><strong>${l.name}</strong></td>
           <td>${fmt(r.meanJunction, l.digits)}${l.unit}</td>
           <td>${fmt(r.meanRoad, l.digits)}${l.unit}</td>
           <td><span class="junction-diff-badge ${badge}">${Number.isFinite(r.diff) ? `${sign}${r.diff.toFixed(l.digits)}${l.unit}` : '—'}</span></td>
@@ -152,16 +152,17 @@ export const JunctionsTableUI = {
       .join('');
 
     box.innerHTML = `
+      <div class="junction-section-kicker">Part 1 · Near any junction vs. plain road</div>
       <div class="junction-insight-headline">
         <i class="fa-solid ${icon}"></i> ${headline}
       </div>
       <p class="junction-insight-text">
-        Near a junction vs a plain stretch of road at least 30&nbsp;m from one — whether the walker turned, went straight or doubled back doesn't matter here. Based on ${first.nJunction} junction passages vs ${first.nRoad} plain-road spots across ${first.nTracks || 1} walk(s); ±${JunctionResponse.WINDOW_S}&nbsp;s around each, each walk adjusted for its own average level.${powerNote}
+        ${first.nJunction} junction passages vs. ${first.nRoad} plain-road spots across ${first.nTracks || 1} walk(s) (±${JunctionResponse.WINDOW_S}&nbsp;s window, walk-centred).${powerNote}
       </p>
-      <div class="table-container" style="margin-top: 8px;">
+      <div class="table-container" style="margin-top: 10px;">
         <table class="peaks-table">
           <thead><tr>
-            <th>Measure</th><th>Near a junction</th><th>Plain road</th><th>Difference</th><th>Evidence (<em>q</em> = corrected)</th>
+            <th>Metric</th><th>Near junction</th><th>Plain road</th><th>Difference</th><th>Verdict</th>
           </tr></thead>
           <tbody>${body}</tbody>
         </table>
@@ -237,16 +238,18 @@ export const JunctionsTableUI = {
     }
 
     if (summaryContainer) {
+      const nDropped = nDroppedTurn + nDroppedStraight + nDroppedControl;
+      const nSkippedDir = nReverse + nAmbiguous;
+      const nExcluded = nDropped + nSkippedDir;
+      const excludedTip = `No clean window: ${nDroppedTurn} of ${nTurn} turns, ${nDroppedStraight} of ${nStraight} straights, ${nDroppedControl} of ${nControl} plain-road spots · ${nSkippedDir} reverse/ambiguous not compared`;
       summaryContainer.innerHTML = `
         <span><strong>Passages:</strong> ${passages.length} total</span>
         <span class="junction-stat-chip turn" title="Turn angle ≥ 40°"><i class="fa-solid fa-arrow-turn-up"></i> ${nTurn} Turns</span>
         <span class="junction-stat-chip straight" title="Turn angle ≤ 25°"><i class="fa-solid fa-arrow-up"></i> ${nStraight} Straight</span>
-        <span class="junction-stat-chip control" title="Mid-block straight road segments ≥ 30 m from any junction"><i class="fa-solid fa-road"></i> ${nControl} Control</span>
-        <span class="junction-stat-chip reverse" title="Turn angle ≥ 135° (U-turns)"><i class="fa-solid fa-rotate-left"></i> ${nReverse} Reverse</span>
-        <span class="junction-stat-chip ambiguous" title="Angle 25°–40° or snapped vs raw GPS disagree"><i class="fa-solid fa-circle-question"></i> ${nAmbiguous} Ambiguous</span>
-        <span class="junction-stat-chip" style="background: rgba(0,85,204,0.1); color: #0055cc; font-weight: 600;" title="Junctions visited multiple times with both turn and straight choices"><i class="fa-solid fa-code-compare"></i> ${nPaired} Paired Junctions</span>
-        <span class="junction-stat-chip ambiguous" title="Windows are trimmed at the midpoint to a neighbouring junction so no sample is counted twice; a passage is left out when that leaves less than 5 s (a junction under ~10 s away), when its traversal takes over 20 s, or when it has too little GSR. Reverse and ambiguous passages are never compared."><i class="fa-solid fa-filter"></i> no clean window: ${nDroppedTurn} of ${nTurn} turns, ${nDroppedStraight} of ${nStraight} straights, ${nDroppedControl} of ${nControl} controls · ${nReverse + nAmbiguous} reverse/ambiguous not compared</span>
-        ${skewedLoss ? '<span class="junction-stat-chip warning" title="One class lost many more windows than the other (usually turns, which sit in dense areas), so the passages compared may not be representative."><i class="fa-solid fa-triangle-exclamation"></i> Uneven loss of turns vs straights — comparison may be biased</span>' : ''}
+        <span class="junction-stat-chip control" title="Mid-block straight road segments ≥ 30 m from any junction"><i class="fa-solid fa-road"></i> ${nControl} Plain road</span>
+        ${nPaired > 0 ? `<span class="junction-stat-chip" style="background: rgba(0,85,204,0.1); color: #0055cc; font-weight: 600;" title="Junctions visited both ways (turn and straight)"><i class="fa-solid fa-code-compare"></i> ${nPaired} Paired</span>` : ''}
+        ${nExcluded > 0 ? `<span class="junction-stat-chip ambiguous" title="${excludedTip}"><i class="fa-solid fa-filter"></i> ${nExcluded} excluded</span>` : ''}
+        ${skewedLoss ? '<span class="junction-stat-chip warning" title="One class lost many more windows than the other (usually turns in dense areas), so the passages compared may not be representative."><i class="fa-solid fa-triangle-exclamation"></i> Uneven loss of turns vs. straights</span>' : ''}
         ${
           junctionStats?.tracksNeedingGeoms > 0
             ? `<button class="junction-stat-chip btn-fetch-junction-geoms" style="background: rgba(255,123,0,0.12); color: #c45d00; border: 1px solid rgba(255,123,0,0.4); cursor: pointer;" title="Retrieve OpenStreetMap road network geometry to snap and detect junctions on ${junctionStats.tracksNeedingGeoms} walk(s)"><i class="fa-solid fa-wand-magic-sparkles"></i> ${junctionStats.tracksNeedingGeoms} walk(s) need road geometries — click to retrieve</button>`
@@ -258,7 +261,7 @@ export const JunctionsTableUI = {
     if (comparison.length === 0) {
       const tr = document.createElement('tr');
       tr.innerHTML = `
-        <td colspan="8" style="text-align: center; color: var(--text-muted); padding: 24px;">
+        <td colspan="6" style="text-align: center; color: var(--text-muted); padding: 24px;">
           ${
             passages.length === 0
               ? junctionStats?.tracksNeedingGeoms > 0
@@ -315,9 +318,9 @@ export const JunctionsTableUI = {
       delta: 'Change (after − before)',
     };
     const metricLabels = {
-      peakRate: 'Peak Rate (/min)',
-      meanPhasic: 'Arousal Spikes (Phasic)',
-      meanTonic: 'Baseline Tension (Tonic)',
+      peakRate: 'Peak Rate',
+      meanPhasic: 'Mean Phasic',
+      meanTonic: 'Mean Tonic',
     };
     if (bannerContainer) {
       const byQ = (a, b) => a.q - b.q;
@@ -332,33 +335,34 @@ export const JunctionsTableUI = {
       const nS = first.nStraight;
       const lowPower = nPaired < 15 || Math.min(nT, nS) < 30;
       let icon = 'fa-equals';
-      let headline =
-        'No detectable difference between turning and going straight';
+      let headline = 'No clear difference between turning and going straight';
       let detail = '';
       const describe = (r) =>
-        `${metricLabels[r.metric] || r.metric}, ${(phaseLabels[r.phase] || r.phase).toLowerCase()}: turn ${fmt(r.meanTurn, r.metric === 'peakRate' ? 2 : 3)} vs straight ${fmt(r.meanStraight, r.metric === 'peakRate' ? 2 : 3)}${unitOf(r.metric)} (${r.test} test, p=${fmtP(r.p)}, q=${fmtP(r.q)})`;
+        `${metricLabels[r.metric] || r.metric} ${(phaseLabels[r.phase] || r.phase).toLowerCase()}: turn ${fmt(r.meanTurn, r.metric === 'peakRate' ? 2 : 3)} vs. straight ${fmt(r.meanStraight, r.metric === 'peakRate' ? 2 : 3)}${unitOf(r.metric)}`;
       if (supported.length) {
         const r = supported[0];
         icon = r.diff > 0 ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down';
         headline = `Turns and straights differ in ${supported.length} of ${comparison.length} measures`;
-        detail = `Strongest: ${describe(r)}. This is an association; it doesn't show that turning caused it.`;
+        detail = `Strongest: ${describe(r)}. This is an association — it does not prove turning caused the response.`;
       } else if (suggestive.length) {
         icon = 'fa-circle-question';
-        headline = 'No robust difference — one or more weak hints only';
-        detail = `Best hint: ${describe(suggestive[0])}. It doesn't survive correcting for ${comparison.length} tests, so treat it as a hypothesis to check with more walks.`;
+        headline = 'No clear difference — slight hint only';
+        detail = `Largest hint: ${describe(suggestive[0])}. Does not survive correction for ${comparison.length} tests; check with more walks.`;
       }
 
       const powerNote =
         lowPower && !supported.length
-          ? ' <strong>This sample is small, so a null here is not evidence of no effect.</strong>'
+          ? ' <strong>Small sample — a null here is not evidence of no effect.</strong>'
           : '';
+      const pairedNote = nPaired > 0 ? `; ${nPaired} paired junction(s)` : '';
 
       bannerContainer.innerHTML = `
+        <div class="junction-section-kicker">Part 2 · Turning vs. going straight</div>
         <div class="junction-insight-headline">
           <i class="fa-solid ${icon}"></i> ${headline}
         </div>
         <p class="junction-insight-text">
-          ${detail ? `${detail}<br>` : ''}Based on ${nT} turns vs ${nS} straights across ${first.nTracks || 1} walk(s); ${nPaired} junction(s) had both.${powerNote}
+          ${detail ? `${detail}<br>` : ''}${nT} turns vs. ${nS} straights across ${first.nTracks || 1} walk(s)${pairedNote}.${powerNote}
         </p>
       `;
       bannerContainer.style.display = 'block';
@@ -382,12 +386,22 @@ export const JunctionsTableUI = {
         const sVal = r.meanStraight ?? 0;
         const cVal = r.meanControl;
         const hasControl = Number.isFinite(cVal);
+        const isDelta = r.phase === 'delta';
         // A class with no usable windows has a NaN mean: no bar, not a NaN width.
         const mag = (v) => (Number.isFinite(v) ? Math.abs(v) : 0);
         const maxVal = Math.max(mag(tVal), mag(sVal), mag(cVal), 0.001);
-        const tPct = Math.min(100, (mag(tVal) / maxVal) * 100);
-        const sPct = Math.min(100, (mag(sVal) / maxVal) * 100);
-        const cPct = Math.min(100, (mag(cVal) / maxVal) * 100);
+        const barTrack = (val, cls) => {
+          if (isDelta) {
+            const halfPct = Math.min(50, (mag(val) / maxVal) * 50);
+            const posStyle =
+              Number.isFinite(val) && val < 0
+                ? `right: 50%; width: ${halfPct.toFixed(1)}%;`
+                : `left: 50%; width: ${halfPct.toFixed(1)}%;`;
+            return `<div class="junction-bar-track is-delta"><div class="junction-bar-zero"></div><div class="junction-bar-fill ${cls}" style="${posStyle}"></div></div>`;
+          }
+          const pct = Math.min(100, (mag(val) / maxVal) * 100);
+          return `<div class="junction-bar-track"><div class="junction-bar-fill ${cls}" style="width: ${pct}%;"></div></div>`;
+        };
 
         const diff = Number.isFinite(r.diff) ? r.diff : tVal - sVal;
         const pctDiff = safePct(r, diff, sVal);
@@ -406,40 +420,34 @@ export const JunctionsTableUI = {
         const fmtCardVal = (v) => {
           if (!Number.isFinite(v)) return '—';
           const clean = Math.abs(v) < 0.0005 ? 0 : v;
-          const sign = r.phase === 'delta' && clean > 0 ? '+' : '';
+          const sign = isDelta && clean > 0 ? '+' : '';
           return `${sign}${clean.toFixed(3)}`;
         };
         return `
-          <div class="junction-moment-card">
+          <div class="junction-moment-card" title="${evidence}">
             <div class="junction-moment-header">
               <span class="junction-moment-title">${title}</span>
               <span class="junction-diff-badge ${badgeClass}">${badgeText}</span>
             </div>
-            <span class="junction-moment-sub">${sub} · ${evidence}</span>
+            <span class="junction-moment-sub">${sub}</span>
             <div class="junction-moment-values">
               <div class="junction-value-row">
-                <span style="font-weight:600; min-width:65px;"><i class="fa-solid fa-arrow-turn-up" style="color:#e8590c;"></i> Turn:</span>
-                <div class="junction-bar-track">
-                  <div class="junction-bar-fill turn" style="width: ${tPct}%;"></div>
-                </div>
-                <span style="font-family:monospace; min-width:55px; text-align:right;">${fmtCardVal(tVal)} μS</span>
+                <span style="font-weight:600; min-width:74px;"><i class="fa-solid fa-arrow-turn-up" style="color:#e8590c;"></i> Turn</span>
+                ${barTrack(tVal, 'turn')}
+                <span style="font-family:monospace; min-width:58px; text-align:right;">${fmtCardVal(tVal)} μS</span>
               </div>
               <div class="junction-value-row">
-                <span style="font-weight:600; min-width:65px;"><i class="fa-solid fa-arrow-up" style="color:#1c7ed6;"></i> Straight:</span>
-                <div class="junction-bar-track">
-                  <div class="junction-bar-fill straight" style="width: ${sPct}%;"></div>
-                </div>
-                <span style="font-family:monospace; min-width:55px; text-align:right;">${fmtCardVal(sVal)} μS</span>
+                <span style="font-weight:600; min-width:74px;"><i class="fa-solid fa-arrow-up" style="color:#1c7ed6;"></i> Straight</span>
+                ${barTrack(sVal, 'straight')}
+                <span style="font-family:monospace; min-width:58px; text-align:right;">${fmtCardVal(sVal)} μS</span>
               </div>
               ${
                 hasControl
                   ? `
               <div class="junction-value-row">
-                <span style="font-weight:600; min-width:65px;"><i class="fa-solid fa-road" style="color:#2f9e44;"></i> Control:</span>
-                <div class="junction-bar-track">
-                  <div class="junction-bar-fill control" style="width: ${cPct}%;"></div>
-                </div>
-                <span style="font-family:monospace; min-width:55px; text-align:right;">${fmtCardVal(cVal)} μS</span>
+                <span style="font-weight:600; min-width:74px;"><i class="fa-solid fa-road" style="color:#2f9e44;"></i> Plain road</span>
+                ${barTrack(cVal, 'control')}
+                <span style="font-family:monospace; min-width:58px; text-align:right;">${fmtCardVal(cVal)} μS</span>
               </div>`
                   : ''
               }
@@ -493,26 +501,20 @@ export const JunctionsTableUI = {
       });
     }
 
-    rows.forEach((r) => {
+    const isDefaultOrder = !AppState.junctionSortColumn;
+    let prevPhase = null;
+
+    rows.forEach((r, idx) => {
       const tr = document.createElement('tr');
+      const isNewStage = isDefaultOrder && idx > 0 && r.phase !== prevPhase;
+      const isRepeatStage = isDefaultOrder && r.phase === prevPhase;
+      prevPhase = r.phase;
+      if (isNewStage) tr.className = 'junction-stage-start';
+
       const diff = Number.isFinite(r.diff)
         ? r.diff
         : (r.meanTurn ?? 0) - (r.meanStraight ?? 0);
       const pct = safePct(r, diff, r.meanStraight);
-
-      const diffJunc = r.diffJunction;
-      const pctJunc = safePct(r, diffJunc, r.meanControl, r.verdictJunction);
-      const badgeClassJunc =
-        r.verdictJunction === 'none' || !Number.isFinite(diffJunc)
-          ? 'neutral'
-          : diffJunc > neutralBand(r.metric)
-            ? 'higher'
-            : diffJunc < -neutralBand(r.metric)
-              ? 'lower'
-              : 'neutral';
-      const diffJuncFormatted = Number.isFinite(diffJunc)
-        ? fmtDiff(diffJunc, pctJunc, r.metric)
-        : '—';
 
       // Verdict rests on the BH-corrected q across all rows, not the raw p.
       // Paired (within-junction) is used only with enough paired junctions;
@@ -521,8 +523,6 @@ export const JunctionsTableUI = {
         r.test === 'paired'
           ? `Turn vs Straight: Paired permutation test within each junction and walk (k=${r.pairedN} junctions)`
           : `Turn vs Straight: Pooled permutation test (n=${r.nTurnUsed ?? r.nTurn} vs ${r.nStraightUsed ?? r.nStraight}, ${r.nTracks || 1} walk(s), levels adjusted per walk). Passages within a walk are correlated, so treat as indicative`;
-      const testNoteJunc = `Pooled permutation test vs open road (n=${r.nStraightJuncUsed ?? r.nStraightUsed ?? r.nStraight} straight vs ${r.nControlUsed ?? r.nControl ?? 0} control, levels adjusted per walk)`;
-      const juncEvidenceTitle = `Junction vs Open Road: ${testNoteJunc}; p=${fmtP(r.pJunction)}, q=${fmtP(r.qJunction)}`;
       const badgeClass =
         r.verdict === 'none'
           ? 'neutral'
@@ -535,22 +535,30 @@ export const JunctionsTableUI = {
 
       const verdictChip =
         r.verdict === 'supported'
-          ? `<span class="mag-chip mag-strong" title="${testNote}">Supported (q=${fmtP(r.q)})</span>`
+          ? `<span class="mag-chip mag-strong" title="${testNote}; p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)}">Supported</span>`
           : r.verdict === 'suggestive'
-            ? `<span class="mag-chip mag-moderate" title="${testNote}. Uncorrected p&lt;0.05 but q&gt;=0.05 after adjusting for all tests">Weak hint only (p=${fmtP(r.p)}, q=${fmtP(r.q)})</span>`
-            : `<span class="mag-chip mag-negligible" title="${testNote}">n.s. (p=${fmtP(r.p)}, q=${fmtP(r.q)})</span>`;
+            ? `<span class="mag-chip mag-moderate" title="${testNote}. Uncorrected p=${fmtP(r.p)} &lt; 0.05, but adjusted q=${fmtP(r.q)} &gt;= 0.05">Weak hint</span>`
+            : `<span class="mag-chip mag-negligible mag-ns" title="${testNote}; p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)}">No clear difference</span>`;
 
       const digits = r.metric === 'peakRate' ? 2 : 3;
       const unit = r.metric === 'peakRate' ? ' /min' : ' μS';
+      const nTUsed = r.nTurnUsed ?? r.nTurn;
+      const nSUsed = r.nStraightUsed ?? r.nStraight;
+      const plainTip =
+        Number.isFinite(r.meanControl) || Number.isFinite(r.diffJunction)
+          ? ` · Plain road baseline: ${fmt(r.meanControl, digits)}${unit} (straight vs. plain: ${Number.isFinite(r.diffJunction) ? fmtDiff(r.diffJunction, null, r.metric) : '—'}, p=${fmtP(r.pJunction)}, q=${fmtP(r.qJunction)})`
+          : '';
+      const stageText = phaseLabels[r.phase] || r.phase;
+      const stageHtml = isRepeatStage
+        ? `<span class="junction-stage-repeat">${stageText}</span>`
+        : `<strong>${stageText}</strong>`;
 
       tr.innerHTML = `
-        <td><strong>${phaseLabels[r.phase] || r.phase}</strong></td>
+        <td>${stageHtml}</td>
         <td>${metricLabels[r.metric] || r.metric}</td>
-        <td><span class="junction-turn-val"><i class="fa-solid fa-arrow-turn-up"></i> ${fmt(r.meanTurn, digits)}${unit}</span> <span style="font-size:0.75rem; color:var(--text-muted);">(n=${r.nTurnUsed ?? r.nTurn})</span></td>
-        <td><span class="junction-straight-val"><i class="fa-solid fa-arrow-up"></i> ${fmt(r.meanStraight, digits)}${unit}</span> <span style="font-size:0.75rem; color:var(--text-muted);">(n=${r.nStraightUsed ?? r.nStraight})</span></td>
-        <td><span class="junction-control-val"><i class="fa-solid fa-road"></i> ${fmt(r.meanControl, digits)}${unit}</span> <span style="font-size:0.75rem; color:var(--text-muted);">(n=${r.nControlUsed ?? r.nControl ?? 0})</span></td>
+        <td title="${nTUsed} usable turn passage(s)"><span class="junction-turn-val"><i class="fa-solid fa-arrow-turn-up"></i> ${fmt(r.meanTurn, digits)}${unit}</span></td>
+        <td title="${nSUsed} usable straight passage(s)${plainTip}"><span class="junction-straight-val"><i class="fa-solid fa-arrow-up"></i> ${fmt(r.meanStraight, digits)}${unit}</span></td>
         <td><span class="junction-diff-badge ${badgeClass}">${diffFormatted}</span></td>
-        <td><span class="junction-diff-badge ${badgeClassJunc}" title="${juncEvidenceTitle}">${diffJuncFormatted}</span></td>
         <td>${verdictChip}</td>
       `;
       tbody.appendChild(tr);

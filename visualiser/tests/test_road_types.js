@@ -292,3 +292,145 @@ test('Roads Profile UI renders 5 clean columns (incl. Tonic), brief badges, plai
       .textContent.includes('2 min'),
   );
 });
+
+test('Correlation Matrix UI renders 5 clean columns, plain summary, and interactive diverging bar chart', async () => {
+  const { bootApp } = require('./support/boot_app.js');
+  const { window, document } = await bootApp();
+  window.setup();
+
+  const matrix = [
+    {
+      name: 'Green Space %',
+      key: 'osm_green_pct_50m',
+      featureWalks: 1,
+      hasVariance: true,
+      rPhasic: -0.24,
+      rTonic: -0.18,
+      rPeaks: -0.12,
+      pPhasic: 0.002,
+      pTonic: 0.01,
+      pPeaks: 0.2,
+      qPhasic: 0.01,
+      qTonic: 0.03,
+      qPeaks: 0.4,
+      mPhasic: 'single',
+      mTonic: 'single',
+      mPeaks: 'single',
+      kPhasic: 1,
+      kTonic: 1,
+      kPeaks: 1,
+    },
+    {
+      name: 'Building Density',
+      key: 'osm_building_density_50m',
+      featureWalks: 1,
+      hasVariance: true,
+      rPhasic: 0.15,
+      rTonic: 0.04,
+      rPeaks: 0.22,
+      pPhasic: 0.3,
+      pTonic: 0.7,
+      pPeaks: 0.004,
+      qPhasic: 0.5,
+      qTonic: 0.8,
+      qPeaks: 0.02,
+      mPhasic: 'single',
+      mTonic: 'single',
+      mPeaks: 'single',
+      kPhasic: 1,
+      kTonic: 1,
+      kPeaks: 1,
+    },
+    {
+      name: 'In Park',
+      key: 'osm_in_park',
+      featureWalks: 1,
+      hasVariance: false,
+      rPhasic: 0,
+      rTonic: 0,
+      rPeaks: 0,
+      mPhasic: 'single',
+      mTonic: 'single',
+      mPeaks: 'single',
+    },
+  ];
+
+  window.AppState.analyzer = {
+    _cachedEnvStats: { correlationMatrix: matrix, trackCount: 1 },
+  };
+  window.GSRUI.renderCorrelationTable(matrix, 1, 1);
+
+  const headers = document.querySelectorAll('#correlationTable thead th');
+  assert.strictEqual(headers.length, 5);
+  assert.deepStrictEqual(
+    [...headers].map((h) => h.dataset.sort),
+    ['name', 'rPhasic', 'rTonic', 'rPeaks', 'interpretation'],
+  );
+
+  const rows = document.querySelectorAll('#correlationTable tbody tr');
+  assert.strictEqual(rows.length, 3);
+  assert.ok(rows[2].className.includes('corr-row-muted'));
+
+  const summary = document.getElementById('correlationSummaryText').textContent;
+  assert.ok(summary.includes('Green Space %'));
+  assert.ok(summary.includes('moderate'));
+
+  // Only the 2 varying factors appear in the diverging bar chart.
+  const bars = document.querySelectorAll(
+    '#correlationBarChartContainer .corr-bar-row',
+  );
+  assert.strictEqual(bars.length, 2);
+  assert.ok(bars[0].querySelector('.corr-bar-fill.is-neg'));
+  assert.ok(!bars[0].className.includes('is-limited'));
+  assert.ok(bars[1].querySelector('.corr-bar-fill.is-pos'));
+  assert.ok(bars[1].className.includes('is-limited'));
+
+  // Clicking Tonic / Peaks column headers switches the diverging bar chart.
+  window.GSRUI.sortCorrelationTable('rTonic');
+  assert.strictEqual(
+    document.getElementById('correlationChartHeading').textContent,
+    'Tonic Level Correlation by Factor',
+  );
+  window.GSRUI.sortCorrelationTable('rPeaks');
+  assert.strictEqual(
+    document.getElementById('correlationChartHeading').textContent,
+    'Peak Rate Correlation by Factor',
+  );
+  // Sorting alphabetically preserves the active chart channel.
+  window.GSRUI.sortCorrelationTable('name');
+  assert.strictEqual(
+    document.getElementById('correlationChartHeading').textContent,
+    'Peak Rate Correlation by Factor',
+  );
+
+  // Distance factors spell out direction ("further from a major road") so
+  // positive/negative correlations aren't ambiguous.
+  window.GSRUI.renderCorrelationTable(
+    [
+      {
+        name: 'Distance from Major Road',
+        key: 'osm_dist_major_road',
+        featureWalks: 1,
+        hasVariance: true,
+        rPhasic: -0.22,
+        rTonic: -0.05,
+        rPeaks: -0.02,
+        pPhasic: 0.002,
+        qPhasic: 0.01,
+        mPhasic: 'single',
+        mTonic: 'single',
+        mPeaks: 'single',
+        kPhasic: 1,
+      },
+    ],
+    1,
+    1,
+  );
+  const distRow = document.querySelector('#correlationTable tbody tr');
+  assert.ok(distRow.textContent.includes('further from a major road'));
+  assert.ok(
+    document
+      .getElementById('correlationSummaryText')
+      .textContent.includes('walking further from a major road'),
+  );
+});

@@ -746,11 +746,24 @@ test('renderCorrelationTable: interpretation distinguishes "suggestive" (raw p<.
     );
     assert.match(interp[2], /inconsistent across the 20 walks it varied in$/);
 
-    // Every row now renders 3 q columns (Phasic, Tonic, Peaks) + interpretation.
-    const tdCount = (cells[0].match(/<td>/g) || []).length; // the plain <td> for q's + interp + name
-    assert.ok(
-      tdCount >= 4,
-      `row should have the name + 3 q columns + interpretation, got ${tdCount} plain <td>`,
+    // Every row renders 5 clean columns (name + 3 r cells with q on hover + interpretation).
+    const plainTdCount = (cells[0].match(/<td>/g) || []).length;
+    const corrCellCount = (cells[0].match(/<td class="corr-cell"/g) || [])
+      .length;
+    assert.strictEqual(
+      plainTdCount,
+      2,
+      `row should have name + interpretation as plain <td>, got ${plainTdCount}`,
+    );
+    assert.strictEqual(
+      corrCellCount,
+      3,
+      `row should have 3 corr-cell <td>s (Phasic, Tonic, Peaks), got ${corrCellCount}`,
+    );
+    assert.match(
+      cells[0],
+      /Adjusted q = 0\.240/,
+      'adjusted q is surfaced in the cell hover tooltip',
     );
   } finally {
     global.document = savedDoc;

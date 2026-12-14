@@ -1035,20 +1035,16 @@
 
           <!-- Tab 1: Correlation Matrix -->
           <div class="env-tab-content active" id="envTabCorrelation">
-            <p class="help-text" style="margin-bottom: 12px; font-size: 0.85rem;">Pearson correlation (<em>r</em>) between environmental features and physiological arousal. Read the <strong>effect-size chip first</strong> — <span class="mag-chip mag-negligible">negligible</span> |r|&lt;0.10 · <span class="mag-chip mag-small">small</span> 0.10–0.20 · <span class="mag-chip mag-moderate">moderate</span> 0.20–0.30 · <span class="mag-chip mag-strong">strong</span> 0.30+ (Gignac &amp; Szodorai 2016). A chip marked <em>n.s.</em> failed the significance test (adjusted <em>q</em>&nbsp;≥&nbsp;0.05) — treat it as no effect whatever the number.</p>
-            <p class="help-text" id="correlationMethodNote" style="margin-bottom: 12px; font-size: 0.8rem; background: rgba(0,85,204,0.06); border-left: 3px solid #0055cc; padding: 8px 12px; border-radius: 3px;"></p>
+            <p class="help-text" style="margin: 0;">How each environmental factor relates to your skin response (<em>r</em> from −1 to +1). Read the <strong>effect-size chip first</strong> — <span class="mag-chip mag-negligible">negligible</span> |r|&lt;0.10 · <span class="mag-chip mag-small">small</span> 0.10–0.20 · <span class="mag-chip mag-moderate">moderate</span> 0.20–0.30 · <span class="mag-chip mag-strong">strong</span> 0.30+ — and hover any value for its adjusted significance (<em>q</em>) and walk consistency.</p>
             <div class="table-container">
               <table class="peaks-table" id="correlationTable">
                 <thead>
                   <tr>
-                    <th class="sortable" data-sort="name" title="Sort by Feature Name">Feature <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="rPhasic" title="Sort by Phasic r (momentary arousal correlation)">Phasic <em>r</em> <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="rTonic" title="Sort by Tonic r (baseline arousal correlation)">Tonic <em>r</em> <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="rPeaks" title="Sort by Peaks r (arousal peak rate correlation)">Peaks <em>r</em> <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="qPhasic" title="q = significance test p-value, adjusted for multiple comparisons (Benjamini–Hochberg FDR across the environmental factors, computed separately for this arousal channel)"><em>q</em> (Phasic) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="qTonic" title="q = significance test p-value, adjusted for multiple comparisons (Benjamini–Hochberg FDR across the environmental factors, computed separately for this arousal channel)"><em>q</em> (Tonic) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="qPeaks" title="q = significance test p-value, adjusted for multiple comparisons (Benjamini–Hochberg FDR across the environmental factors, computed separately for this arousal channel)"><em>q</em> (Peaks) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="interpretation" title="Sort by Interpretation">Interpretation <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="name" title="Sort by Environmental Factor">Environmental Factor <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="rPhasic" title="Sort by Phasic r (momentary arousal) — also switches the chart below">Phasic (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="rTonic" title="Sort by Tonic r (baseline arousal) — also switches the chart below">Tonic (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="rPeaks" title="Sort by Peaks r (arousal peak rate) — also switches the chart below">Peaks (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="interpretation" title="Sort by Plain-English Summary">What it suggests <i class="fa-solid fa-sort sort-icon"></i></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1056,14 +1052,34 @@
                 </tbody>
               </table>
             </div>
+
+            <div class="r2-legend" style="font-size: 0.82rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 16px; border-radius: 4px;">
+              <strong style="color: #0055cc; font-size: 0.84rem; display: flex; align-items: center; gap: 6px;">
+                <i class="fa-solid fa-circle-info"></i> What this means for your walk
+              </strong>
+              <div style="margin: 8px 0 0 0; color: var(--text-secondary); line-height: 1.6;">
+                <p id="correlationSummaryText" style="margin: 0;">Loading summary…</p>
+              </div>
+            </div>
+
+            <div class="road-chart-container corr-chart-container">
+              <div style="font-weight: 600; font-size: 0.84rem; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; gap: 6px;">
+                <i class="fa-solid fa-chart-simple" style="color: #b45309;"></i> <span id="correlationChartHeading">Phasic Arousal Correlation by Factor</span>
+              </div>
+              <div id="correlationBarChartContainer">
+                <!-- Diverging bar chart populated dynamically -->
+              </div>
+            </div>
+
             <details class="env-guidance-details">
               <summary>
                 <i class="fa-solid fa-circle-info"></i>
-                <span>Methodological guidance &amp; how to read this data</span>
+                <span>Statistical details &amp; how to read correlations</span>
                 <i class="fa-solid fa-chevron-down details-chevron"></i>
               </summary>
               <div class="env-guidance-content">
-                <p><strong>Magnitude is the headline, not significance</strong>: with this much data a trivially small <em>r</em> can still be "significant". Every <em>q</em> is also corrected for <strong>multiple comparisons</strong> (Benjamini–Hochberg FDR across the environmental factors, one family per arousal channel). A factor that barely changes along the route shows "no variation".</p>
+                <p id="correlationMethodNote"></p>
+                <p><strong>Magnitude is the headline, not significance</strong>: with this much data a trivially small <em>r</em> can still be "significant". Every <em>q</em> (shown on hover) is corrected for <strong>multiple comparisons</strong> (Benjamini–Hochberg FDR across the environmental factors, one family per arousal channel). A factor that barely changes along the route shows "no variation".</p>
                 <p><strong>Walking speed control (spd-adj)</strong>: when walking speed varies, Tonic SCL shows both the raw correlation and the speed-adjusted partial correlation. A green-space link that disappears under speed control indicates gait slowing (resting or walking slower) rather than autonomic restoration alone.</p>
                 <p><strong>These are your own walks, not an experiment</strong>: environmental factors travel together (a busy road is also louder, sunnier, and walked faster), and skin response outdoors is driven partly by temperature and exertion. Read a link as "arousal tended to be higher/lower here", not "this place caused it".</p>
                 <p><strong>Tree Density and Building Density depend on how completely the area is mapped in OpenStreetMap</strong>, which varies a lot between places — a null result for these is uninformative and a positive one may partly reflect mapping effort.</p>
@@ -1073,9 +1089,9 @@
 
           <!-- Tab 2: Regression Plot -->
           <div class="env-tab-content" id="envTabScatter">
-            <div style="display: flex; flex-direction: column; gap: 12px;">
-              <div style="display: flex; gap: 12px; align-items: center;">
-                <label for="scatterEnvMetric" style="font-size: 0.85rem; font-weight: 500;">Environmental factor:</label>
+            <div class="scatter-controls-col">
+              <div class="scatter-control-row">
+                <label for="scatterEnvMetric">Environmental factor:</label>
                 <!-- Options populated by GSRUI.syncScatterEnvOptions() from
                      GSR_CONST.OSM_METRICS (+ EM Fog when present) — single
                      source of truth, kept in step with the correlation matrix. -->
@@ -1083,28 +1099,37 @@
                   <option value="osm_green_pct_50m">Green Space %</option>
                 </select>
               </div>
-              <div style="display: flex; gap: 12px; align-items: center;">
-                <label for="scatterBioMetric" style="font-size: 0.85rem; font-weight: 500;">Arousal metric (Y-axis):</label>
+              <div class="scatter-control-row">
+                <label for="scatterBioMetric">Arousal metric (Y-axis):</label>
                 <select id="scatterBioMetric" class="select-control" style="width: auto;">
                   <option value="phasic">Phasic SCR (momentary arousal)</option>
                   <option value="tonic">Tonic SCL (baseline arousal)</option>
                 </select>
               </div>
-              <div class="r2-legend" style="font-size: 0.8rem; background: rgba(0,85,204,0.06); border-left: 3px solid #0055cc; padding: 10px 14px; border-radius: 3px; margin-top: 4px;">
-                <strong style="color:#0055cc;">R² = fraction of arousal variance the line explains</strong>
-                <ul style="margin: 6px 0 0 16px; padding: 0; color: var(--text-secondary); line-height: 1.6;">
-                  <li><strong>&lt;0.01</strong> (|r|&lt;0.10) — negligible</li>
-                  <li><strong>0.01–0.04</strong> (|r| 0.10–0.20) — small</li>
-                  <li><strong>0.04–0.09</strong> (|r| 0.20–0.30) — moderate</li>
-                  <li><strong>0.09+</strong> (|r| 0.30+) — relatively strong for noisy field data</li>
-                </ul>
-                <p style="margin: 4px 0 0 0; color: var(--text-muted); font-size: 0.75rem;">One dot per second of recording. For a continuous factor the line is the linear trend and the badge shows R²; for a yes/no factor the dots are spread into two columns with a box-and-whisker each (median, middle 50%, 10th–90th percentile) and the badge shows <em>r</em>. Axes are clipped to the 2nd–98th percentile (spikes clamp to the edge). Bands match the correlation table's chips. This is observational data from your own walks — a pattern here describes what happened, it is not a controlled result.</p>
+              <div class="r2-legend" style="font-size: 0.82rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 14px; border-radius: 4px;">
+                <strong style="color: #0055cc; font-size: 0.84rem; display: flex; align-items: center; gap: 6px;">
+                  <i class="fa-solid fa-circle-info"></i> What this plot shows
+                </strong>
+                <p id="scatterSummaryText" style="margin: 6px 0 0 0; color: var(--text-secondary); line-height: 1.55;">Select an environmental factor to inspect its relationship with arousal.</p>
               </div>
             </div>
             
             <div class="regression-chart-container">
               <canvas id="regressionCanvas"></canvas>
             </div>
+
+            <details class="env-guidance-details scatter-guidance">
+              <summary>
+                <i class="fa-solid fa-circle-info"></i>
+                <span>How to read R², box plots &amp; axis clipping</span>
+                <i class="fa-solid fa-chevron-down details-chevron"></i>
+              </summary>
+              <div class="env-guidance-content">
+                <p><strong>R² = fraction of arousal variance the trend line explains:</strong> &lt;0.01 (|<em>r</em>|&lt;0.10) negligible · 0.01–0.04 (|<em>r</em>| 0.10–0.20) small · 0.04–0.09 (|<em>r</em>| 0.20–0.30) moderate · 0.09+ (|<em>r</em>| 0.30+) relatively strong for noisy field data.</p>
+                <p><strong>How points are drawn:</strong> one dot per second of recording. Continuous factors show a linear trend line and R²; yes/no factors spread into two columns with a box-and-whisker each (median, middle 50%, 10th–90th percentile) and show <em>r</em>. Axes clip to the 2nd–98th percentile so extreme spikes clamp to the edge rather than flattening the cloud.</p>
+                <p><strong>Observational data:</strong> with multiple walks, points are pooled across walks with different baselines, so this fit can differ from the Correlation Matrix's per-walk meta-analysis. A pattern here describes what happened on your walks, not a controlled experiment.</p>
+              </div>
+            </details>
           </div>
 
           <!-- Tab 3: Roads Profile -->
@@ -1160,20 +1185,20 @@
 
           <!-- Tab 4: Junction Turns -->
           <div class="env-tab-content" id="envTabJunctions">
-            <!-- Overview: near any junction vs plain road -->
-            <div class="junction-insight-banner" id="junctionOverviewBox" style="display: none; margin-bottom: 14px;">
-              <!-- Populated dynamically in JavaScript -->
-            </div>
-
-            <p class="help-text" style="margin: 0 0 12px 0;">
-              Below, GSR at road junctions where the walker <strong>turned</strong> versus <strong>carried straight on</strong>, in the 10&nbsp;s before and 10&nbsp;s after each junction (clipped at midpoints so no sample is counted twice). This shows association only, and needs many junctions or repeat walks before a difference means anything.
+            <p class="help-text" style="margin: 0;">
+              Compares your skin response in the 10&nbsp;s before and 10&nbsp;s after road junctions — first <strong>near any junction vs. plain road</strong>, then <strong>turning vs. going straight</strong>. Hover any value or verdict chip for sample counts and test details.
             </p>
 
             <div class="junction-summary-row" id="junctionSummaryRow">
               <span><strong>Passages:</strong> 0 total</span>
             </div>
 
-            <!-- Headline takeaway banner -->
+            <!-- Part 1: Near any junction vs plain road -->
+            <div class="junction-section-card" id="junctionOverviewBox" style="display: none;">
+              <!-- Populated dynamically in JavaScript -->
+            </div>
+
+            <!-- Part 2: Turning vs going straight -->
             <div class="junction-insight-banner" id="junctionInsightBanner" style="display: none;">
               <!-- Populated dynamically in JavaScript -->
             </div>
@@ -1183,18 +1208,16 @@
               <!-- Populated dynamically in JavaScript -->
             </div>
 
-            <div class="table-container" style="margin-top: 14px;">
+            <div class="table-container">
               <table class="peaks-table" id="junctionsTable">
                 <thead>
                   <tr>
-                    <th class="sortable" data-sort="phase" title="Sort by Moment">Moment <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="metric" title="Sort by Measurement">Measurement <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="meanTurn" title="Sort by Turn Mean"><i class="fa-solid fa-arrow-turn-up" style="color:#e8590c; margin-right:4px;"></i> When Turning <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="meanStraight" title="Sort by Straight Mean"><i class="fa-solid fa-arrow-up" style="color:#1c7ed6; margin-right:4px;"></i> When Straight <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="meanControl" title="Sort by Open Road Control Mean"><i class="fa-solid fa-road" style="color:#2f9e44; margin-right:4px;"></i> Open Road <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="diff" title="Sort by Turn vs Straight Difference">Turn vs Straight <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="diffJunction" title="Sort by Straight vs Open Road (Junction Effect)">Junction vs Open <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="pVal" title="Sort by Statistical Significance">Evidence (<em>q</em> = corrected) <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="phase" title="Sort by Stage">Stage <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="metric" title="Sort by Measure">Measure <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="meanTurn" title="Sort by Turning Mean (hover values for sample count)"><i class="fa-solid fa-arrow-turn-up" style="color:#e8590c; margin-right:4px;"></i> Turning <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="meanStraight" title="Sort by Going Straight Mean (hover values for plain-road baseline &amp; sample count)"><i class="fa-solid fa-arrow-up" style="color:#1c7ed6; margin-right:4px;"></i> Going straight <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="diff" title="Sort by Turning minus Going straight difference">Difference <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="pVal" title="Sort by statistical strength (hover chip for exact p and adjusted q)">Verdict <i class="fa-solid fa-sort sort-icon"></i></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1206,16 +1229,16 @@
             <details class="env-guidance-details">
               <summary>
                 <i class="fa-solid fa-circle-info"></i>
-                <span>Methodological guidance &amp; how to read junction contrasts</span>
+                <span>Statistical details &amp; how junction contrasts work</span>
                 <i class="fa-solid fa-chevron-down details-chevron"></i>
               </summary>
               <div class="env-guidance-content">
-                <p><strong>Open road control baseline</strong>: straight road segments at least 30&nbsp;m from any junction node and at least 25&nbsp;m from any junction passage establish steady-state walking arousal, distinguishing crossing/junction hazards (straight vs open road) from directional manoeuvring (turn vs straight).</p>
-                <p><strong>Before vs. after</strong>: the 10&nbsp;s before a junction is the approach; the 10&nbsp;s after is the response plus the tail of whatever happened before it (an SCR takes several seconds to decay), so the two windows are not independent.</p>
-                <p><strong>Verdicts use q, not p</strong>: multiple measures are tested, so every p-value is Benjamini–Hochberg corrected across them. "Supported" needs q&nbsp;&lt;&nbsp;0.05. A raw p&nbsp;&lt;&nbsp;0.05 that doesn't survive is shown only as a weak hint.</p>
-                <p><strong>Paired vs. pooled</strong>: with at least 15 junctions walked both ways within the same walk, a permutation test compares passages within each junction and walk. Otherwise a pooled permutation test (labels shuffled within each walk, so a few large responses can't fake a difference) runs on values adjusted for each walk's own average level (so bigger-amplitude walks don't look like an effect); only walks that contain multiple conditions count. Passages within a walk are still correlated, so results are indicative.</p>
-                <p><strong>Confounds not controlled</strong>: going straight usually means staying on the main road and turning usually means leaving it, so road type, traffic, crossings and walking speed are mixed with the label. In dense urban networks, uninterrupted open-road sections (at least 30&nbsp;m from any side street) are often major commercial arterial roads, which can carry higher ambient arousal than quiet residential turnings. Turning also changes gait and sensor movement.</p>
-                <p><strong>What is left out</strong>: passages within ~20&nbsp;s of another junction or with under 5&nbsp;s of clean GSR are dropped (this favours quiet areas over dense grids); reverse (U-turn) and ambiguous passages, including those where the snapped and raw GPS headings disagree, are never compared in the turn-vs-straight table (the overview box above counts them, since it doesn't care what the walker did). Peaks you've excluded are ignored.</p>
+                <p><strong>Plain road baseline:</strong> straight road segments at least 30&nbsp;m from any junction node and 25&nbsp;m from any junction passage establish steady-state walking arousal, separating junction crossings (straight vs. plain road) from turning itself (turn vs. straight).</p>
+                <p><strong>Before vs. after:</strong> the 10&nbsp;s before a junction is the approach; the 10&nbsp;s after covers the traversal and response (shifted by your Response delay). Because an SCR takes several seconds to decay, the two windows are not independent.</p>
+                <p><strong>Verdicts use adjusted <em>q</em>, not raw <em>p</em>:</strong> multiple measures are tested at once, so every <em>p</em>-value is Benjamini–Hochberg corrected. <em>Supported</em> needs <em>q</em>&nbsp;&lt;&nbsp;0.05; a raw <em>p</em>&nbsp;&lt;&nbsp;0.05 that doesn't survive correction is labelled <em>Weak hint</em>.</p>
+                <p><strong>Paired vs. pooled tests:</strong> with at least 15 junctions walked both ways within the same walk, a paired permutation test compares passages within each junction. Otherwise a pooled within-walk permutation test runs on walk-centred levels. Passages within a walk remain correlated, so treat findings as indicative.</p>
+                <p><strong>Confounds not controlled:</strong> going straight often means staying on a main road while turning leaves it, so road type, traffic, crossings, and gait changes can mix with the turn label.</p>
+                <p><strong>Excluded passages:</strong> passages within ~20&nbsp;s of another junction or with under 5&nbsp;s of clean GSR are dropped; U-turns and ambiguous headings are excluded from Turn vs. Straight (but included in Part 1's Near-any-junction overview). Excluded peaks are ignored.</p>
               </div>
             </details>
           </div>

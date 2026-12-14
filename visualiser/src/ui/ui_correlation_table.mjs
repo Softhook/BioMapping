@@ -7,8 +7,53 @@
  */
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
+import { GSRNotices } from '../core/notices.mjs';
 import { StatsMath } from '../signal/stats_math.mjs';
 import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
+
+const esc = (s) => GSRNotices.escapeHtml(s);
+
+const DISTANCE_INFO = {
+  osm_dist_major_road: {
+    phrase: 'further from a major road',
+    tip: 'Metres away from the nearest major road kerb — higher values mean further away (0 m = at the kerb)',
+  },
+  osm_dist_green: {
+    phrase: 'further from green space',
+    tip: 'Metres away from the nearest park or green space — higher values mean further away (0 m = inside or at the edge)',
+  },
+  osm_dist_water: {
+    phrase: 'further from water',
+    tip: 'Metres away from the nearest river, canal, or water body — higher values mean further away',
+  },
+};
+
+const CORR_CHART_METRICS = {
+  rPhasic: {
+    title: 'Phasic Arousal Correlation by Factor',
+    rKey: 'rPhasic',
+    qKey: 'qPhasic',
+    mKey: 'mPhasic',
+    kKey: 'kPhasic',
+    i2Key: 'i2Phasic',
+  },
+  rTonic: {
+    title: 'Tonic Level Correlation by Factor',
+    rKey: 'rTonic',
+    qKey: 'qTonic',
+    mKey: 'mTonic',
+    kKey: 'kTonic',
+    i2Key: 'i2Tonic',
+  },
+  rPeaks: {
+    title: 'Peak Rate Correlation by Factor',
+    rKey: 'rPeaks',
+    qKey: 'qPeaks',
+    mKey: 'mPeaks',
+    kKey: 'kPeaks',
+    i2Key: 'i2Peaks',
+  },
+};
 
 export const CorrelationTableUI = {
   /** Percentile of an already-ascending-sorted array (no copy, no re-sort). */
@@ -289,7 +334,8 @@ export const CorrelationTableUI = {
   },
 
   /**
-   * Sort the Correlation Matrix table by a column key ('name'|'rPhasic'|'rTonic'|'rPeaks'|'qPhasic'|'qTonic'|'qPeaks'|'interpretation').
+   * Sort the Correlation Matrix table by a column key ('name'|'rPhasic'|'rTonic'|'rPeaks'|'interpretation').
+   * Clicking an r-value column also switches the diverging bar chart underneath to that channel.
    */
   sortCorrelationTable(col) {
     if (
@@ -298,6 +344,9 @@ export const CorrelationTableUI = {
       )
     ) {
       return;
+    }
+    if (Object.hasOwn(CORR_CHART_METRICS, col)) {
+      AppState.corrChartMetric = col;
     }
     const cacheTarget = this.getEnvCacheTarget();
     if (cacheTarget?._cachedEnvStats) {
@@ -421,6 +470,10 @@ export const CorrelationTableUI = {
       ];
       const byEffect = (a, b) => Math.abs(b.r) - Math.abs(a.r);
 
+      const distClause = DISTANCE_INFO[row.key]
+        ? ` ${DISTANCE_INFO[row.key].phrase}`
+        : '';
+
       const sig = chans
         .filter(
           (c) =>
@@ -439,7 +492,7 @@ export const CorrelationTableUI = {
           top.m === 'meta'
             ? `consistent across your ${top.k} walks`
             : 'statistically reliable';
-        return `${cap(band.label)} link to ${dirWord(top.r)} ${top.name} (r = ${top.r.toFixed(2)}), ${how}`;
+        return `${cap(band.label)} link to ${dirWord(top.r)} ${top.name}${distClause} (r = ${top.r.toFixed(2)}), ${how}`;
       }
 
       const best = chans.slice().sort(byEffect)[0];
@@ -488,16 +541,16 @@ export const CorrelationTableUI = {
           typeof best.p === 'number' && isFinite(best.p) && best.p < 0.05;
         if (rawSig) {
           return (
-            `Suggestive ${bestBand.label} link to ${dirWord(best.r)} ${best.name} ` +
+            `Suggestive ${bestBand.label} link to ${dirWord(best.r)} ${best.name}${distClause} ` +
             `(r = ${best.r.toFixed(2)}, p = ${formatP(best.p)} before correction) — doesn't survive correction for testing every factor; more walks may confirm${speedNote}`
           );
         }
-        return `Apparent ${bestBand.label} link to ${dirWord(best.r)} ${best.name} (r = ${best.r.toFixed(2)}) — inconsistent across the ${best.k} walks it varied in${speedNote}`;
+        return `Apparent ${bestBand.label} link to ${dirWord(best.r)} ${best.name}${distClause} (r = ${best.r.toFixed(2)}) — inconsistent across the ${best.k} walks it varied in${speedNote}`;
       }
       if (best.m === 'metaProvisional' || best.m === 'fewWalks') {
-        return `${cap(bestBand.label)} link to ${dirWord(best.r)} ${best.name} (r = ${best.r.toFixed(2)}) — but this factor varied in only ${best.k} of ${used} walks; need 5 to test consistency${speedNote}`;
+        return `${cap(bestBand.label)} link to ${dirWord(best.r)} ${best.name}${distClause} (r = ${best.r.toFixed(2)}) — but this factor varied in only ${best.k} of ${used} walks; need 5 to test consistency${speedNote}`;
       }
-      return `Apparent ${bestBand.label} link to ${dirWord(best.r)} ${best.name} (r = ${best.r.toFixed(2)}) — not statistically reliable from this data${speedNote}`;
+      return `Apparent ${bestBand.label} link to ${dirWord(best.r)} ${best.name}${distClause} (r = ${best.r.toFixed(2)}) — not statistically reliable from this data${speedNote}`;
     };
 
     const displayMatrix = matrix.slice();
@@ -526,45 +579,59 @@ export const CorrelationTableUI = {
 
     displayMatrix.forEach((row) => {
       const tr = document.createElement('tr');
+      if (!row.hasVariance) tr.className = 'corr-row-muted';
       // r cell = number (coloured by direction) + a chip: "no variation" for a
       // constant factor; else the effect-size band, tagged with the verdict
       // ("· n.s." when tested and q ≥ .05) or, when there aren't enough walks
-      // to test, "· k/N" (varied in k of the N analysed walks).
-      // If speedAdjR is provided (Tonic channel), shows the walking-speed-adjusted
-      // partial correlation beneath it.
-      const cell = (r, q, m, k, i2, speedAdjR) => {
+      // to test, "· k/N" (varied in k of the N analysed walks). Exact q, raw p,
+      // and I² live in the hover tooltip so the table stays clean.
+      const cell = (r, p, q, m, k, i2, speedAdjR) => {
         const dir =
           Math.abs(r) < 0.1 ? 'dir-none' : r >= 0 ? 'dir-pos' : 'dir-neg';
         let chip;
+        const tipParts = [];
         if (!row.hasVariance) {
           chip =
             '<span class="mag-chip mag-negligible mag-ns">no variation</span>';
+          tipParts.push('Factor barely changed along the route');
         } else {
           const band = this.correlationBand(r);
           let tag = '';
           if (isTested(m)) {
             const isSig = typeof q === 'number' && isFinite(q) && q < 0.05;
             tag = isSig ? '' : ' · n.s.';
+            if (typeof q === 'number' && isFinite(q)) {
+              tipParts.push(`Adjusted q = ${formatP(q)}`);
+            }
+            if (typeof p === 'number' && isFinite(p)) {
+              tipParts.push(`raw p = ${formatP(p)}`);
+            }
           } else {
             tag = ` · ${k}/${used}`;
+            tipParts.push(
+              `Varied in ${k} of ${used} walks (need 5 for a consistency test)`,
+            );
           }
           // I² = share of across-walk variation that's real disagreement
           // between walks rather than each walk's own sampling noise
           // (Higgins & Thompson 2002). Only meaningful once a meta-analysis
-          // actually ran (k >= 3). Flagged inline at I² >= 50% ("walks
-          // substantially disagree"); always in the tooltip when available,
-          // so a small pooled r can be told apart from a genuinely
-          // consistent null.
+          // actually ran (k >= 3).
           const hasHet =
             (m === 'meta' || m === 'metaProvisional') &&
             typeof i2 === 'number' &&
             isFinite(i2);
           const hetTag = hasHet && i2 >= 50 ? ' · mixed' : '';
-          const hetTitle = hasHet
-            ? ` title="Between-walk consistency (I²): ${Math.round(i2)}% — ${i2 < 30 ? 'walks broadly agree' : i2 < 50 ? 'some disagreement between walks' : 'walks disagree substantially in size or direction'}"`
-            : '';
+          if (hasHet) {
+            const hetDesc =
+              i2 < 30
+                ? 'walks broadly agree'
+                : i2 < 50
+                  ? 'some disagreement between walks'
+                  : 'walks disagree substantially in size or direction';
+            tipParts.push(`I² = ${Math.round(i2)}% (${hetDesc})`);
+          }
           const muted = tag || hetTag ? ' mag-ns' : '';
-          chip = `<span class="mag-chip mag-${band.key}${muted}"${hetTitle}>${band.label}${tag}${hetTag}</span>`;
+          chip = `<span class="mag-chip mag-${band.key}${muted}">${band.label}${tag}${hetTag}</span>`;
         }
         let speedInfo = '';
         if (
@@ -579,24 +646,213 @@ export const CorrelationTableUI = {
             adjBand.key !== this.correlationBand(row.rTonicSpeedBase).key;
           speedInfo = `<div class="corr-speed-adj${moved ? ' moved' : ''}" title="Partial correlation controlling for walking speed (m/s), using only samples with usable speed readings">spd-adj: ${speedAdjR.toFixed(2)} (${adjBand.label}; speed-only r = ${row.rTonicSpeedBase.toFixed(2)})</div>`;
         }
-        return `<td class="corr-cell"><div class="corr-val-stack"><span class="corr-num ${dir}">${r.toFixed(3)}</span>${chip}${speedInfo}</div></td>`;
+        const cellTitle =
+          tipParts.length > 0 ? ` title="${esc(tipParts.join(' · '))}"` : '';
+        return `<td class="corr-cell"${cellTitle}><div class="corr-val-stack"><span class="corr-num ${dir}">${r.toFixed(3)}</span>${chip}${speedInfo}</div></td>`;
       };
-      const qCell = (q, m) =>
-        row.hasVariance && isTested(m) && typeof q === 'number' && isFinite(q)
-          ? formatP(q)
-          : '—';
+      const distInfo = DISTANCE_INFO[row.key];
+      const nameHtml = distInfo
+        ? `<strong style="border-bottom: 1px dotted var(--text-muted); cursor: help;" title="${esc(distInfo.tip)}">${esc(row.name)}</strong>`
+        : `<strong>${esc(row.name)}</strong>`;
       tr.innerHTML = `
-        <td><strong>${row.name}</strong></td>
-        ${cell(row.rPhasic, row.qPhasic, row.mPhasic, row.kPhasic, row.i2Phasic)}
-        ${cell(row.rTonic, row.qTonic, row.mTonic, row.kTonic, row.i2Tonic, row.rTonicSpeedAdj)}
-        ${cell(row.rPeaks, row.qPeaks, row.mPeaks, row.kPeaks, row.i2Peaks)}
-        <td>${qCell(row.qPhasic, row.mPhasic)}</td>
-        <td>${qCell(row.qTonic, row.mTonic)}</td>
-        <td>${qCell(row.qPeaks, row.mPeaks)}</td>
+        <td>${nameHtml}</td>
+        ${cell(row.rPhasic, row.pPhasic, row.qPhasic, row.mPhasic, row.kPhasic, row.i2Phasic)}
+        ${cell(row.rTonic, row.pTonic, row.qTonic, row.mTonic, row.kTonic, row.i2Tonic, row.rTonicSpeedAdj)}
+        ${cell(row.rPeaks, row.pPeaks, row.qPeaks, row.mPeaks, row.kPeaks, row.i2Peaks)}
         <td>${getInterpretation(row)}</td>
       `;
       tbody.appendChild(tr);
     });
+
+    // ── Plain-English summary ("What this means for your walk") ─────────
+    const summaryEl = document.getElementById('correlationSummaryText');
+    if (summaryEl) {
+      const varying = matrix.filter((r) => r.hasVariance);
+      const lines = [];
+      if (loaded > used) {
+        lines.push(
+          `<strong>${used} of your ${loaded} walks</strong> have spatial data and are included below.`,
+        );
+      }
+      if (varying.length === 0) {
+        lines.push(
+          'None of the mapped environmental factors changed enough along this walk to measure a correlation.',
+        );
+      } else {
+        const channelMeta = [
+          {
+            rKey: 'rPhasic',
+            qKey: 'qPhasic',
+            mKey: 'mPhasic',
+            kKey: 'kPhasic',
+            label: 'momentary arousal (phasic)',
+          },
+          {
+            rKey: 'rPeaks',
+            qKey: 'qPeaks',
+            mKey: 'mPeaks',
+            kKey: 'kPeaks',
+            label: 'arousal peak rate',
+          },
+          {
+            rKey: 'rTonic',
+            qKey: 'qTonic',
+            mKey: 'mTonic',
+            kKey: 'kTonic',
+            label: 'baseline arousal (tonic)',
+          },
+        ];
+        const strongHits = [];
+        const hintHits = [];
+        for (const row of varying) {
+          for (const ch of channelMeta) {
+            const rVal = row[ch.rKey];
+            const qVal = row[ch.qKey];
+            const mVal = row[ch.mKey];
+            if (typeof rVal !== 'number' || !isFinite(rVal)) continue;
+            const band = this.correlationBand(rVal);
+            if (band.key === 'negligible') continue;
+            const entry = {
+              key: row.key,
+              name: row.name,
+              r: rVal,
+              q: qVal,
+              m: mVal,
+              k: row[ch.kKey],
+              band,
+              channel: ch.label,
+            };
+            if (
+              isTested(mVal) &&
+              typeof qVal === 'number' &&
+              isFinite(qVal) &&
+              qVal < 0.05
+            ) {
+              strongHits.push(entry);
+            } else {
+              hintHits.push(entry);
+            }
+          }
+        }
+        strongHits.sort((a, b) => Math.abs(b.r) - Math.abs(a.r));
+        hintHits.sort((a, b) => Math.abs(b.r) - Math.abs(a.r));
+
+        const subjectOf = (entry) =>
+          DISTANCE_INFO[entry.key]
+            ? `walking <strong>${esc(DISTANCE_INFO[entry.key].phrase)}</strong>`
+            : `<strong>${esc(entry.name)}</strong>`;
+
+        if (strongHits.length > 0) {
+          const top = strongHits[0];
+          const sign = top.r >= 0 ? '+' : '−';
+          const consistency =
+            top.m === 'meta'
+              ? `consistent across ${top.k} walks`
+              : used === 1
+                ? 'statistically reliable on this walk (add more walks to check if it repeats)'
+                : 'statistically reliable';
+          lines.push(
+            `Strongest pattern: ${subjectOf(top)} had a <strong>${top.band.label}</strong> link to ${dirWord(top.r)} ${top.channel} (<em>r</em> = ${sign}${Math.abs(top.r).toFixed(2)}) — ${consistency}.`,
+          );
+          const otherFeatures = [
+            ...new Set(strongHits.slice(1).map((h) => h.name)),
+          ].filter((n) => n !== top.name);
+          if (otherFeatures.length > 0) {
+            lines.push(
+              `Other reliable links: ${otherFeatures
+                .slice(0, 3)
+                .map((n) => `<strong>${esc(n)}</strong>`)
+                .join(', ')}.`,
+            );
+          }
+        } else if (hintHits.length > 0) {
+          const top = hintHits[0];
+          const sign = top.r >= 0 ? '+' : '−';
+          const caveat =
+            top.m === 'metaProvisional' || top.m === 'fewWalks'
+              ? `only ${top.k} of ${used} walks varied enough to test — need 5 walks for a consistency verdict`
+              : 'not consistent enough after correcting for testing multiple factors';
+          lines.push(
+            `No statistically reliable environmental link stood out. The largest hint was ${subjectOf(top)} with ${dirWord(top.r)} ${top.channel} (<em>r</em> = ${sign}${Math.abs(top.r).toFixed(2)}, ${top.band.label}), but ${caveat}.`,
+          );
+        } else {
+          lines.push(
+            'No environmental factor showed a meaningful link to arousal — all correlations were negligible (|<em>r</em>| &lt; 0.10).',
+          );
+        }
+      }
+      summaryEl.innerHTML = lines.join('</p><p style="margin: 6px 0 0 0;">');
+    }
+
+    // ── Interactive diverging bar chart ─────────────────────────────────
+    const chartEl = document.getElementById('correlationBarChartContainer');
+    if (chartEl) {
+      chartEl.innerHTML = '';
+      const activeMetricKey = Object.hasOwn(
+        CORR_CHART_METRICS,
+        AppState.corrSortColumn,
+      )
+        ? AppState.corrSortColumn
+        : Object.hasOwn(CORR_CHART_METRICS, AppState.corrChartMetric)
+          ? AppState.corrChartMetric
+          : 'rPhasic';
+      const cm = CORR_CHART_METRICS[activeMetricKey];
+      const headingEl = document.getElementById('correlationChartHeading');
+      if (headingEl) headingEl.textContent = cm.title;
+
+      const chartRows = displayMatrix.filter((row) => row.hasVariance);
+      if (chartRows.length === 0) {
+        chartEl.innerHTML =
+          '<div style="color: var(--text-muted); font-size: 0.8rem;">No varying environmental factors to chart.</div>';
+      } else {
+        const maxAbsR = Math.max(
+          0.3,
+          ...chartRows.map((r) => Math.abs(r[cm.rKey] || 0)),
+        );
+        chartRows.forEach((row) => {
+          const rVal =
+            typeof row[cm.rKey] === 'number' && isFinite(row[cm.rKey])
+              ? row[cm.rKey]
+              : 0;
+          const qVal = row[cm.qKey];
+          const mVal = row[cm.mKey];
+          const isSig =
+            isTested(mVal) &&
+            typeof qVal === 'number' &&
+            isFinite(qVal) &&
+            qVal < 0.05;
+          const band = this.correlationBand(rVal);
+          const limited = !isSig || band.key === 'negligible';
+          const pct = Math.min(50, (Math.abs(rVal) / maxAbsR) * 50);
+          const isPos = rVal >= 0;
+          const barStyle = isPos
+            ? `left: 50%; width: ${pct.toFixed(1)}%;`
+            : `right: 50%; width: ${pct.toFixed(1)}%;`;
+          const fillClass = isPos
+            ? 'corr-bar-fill is-pos'
+            : 'corr-bar-fill is-neg';
+          const sign = rVal > 0 ? '+' : rVal < 0 ? '−' : '';
+          const tip = isSig
+            ? `${row.name}: r = ${rVal.toFixed(3)} (${band.label}, q = ${formatP(qVal)})`
+            : `${row.name}: r = ${rVal.toFixed(3)} (${band.label}, not statistically reliable — shown faded)`;
+
+          const barRow = document.createElement('div');
+          barRow.className = limited
+            ? 'road-bar-row corr-bar-row is-limited'
+            : 'road-bar-row corr-bar-row';
+          barRow.title = tip;
+          barRow.innerHTML = `
+            <div class="road-bar-label" title="${esc(row.name)}">${esc(row.name)}</div>
+            <div class="corr-bar-track">
+              <div class="corr-bar-zero"></div>
+              <div class="${fillClass}" style="${barStyle}"></div>
+            </div>
+            <div class="road-bar-val">${sign}${Math.abs(rVal).toFixed(2)}</div>
+          `;
+          chartEl.appendChild(barRow);
+        });
+      }
+    }
 
     this.updateCorrelationTableSortHeaders();
   },
@@ -688,5 +944,34 @@ export const CorrelationTableUI = {
       isBinaryX,
       walkIds.size,
     );
+
+    const summaryEl = document.getElementById('scatterSummaryText');
+    if (summaryEl) {
+      if (xVals.length === 0) {
+        summaryEl.textContent =
+          'No paired samples available for this factor on the active walk(s).';
+      } else {
+        const rSigned = Math.sign(m) * Math.sqrt(Math.max(0, Math.min(1, r2)));
+        const band = this.correlationBand(rSigned);
+        const yName = yIsTonic
+          ? 'baseline arousal (tonic)'
+          : 'momentary arousal (phasic)';
+        const factorLabel = xLabels[scatterXMetric] || scatterXMetric;
+        const subject = DISTANCE_INFO[scatterXMetric]
+          ? `Walking <strong>${esc(DISTANCE_INFO[scatterXMetric].phrase)}</strong>`
+          : `<strong>${esc(factorLabel)}</strong>`;
+        const dirText = rSigned > 0 ? 'higher' : 'lower';
+        const sign = rSigned > 0 ? '+' : rSigned < 0 ? '−' : '';
+        const pooledNote =
+          walkIds.size > 1
+            ? ` (pooled across ${walkIds.size} walks, ${xVals.length.toLocaleString()} s)`
+            : ` (${xVals.length.toLocaleString()} s)`;
+        if (band.key === 'negligible') {
+          summaryEl.innerHTML = `${subject} shows a <strong>negligible</strong> link to ${yName} (<em>r</em> = ${sign}${Math.abs(rSigned).toFixed(2)}, R² = ${(r2 * 100).toFixed(1)}%)${pooledNote}.`;
+        } else {
+          summaryEl.innerHTML = `${subject} shows a <strong>${band.label}</strong> trend toward ${dirText} ${yName} (<em>r</em> = ${sign}${Math.abs(rSigned).toFixed(2)}, R² = ${(r2 * 100).toFixed(1)}% of variance)${pooledNote}.`;
+        }
+      }
+    }
   },
 };

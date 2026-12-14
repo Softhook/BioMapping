@@ -749,7 +749,7 @@ export const GSR_CONST = {
     {
       key: 'distMajorRoad',
       field: 'osm_dist_major_road',
-      label: 'Distance to Major Road (kerb)',
+      label: 'Distance from Major Road',
       kind: 'continuous',
       csvDigits: 2,
       unit: 'm',
@@ -770,7 +770,7 @@ export const GSR_CONST = {
     {
       key: 'distGreen',
       field: 'osm_dist_green',
-      label: 'Distance to Green Space',
+      label: 'Distance from Green Space',
       kind: 'continuous',
       csvDigits: 2,
       unit: 'm',
@@ -792,7 +792,7 @@ export const GSR_CONST = {
     {
       key: 'distWater',
       field: 'osm_dist_water',
-      label: 'Distance to Water',
+      label: 'Distance from Water',
       kind: 'continuous',
       csvDigits: 2,
       unit: 'm',

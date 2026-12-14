@@ -167,9 +167,10 @@ test('renderJunctionsTable: counts passages, dropped windows and exclusions', ()
   assert.ok(summaryEl.innerHTML.includes('5 total'));
   assert.ok(summaryEl.innerHTML.includes('1 Turns'));
   assert.ok(summaryEl.innerHTML.includes('2 Straight'));
+  assert.ok(summaryEl.innerHTML.includes('3 excluded'));
   assert.ok(
     summaryEl.innerHTML.includes(
-      'no clean window: 0 of 1 turns, 1 of 2 straights',
+      'No clean window: 0 of 1 turns, 1 of 2 straights',
     ),
   );
   assert.ok(summaryEl.innerHTML.includes('2 reverse/ambiguous not compared'));
@@ -188,12 +189,12 @@ test('renderJunctionsTable: a null result says so, and never claims an effect', 
     ]),
   );
   assert.strictEqual(bannerEl.style.display, 'block');
-  assert.ok(bannerEl.innerHTML.includes('No detectable difference'));
+  assert.ok(bannerEl.innerHTML.includes('No clear difference'));
   assert.ok(!/increased|reduced|caused/.test(bannerEl.innerHTML));
   assert.ok(bannerEl.innerHTML.includes('not evidence of no effect'));
   assert.ok(!/caused/.test(cardsEl.innerHTML));
   assert.strictEqual(tbodyEl.children.length, 2);
-  assert.ok(tbodyEl.children[1].innerHTML.includes('n.s.'));
+  assert.ok(tbodyEl.children[1].innerHTML.includes('No clear difference'));
   assert.ok(!tbodyEl.children[1].innerHTML.includes('Supported'));
 });
 
@@ -210,8 +211,8 @@ test('renderJunctionsTable: uncorrected p<0.05 with q>=0.05 is only a weak hint'
       }),
     ]),
   );
-  assert.ok(bannerEl.innerHTML.includes('No robust difference'));
-  assert.ok(tbodyEl.children[0].innerHTML.includes('Weak hint only'));
+  assert.ok(bannerEl.innerHTML.includes('No clear difference — slight hint'));
+  assert.ok(tbodyEl.children[0].innerHTML.includes('Weak hint'));
   assert.ok(!tbodyEl.children[0].innerHTML.includes('Supported'));
 });
 
@@ -232,7 +233,8 @@ test('renderJunctionsTable: only a q<0.05 row is reported as supported', () => {
   );
   assert.ok(bannerEl.innerHTML.includes('differ in 1 of 2 measures'));
   assert.ok(bannerEl.innerHTML.includes('association'));
-  assert.ok(tbodyEl.children[1].innerHTML.includes('Supported (q=0.007)'));
+  assert.ok(tbodyEl.children[1].innerHTML.includes('>Supported<'));
+  assert.ok(tbodyEl.children[1].innerHTML.includes('adjusted q=0.007'));
 });
 
 test('sortJunctionsTable: toggles sort column and direction and re-renders from _cachedJunctionStats', () => {
@@ -351,11 +353,12 @@ test('renderJunctionsTable: renders open road control chip, moment card bar, and
     comparison: [row],
   });
 
-  assert.ok(summaryEl.innerHTML.includes('1 Control'));
-  assert.ok(cardsEl.innerHTML.includes('Control:'));
+  assert.ok(summaryEl.innerHTML.includes('1 Plain road'));
+  assert.ok(cardsEl.innerHTML.includes('Plain road'));
   assert.ok(cardsEl.innerHTML.includes('0.200 μS'));
-  assert.ok(tbodyEl.children[0].innerHTML.includes('junction-control-val'));
-  assert.ok(tbodyEl.children[0].innerHTML.includes('0.200 μS'));
+  assert.ok(
+    tbodyEl.children[0].innerHTML.includes('Plain road baseline: 0.200 μS'),
+  );
   assert.ok(tbodyEl.children[0].innerHTML.includes('+0.200 μS'));
 });
 
@@ -443,7 +446,7 @@ test('renderJunctionsTable: junction diff badge includes informative title toolt
   });
   JunctionsTableUI.renderJunctionsTable(baseStats([row]));
   const rowHtml = tbodyEl.children[0].innerHTML;
-  assert.ok(rowHtml.includes('title="Junction vs Open Road:'));
+  assert.ok(rowHtml.includes('Plain road baseline:'));
   assert.ok(rowHtml.includes('p=0.012, q=0.034'));
 });
 
@@ -481,13 +484,11 @@ test('renderJunctionOverview: shows junction-vs-plain-road box with verdict and 
     ],
   });
   assert.strictEqual(box.style.display, 'block');
-  assert.ok(box.innerHTML.includes('No robust difference'));
-  assert.ok(
-    box.innerHTML.includes('peaks per minute is higher near junctions'),
-  );
+  assert.ok(box.innerHTML.includes('No clear difference'));
+  assert.ok(box.innerHTML.includes('higher peak rate near junctions'));
   assert.ok(
     box.innerHTML.includes(
-      '120 junction passages vs 40 plain-road spots across 4 walk(s)',
+      '120 junction passages vs. 40 plain-road spots across 4 walk(s)',
     ),
   );
 
