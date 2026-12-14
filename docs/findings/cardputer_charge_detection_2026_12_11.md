@@ -29,9 +29,10 @@ show that on the screen, then turn the screen off for the night?
   - **The direction.** Charging makes the reading rise; on battery it is
     flat or falls. This settles the dips that land in between.
 - **Together they give a clear answer** in almost every case: on battery,
-  charging, or switch off. A test firmware now shows this on the screen and
-  logs it ([firmware/cardputer_battery/](../../firmware/cardputer_battery/)).
-  It answers within a few seconds of a change.
+  charging, or switch off. A test firmware showed this on the screen and
+  logged it ([firmware/cardputer_battery/](https://github.com/Softhook/BioMapping/tree/1f2e250a956824f700be0c79e9462aa680845fd6/firmware/cardputer_battery),
+  since removed: the main firmware now does both, with Options > Battery Log
+  for the logging). It answers within a few seconds of a change.
 - **One gap remains:** on USB power with a high reading, a full battery and
   a switch that is off look the same. The firmware can only tell them apart
   if it saw the switch go off, or saw the battery low earlier.
@@ -58,8 +59,10 @@ show that on the screen, then turn the screen off for the night?
 ### The firmware
 
 Battery logger 0.7, in
-[firmware/cardputer_battery/](../../firmware/cardputer_battery/), a
-separate test firmware. Since 12 December the main Bio Mapping firmware has
+[firmware/cardputer_battery/](https://github.com/Softhook/BioMapping/tree/1f2e250a956824f700be0c79e9462aa680845fd6/firmware/cardputer_battery), a
+separate test firmware. It was removed on 13 December, once Options >
+Battery Log in the main firmware did the same logging; the link goes to its
+last version. Since 12 December the main Bio Mapping firmware has
 the same check on its menu, built from the same rule files (see
 [In the main firmware](#in-the-main-firmware)); not yet tried on a
 Cardputer.
@@ -437,7 +440,7 @@ Charging lifts the reading by about 0.09 V above the battery at rest
 ## Test 3: the battery logger
 
 The screen can't be the load when it is meant to be off. The
-[battery logger](../../firmware/cardputer_battery/) uses the IR LED on the
+[battery logger](https://github.com/Softhook/BioMapping/tree/1f2e250a956824f700be0c79e9462aa680845fd6/firmware/cardputer_battery) uses the IR LED on the
 top edge instead (invisible to the eye) and a busy processor core. Each
 cycle tries the LED alone, the core alone, then both.
 
