@@ -8,7 +8,9 @@
  *
  * Uses a three-tier fallback chain so recordings survive cloud transfers and
  * work across common Android voice recorder apps:
- *   1. Internal MP4/M4A `mvhd` creation_time (UTC seconds, survives transfers)
+ *   1. Internal MP4/M4A `mvhd` creation_time (UTC seconds, survives transfers),
+ *      minus clip duration when written at recording finalization (standard on
+ *      Android `MPEG4Writer` / iOS `AVAssetWriter`)
  *   2. Date/time embedded in the filename (e.g. `Recording_20261214_105512.m4a`,
  *      `Voice 261214_105512.m4a`)
  *   3. `file.lastModified` minus clip duration (local fallback)
@@ -30,9 +32,9 @@ function readFourCC(view, offset) {
 
 /**
  * Walk top-level MP4/M4A boxes to locate `moov` -> `mvhd` and extract its
- * UTC creation_time (and duration if present).
+ * UTC creation_time, modification_time (if valid), and duration (if present).
  * @param {ArrayBuffer} buffer
- * @returns {{ utcEpoch: number, durationSec: number|null } | null}
+ * @returns {{ utcEpoch: number, modificationEpoch: number|null, durationSec: number|null } | null}
  */
 export function parseMp4CreationTime(buffer) {
   if (!buffer || buffer.byteLength < 16) return null;
@@ -97,11 +99,13 @@ function _findMvhdInMoov(view, start, end) {
       if (payload + 20 > end) return null;
       const version = view.getUint8(payload);
       let creationTimeMp4 = 0;
+      let modificationTimeMp4 = 0;
       let timescale = 0;
       let durationRaw = 0;
 
       if (version === 0) {
         creationTimeMp4 = view.getUint32(payload + 4, false);
+        modificationTimeMp4 = view.getUint32(payload + 8, false);
         timescale = view.getUint32(payload + 12, false);
         durationRaw = view.getUint32(payload + 16, false);
       } else if (version === 1) {
@@ -109,6 +113,9 @@ function _findMvhdInMoov(view, start, end) {
         creationTimeMp4 =
           view.getUint32(payload + 4, false) * 4294967296 +
           view.getUint32(payload + 8, false);
+        modificationTimeMp4 =
+          view.getUint32(payload + 12, false) * 4294967296 +
+          view.getUint32(payload + 16, false);
         timescale = view.getUint32(payload + 20, false);
         durationRaw =
           view.getUint32(payload + 24, false) * 4294967296 +
@@ -119,9 +126,12 @@ function _findMvhdInMoov(view, start, end) {
 
       const utcEpoch = creationTimeMp4 - MP4_EPOCH_OFFSET_S;
       if (utcEpoch < MIN_VALID_EPOCH_S) return null;
+      const modEpochRaw = modificationTimeMp4 - MP4_EPOCH_OFFSET_S;
+      const modificationEpoch =
+        modEpochRaw >= MIN_VALID_EPOCH_S ? modEpochRaw : null;
       const durationSec =
         timescale > 0 && durationRaw > 0 ? durationRaw / timescale : null;
-      return { utcEpoch, durationSec };
+      return { utcEpoch, modificationEpoch, durationSec };
     }
     pos += size;
   }
@@ -259,8 +269,24 @@ export function extractAudioTimestamp(
     durationSec > 0 ? durationSec : mp4?.durationSec || 0;
 
   if (mp4) {
+    // Android MPEG4Writer and iOS AVAssetWriter write the `moov` -> `mvhd` box
+    // when recording finishes, setting creation_time === modification_time to
+    // the recording END time. Only treat creation_time as already being the
+    // recording start when modification_time lags it by roughly the duration.
+    const modSpan =
+      mp4.modificationEpoch !== null ? mp4.modificationEpoch - mp4.utcEpoch : 0;
+    // MP4 mvhd timestamps have 1 s integer resolution, so a start-written
+    // creation_time has (modification_time - creation_time) within ~2 s of
+    // duration (scaled down for short clips to avoid false positives).
+    const toleranceSec = Math.min(2, effectiveDuration * 0.25);
+    const creationIsStart =
+      effectiveDuration >= 3 &&
+      Math.abs(modSpan - effectiveDuration) <= toleranceSec;
+    const startUtc = creationIsStart
+      ? mp4.utcEpoch
+      : mp4.utcEpoch - effectiveDuration;
     return {
-      utcEpoch: mp4.utcEpoch,
+      utcEpoch: startUtc,
       wallEpoch: null,
       durationSec: effectiveDuration,
       source: 'mvhd',

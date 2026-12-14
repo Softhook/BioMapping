@@ -283,6 +283,7 @@ export class GSRGlobeBase {
     this._peakClickCb = null;
     this._mediaClickCb = null;
     this._mediaSlowdown = false;
+    this._mediaAudioSync = null;
     this._mediaHoldHotspot = false;
     this._mediaPendingAdvance = null;
 
@@ -1006,6 +1007,7 @@ export class GSRGlobeBase {
     this._peakClickCb = null;
     this._mediaClickCb = null;
     this._mediaSlowdown = false;
+    this._mediaAudioSync = null;
     this._mediaHoldHotspot = false;
     this._mediaPendingAdvance = null;
 

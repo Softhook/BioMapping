@@ -236,20 +236,39 @@ export const GSRGlobe3DMedia = {
    * @param {any} manager
    * @param {any} track
    * @param {number} replayTime
+   * @param {{ jumped?: boolean }} [opts]
    */
-  onReplayProgress(manager, track, replayTime) {
-    if (!track?.mediaItems?.length || track.mediaHidden) return;
+  onReplayProgress(manager, track, replayTime, { jumped = false } = {}) {
+    if (!track?.mediaItems?.length || track.mediaHidden) {
+      if (this._activeAudioEl || manager?._mediaAudioSync) {
+        this._stopAudio(manager);
+        this._hideTourCard();
+      }
+      return;
+    }
     if (!Number.isFinite(replayTime)) return;
 
-    // Detect replay restart or backward jump (Previous hotspot) -> reset seen set
+    // If the currently synced audio item was deleted from the track, tear down
+    const activeSync = manager?._mediaAudioSync;
+    if (activeSync?.item && !track.mediaItems.includes(activeSync.item)) {
+      this._stopAudio(manager);
+      this._hideTourCard();
+    }
+
+    // Detect replay restart, explicit hotspot jump, or backward jump -> reset seen set.
+    // Don't kill an actively synced voice note if the user scrubs the audio bar back.
+    const isSyncedAudioActive =
+      this._activeAudioEl &&
+      manager?._mediaAudioSync?.audio === this._activeAudioEl;
     if (
+      jumped ||
       this._lastReplayTime === null ||
-      replayTime < this._lastReplayTime - 1.0
+      (!isSyncedAudioActive && replayTime < this._lastReplayTime - 1.0)
     ) {
       this._seenReplayIds.clear();
       this._stopAudio(manager);
       // Pre-mark items strictly before the starting time so jumping mid-walk
-      // doesn't replay every earlier photo at once
+      // doesn't replay every earlier photo/audio at once
       for (const m of track.mediaItems) {
         if (m.matched && Number.isFinite(m.time) && m.time < replayTime - 1.5) {
           this._seenReplayIds.add(m.id);
@@ -270,20 +289,27 @@ export const GSRGlobe3DMedia = {
     );
     if (reached.length === 0) return;
 
-    for (const item of reached) {
-      this._seenReplayIds.add(item.id);
-    }
-
     // Prefer audio if both a photo and voice note land in the same frame;
     // otherwise show the latest reached photo.
     const audioItem = reached.find((m) => m.type === 'audio');
     if (audioItem) {
+      // Only mark items up to the audio's start time as seen so items swept up
+      // by a 20× approach overshoot aren't skipped once we snap back to 1×.
+      for (const item of reached) {
+        if (item.id === audioItem.id || item.time <= audioItem.time) {
+          this._seenReplayIds.add(item.id);
+        }
+      }
       this._showTourCard(manager, track, audioItem, {
         autoPlay: true,
         slowdown: true,
         autoHide: false,
       });
       return;
+    }
+
+    for (const item of reached) {
+      this._seenReplayIds.add(item.id);
     }
 
     const photoItem = reached[reached.length - 1];
@@ -356,17 +382,21 @@ export const GSRGlobe3DMedia = {
     this._hideTourCard();
   },
 
-  _stopAudio(manager, { triggerPendingAdvance = false } = {}) {
+  _clearMediaHolds(manager, { triggerPendingAdvance = false } = {}) {
     const mgr = manager || this._activeManager;
-    if (mgr) {
-      mgr._mediaSlowdown = false;
-      mgr._mediaHoldHotspot = false;
-      const pending = mgr._mediaPendingAdvance;
-      mgr._mediaPendingAdvance = null;
-      if (triggerPendingAdvance && typeof pending === 'function') {
-        pending();
-      }
+    if (!mgr) return;
+    mgr._mediaSlowdown = false;
+    mgr._mediaAudioSync = null;
+    mgr._mediaHoldHotspot = false;
+    const pending = mgr._mediaPendingAdvance;
+    mgr._mediaPendingAdvance = null;
+    if (triggerPendingAdvance && typeof pending === 'function') {
+      pending();
     }
+  },
+
+  _stopAudio(manager, { triggerPendingAdvance = false } = {}) {
+    this._clearMediaHolds(manager, { triggerPendingAdvance });
     if (this._activeAudioEl) {
       try {
         this._activeAudioEl.pause();
@@ -456,20 +486,37 @@ export const GSRGlobe3DMedia = {
 
       if (slowdown && manager) {
         manager._mediaSlowdown = true;
+        if (Number.isFinite(audioSource.time)) {
+          const initialStart = audioSource.time;
+          manager._mediaAudioSync = {
+            audio,
+            item: audioSource,
+            startTime: initialStart,
+            getStartTime: () =>
+              Number.isFinite(audioSource.time)
+                ? audioSource.time
+                : initialStart,
+            stop: () => {
+              this._stopAudio(manager);
+              this._hideTourCard();
+            },
+          };
+          if (manager._replay) {
+            manager._replay.time = initialStart;
+          }
+          this._lastReplayTime = initialStart;
+        }
       }
       if (holdHotspot && manager) {
         manager._mediaHoldHotspot = true;
       }
 
       const finishAudio = () => {
-        if (manager) {
-          manager._mediaSlowdown = false;
-          manager._mediaHoldHotspot = false;
-          const pending = manager._mediaPendingAdvance;
-          manager._mediaPendingAdvance = null;
-          if (typeof pending === 'function') pending();
-        }
-        if (this._activeAudioEl === audio) this._activeAudioEl = null;
+        // Ignore stale ended/error events from a previously torn-down <audio>
+        // (e.g. setting audio.src = '' queues an async error event).
+        if (this._activeAudioEl !== audio) return;
+        this._activeAudioEl = null;
+        this._clearMediaHolds(manager, { triggerPendingAdvance: true });
         if (slowdown) this._hideTourCard();
       };
       audio.addEventListener('ended', finishAudio);
@@ -480,10 +527,8 @@ export const GSRGlobe3DMedia = {
         audio.play().catch(() => {
           // Autoplay blocked by browser policy — release holds so tour
           // doesn't stall forever; user can still click Play manually.
-          if (manager) {
-            manager._mediaSlowdown = false;
-            manager._mediaHoldHotspot = false;
-          }
+          if (this._activeAudioEl !== audio) return;
+          this._clearMediaHolds(manager);
         });
       }
     }

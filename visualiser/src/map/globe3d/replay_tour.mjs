@@ -141,6 +141,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     this._tourMode = null;
     if (!wasRunning) return;
 
+    this._mediaAudioSync?.stop?.();
     this._replay = null;
     this._replaySegs = [];
     if (this._replayRemoveTick) {
@@ -164,10 +165,18 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
   /** Freeze the replay clock; the camera stays free to look around. */
   _pauseReplayTour() {
     this._isPaused = true;
+    const audio = this._mediaAudioSync?.audio;
+    if (audio && !audio.paused && typeof audio.pause === 'function') {
+      audio.pause();
+    }
   }
 
   _resumeReplayTour() {
     this._isPaused = false;
+    const audio = this._mediaAudioSync?.audio;
+    if (audio?.paused && !audio.ended && typeof audio.play === 'function') {
+      audio.play().catch(() => {});
+    }
   }
 
   /**
@@ -189,7 +198,9 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
         : this.currentDrawPoints[0].time;
     }
     if (t === undefined) return;
+    this._mediaAudioSync?.stop?.();
     r.time = t;
+    r.jumped = true;
     this._isPaused = false;
     this._applyReplayReveal();
   }
@@ -226,8 +237,28 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
     const wallReady = !this.wallPrimitive || this.wallPrimitive.ready;
     if (!this._isPaused && wallReady) {
-      r.time += dt * this._replaySpeed();
-      r.time = this._skipReplayGap(r.time);
+      const sync = this._mediaAudioSync;
+      const syncStart =
+        typeof sync?.getStartTime === 'function'
+          ? sync.getStartTime()
+          : sync?.startTime;
+      if (
+        sync?.audio &&
+        Number.isFinite(syncStart) &&
+        !sync.audio.ended &&
+        !sync.audio.error
+      ) {
+        // Lock replay clock directly to the playing voice note so 20× trigger
+        // overshoot, audio startup latency, frame drops, or scrubbing never
+        // let the 3D tour drift out of sync with what the user hears.
+        const cur = Number.isFinite(sync.audio.currentTime)
+          ? sync.audio.currentTime
+          : 0;
+        r.time = syncStart + cur;
+      } else {
+        r.time += dt * this._replaySpeed();
+        r.time = this._skipReplayGap(r.time);
+      }
     }
 
     if (r.time >= pts[pts.length - 1].time) {
@@ -245,7 +276,11 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     const tip = r.tip;
     if (tip) this.setScrubPosition(tip.lat, tip.lon, tip.height);
     else this.setScrubPosition(head.lat, head.lon);
-    if (this._replayCallback) this._replayCallback(head);
+    if (this._replayCallback) {
+      const jumped = Boolean(r.jumped);
+      r.jumped = false;
+      this._replayCallback(jumped ? { ...head, jumped: true } : head);
+    }
   }
 
   /** Walk seconds replayed per real second right now. */

@@ -446,6 +446,7 @@ export const GSRGlobe3DView = {
       GSRGlobe3DView.manager,
       AppState.activeTrack,
       p.time,
+      { jumped: Boolean(p.jumped) },
     );
     if (typeof redraw === 'function') redraw();
   },

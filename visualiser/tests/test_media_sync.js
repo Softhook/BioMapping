@@ -77,7 +77,11 @@ function buildSyntheticJpegExif(dateStr, offsetStr = null) {
 /**
  * Build a minimal valid MP4/M4A ArrayBuffer with `ftyp` + `moov` -> `mvhd` v0.
  */
-function buildSyntheticM4a(utcEpochSec, durationSec = 14) {
+function buildSyntheticM4a(
+  utcEpochSec,
+  durationSec = 14,
+  modEpochSec = utcEpochSec,
+) {
   const MP4_EPOCH_OFFSET_S = 2082844800;
   const ftypSize = 16;
   const mvhdSize = 36; // 8-byte header + 28-byte payload
@@ -103,6 +107,11 @@ function buildSyntheticM4a(utcEpochSec, durationSec = 14) {
   const payload = mvhdOff + 8;
   view.setUint8(payload, 0); // version 0
   view.setUint32(payload + 4, utcEpochSec + MP4_EPOCH_OFFSET_S, false);
+  view.setUint32(
+    payload + 8,
+    modEpochSec ? modEpochSec + MP4_EPOCH_OFFSET_S : 0,
+    false,
+  );
   view.setUint32(payload + 12, 1000, false); // timescale = 1000 Hz
   view.setUint32(payload + 16, Math.round(durationSec * 1000), false);
 
@@ -121,15 +130,40 @@ describe('Synchronized media timestamp readers & track matching', () => {
   });
 
   it('parses MP4/M4A mvhd creation time and duration', async () => {
-    const { parseMp4CreationTime } = await import(
+    const { parseMp4CreationTime, extractAudioTimestamp } = await import(
       '../src/media/audio_time_reader.mjs'
     );
     const targetUtc = Date.UTC(2026, 11, 14, 10, 32, 0) / 1000;
-    const buf = buildSyntheticM4a(targetUtc, 18.5);
+    // Standard Android/iOS recorder: creation_time === modification_time (end of clip)
+    const buf = buildSyntheticM4a(targetUtc, 18.5, targetUtc);
     const res = parseMp4CreationTime(buf);
     assert.ok(res);
     assert.equal(res.utcEpoch, targetUtc);
+    assert.equal(res.modificationEpoch, targetUtc);
     assert.equal(res.durationSec, 18.5);
+
+    const extracted = extractAudioTimestamp(buf, 'My recording 1.m4a');
+    assert.equal(extracted.source, 'mvhd');
+    assert.equal(extracted.durationSec, 18.5);
+    assert.equal(extracted.utcEpoch, targetUtc - 18.5);
+
+    // Recorder that writes creation_time at start and modification_time at end
+    const startWrittenBuf = buildSyntheticM4a(targetUtc, 60, targetUtc + 60);
+    const extractedStart = extractAudioTimestamp(
+      startWrittenBuf,
+      'My recording 2.m4a',
+    );
+    assert.equal(extractedStart.source, 'mvhd');
+    assert.equal(extractedStart.utcEpoch, targetUtc);
+
+    // Short 4s clip with a 2s save delay (modSpan=2 != 4) still treats creation as end
+    const shortDelayedBuf = buildSyntheticM4a(targetUtc, 4, targetUtc + 2);
+    const extractedShort = extractAudioTimestamp(
+      shortDelayedBuf,
+      'My recording 3.m4a',
+    );
+    assert.equal(extractedShort.source, 'mvhd');
+    assert.equal(extractedShort.utcEpoch, targetUtc - 4);
   });
 
   it('parses common Android voice recorder filenames', async () => {
@@ -276,15 +310,132 @@ describe('Synchronized media timestamp readers & track matching', () => {
     assert.equal(manager._mediaSlowdown, false);
     assert.equal(GSRGlobe3DMedia._seenReplayIds.has('p1'), true);
 
-    // Replay passes audio at t=150
-    GSRGlobe3DMedia.onReplayProgress(manager, track, 150.5);
+    // Replay passes audio at t=150 with overshoot to 153 — a later item at t=152
+    // must NOT be prematurely marked seen when snapping back to t=150
+    track.mediaItems.push({
+      id: 'p_after',
+      type: 'photo',
+      name: 'later.jpg',
+      time: 152,
+      matched: true,
+    });
+    GSRGlobe3DMedia.onReplayProgress(manager, track, 153);
     assert.equal(GSRGlobe3DMedia._seenReplayIds.has('a1'), true);
+    assert.equal(GSRGlobe3DMedia._seenReplayIds.has('p_after'), false);
+
+    // Forward hotspot jump (`jumped: true`) skips earlier unseen items cleanly
+    track.mediaItems.push({
+      id: 'a_skipped',
+      type: 'audio',
+      name: 'skipped.m4a',
+      time: 170,
+      durationSec: 10,
+      matched: true,
+    });
+    GSRGlobe3DMedia.onReplayProgress(manager, track, 220, { jumped: true });
+    assert.equal(GSRGlobe3DMedia._seenReplayIds.has('a_skipped'), true);
+
+    // Hiding media tears down any active audio sync
+    manager._mediaSlowdown = true;
+    manager._mediaAudioSync = { audio: null, startTime: 150 };
+    track.mediaHidden = true;
+    GSRGlobe3DMedia.onReplayProgress(manager, track, 221);
+    assert.equal(manager._mediaSlowdown, false);
+    assert.equal(manager._mediaAudioSync, null);
+    track.mediaHidden = false;
 
     // Tour end resets seen IDs and slowdown
     manager._mediaSlowdown = true;
     GSRGlobe3DMedia.onTourEnd(manager);
     assert.equal(manager._mediaSlowdown, false);
     assert.equal(GSRGlobe3DMedia._seenReplayIds.size, 0);
+  });
+
+  it('GSRGlobeReplayTour locks replay clock to synced audio, links pause/resume, and stops audio on hotspot step', async () => {
+    const { GSRGlobeReplayTour } = await import(
+      '../src/map/globe3d/replay_tour.mjs'
+    );
+
+    const pts = [
+      { time: 0, lat: 51.5, lon: -0.1, origIdx: 0 },
+      { time: 100, lat: 51.501, lon: -0.1, origIdx: 1 },
+      { time: 200, lat: 51.502, lon: -0.1, origIdx: 2 },
+    ];
+    let stopped = false;
+    const fakeAudio = {
+      currentTime: 0,
+      paused: false,
+      ended: false,
+      pause() {
+        this.paused = true;
+      },
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      },
+    };
+
+    const mgr = Object.create(GSRGlobeReplayTour.prototype);
+    mgr.viewer = {};
+    mgr.currentDrawPoints = pts;
+    mgr.currentPeaks = [{ time: 160, excluded: false }];
+    mgr.currentAnalyzer = { responseDelay: 2 };
+    mgr.wallPrimitive = null;
+    mgr._isPaused = false;
+    mgr._autoCameraSpeed = 1.0;
+    mgr._mediaSlowdown = true;
+    let audioStart = 30;
+    mgr._mediaAudioSync = {
+      audio: fakeAudio,
+      startTime: 30,
+      getStartTime: () => audioStart,
+      stop: () => {
+        stopped = true;
+        fakeAudio.pause();
+        mgr._mediaAudioSync = null;
+        mgr._mediaSlowdown = false;
+      },
+    };
+    mgr._replay = { time: 34, lastTickMs: 1000, tip: null };
+    mgr._applyReplayReveal = () => {};
+    mgr._updateReplayCamera = () => {};
+    mgr.setScrubPosition = () => {};
+    mgr._tourHotspots = () => [];
+    mgr._replayCallback = null;
+
+    // Audio at 0s -> snaps replay clock from overshot 34s back to 30s
+    mgr._replayTick(1200);
+    assert.equal(mgr._replay.time, 30);
+
+    // Audio advances to 12.5s -> replay clock locks to 42.5s regardless of frame dt
+    fakeAudio.currentTime = 12.5;
+    mgr._replayTick(1216);
+    assert.equal(mgr._replay.time, 42.5);
+
+    // Live nudge (-5s) shifts synced replay clock immediately to 37.5s
+    audioStart = 25;
+    mgr._replayTick(1224);
+    assert.equal(mgr._replay.time, 37.5);
+    audioStart = 30;
+
+    // Scrubbing audio backward to 5s pulls replay clock back to 35s
+    fakeAudio.currentTime = 5.0;
+    mgr._replayTick(1232);
+    assert.equal(mgr._replay.time, 35.0);
+
+    // Pause/resume tour links to audio
+    mgr._pauseReplayTour();
+    assert.equal(fakeAudio.paused, true);
+    mgr._resumeReplayTour();
+    assert.equal(fakeAudio.paused, false);
+
+    // Stepping to next hotspot invokes stop() teardown cleanly
+    mgr._stepReplayTour(1);
+    assert.equal(stopped, true);
+    assert.equal(mgr._mediaAudioSync, null);
+    assert.equal(mgr._mediaSlowdown, false);
+    assert.equal(fakeAudio.paused, true);
+    assert.equal(mgr._replay.time, 154); // 160 - 2 (responseDelay) - 4 (HOTSPOT_LEAD_S)
   });
 
   it('round-trips synchronized photos, voice notes, and offsets through JSZip', async () => {
