@@ -16,6 +16,7 @@ import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRFullscreen } from '../core/fullscreen.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import { isMediaFile, isUnsupportedHeicFile } from '../media/track_media.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 
 export const TrackLoading = {
@@ -52,10 +53,20 @@ export const TrackLoading = {
         multiple: true,
         types: [
           {
-            description: 'BioMapping Tracks & Projects (*.csv, *.zip)',
+            description: 'BioMapping Tracks, Projects & Media',
             accept: {
               'text/csv': ['.csv'],
               'application/zip': ['.zip'],
+              'image/*': ['.jpg', '.jpeg', '.png', '.webp'],
+              'audio/*': [
+                '.m4a',
+                '.mp4',
+                '.mp3',
+                '.ogg',
+                '.wav',
+                '.webm',
+                '.3gp',
+              ],
             },
           },
         ],
@@ -122,7 +133,37 @@ export const TrackLoading = {
       if (AppState.fileInput) AppState.fileInput.value = '';
       return;
     }
-    Controllers.trackManager.loadFilesSequentially(files, fileHandles);
+
+    const heicFiles = files.filter((f) => isUnsupportedHeicFile(f));
+    if (heicFiles.length > 0) {
+      GSRNotices.warn(
+        `Skipped ${heicFiles.length} .heic photo${heicFiles.length === 1 ? '' : 's'} — browsers can't display HEIC directly; please convert to JPEG first.`,
+        'media',
+      );
+    }
+
+    const mediaFiles = files.filter(
+      (f) => isMediaFile(f) && !isUnsupportedHeicFile(f),
+    );
+    const trackFiles = files.filter(
+      (f) => !isMediaFile(f) && !isUnsupportedHeicFile(f),
+    );
+
+    if (trackFiles.length === 0) {
+      if (AppState.fileInput) AppState.fileInput.value = '';
+      if (mediaFiles.length > 0) {
+        Controllers.mediaUi?.addFilesToActiveTrack(mediaFiles);
+      }
+      return;
+    }
+
+    Controllers.trackManager.loadFilesSequentially(
+      trackFiles,
+      fileHandles,
+      mediaFiles.length > 0
+        ? () => Controllers.mediaUi?.addFilesToActiveTrack(mediaFiles)
+        : null,
+    );
   },
 
   /**
@@ -133,8 +174,9 @@ export const TrackLoading = {
    * once per file).
    * @param {File[]} files
    * @param {Map<File, FileSystemFileHandle>} [fileHandles]
+   * @param {(() => void) | null} [onComplete]
    */
-  loadFilesSequentially(files, fileHandles) {
+  loadFilesSequentially(files, fileHandles, onComplete = null) {
     const TM = Controllers.trackManager;
     const total = files.length;
     const canYield =
@@ -156,6 +198,7 @@ export const TrackLoading = {
           if (AppState.fileInput) AppState.fileInput.value = '';
           releaseBusy();
         }
+        if (typeof onComplete === 'function') onComplete();
         return;
       }
       if (total > 1) {

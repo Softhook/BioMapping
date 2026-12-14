@@ -30,6 +30,7 @@
 
 import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { GSRGlobe3DMedia } from '../media/globe3d_media.mjs';
 import { OsmCache } from '../osm/osm_cache.mjs';
 import { OSMEnricher } from '../osm/osm_enrichment.mjs';
 import { GSRStorage } from '../ui/storage.mjs';
@@ -117,6 +118,13 @@ export const GSRGlobe3DView = {
     // surface shares (the GSR graph emits it on hover, events_timeline.mjs relays
     // it to the 2D map). A 'graph'-sourced scrub also drives the follow-cam.
     AppState.on('scrub', (p) => GSRGlobe3DView._onScrub(p));
+
+    // Synchronized photo orbs & voice stems -> 3D globe whenever media changes.
+    AppState.on('media:updated', () => {
+      if (GSRGlobe3DView.isActive && GSRGlobe3DView.manager) {
+        GSRGlobe3DMedia.render(GSRGlobe3DView.manager, AppState.activeTrack);
+      }
+    });
 
     // Document-level, bound once for the page's lifetime — same pattern as
     // layout_manager.mjs's setupKeyboardShortcuts() and live_view.mjs's
@@ -252,6 +260,7 @@ export const GSRGlobe3DView = {
   _endTour() {
     AppState.tourRunning = false;
     AppState.tourHeadTime = null;
+    GSRGlobe3DMedia.onTourEnd(GSRGlobe3DView.manager);
     GSRGlobe3DView._releaseTourCursor();
     GSRGlobe3DView._updateTourBtn(false);
     if (typeof redraw === 'function') redraw();
@@ -292,6 +301,11 @@ export const GSRGlobe3DView = {
     GSRGlobe3DView._emitTourCursor(wp.lat, wp.lon, wp.origIdx);
     GSRGlobe3DView._keepTourHeadInView(wp);
     GSRGlobe3DView._tweenGraphToTourStep(wp, flightDurationSec, prevHead);
+    GSRGlobe3DMedia.onHotspotStep(
+      GSRGlobe3DView.manager,
+      AppState.activeTrack,
+      wp,
+    );
     if (typeof redraw === 'function') redraw();
   },
 
@@ -428,6 +442,11 @@ export const GSRGlobe3DView = {
     if (GSRGlobe3DView._graphVisible() && dur < AppState.timeAxisSpan) {
       AppState.viewStartTime = AppState.clampViewStart(p.time - dur * 0.75);
     }
+    GSRGlobe3DMedia.onReplayProgress(
+      GSRGlobe3DView.manager,
+      AppState.activeTrack,
+      p.time,
+    );
     if (typeof redraw === 'function') redraw();
   },
 
@@ -505,7 +524,10 @@ export const GSRGlobe3DView = {
       els.extrusion.addEventListener('input', (e) => {
         const v = parseFloat(e.target.value);
         if (els.extrusionVal) els.extrusionVal.textContent = `${v.toFixed(1)}×`;
-        if (m()) m().setExtrusionScale(v);
+        if (m()) {
+          m().setExtrusionScale(v);
+          GSRGlobe3DMedia.render(m(), AppState.activeTrack);
+        }
       });
     }
     if (els.basemap) {
@@ -1093,6 +1115,13 @@ export const GSRGlobe3DView = {
         }
         GSRGlobe3DView._editPeakLabel(peakIdx, windowPos);
       });
+      GSRGlobe3DView.manager.onMediaClick?.((mediaId) => {
+        GSRGlobe3DMedia.onEntityClick(
+          GSRGlobe3DView.manager,
+          AppState.activeTrack,
+          mediaId,
+        );
+      });
       GSRGlobe3DView.manager.onScrubHover((idx, ll) =>
         GSRGlobe3DView._onScrubHover(idx, ll),
       );
@@ -1160,6 +1189,7 @@ export const GSRGlobe3DView = {
 
   deactivate() {
     GSRGlobe3DView.isActive = false;
+    GSRGlobe3DMedia.onTourEnd(GSRGlobe3DView.manager);
     GSRGlobe3DView._closePeakPopup();
     GSRGlobe3DView._setStatus('');
     GSRGlobe3DView._lastScrubKey = null;
@@ -1233,6 +1263,7 @@ export const GSRGlobe3DView = {
       clusterPolygons,
       isPreview: !(opts.fly || trackChanged),
     });
+    GSRGlobe3DMedia.render(mgr, AppState.activeTrack);
     GSRGlobe3DView._updateLegend();
   },
 

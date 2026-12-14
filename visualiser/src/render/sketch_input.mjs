@@ -56,6 +56,12 @@ export function installCanvasInputListeners(canvasEl) {
   });
 
   window.addEventListener('mouseup', () => {
+    if (AppState.isDraggingMedia) {
+      AppState.isDraggingMedia = false;
+      AppState.draggingMediaId = null;
+      updateCanvasCursor();
+      redraw();
+    }
     if (AppState.isDragging || AppState.isDraggingTimeline) {
       AppState.isDragging = false;
       AppState.isDraggingTimeline = false;
@@ -68,14 +74,20 @@ export function installCanvasInputListeners(canvasEl) {
 function updateCanvasCursor() {
   if (!AppState.myCanvas?.elt) return;
   let cur = 'default';
-  if (AppState.isDragging || AppState.isDraggingTimeline) {
+  if (
+    AppState.isDragging ||
+    AppState.isDraggingTimeline ||
+    AppState.isDraggingMedia
+  ) {
     cur = 'grabbing';
   } else if (
     AppState.mouseOverCanvas &&
     AppState.analyzer?.raw &&
     AppState.analyzer.raw.length > 0
   ) {
-    if (
+    if (GSRRenderer.hitTestMediaMarker?.(mouseX, mouseY)) {
+      cur = 'ew-resize';
+    } else if (
       GSRRenderer.isOverExclude(mouseX, mouseY) ||
       GSRRenderer.isOverPeak(mouseX, mouseY)
     ) {
@@ -115,6 +127,22 @@ function _eventOnCanvas(event) {
 export function mousePressed(event) {
   if (!_eventOnCanvas(event)) return;
   if (AppState.analyzer.raw.length === 0) return;
+
+  // Check for click/drag on a photo or voice-note badge along the top of the plot
+  const mediaHit = GSRRenderer.hitTestMediaMarker?.(mouseX, mouseY);
+  if (mediaHit) {
+    AppState.isDraggingMedia = true;
+    AppState.draggingMediaId = mediaHit.id;
+    AppState._mediaDragMoved = false;
+    AppState._mediaDragStartX = mouseX;
+    Controllers.mediaUi?.selectItem?.(mediaHit.id, {
+      panMap: true,
+      openPopup: false,
+    });
+    updateCanvasCursor();
+    redraw();
+    return;
+  }
 
   // Check for click on an on-canvas exclude ✕ / ＋ button — abort drag if hit
   if (GSRRenderer.checkExcludeHit(mouseX, mouseY)) {
@@ -162,6 +190,24 @@ export function mousePressed(event) {
 }
 
 export function mouseDragged() {
+  if (
+    AppState.isDraggingMedia &&
+    AppState.draggingMediaId &&
+    AppState.analyzer.raw.length > 0
+  ) {
+    const plotW = width - GSR_CONST.MARGIN.left - GSR_CONST.MARGIN.right;
+    if (plotW > 0 && Math.abs(mouseX - (AppState._mediaDragStartX || 0)) > 3) {
+      AppState._mediaDragMoved = true;
+      const frac = Math.max(
+        0,
+        Math.min(1, (mouseX - GSR_CONST.MARGIN.left) / plotW),
+      );
+      const newTime = AppState.viewStartTime + frac * AppState.viewDuration;
+      Controllers.mediaUi?.setItemTimeLive?.(AppState.draggingMediaId, newTime);
+      coalescedDragRedraw();
+    }
+    return;
+  }
   if (AppState.isDraggingTimeline && AppState.analyzer.raw.length > 0) {
     updateCanvasCursor();
     const dragTime = map(
@@ -191,6 +237,18 @@ export function mouseDragged() {
 }
 
 export function mouseReleased() {
+  if (AppState.isDraggingMedia) {
+    const id = AppState.draggingMediaId;
+    const moved = AppState._mediaDragMoved;
+    AppState.isDraggingMedia = false;
+    AppState.draggingMediaId = null;
+    AppState._mediaDragMoved = false;
+    if (!moved && id) {
+      Controllers.mediaUi?.selectItem?.(id, { panMap: true, openPopup: true });
+    } else if (moved && id) {
+      Controllers.mediaUi?.finishTimelineDrag?.(id);
+    }
+  }
   AppState.isDragging = false;
   AppState.isDraggingTimeline = false;
   updateCanvasCursor();

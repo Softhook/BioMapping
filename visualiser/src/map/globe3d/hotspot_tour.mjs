@@ -650,9 +650,16 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
         const pauseMs =
           (wp.isPeak ? 2800 : 1500) / (this._autoCameraSpeed || 1.0);
         this._tourStepTimeout = setTimeout(() => {
-          if (this._isTouring) {
-            this._executeTourStep(stepIdx + 1);
+          if (!this._isTouring) return;
+          if (this._mediaHoldHotspot) {
+            this._mediaPendingAdvance = () => {
+              if (this._isTouring && !this._isPaused) {
+                this._executeTourStep(stepIdx + 1);
+              }
+            };
+            return;
           }
+          this._executeTourStep(stepIdx + 1);
         }, pauseMs);
       },
       cancel: () => {

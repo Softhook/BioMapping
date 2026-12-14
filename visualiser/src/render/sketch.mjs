@@ -605,6 +605,7 @@ function _drawPeakAndHotspotMarkers(
     plotBottom,
     opts,
   );
+  GSRRenderer.drawMediaMarkers(tMin, tMax, plotTop, plotBottom);
 }
 
 // 'Signal' - Raw / Filtered / Tonic (+ optional Phasic overlay), full height (uS)

@@ -189,6 +189,7 @@ export const ViewSwitcherEvents = {
       // map shut by hand stays shut), before the view draws on it.
       if (view !== 'live') Controllers.ui?.syncMapPanelForSpatialData();
       enter[view](from);
+      Controllers.mediaUi?.refresh?.();
     };
     this.showView = showView;
 

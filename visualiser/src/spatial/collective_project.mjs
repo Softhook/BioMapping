@@ -26,11 +26,15 @@ import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRFileSaver } from '../core/file_saver.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import {
+  restoreTrackMediaFromZip,
+  serializeTrackMediaForZip,
+} from '../media/track_media.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { GSRStorage } from '../ui/storage.mjs';
 
 export const GSRCollectiveProject = {
-  MANIFEST_VERSION: 1,
+  MANIFEST_VERSION: 2,
 
   // Map toggle buttons whose on/off state is collective-view-only chrome —
   // captured/restored verbatim so a re-imported project looks the same as
@@ -164,17 +168,30 @@ export const GSRCollectiveProject = {
     }
 
     const btn = document.getElementById('exportProjectBtn');
+    const mediaBtn = document.getElementById('btnSaveMediaProject');
     const originalHtml = btn ? btn.innerHTML : null;
+    const originalMediaHtml = mediaBtn ? mediaBtn.innerHTML : null;
     if (btn) {
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Zipping...';
       btn.setAttribute('disabled', 'true');
     }
+    if (mediaBtn) {
+      mediaBtn.innerHTML =
+        '<i class="fa-solid fa-spinner fa-spin"></i> Zipping...';
+      mediaBtn.setAttribute('disabled', 'true');
+    }
+
+    const hasAnyMedia = tracks.some((t) => t.mediaItems?.length > 0);
+    const releaseBusy = hasAnyMedia
+      ? BusyOverlay.begin('Packaging walk & media…')
+      : null;
 
     try {
       const zip = new JSZip();
       const manifestTracks = [];
 
-      tracks.forEach((track, i) => {
+      for (let i = 0; i < tracks.length; i++) {
+        const track = tracks[i];
         // Defensive: a track that's disabled or was never switched to may
         // never have had analyze() run on it, in which case
         // filtered/tonic/phasic are still empty and exportToCSV() would
@@ -196,17 +213,21 @@ export const GSRCollectiveProject = {
             track.filterParams,
             track.gpsFilterParams,
           ) || '';
-        const filename = `${String(i + 1).padStart(2, '0')}_${this._sanitizeName(track.name)}.csv`;
+        const slug = `${String(i + 1).padStart(2, '0')}_${this._sanitizeName(track.name)}`;
+        const filename = `${slug}.csv`;
         zip.file(filename, csvText);
 
-        manifestTracks.push({
+        const mediaMeta = await serializeTrackMediaForZip(track, slug, zip);
+        const entry = {
           id: track.id,
           name: track.name,
           color: track.color,
           enabled: track.enabled,
           file: filename,
-        });
-      });
+        };
+        if (mediaMeta) Object.assign(entry, mediaMeta);
+        manifestTracks.push(entry);
+      }
 
       const manifest = this._buildManifest(manifestTracks);
       zip.file('manifest.json', JSON.stringify(manifest, null, 2));
@@ -224,9 +245,14 @@ export const GSRCollectiveProject = {
       console.error('Project export failed:', err);
       GSRNotices.report(`Error exporting project: ${err.message}`);
     } finally {
+      releaseBusy?.();
       if (btn) {
         btn.innerHTML = originalHtml;
         btn.removeAttribute('disabled');
+      }
+      if (mediaBtn) {
+        mediaBtn.innerHTML = originalMediaHtml;
+        mediaBtn.removeAttribute('disabled');
       }
     }
   },
@@ -329,6 +355,9 @@ export const GSRCollectiveProject = {
           newTrack.enabled = entry.enabled !== false;
           newTrack.isMemoryOnly = true;
           analyzer.analyze(newTrack.filterParams); // repopulate filtered/tonic/phasic/peaks so the track is ready to render immediately
+          if (Array.isArray(entry.media) && entry.media.length > 0) {
+            await restoreTrackMediaFromZip(newTrack, entry, zip);
+          }
           AppState.collectiveManager.addTrack(newTrack);
           if (i === manifest.activeTrackIndex) newActiveId = trackId;
         } catch (trackErr) {

@@ -110,6 +110,58 @@ export const FileExportEvents = {
       }
     });
 
+    // Window-wide drag-and-drop so users can drop photos, voice notes, or CSVs
+    // anywhere on the map or graph in Single View without hunting for #dropZone.
+    if (typeof window !== 'undefined') {
+      let windowDragDepth = 0;
+      const isFileDrag = (e) =>
+        Array.from(e.dataTransfer?.types || []).includes('Files');
+      const setWindowDragOverlay = (show) => {
+        const overlay = document.getElementById('mediaDropOverlay');
+        if (!overlay) return;
+        if (show) {
+          const track = AppState.activeTrack;
+          const label = overlay.querySelector('.media-drop-overlay-text');
+          if (label) {
+            label.textContent = track
+              ? `Drop photos, voice notes, or tracks onto "${track.name}"`
+              : 'Drop GSR tracks (.csv), projects (.zip), or media';
+          }
+          overlay.hidden = false;
+        } else {
+          overlay.hidden = true;
+        }
+      };
+      window.addEventListener('dragenter', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        windowDragDepth++;
+        setWindowDragOverlay(true);
+      });
+      window.addEventListener('dragover', (e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+      });
+      window.addEventListener('dragleave', (e) => {
+        if (!isFileDrag(e)) return;
+        windowDragDepth = Math.max(0, windowDragDepth - 1);
+        if (windowDragDepth === 0) setWindowDragOverlay(false);
+      });
+      window.addEventListener('drop', (e) => {
+        windowDragDepth = 0;
+        setWindowDragOverlay(false);
+        // Let #dropZone's own listener handle drops directly inside it (so
+        // FileSystemFileHandle capture runs once, not twice).
+        if (AppState.dropZone?.contains(/** @type {Node} */ (e.target))) return;
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        if (dropped.length > 0) {
+          GSRTrackManager.handleIncomingFiles(dropped);
+        }
+      });
+    }
+
     // ── Export Buttons ────────────────────────────────────────────────────────
     document
       .getElementById('exportCsvBtn')

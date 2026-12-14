@@ -9,6 +9,7 @@ import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import { cleanupTrackMedia } from '../media/track_media.mjs';
 import { windowResized } from '../render/sketch.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { CvxedaCache } from '../signal/cvxeda_cache.mjs';
@@ -79,6 +80,9 @@ export const GSRTrackManager = {
       // True for built-in demo / zip-imported tracks that have no standalone
       // CSV file on disk to overwrite.
       isMemoryOnly: false,
+      // Synchronized photos and voice notes attached to this walk.
+      mediaItems: [],
+      mediaOffsetSec: 0,
     };
   },
 
@@ -127,6 +131,7 @@ export const GSRTrackManager = {
     if (placeholder) placeholder.style.display = 'none';
 
     GSRTrackManager.renderTrackList();
+    Controllers.mediaUi?.refresh?.();
     // No loop() here — the canvas renders on demand: runAnalysis() above
     // draws it, and windowResized() draws again only if the graph's box
     // changed size (the first walk replaces the placeholder). Looping would
@@ -146,6 +151,9 @@ export const GSRTrackManager = {
     GSRTrackQualityPopup.hide();
     Controllers.ui?.cancelCollectiveMapUpdate?.();
     Controllers.ui?.cancelPeaksTableSoon?.();
+    for (const t of AppState.collectiveManager.tracks) {
+      cleanupTrackMedia(t);
+    }
     AppState.collectiveManager.tracks = [];
     AppState.activeTrackId = null;
     AppState.analyzer = new GSRAnalyzer();
@@ -182,6 +190,7 @@ export const GSRTrackManager = {
         AppState.mapManager._forgetTrackGroup(trackId);
       }
 
+      cleanupTrackMedia(track);
       AppState.collectiveManager.removeTrack(trackId);
 
       if (AppState.activeTrackId === trackId) {
@@ -203,6 +212,7 @@ export const GSRTrackManager = {
       AppState.emit('trackRemoved', trackId);
       Controllers.ui?.refreshOsmControls?.();
       Controllers.ui?.updateEnvironmentalDashboard?.();
+      Controllers.mediaUi?.refresh?.();
     };
 
     if (track.hasUnsavedLabels) {

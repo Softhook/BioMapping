@@ -25,4 +25,5 @@ export const Controllers = {
   liveView: undefined,
   layoutManager: undefined,
   street: undefined,
+  mediaUi: undefined,
 };

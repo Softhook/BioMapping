@@ -281,6 +281,10 @@ export class GSRGlobeBase {
     // with the analyzer.peaks index when the user clicks a peak spire, mirroring
     // the 2D map's peak-marker click. See onPeakClick() / _renderPeakSpires().
     this._peakClickCb = null;
+    this._mediaClickCb = null;
+    this._mediaSlowdown = false;
+    this._mediaHoldHotspot = false;
+    this._mediaPendingAdvance = null;
 
     // Scrub-hover interaction — the host registers a callback and this class
     // calls it as (drawPointOrigIdx, {lat, lon}) while the pointer is over the
@@ -573,10 +577,15 @@ export class GSRGlobeBase {
     // fires on a click without a meaningful drag, so it doesn't fight camera
     // rotation. Non-peak clicks are ignored (camera nav still works).
     this._screenSpaceHandler.setInputAction((click) => {
-      if (!this._peakClickCb) return;
+      if (!this._peakClickCb && !this._mediaClickCb) return;
       const picked = scene.pick(click.position);
+      const mediaId = picked?.id?._biomapMediaId;
+      if (typeof mediaId === 'string' && this._mediaClickCb) {
+        this._mediaClickCb(mediaId);
+        return;
+      }
       const idx = picked?.id?._biomapPeakIndex;
-      if (typeof idx === 'number') {
+      if (typeof idx === 'number' && this._peakClickCb) {
         this._peakClickCb(idx, { x: click.position.x, y: click.position.y });
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
@@ -995,6 +1004,10 @@ export class GSRGlobeBase {
     }
     this._screenSpaceHandler = null;
     this._peakClickCb = null;
+    this._mediaClickCb = null;
+    this._mediaSlowdown = false;
+    this._mediaHoldHotspot = false;
+    this._mediaPendingAdvance = null;
 
     if (this.viewer && !this.viewer.isDestroyed()) {
       if (this._peakPoints && this.viewer.scene?.primitives) {
@@ -1273,6 +1286,14 @@ export class GSRGlobeBase {
    */
   onPeakClick(cb) {
     this._peakClickCb = typeof cb === 'function' ? cb : null;
+  }
+
+  /**
+   * Register a callback fired as (mediaId) when the user clicks a floating 3D
+   * photo orb or voice-note stem.
+   */
+  onMediaClick(cb) {
+    this._mediaClickCb = typeof cb === 'function' ? cb : null;
   }
 
   /**

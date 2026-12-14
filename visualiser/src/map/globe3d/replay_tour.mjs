@@ -250,6 +250,9 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
   /** Walk seconds replayed per real second right now. */
   _replaySpeed() {
+    // Elastic time: slow smoothly to 1× real walking speed while a voice note
+    // is playing during the 3D Replay Tour.
+    if (this._mediaSlowdown) return 1.0;
     return REPLAY_BASE_SPEED * (this._autoCameraSpeed || 1.0);
   }
 

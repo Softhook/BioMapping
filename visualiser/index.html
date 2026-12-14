@@ -90,12 +90,12 @@
           <div class="card-content">
             <div class="drag-drop-zone" id="dropZone">
               <i class="fa-solid fa-cloud-arrow-up cloud-icon"></i>
-              <p class="drop-text">Drag & drop GSR CSVs or a project .zip here</p>
+              <p class="drop-text">Drag & drop GSR CSVs, a project .zip, or walk photos & audio</p>
               <p class="separator">or</p>
               <label for="fileInput" class="btn btn-primary">
                 <i class="fa-solid fa-folder-open"></i> Browse Files
               </label>
-              <input type="file" id="fileInput" accept=".csv,.zip" multiple style="display: none;">
+              <input type="file" id="fileInput" accept=".csv,.zip,image/*,audio/*,.m4a,.mp3,.ogg,.wav,.webm,.3gp" multiple style="display: none;">
             </div>
 
             <div class="track-list-container" id="trackListContainer" style="display: none; margin-top: 12px;">
@@ -117,6 +117,53 @@
                   <i class="fa-solid fa-wand-magic-sparkles"></i> Apply Current Preset to All Tracks
                 </button>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Synchronized Media Card — hidden until photos or voice notes are added to the active walk -->
+        <section class="control-card" id="mediaCard" hidden>
+          <h2>
+            <i class="fa-solid fa-photo-film"></i> Media
+            <span class="media-count-badge" id="mediaCountBadge"></span>
+            <button class="icon-btn" id="btnMediaToggleVisible" title="Hide photos & audio on map" style="margin-left: auto;" type="button">
+              <i class="fa-regular fa-eye"></i>
+            </button>
+            <button class="icon-btn collapse-btn" id="btnMediaCollapse" title="Collapse" type="button">
+              <i class="fa-solid fa-chevron-down"></i>
+            </button>
+          </h2>
+          <div class="card-content">
+            <div class="media-sync-banner" id="mediaSyncBanner" hidden></div>
+
+            <div class="media-offset-box">
+              <div class="media-offset-header">
+                <span class="media-offset-label">Sync offset</span>
+                <span class="media-offset-value" id="valMediaOffset">0 s</span>
+                <button class="media-offset-reset" id="btnMediaOffsetReset" type="button" hidden>Reset</button>
+              </div>
+              <div class="media-offset-btns">
+                <button class="media-nudge-btn" id="btnMediaShiftMinus1h" type="button" title="Shift all media 1 hour earlier">−1h</button>
+                <button class="media-nudge-btn" id="btnMediaShiftMinus5s" type="button" title="Shift all media 5 seconds earlier">−5s</button>
+                <button class="media-nudge-btn" id="btnMediaShiftMinus1s" type="button" title="Shift all media 1 second earlier">−1s</button>
+                <button class="media-nudge-btn" id="btnMediaShiftPlus1s" type="button" title="Shift all media 1 second later">+1s</button>
+                <button class="media-nudge-btn" id="btnMediaShiftPlus5s" type="button" title="Shift all media 5 seconds later">+5s</button>
+                <button class="media-nudge-btn" id="btnMediaShiftPlus1h" type="button" title="Shift all media 1 hour later">+1h</button>
+              </div>
+              <input type="range" id="mediaOffsetSlider" class="media-offset-slider" min="-60" max="60" step="1" value="0" aria-label="Fine sync offset in seconds">
+            </div>
+
+            <ul class="media-item-list" id="mediaItemList"></ul>
+
+            <div class="media-unmatched-wrap" id="mediaUnmatchedWrap" hidden>
+              <div class="media-unmatched-title" id="mediaUnmatchedTitle">Outside walk</div>
+              <ul class="media-item-list" id="mediaUnmatchedList"></ul>
+            </div>
+
+            <div class="media-card-footer">
+              <button class="btn btn-primary btn-sm" id="btnSaveMediaProject" type="button" title="Save this walk together with its synced photos and voice notes as a single .zip project">
+                <i class="fa-solid fa-file-zipper"></i> Save Walk + Media (.zip)
+              </button>
             </div>
           </div>
         </section>
@@ -975,6 +1022,7 @@
             <!-- Filled by globe3d_view.mjs with GSRMapManager.buildLegendHtml() so it
                  is identical to the 2D map's legend. -->
             <div class="map-legend globe3d-legend" id="g3dLegend"></div>
+            <div class="g3d-tour-media-card" id="g3dTourMediaCard" hidden></div>
             <div class="globe3d-attribution" id="g3dAttribution"></div>
           </div>
         </section>
@@ -1347,6 +1395,20 @@
     </div>
   </div>
 
+  <!-- Window-wide drag-and-drop overlay for photos, voice notes & tracks -->
+  <div class="media-drop-overlay" id="mediaDropOverlay" hidden>
+    <div class="media-drop-overlay-card">
+      <i class="fa-solid fa-photo-film"></i>
+      <div class="media-drop-overlay-text">Drop photos, voice notes, or tracks</div>
+    </div>
+  </div>
+
+  <!-- Full-size undistorted photo lightbox (opened when clicking a photo inside its map popup) -->
+  <div class="media-lightbox" id="mediaLightbox" hidden>
+    <button class="media-lightbox-close" id="btnMediaLightboxClose" type="button" aria-label="Close photo">&times;</button>
+    <img class="media-lightbox-img" id="mediaLightboxImg" src="" alt="">
+    <div class="media-lightbox-caption" id="mediaLightboxCaption"></div>
+  </div>
 
 </body>
 </html>
