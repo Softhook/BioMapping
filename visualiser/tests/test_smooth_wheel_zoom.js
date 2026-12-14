@@ -494,3 +494,81 @@ test('canvas renderer redraws mid-zoom past threshold without reallocating, unle
     window.HTMLCanvasElement.prototype.getContext = origGetContext;
   }
 });
+
+test('interrupting flyTo mid-flight re-projects canvas layers instead of offsetting them', () => {
+  const origGetContext = window.HTMLCanvasElement.prototype.getContext;
+  const origDateNow = window.Date.now;
+  let fakeNow = 50000;
+  window.Date.now = () => fakeNow;
+  window.HTMLCanvasElement.prototype.getContext = () => ({
+    save() {},
+    restore() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    fill() {},
+    arc() {},
+    closePath() {},
+    rect() {},
+    clip() {},
+    clearRect() {},
+    setTransform() {},
+    scale() {},
+    translate() {},
+    setLineDash() {},
+  });
+
+  try {
+    const { map } = makeMap();
+    const canvas = L.canvas().addTo(map);
+    const pt = L.latLng(51.5565, -0.073);
+    const poly = L.polyline([pt, L.latLng(51.5568, -0.0715)], {
+      renderer: canvas,
+    }).addTo(map);
+    const dot = L.circleMarker(pt, { renderer: canvas }).addTo(map);
+
+    map.setView([51.553, -0.075], 15.5, { animate: false });
+    map.flyToBounds(
+      [
+        [51.5561, -0.0749],
+        [51.5569, -0.071],
+      ],
+      { animate: true, duration: 0.45, maxZoom: 17 },
+    );
+
+    // Step a few frames into the flight so zoom and pixelOrigin have moved,
+    // then interrupt flyTo via panTo (which calls _stop() without zoomend).
+    for (let i = 0; i < 3; i++) {
+      fakeNow += 16;
+      flushFrames(1);
+    }
+    map.panTo(pt, { animate: false });
+
+    const expected = exactLayerPoint(map, pt);
+    const drawnPoly = poly._rings[0][0];
+    assert.ok(
+      Math.abs(drawnPoly.x - expected.x) < 1e-6 &&
+        Math.abs(drawnPoly.y - expected.y) < 1e-6,
+      `polyline drifted by (${drawnPoly.x - expected.x}, ${drawnPoly.y - expected.y}) px`,
+    );
+    assert.ok(
+      Math.abs(dot._point.x - expected.x) < 1e-6 &&
+        Math.abs(dot._point.y - expected.y) < 1e-6,
+      `circleMarker drifted by (${dot._point.x - expected.x}, ${dot._point.y - expected.y}) px`,
+    );
+
+    // A normal pan at the same zoom & pixelOrigin should not re-project.
+    let projectCalls = 0;
+    const origProject = poly._project;
+    poly._project = function () {
+      projectCalls++;
+      return origProject.call(this);
+    };
+    map.panBy([40, -20], { animate: false });
+    assert.strictEqual(projectCalls, 0, 'normal pan skips redundant _project');
+  } finally {
+    window.HTMLCanvasElement.prototype.getContext = origGetContext;
+    window.Date.now = origDateNow;
+  }
+});

@@ -420,12 +420,57 @@ function patchLeaflet() {
       L.DomUtil.setTransform(level.el, translate, scale);
     },
   });
-  const rendererUpdate = /** @type {*} */ (L.Renderer.prototype)._update;
+  const rendererProto = /** @type {*} */ (L.Renderer.prototype);
+  const rendererUpdate = rendererProto._update;
+  const rendererOnZoomEnd = rendererProto._onZoomEnd;
+  const rendererReset = rendererProto._reset;
   L.Renderer.include({
+    _onZoomEnd() {
+      rendererOnZoomEnd.call(this);
+      if (this._map) {
+        const origin = this._map.getPixelOrigin();
+        this._projectedZoom = this._map.getZoom();
+        this._projectedOriginX = origin.x;
+        this._projectedOriginY = origin.y;
+      }
+    },
+    _reset() {
+      this._inReset = true;
+      try {
+        rendererReset.call(this);
+      } finally {
+        this._inReset = false;
+      }
+      if (this._map) {
+        const origin = this._map.getPixelOrigin();
+        this._projectedZoom = this._map.getZoom();
+        this._projectedOriginX = origin.x;
+        this._projectedOriginY = origin.y;
+      }
+    },
     _update() {
       rendererUpdate.call(this);
+      const map = this._map;
+      const origin = map.getPixelOrigin();
       // World pixel (at this._zoom) of the canvas's top-left corner.
-      this._drawnTopLeft = this._bounds.min.add(this._map.getPixelOrigin());
+      this._drawnTopLeft = this._bounds.min.add(origin);
+      // Leaflet only re-projects vector layers on zoomend/viewreset. If a
+      // flyTo() animation is interrupted mid-flight (e.g. by a drag, panTo, or
+      // scrub auto-pan calling _stop()), zoomend never fires even though
+      // flyTo()'s _move() frames already changed map._zoom and _pixelOrigin —
+      // so the next moveend redraws the canvas with stale layer coordinates,
+      // shifting the entire track off the streets until a zoom or track switch.
+      // Re-project whenever zoom or pixelOrigin drifted since the last pass.
+      if (!this._postponeUpdatePaths && !this._inReset) {
+        const zoom = map.getZoom();
+        if (
+          this._projectedZoom !== zoom ||
+          this._projectedOriginX !== origin.x ||
+          this._projectedOriginY !== origin.y
+        ) {
+          this._onZoomEnd();
+        }
+      }
     },
     _updateTransform(center, zoom) {
       const scale = this._map.getZoomScale(zoom, this._zoom);
