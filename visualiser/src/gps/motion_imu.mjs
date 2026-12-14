@@ -91,6 +91,8 @@ export const MotionImu = {
   FLIP_PAD_S: 0.5,
   /** Minimum fraction of valid turn samples in a fix interval to use gyro rotation. */
   MIN_TURN_VALID_FRAC: 0.7,
+  /** Weight given to non-still, non-stepping rows (fidgeting/shuffling) in gap moving time. */
+  NEITHER_MOVE_WEIGHT: 0.15,
   /** Minimum straight good-GPS windows needed to estimate gyro yaw zero-rate bias. */
   MIN_YAW_BIAS_SAMPLES: 30,
   /** Maximum plausible BMI270 gyro yaw zero-rate bias (deg/s). */
@@ -679,8 +681,34 @@ export const MotionImu = {
   },
 
   /**
-   * Attach per-fix IMU quantities (`dTheta`, `imuStill`, `imuMoving`) to a
-   * list of fixes from `GpsPipeline.collectFixes`.
+   * Estimate effective moving time (s) across raw rows `(idxA, idxB]`:
+   * walking-bout rows count 1.0, still rows count 0, and non-still/non-walking
+   * rows (shuffling, handling) count `NEITHER_MOVE_WEIGHT`. Returns NaN when
+   * fewer than `MIN_TURN_VALID_FRAC` of the span has valid motion readings.
+   */
+  integrateMoveTime(motion, raw, idxA, idxB) {
+    if (!motion || idxB <= idxA) return NaN;
+    let totalDt = 0;
+    let validDt = 0;
+    let moveDt = 0;
+    for (let k = idxA + 1; k <= idxB; k++) {
+      const dt = Math.max(0, raw[k].time - raw[k - 1].time);
+      totalDt += dt;
+      if (motion.valid[k]) {
+        validDt += dt;
+        if (motion.isMoving[k]) moveDt += dt;
+        else if (!motion.isStill[k]) moveDt += this.NEITHER_MOVE_WEIGHT * dt;
+      }
+    }
+    if (!(totalDt > 0) || validDt / totalDt < this.MIN_TURN_VALID_FRAC) {
+      return NaN;
+    }
+    return moveDt;
+  },
+
+  /**
+   * Attach per-fix IMU quantities (`dTheta`, `imuMoveDt`, `imuStill`,
+   * `imuMoving`) to a list of fixes from `GpsPipeline.collectFixes`.
    * Returns a new array; input is untouched.
    *
    * @param {Array<GSRFix>} fixes
@@ -695,13 +723,17 @@ export const MotionImu = {
       const f = fixes[i];
       const idx = f.origIdx;
       let dTheta = 0;
+      let imuMoveDt = NaN;
       if (i > 0) {
-        const turn = this.integrateYaw(motion, raw, fixes[i - 1].origIdx, idx);
+        const prevIdx = fixes[i - 1].origIdx;
+        const turn = this.integrateYaw(motion, raw, prevIdx, idx);
         if (turn.valid) dTheta = turn.dTheta;
+        imuMoveDt = this.integrateMoveTime(motion, raw, prevIdx, idx);
       }
       out[i] = {
         ...f,
         dTheta,
+        imuMoveDt,
         imuStill: motion.isStill[idx] === 1,
         imuMoving: motion.isMoving[idx] === 1,
       };

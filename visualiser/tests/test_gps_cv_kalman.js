@@ -563,3 +563,79 @@ test('invert4: an exactly singular matrix is reported, not inverted', () => {
   const A = Float64Array.from([1, 2, 3, 4, 0, 1, 0, 2, 0, 0, 0, 0, 5, 0, 1, 1]);
   assert.strictEqual(invert4(A, 0, new Float64Array(16)), false);
 });
+
+test('measurementVarianceM2 uses large real hAcc (>= 50 m) and only falls back on 99.9 sentinel', () => {
+  // Real poor indoor fixes (53..112 m) must keep their large variance rather
+  // than falling back to low-HDOP (~40 m²) and looking over-confident.
+  assert.strictEqual(
+    GpsCvKalman.measurementVarianceM2({ hacc: 74, pdop: 2.0, hdop: 1.8 }),
+    74 * 74,
+  );
+  assert.strictEqual(
+    GpsCvKalman.measurementVarianceM2({ hacc: 112, pdop: 2.0, hdop: 2.0 }),
+    112 * 112,
+  );
+  // Firmware 99.9 sentinel and missing/zero hAcc fall back to DOP.
+  assert.strictEqual(
+    GpsCvKalman.measurementVarianceM2({ hacc: 99.9, pdop: 2.0 }),
+    GpsCvKalman.DOP_BASE_VARIANCE_M2 * 4,
+  );
+  assert.strictEqual(
+    GpsCvKalman.measurementVarianceM2({ hacc: NaN, pdop: 2.0 }),
+    GpsCvKalman.DOP_BASE_VARIANCE_M2 * 4,
+  );
+});
+
+test('IMU-scaled gap prediction rejects a bogus indoor burst 500 m away after a long stationary dropout', () => {
+  // Stand outside a shop (t = 0..10 s), go indoors for 155 s with almost no
+  // walking (imuMoveDt = 12 s), get a bogus 3.5 s indoor burst 500 m away
+  // even with hacc = 30 m, then walk back out 150 s later near the door.
+  const pts = [];
+  for (let t = 0; t <= 10; t++) {
+    pts.push(fix(t, 0, 0, { hacc: 4, speedKts: 0.1 }));
+  }
+  // Bogus indoor burst at t = 165..168 s, 500 m away.
+  pts.push(
+    fix(165, -350, -350, {
+      hacc: 30,
+      imuMoveDt: 12,
+      speedKts: 20,
+      course: 320,
+    }),
+  );
+  for (let k = 1; k <= 6; k++) {
+    pts.push(
+      fix(165 + k * 0.5, -340 + k * 5, -340 + k * 5, {
+        hacc: 30,
+        speedKts: 8,
+        course: 270,
+      }),
+    );
+  }
+  // Exit the shop 150 s later, 5 m from the entrance, then walk north.
+  pts.push(fix(318, 5, 0, { hacc: 15, imuMoveDt: 15, ...doppler(0, 1.2) }));
+  for (let t = 319; t <= 335; t++) {
+    pts.push(fix(t, 5, 1.2 * (t - 318), { hacc: 4, ...doppler(0, 1.2) }));
+  }
+
+  const res = GpsCvKalman.run(pts);
+  assert.strictEqual(
+    res.resets,
+    0,
+    'must not restart on the brief indoor burst',
+  );
+  assert.ok(
+    res.posRejected >= 7,
+    `expected bogus indoor burst to be rejected, posRejected=${res.posRejected}`,
+  );
+  // Every smoothed point during the indoor visit stays near the shop, never 500 m away.
+  for (const p of res.points) {
+    if (p.time <= 318) {
+      const d = errM(p, 0, 0);
+      assert.ok(
+        d < 30,
+        `t=${p.time} strayed ${d.toFixed(1)} m from shop entrance`,
+      );
+    }
+  }
+});

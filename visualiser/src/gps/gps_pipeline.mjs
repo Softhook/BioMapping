@@ -62,6 +62,18 @@ const IMU_BRIDGE_MIN_VALID_FRAC = 0.8;
 // its end-point correction over all of the gap's time instead (see
 // _buildImuBridgeSegment).
 const IMU_BRIDGE_MIN_UNSTILL_S = 0.5;
+// Maximum chip-reported horizontal accuracy (m) accepted by the hAcc gate.
+// Real walking fixes are typically 1–15 m; because u-blox hAcc understates
+// real error by ~3× (docs/gps_filtering_pipeline.md §5), fixes above 30 m
+// (typically 30–120 m indoor multipath bursts and cold-start re-acquisitions)
+// are ~90–350+ m off even when HDOP looks low. The 99.9 "unknown" sentinel is
+// kept (see GpsCvKalman.isKnownHacc).
+const GPS_MAX_HACC_M = 30.0;
+// Decay constant (s) for blending endpoint speeds onto non-still, non-walking
+// rows inside an IMU dead-reckoning bridge: carries speed across brief missed
+// steps near a GPS anchor without inventing phantom walking minutes into an
+// indoor stop.
+const IMU_BRIDGE_FALLBACK_DECAY_S = 2.0;
 
 export const GpsPipeline = {
   /**
@@ -154,9 +166,21 @@ export const GpsPipeline = {
       const dYaw = motion.turnValid[i] ? motion.yawRateRadS[i] * dt : 0;
       const thetaMid = relTheta + 0.5 * dYaw;
       const tFrac = (data[i].time - data[idxA].time) / timeGap;
-      const spd = Number.isFinite(motion.speedMs[i])
-        ? motion.speedMs[i]
-        : fallbackSpdA + tFrac * (fallbackSpdB - fallbackSpdA);
+      let spd;
+      if (Number.isFinite(motion.speedMs[i])) {
+        spd = motion.speedMs[i];
+      } else if (motion.valid[i]) {
+        const dtFromA = data[i].time - data[idxA].time;
+        const dtToB = data[idxB].time - data[i].time;
+        const wA = Math.exp(-dtFromA / IMU_BRIDGE_FALLBACK_DECAY_S);
+        const wB = Math.exp(-dtToB / IMU_BRIDGE_FALLBACK_DECAY_S);
+        const wSum = wA + wB;
+        const blend =
+          wSum > 0 ? (wA * fallbackSpdA + wB * fallbackSpdB) / wSum : 0;
+        spd = blend * Math.min(1, wSum);
+      } else {
+        spd = fallbackSpdA + tFrac * (fallbackSpdB - fallbackSpdA);
+      }
       e += spd * dt * Math.cos(thetaMid);
       n += spd * dt * Math.sin(thetaMid);
       if (!motion.isStill[i]) unstillS += dt;
@@ -415,6 +439,7 @@ export const GpsPipeline = {
   ) {
     let pts = GpsPipeline.applyHdopGate(fixes, maxHdop);
     pts = GpsPipeline.applyFixTypeGate(pts);
+    pts = GpsPipeline.applyHaccGate(pts);
     if (motion && raw) pts = MotionImu.enrichFixes(pts, raw, motion);
     pts = GpsCvKalman.apply(pts, { maxSpeed });
     if (snappedGps) pts = GpsPipeline.applySnapCorrection(pts, snappedGps);
@@ -437,6 +462,18 @@ export const GpsPipeline = {
     if (minFixType < 2) return pts;
     return pts.filter(
       (d) => d.fixType == null || d.fixType === 0 || d.fixType >= minFixType,
+    );
+  },
+
+  /**
+   * Horizontal-accuracy gate: rejects fixes whose receiver-reported hAcc
+   * exceeds `maxHacc` metres (e.g. indoor multipath bursts reporting 50–120 m
+   * while HDOP still looks low). Fixes with missing/unknown hAcc (NaN, <= 0,
+   * or the firmware's 99.9 sentinel) are kept.
+   */
+  applyHaccGate(pts, maxHacc = GPS_MAX_HACC_M) {
+    return pts.filter(
+      (d) => !GpsCvKalman.isKnownHacc(d.hacc) || d.hacc <= maxHacc,
     );
   },
 

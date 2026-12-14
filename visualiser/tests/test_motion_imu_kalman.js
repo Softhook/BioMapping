@@ -1057,3 +1057,69 @@ test('real Cardputer GPS+motion recording parses cleanly and pins stationary dri
     ),
   );
 });
+
+test('GpsPipeline.applyHaccGate rejects large real hAcc (> 30 m) while keeping 99.9 sentinel and NaN', () => {
+  const pts = [
+    { hacc: 3.5 },
+    { hacc: 27 },
+    { hacc: 40 },
+    { hacc: 53 },
+    { hacc: 74 },
+    { hacc: 99.9 },
+    { hacc: 112 },
+    { hacc: NaN },
+  ];
+  const kept = GpsPipeline.applyHaccGate(pts);
+  assert.deepStrictEqual(
+    kept.map((p) => p.hacc),
+    [3.5, 27, 99.9, NaN],
+  );
+});
+
+test('IMU bridge does not invent phantom walking during non-stepping fidgeting in a long indoor stop', () => {
+  // 180 s indoor gap between two anchors 4 m apart: cA is stopped (0 m/s),
+  // cB is walking out (1.2 m/s). Inside the gap, the user is still for half
+  // the time and gently fidgeting (non-still, non-walking) for the other half,
+  // with zero walking steps. The bridge must stay near the 4 m chord rather
+  // than integrating 0.6 m/s of fake walking over 90 s (~54 m).
+  const fs = 10;
+  const n = 180 * fs + 1;
+  const data = new Array(n);
+  const valid = new Uint8Array(n).fill(1);
+  const turnValid = new Uint8Array(n).fill(1);
+  const isStill = new Uint8Array(n);
+  const isMoving = new Uint8Array(n);
+  const yawRateRadS = new Float64Array(n);
+  const speedMs = new Float64Array(n).fill(NaN);
+  for (let i = 0; i < n; i++) {
+    data[i] = { time: i / fs };
+    if (i < n / 2) {
+      isStill[i] = 1;
+      speedMs[i] = 0;
+    }
+    // Second half: valid motion, not still, not walking (speedMs stays NaN).
+  }
+  const motion = { valid, turnValid, isStill, isMoving, yawRateRadS, speedMs };
+  const cA = { lat: LAT0, lon: LON0, velE: 0, velN: 0 };
+  const cB = { lat: LAT0 + 4 / M_LAT, lon: LON0, velE: 0, velN: 1.2 };
+  const pts = GpsPipeline._buildImuBridgeSegment(
+    data,
+    motion,
+    0,
+    n - 1,
+    cA,
+    cB,
+    180,
+    3.0,
+  );
+  assert.ok(pts && pts.length === n - 2);
+  let maxDist = 0;
+  for (const p of pts) {
+    const d = GeoUtils.haversineMeters(cA.lat, cA.lon, p.lat, p.lon);
+    if (d > maxDist) maxDist = d;
+  }
+  assert.ok(
+    maxDist < 6,
+    `expected indoor bridge to stay near 4 m chord, strayed ${maxDist.toFixed(1)} m`,
+  );
+});

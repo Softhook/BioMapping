@@ -215,7 +215,10 @@ export const GSRCollectiveProject = {
           ) || '';
         const slug = `${String(i + 1).padStart(2, '0')}_${this._sanitizeName(track.name)}`;
         const filename = `${slug}.csv`;
-        zip.file(filename, csvText);
+        zip.file(filename, csvText, {
+          compression: 'DEFLATE',
+          compressionOptions: { level: 6 },
+        });
 
         const mediaMeta = await serializeTrackMediaForZip(track, slug, zip);
         const entry = {
@@ -230,7 +233,10 @@ export const GSRCollectiveProject = {
       }
 
       const manifest = this._buildManifest(manifestTracks);
-      zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+      zip.file('manifest.json', JSON.stringify(manifest, null, 2), {
+        compression: 'DEFLATE',
+        compressionOptions: { level: 6 },
+      });
 
       const blob = await zip.generateAsync({ type: 'blob' });
       const stamp = new Date().toISOString().slice(0, 10);

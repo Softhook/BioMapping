@@ -246,12 +246,14 @@ test(
     'referenced without ever being declared in exportProject — see collective_project.mjs history ' +
     'and git blame around the `stamp` variable for context)',
   async () => {
+    const fileOpts = {};
     global.JSZip = class {
       constructor() {
         this.files = {};
       }
-      file(name, content) {
+      file(name, content, opts) {
         this.files[name] = content;
+        fileOpts[name] = opts;
       }
       async generateAsync() {
         return 'fake-blob';
@@ -308,6 +310,16 @@ test(
       track.hasUnsavedLabels,
       false,
       'a successful save should clear the unsaved-labels flag',
+    );
+    assert.strictEqual(
+      fileOpts['01_Morning_Walk.csv']?.compression,
+      'DEFLATE',
+      'CSV entries should be DEFLATE-compressed',
+    );
+    assert.strictEqual(
+      fileOpts['manifest.json']?.compression,
+      'DEFLATE',
+      'manifest.json should be DEFLATE-compressed',
     );
 
     delete global.JSZip;

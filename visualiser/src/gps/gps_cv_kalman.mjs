@@ -119,6 +119,12 @@ export const GpsCvKalman = {
   /** Moving more than STOP_MOVE_M (m) within STOP_MOVE_WINDOW_S (s) ends a stop. */
   STOP_MOVE_M: 2,
   STOP_MOVE_WINDOW_S: 5,
+  /** Minimum GPS gap (s) before IMU moving-time scales the Kalman prediction. */
+  IMU_GAP_MIN_S: 10.0,
+  /** Floor on effective moving time (s) for an IMU-scaled gap prediction (leaves ~13 m 1σ room for normal GPS drift). */
+  IMU_GAP_MIN_EFF_DT_S: 10.0,
+  /** Firmware sentinel for "no $PUBX,00 hAcc received yet" (metres). */
+  HACC_UNKNOWN_SENTINEL: 99.9,
 
   /**
    * DOP to use for a fix: pdop (the chip's figure from all constellations,
@@ -132,18 +138,31 @@ export const GpsCvKalman = {
   },
 
   /**
+   * Whether `hacc` is a real horizontal accuracy reading in metres (positive,
+   * finite, and not the firmware's 99.9 "unknown" sentinel). Real poor indoor
+   * fixes routinely report 50–120+ m and must NOT be treated as unknown.
+   */
+  isKnownHacc(hacc) {
+    return (
+      Number.isFinite(hacc) &&
+      hacc > 0 &&
+      Math.abs(hacc - this.HACC_UNKNOWN_SENTINEL) > 0.05
+    );
+  },
+
+  /**
    * One fix's own position noise variance (m²): the u-blox M10Q's hAcc
    * ($PUBX,00) squared when present, since DOP (satellite geometry) can look
    * fine while multipath drives the real error up (HDOP 1.2 but hAcc 15 m in
-   * an urban canyon). Without it — before the first $PUBX,00 of a walk —
-   * DOP_BASE_VARIANCE_M2 scaled by DOP², the DOP clamped to [0.5, 10]:
-   * below 0.5 is unrealistically optimistic, above 10 the HDOP gate has
-   * already dropped the fix.
+   * an urban canyon, or HDOP 1.8 but hAcc 74 m indoors). Without it — before
+   * the first $PUBX,00 of a walk (sentinel 99.9) — DOP_BASE_VARIANCE_M2 scaled
+   * by DOP², the DOP clamped to [0.5, 10]: below 0.5 is unrealistically
+   * optimistic, above 10 the HDOP gate has already dropped the fix.
    *
    * @param {{hacc?: number, pdop?: number, hdop?: number}} pt - point with optional hacc/pdop/hdop fields
    */
   measurementVarianceM2(pt) {
-    if (!isNaN(pt.hacc) && pt.hacc > 0 && pt.hacc < 50.0) {
+    if (this.isKnownHacc(pt.hacc)) {
       return pt.hacc * pt.hacc;
     }
     const h = Math.max(0.5, Math.min(10.0, this._preferredDop(pt, 1.0)));
@@ -263,7 +282,17 @@ export const GpsCvKalman = {
         xp.set(x, 4 * i);
         Pp.set(P, 16 * i);
       } else {
-        const dt = Math.max(0, pt.time - points[i - 1].time);
+        const rawDt = Math.max(0, pt.time - points[i - 1].time);
+        // Across a multi-second GPS dropout (e.g. indoors), scale the
+        // prediction step by the motion sensor's effective moving time when
+        // available so standing still inside a building does not inflate
+        // position/velocity uncertainty by rawDt³ and let a bogus indoor
+        // multipath burst pass the χ² gate. Stored in dts[i] so the RTS
+        // smoother uses the exact same transition F and Pp.
+        const dt =
+          rawDt > this.IMU_GAP_MIN_S && Number.isFinite(pt.imuMoveDt)
+            ? Math.max(this.IMU_GAP_MIN_EFF_DT_S, Math.min(rawDt, pt.imuMoveDt))
+            : rawDt;
         const dTheta = Number.isFinite(pt.dTheta) ? pt.dTheta : 0;
         dts[i] = dt;
         dThetas[i] = dTheta;
@@ -275,7 +304,7 @@ export const GpsCvKalman = {
         if (this._update(x, P, 0, e, nn, r, 0, r)) {
           rejectRun = 0;
         } else {
-          if (rejectRun === 0 || dt > this.RESET_GAP_S) {
+          if (rejectRun === 0 || rawDt > this.RESET_GAP_S) {
             rejectRun = 0;
             rejectIdx = i;
             velUsedSinceReject = 0;
