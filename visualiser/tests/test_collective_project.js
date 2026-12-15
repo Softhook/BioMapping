@@ -156,6 +156,7 @@ test('_buildManifest: assembles version, active track index, tracks, settings an
   });
   const elById = {
     btnToggleMapPeaks: { classList: { contains: () => true } },
+    btnToggleMapMedia: { classList: { contains: () => false } },
   };
   global.document.getElementById = (id) => elById[id] || null;
 
@@ -183,6 +184,7 @@ test('_buildManifest: assembles version, active track index, tracks, settings an
   );
   assert.strictEqual(manifest.settings.contour.gridResolution, '40');
   assert.strictEqual(manifest.viewToggles.btnToggleMapPeaks, true);
+  assert.strictEqual(manifest.viewToggles.btnToggleMapMedia, false);
   assert.ok(
     typeof manifest.exportedAt === 'string' && manifest.exportedAt.length > 0,
   );

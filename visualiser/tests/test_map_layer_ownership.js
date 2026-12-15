@@ -969,6 +969,16 @@ test('slice2: surface overlay is recreated on render while hidden, so it can be 
   );
 });
 
+test('the Collective surface is let go when its layers are cleared, so an export of one walk cannot draw it', async () => {
+  const { window, mapManager } = await bootWithRecordingL();
+  addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
+  addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {}, 0);
+  assert.ok(mapManager.surfaceData, 'precondition: there is a surface');
+  mapManager.clearContours();
+  assert.ok(mapManager.surfaceData === null);
+});
+
 test('slice3: getRenderLayers() derives the per-track layers from the layerGroups (single)', async () => {
   const { window, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);

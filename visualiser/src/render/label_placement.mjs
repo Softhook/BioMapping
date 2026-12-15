@@ -118,12 +118,12 @@ export const GSRLabelManager = {
    * Compute 360° label positions using greedy initialisation + simulated
    * annealing (skipped automatically when greedy seats every label cleanly).
    *
-   * Fixed obstacles (media pins, Arousal Place badges) steer labels into clear
+   * Fixed obstacles (media pins, hotspot stars) steer labels into clear
    * slots during placement without ever deleting a label when no obstacle-free
    * slot exists.
    *
    * @param {Array} peaksWithCoords - array of { idx, px, py, text }
-   * @param {{obstacles?: Box[]}} [opts] - fixed obstacle rects (media pins, badges)
+   * @param {{obstacles?: Box[]}} [opts] - fixed obstacle rects (media pins, stars)
    * @returns {Map<any, LabelSpot>} map from peak key/index to positioned candidate
    */
   computeLabelPositions(peaksWithCoords, opts = {}) {
@@ -228,6 +228,14 @@ export const GSRLabelManager = {
     const isClear = (box) =>
       !yIndex.hasOverlap(box) &&
       (!hasObstacles || !obstacleIndex.hasOverlap(box));
+    // How poor a spot is: far from its dot, on other labels (its own present
+    // box, `ownBox`, left out) or on obstacles.
+    const costOf = (cand, ownBox) =>
+      cand.dist * DIST_FACTOR +
+      yIndex.countOverlaps(cand.box, ownBox) * OVERLAP_PENALTY +
+      (hasObstacles
+        ? obstacleIndex.countOverlaps(cand.box, null) * OBSTACLE_PENALTY
+        : 0);
 
     // ── Greedy initialisation ──────────────────────────────────────────────
     const state = [];
@@ -285,13 +293,6 @@ export const GSRLabelManager = {
       const st = state[si];
       const oldBox = st.cand.box;
 
-      const oldScore =
-        st.cand.dist * DIST_FACTOR +
-        yIndex.countOverlaps(oldBox, oldBox) * OVERLAP_PENALTY +
-        (hasObstacles
-          ? obstacleIndex.countOverlaps(oldBox, null) * OBSTACLE_PENALTY
-          : 0);
-
       const newIdx =
         (st.candIdx +
           1 +
@@ -299,14 +300,7 @@ export const GSRLabelManager = {
         st.item.candidates.length;
       const cand = st.item.candidates[newIdx];
 
-      const newScore =
-        cand.dist * DIST_FACTOR +
-        yIndex.countOverlaps(cand.box, oldBox) * OVERLAP_PENALTY +
-        (hasObstacles
-          ? obstacleIndex.countOverlaps(cand.box, null) * OBSTACLE_PENALTY
-          : 0);
-
-      const delta = newScore - oldScore;
+      const delta = costOf(cand, oldBox) - costOf(st.cand, oldBox);
       if (delta < 0 || rand() < Math.exp(-delta / T)) {
         yIndex.remove(oldBox);
         yIndex.add(cand.box);
@@ -316,6 +310,32 @@ export const GSRLabelManager = {
 
       T *= 0.995;
       if (T < 0.01) T = 50;
+    }
+
+    // ── Settle ─────────────────────────────────────────────────────────────
+    // The annealing stops at a random step, so a label can be left on a pin
+    // with a free spot beside it. Move each to its best spot among the others.
+    for (let pass = 0; pass < 3; pass++) {
+      let moved = false;
+      for (const st of state) {
+        const ownBox = st.cand.box;
+        let best = st.cand;
+        let bestCost = costOf(best, ownBox);
+        for (const cand of st.item.candidates) {
+          if (cand.dist * DIST_FACTOR >= bestCost) break; // nearest come first
+          const cost = costOf(cand, ownBox);
+          if (cost < bestCost) {
+            bestCost = cost;
+            best = cand;
+          }
+        }
+        if (best === st.cand) continue;
+        yIndex.remove(ownBox);
+        yIndex.add(best.box);
+        st.cand = best;
+        moved = true;
+      }
+      if (!moved) break;
     }
 
     // ── Final greedy pack (prevents label-vs-label overlap only) ──────────

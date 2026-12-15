@@ -30,6 +30,7 @@ export class GSRMapToggles extends GSRMapCollective {
   toggleHotspots(visible) {
     this.showHotspots = visible;
     this.updateMarkerVisibility();
+    this.relayoutPeakLabels(); // text steers clear of the stars
   }
 
   /**

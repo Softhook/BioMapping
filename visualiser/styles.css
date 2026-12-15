@@ -6118,8 +6118,7 @@ body:has(.live-mode) {
 }
 
 .media-popup-btn,
-.media-row-btn,
-.media-shift-btns button {
+.media-row-btn {
   padding: 3px 8px;
   border: 1px solid var(--border-glass);
   border-radius: 4px;
@@ -6131,8 +6130,7 @@ body:has(.live-mode) {
 }
 
 .media-popup-btn:hover,
-.media-row-btn:hover,
-.media-shift-btns button:hover {
+.media-row-btn:hover {
   background: rgba(128, 128, 128, 0.14);
 }
 

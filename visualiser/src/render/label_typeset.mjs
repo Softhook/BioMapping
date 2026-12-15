@@ -325,14 +325,9 @@ function wrapWordsBalanced(words, innerMax, maxLines) {
           const diff = idealW - effW;
           let cost = diff * diff;
 
-          if (
-            wordCount === 1 &&
-            totalWords >= 2 &&
-            effW < innerMax * 0.78 &&
-            !isHyphen &&
-            !isHard
-          ) {
-            cost += innerMax * innerMax * (isLast ? 4.5 : 3.0);
+          // One word alone on a line reads badly, and part of a word worse.
+          if (wordCount === 1 && totalWords >= 2 && effW < innerMax * 0.78) {
+            cost += innerMax * innerMax * (isLast || isHyphen ? 4.5 : 3.0);
           }
 
           if (!isLast && !isHyphen && !isHard) {
@@ -496,10 +491,17 @@ export function candidateShapes(text, opts = {}) {
   }
 
   const minLines = Math.min(maxLines, Math.ceil(rawW / innerMax));
+  // A block narrower than its longest word would force that word apart.
+  const longestWord = Math.max(
+    ...cleaned.split(' ').map((w) => Math.ceil(measureRawPx(w))),
+  );
   const seen = new Set();
   const scored = [];
   for (let n = minLines; n <= Math.min(maxLines, minLines + 2); n++) {
-    const inner = Math.min(innerMax, Math.max(60, (rawW / n) * 1.08 + 6));
+    const inner = Math.min(
+      innerMax,
+      Math.max(60, longestWord, (rawW / n) * 1.08 + 6),
+    );
     const shape = wrapLabelText(cleaned, { maxWidth: inner + BOX_PAD_X });
     const key = shape.lines.join('\n');
     if (seen.has(key)) continue;

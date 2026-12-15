@@ -19,6 +19,7 @@ import {
   cornerControlSvg,
   labelSvg,
   mediaPinsSvg,
+  solidColourBehind,
 } from './map_exporter_dom.mjs';
 import { GSRMapMarkers } from './map_markers.mjs';
 
@@ -106,6 +107,8 @@ export const GSRMapExporter = {
         cacheBust: false,
         // A tile or photo that won't load is left blank, not a failed export.
         imagePlaceholder: BLANK_IMAGE,
+        // What shows through there on screen; the PNG would be see-through.
+        backgroundColor: solidColourBehind(el),
         // The zoom buttons are controls, not part of the picture.
         filter: (node) => !node.classList?.contains('leaflet-control-zoom'),
       });

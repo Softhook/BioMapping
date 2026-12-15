@@ -151,20 +151,22 @@ export function placedItems(track, { ignoreHidden = false } = {}) {
 }
 
 /**
- * Find the first walk in `tracks` whose clock window contains one of `candidates`
- * (Unix seconds), or null when none match.
+ * The walk in `tracks` that a file was made on, or null. `candidates` are the
+ * file's possible clock times (Unix s, best first): a better one is tried on
+ * every walk before the next, so a doubtful reading that happens to fall on
+ * one walk never beats the right one on another.
  */
 export function matchTrackForMedia(tracks, candidates, lengthSec = 0) {
   if (!Array.isArray(tracks) || !candidates?.length) return null;
   const times = candidates.filter((t) => Number.isFinite(t));
-  if (!times.length) return null;
-  for (const track of tracks) {
-    const start = walkStart(track);
-    if (start === null) continue;
-    const shift = (track.mediaOffsetSec || 0) - start;
-    if (times.some((t) => fallsInWalk(track, t + shift, lengthSec))) {
-      return track;
-    }
+  for (const t of times) {
+    const track = tracks.find((walk) => {
+      const start = walkStart(walk);
+      if (start === null) return false;
+      const shift = (walk.mediaOffsetSec || 0) - start;
+      return fallsInWalk(walk, t + shift, lengthSec);
+    });
+    if (track) return track;
   }
   return null;
 }

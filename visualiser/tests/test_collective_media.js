@@ -222,7 +222,7 @@ describe('collective_media_layout (Place-Anchored Halos + 360° Corridor Standof
     }
   });
 
-  it('anchors legs onto the exact drawn polygon boundary on elongated places and onto the badge when zoomed out', async () => {
+  it('anchors legs onto the exact drawn polygon boundary on elongated places', async () => {
     const { boundaryDistAtAngle, computeCollectiveMediaLayout } = await import(
       '../src/media/collective_media_layout.mjs'
     );
@@ -242,7 +242,6 @@ describe('collective_media_layout (Place-Anchored Halos + 360° Corridor Standof
       x: cx,
       y: cy,
       radiusPx: Math.hypot(80, 20),
-      badgeRadiusPx: 12,
       ringsPx: [rectRing],
       footprintRadiusM: 40,
     };
@@ -273,21 +272,6 @@ describe('collective_media_layout (Place-Anchored Halos + 360° Corridor Standof
       Math.abs(legEndY - (cy - 20)) <= 1.5,
       `expected north leg anchor on polygon edge y=${cy - 20}, got ${legEndY}`,
     );
-
-    // Zoomed out: tiny 6 px polygon shrinks inside 12 px badge -> anchors to badge edge (12 px)
-    const tinyRing = [
-      { x: cx - 3, y: cy - 3 },
-      { x: cx + 3, y: cy - 3 },
-      { x: cx + 3, y: cy + 3 },
-      { x: cx - 3, y: cy + 3 },
-    ];
-    const zoomedOutPlace = {
-      ...elongatedPlace,
-      radiusPx: 4,
-      badgeRadiusPx: 12,
-      ringsPx: [tinyRing],
-    };
-    assert.strictEqual(boundaryDistAtAngle(zoomedOutPlace, 0), 12);
   });
 });
 
@@ -307,6 +291,11 @@ describe('matchTrackForMedia (multi-walk clock matching)', () => {
     assert.equal(matchTrackForMedia([w1, w2], [1700000120]), w1);
     assert.equal(matchTrackForMedia([w1, w2], [1700003800]), w2);
     assert.equal(matchTrackForMedia([w1, w2], [1700099999]), null);
+    // Two possible readings an hour apart: the better one decides, even when
+    // the doubtful one falls on a walk that comes earlier in the list.
+    assert.equal(matchTrackForMedia([w1, w2], [1700003800, 1700000200]), w2);
+    assert.equal(matchTrackForMedia([w1, w2], [1700000200, 1700003800]), w1);
+    assert.equal(matchTrackForMedia([w1, w2], [1700099999, 1700003800]), w2);
   });
 });
 
@@ -401,6 +390,7 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       const { syncMediaOnMap } = await import(
         '../src/media/media_map_layer.mjs'
       );
+      const { drawnOn } = await import('../src/media/media_map_common.mjs');
       const { Controllers } = await import('../src/core/controllers.mjs');
 
       let openedWalk = null;
@@ -449,15 +439,20 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       const mapManager = {
         map: fakeMap,
         showClusters: true,
-        clusterLayers: [{}],
         _lastArousalInput: { view: { collective: true } },
-        _arousalPlacesCache: {
-          places: [{ label: 'P1', lat: 51.5, lon: -0.1 }],
-          blobRings: [[]],
-        },
+        _renderedPlaceGeoms: [{ label: 'P1', lat: 51.5, lon: -0.1, rings: [] }],
       };
 
-      syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
+      // It says whether the pins take up different room, so the text around
+      // them is placed again only when it has to be.
+      const sync = (visible) =>
+        syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible });
+      assert.equal(sync(false), false, 'no pins, as before');
+      assert.equal(sync(true), true, 'pins appeared');
+      assert.equal(sync(true), false, 'the same pins again');
+      assert.equal(sync(false), true, 'pins went');
+      createdMarkers.length = 0;
+      sync(true);
       assert.equal(createdMarkers.length, 2);
       assert.equal(createdMarkers[0].opts.draggable, false);
       assert.ok(listeners.has('zoomend'));
@@ -518,6 +513,32 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
         boxesMoved[0].left,
       );
       origin = { x: 0, y: 0 };
+
+      // A photo that cannot be laid out stops neither the labels nor the zoom.
+      const { refreshCollectiveMediaOnZoom } = await import(
+        '../src/media/collective_media_layer.mjs'
+      );
+      const { GSRNotices } = await import('../src/core/notices.mjs');
+      const real = { warn: GSRNotices.warn, error: console.error };
+      const faults = [];
+      GSRNotices.warn = () => {};
+      console.error = (...args) => faults.push(args);
+      const broken = {
+        ...t1,
+        get mediaItems() {
+          throw new Error('broken on purpose');
+        },
+      };
+      try {
+        resyncCollectiveMedia(mapManager, [broken]);
+        drawnOn.get(mapManager).tracks = [broken];
+        zoom = 17;
+        refreshCollectiveMediaOnZoom(mapManager);
+      } finally {
+        GSRNotices.warn = real.warn;
+        console.error = real.error;
+      }
+      assert.equal(faults.length, 2, 'both faults were caught and logged');
 
       // Hiding tears down layer and zoomend listener
       syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: false });

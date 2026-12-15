@@ -401,7 +401,6 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
         label: place.label,
         lat: place.lat,
         lon: place.lon,
-        badgeRadiusPx: 0,
         rings: clippedRings,
       });
     });

@@ -20,6 +20,12 @@ function overlayText(transfer) {
   const allMedia =
     types.length > 0 && types.every((t) => /^(image|audio|video)\//.test(t));
   if (!allMedia) return 'Drop to open';
+  if (
+    AppState.viewMode === 'collective' &&
+    AppState.collectiveManager?.getActiveTracks().length
+  ) {
+    return 'Drop to add each one to the walk it was made on';
+  }
   const track = AppState.activeTrack;
   return track
     ? `Drop to add to “${track.name}”`

@@ -63,6 +63,8 @@ export const TrackLoading = {
                 '.mp4',
                 '.mp3',
                 '.ogg',
+                '.oga',
+                '.aac',
                 '.wav',
                 '.webm',
                 '.3gp',
@@ -111,7 +113,8 @@ export const TrackLoading = {
    * .zip is a saved project (see collective_project.mjs) and replaces the
    * whole track library, so anything that came with it is left out. Photos
    * and voice notes go on the open walk — or, when walks come with them, on
-   * the last of those — and everything else is loaded as a GSR CSV.
+   * the last of those; in Collective view, on whichever walk they were made
+   * on — and everything else is loaded as a GSR CSV.
    * @param {File[]} files
    * @param {Map<File, FileSystemFileHandle>} [fileHandles]
    */

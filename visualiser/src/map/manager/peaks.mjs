@@ -59,6 +59,22 @@ function attachPeakMarker(
   if (onClick) marker.on('click', () => onClick(index));
 }
 
+/**
+ * Text too long for its block is cropped with "…": show all of it on hover,
+ * and nothing when the block already says it all. Leaflet renders a string
+ * tooltip as HTML, and labels can come from an imported CSV, so escape it.
+ */
+function syncCroppedTooltip(marker, text, cropped) {
+  if (!cropped) {
+    marker.unbindTooltip?.();
+    return;
+  }
+  marker.bindTooltip(GSRNotices.escapeHtml(text), {
+    direction: 'top',
+    offset: [0, -6],
+  });
+}
+
 /** Compact signature of a placed label's relative offset & shape. */
 function labelLayoutSig(dirResult, px, py) {
   if (!dirResult?.box) return 'unplaced';
@@ -308,13 +324,7 @@ export class GSRMapPeaks extends GSRMapPath {
           { showGlow: false, dotPx: 6 },
         ),
       });
-      // When very long text was cropped to 4 lines, surface the full text on hover.
-      if (dirResult.truncated) {
-        marker.bindTooltip(GSRNotices.escapeHtml(displayLabel), {
-          direction: 'top',
-          offset: [0, -6],
-        });
-      }
+      if (dirResult.truncated) syncCroppedTooltip(marker, displayLabel, true);
       marker.setZIndexOffset(1000);
       marker.hasLabel = true;
       return marker;
@@ -324,12 +334,7 @@ export class GSRMapPeaks extends GSRMapPath {
     // showLabels-on filter) and surface the text on hover instead of
     // dropping it with no trace.
     const marker = GSRMapMarkers.buildPeakDot(L, [lat, lon]);
-    // Leaflet renders a string tooltip as HTML, and labels can come from an
-    // imported CSV, so escape it.
-    marker.bindTooltip(GSRNotices.escapeHtml(displayLabel), {
-      direction: 'top',
-      offset: [0, -6],
-    });
+    syncCroppedTooltip(marker, displayLabel, true);
     marker.hasLabel = true;
     return marker;
   }
@@ -521,15 +526,16 @@ export class GSRMapPeaks extends GSRMapPath {
     // Update Collective media pins in place first so label obstacle boxes reuse
     // that single layout pass rather than computing media layout twice.
     refreshCollectiveMediaOnZoom(this);
-    this._relayoutPeakLabels();
+    this.relayoutPeakLabels();
   }
 
   /**
-   * Re-place the labelled peaks around the current media pins and Arousal
-   * Place badges, updating markers in place. Used after a zoom, and in Single
-   * view right after the badges are drawn (they come after the labels).
+   * Re-place the labelled peaks around the photo pins, voice-note pins and
+   * hotspot stars as they are now, updating markers in place. Used after a
+   * zoom, and whenever pins or stars appear, move or go without the peaks
+   * themselves being redrawn.
    */
-  _relayoutPeakLabels() {
+  relayoutPeakLabels() {
     if (!this.map) return;
     const info = this._lastLabelRelayout;
     const entries = this._labelledPeakEntries;
@@ -593,6 +599,9 @@ export class GSRMapPeaks extends GSRMapPath {
             { showGlow: false, dotPx: 6 },
           ),
         );
+        if (Boolean(nextDir.truncated) !== Boolean(entry.dirResult.truncated)) {
+          syncCroppedTooltip(entry.marker, entry.peak.label, nextDir.truncated);
+        }
         entry.dirResult = nextDir;
         entry.sig = nextSig;
         continue;

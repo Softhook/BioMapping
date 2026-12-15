@@ -74,7 +74,10 @@ function redrawGraph() {
   if (typeof window.redraw === 'function') window.redraw();
 }
 
-/** Redraw the card and the map pins from the items as they are now. */
+/**
+ * Redraw the card and the map pins from the items as they are now.
+ * @returns {boolean} whether the pins on the map changed
+ */
 function show(track) {
   if (!findItem(track, AppState.selectedMediaId)) {
     AppState.selectedMediaId = null;
@@ -82,9 +85,13 @@ function show(track) {
   if (lastMove?.track !== track || !track?.mediaItems.includes(lastMove.item)) {
     lastMove = null;
   }
-  syncMediaOnMap(AppState.mapManager, track);
+  const moved = syncMediaOnMap(AppState.mapManager, track);
   GSRMediaCard.draw(track, lastMove);
+  return moved;
 }
+
+/** Place the map's text around the pins again. */
+const placeTextAgain = () => AppState.mapManager?.relayoutPeakLabels?.();
 
 /** Something was added, moved or removed: show it everywhere. */
 function changed(track) {
@@ -142,9 +149,10 @@ export const GSRMediaUI = {
         );
         const toggleBtn = document.getElementById('btnToggleMapMedia');
         if (toggleBtn) toggleBtn.hidden = !hasAny;
-        syncCollectiveMediaOnMap(AppState.mapManager, tracks, {
+        const moved = syncCollectiveMediaOnMap(AppState.mapManager, tracks, {
           visible: AppState.mapManager?.showMedia !== false,
         });
+        if (moved) placeTextAgain();
         GSRMediaCard.draw(null);
         return;
       }
@@ -159,7 +167,7 @@ export const GSRMediaUI = {
         AppState.selectedMediaId = null;
       }
       if (track?.mediaItems.length) recomputeTrackMedia(track, routeOf(track));
-      show(track);
+      if (show(track)) placeTextAgain();
       // Their sound would go on behind the 3D view.
       if (AppState.surfaceView === 'globe') {
         closeMediaPopups(AppState.mapManager);
@@ -549,7 +557,7 @@ export const GSRMediaUI = {
     const track = shownTrack();
     if (!track) return;
     track.mediaHidden = !track.mediaHidden;
-    show(track);
+    if (show(track)) placeTextAgain();
     AppState.emit('media:updated');
     redrawGraph();
   },

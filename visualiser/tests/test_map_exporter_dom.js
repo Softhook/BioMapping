@@ -29,3 +29,37 @@ test('cssColour: fully clear or unreadable colours give null', async () => {
   assert.strictEqual(cssColour(''), null);
   assert.strictEqual(cssColour(undefined), null);
 });
+
+test('cssColour: reads the form a browser gives a mixed colour', async () => {
+  const { cssColour } = await import('../src/map/map_exporter_dom.mjs');
+  assert.deepStrictEqual(cssColour('color(srgb 1 0.5 0)'), {
+    hex: '#ff8000',
+    opacity: 1,
+  });
+  assert.deepStrictEqual(cssColour('color(srgb 0 0 0 / 0.25)'), {
+    hex: '#000000',
+    opacity: 0.25,
+  });
+});
+
+test('solidColourBehind: see-through backgrounds are laid over what is behind them', async () => {
+  const { JSDOM } = require('jsdom');
+  const { solidColourBehind } = await import('../src/map/map_exporter_dom.mjs');
+  const { window } = new JSDOM(
+    `<body><div id="clear"></div>
+     <div style="background-color:rgb(0, 0, 0)">
+       <div style="background-color:rgba(255, 255, 255, 0.2)">
+         <div id="glass"></div>
+       </div>
+     </div></body>`,
+  );
+  const before = global.window;
+  global.window = window;
+  try {
+    const at = (id) => solidColourBehind(window.document.getElementById(id));
+    assert.strictEqual(at('clear'), '#ffffff', 'a bare page is white');
+    assert.strictEqual(at('glass'), '#333333');
+  } finally {
+    global.window = before;
+  }
+});

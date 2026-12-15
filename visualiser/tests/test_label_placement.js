@@ -338,6 +338,41 @@ test('computeLabelPositions: steers multi-line blocks clear of fixed media pin o
   );
 });
 
+test('computeLabelPositions: a row of labels above a row of pins all find their free spots', () => {
+  for (const [count, step] of [
+    [8, 30],
+    [12, 50],
+    [16, 60],
+  ]) {
+    const peaks = Array.from({ length: count }, (_, i) => ({
+      idx: i,
+      px: i * step,
+      py: 0,
+      text: 'Crossing the road',
+    }));
+    const obstacles = peaks.map((p) => ({
+      left: p.px - 20,
+      right: p.px + 20,
+      top: 14,
+      bottom: 54,
+    }));
+    const spots = GSRLabelManager.computeLabelPositions(peaks, { obstacles });
+    assert.strictEqual(spots.size, count, `${count} labels, ${step} px apart`);
+    for (const { box } of spots.values()) {
+      assert.ok(
+        !obstacles.some(
+          (o) =>
+            box.left < o.right &&
+            box.right > o.left &&
+            box.top < o.bottom &&
+            box.bottom > o.top,
+        ),
+        'one is on a pin',
+      );
+    }
+  }
+});
+
 test('buildLabelledIcon: renders multi-line block, directional alignment, leader, and no colour bar', () => {
   const dirResult = {
     dir: 'W',
@@ -386,6 +421,19 @@ test('hyphenationPoints: Liang rule — odd digits allow a break, even forbid, m
   );
   assert.deepStrictEqual(hyphenationPoints('ab', { patterns }), []);
   assert.deepStrictEqual(hyphenationPoints("it's", { patterns }), []);
+});
+
+test('hyphenationPoints: the built-in patterns that belong at the start or end of a word are used there', async () => {
+  const { PATTERNS } = await import('../src/render/hyphenation_en.mjs');
+  // A word is looked up between two full stops, so a word's edge has to be
+  // written as "." in the table; any other mark there would never match.
+  assert.match(PATTERNS, /^[a-z0-9. ]+$/);
+  assert.ok(PATTERNS.split(' ').filter((p) => p.includes('.')).length > 400);
+  assert.deepStrictEqual(
+    hyphenationPoints('photograph').map((b) => b.pos),
+    [3, 5],
+    'pho-to-graph, not pho-tograph',
+  );
 });
 
 test('findHyphenPoints: leaves short words, acronyms, names, mixed case and digits whole', () => {
@@ -439,6 +487,22 @@ test('candidateShapes: width follows text length and the best shape comes first'
   for (const shape of mid) {
     assert.ok(shape.width <= 176);
     assert.ok(shape.lines.length <= 4);
+  }
+});
+
+test('candidateShapes: no shape leaves a piece of a word alone on a line when the whole word fits', () => {
+  for (const text of [
+    'Crossing the road by the old supermarket 26',
+    'Sebastian climbing the wall by the station',
+    'Photographing the cathedral tower',
+    'Beautiful sunset over the reservoir',
+  ]) {
+    for (const { lines } of candidateShapes(text)) {
+      assert.ok(
+        !lines.some((l) => /^[A-Za-z]+-$/.test(l)),
+        `piece of a word alone: ${lines.join(' | ')}`,
+      );
+    }
   }
 });
 

@@ -11,22 +11,55 @@
 let uid = 0;
 const nextId = (prefix) => `${prefix}${++uid}`;
 
+// The two ways a browser writes a colour it has worked out: rgb() / rgba() with
+// parts from 0 to 255, and color(srgb …) from 0 to 1 (what color-mix() becomes).
+const COLOUR =
+  /(rgb|color)a?\(\s*(?:srgb\s+)?([\d.e-]+)[ ,]+([\d.e-]+)[ ,]+([\d.e-]+)(?:[ ,/]+([\d.]+%?))?\s*\)/;
+
 /** "rgb(1, 2, 3)" / "rgba(1, 2, 3, 0.5)" → { hex, opacity }; null if clear. */
 export function cssColour(value) {
-  const m =
-    /rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+%?))?\s*\)/.exec(
-      value || '',
-    );
+  const m = COLOUR.exec(value || '');
   if (!m) return null;
-  let a = 1;
-  if (m[4] !== undefined) {
-    a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+  let opacity = 1;
+  if (m[5] !== undefined) {
+    opacity = m[5].endsWith('%') ? parseFloat(m[5]) / 100 : parseFloat(m[5]);
   }
-  if (!(a > 0)) return null;
-  const hex = [m[1], m[2], m[3]]
-    .map((v) => Math.round(parseFloat(v)).toString(16).padStart(2, '0'))
+  if (!(opacity > 0)) return null;
+  const full = m[1] === 'color' ? 255 : 1;
+  const hex = [m[2], m[3], m[4]]
+    .map((v) =>
+      Math.round(Math.min(255, parseFloat(v) * full))
+        .toString(16)
+        .padStart(2, '0'),
+    )
     .join('');
-  return { hex: `#${hex}`, opacity: a };
+  return { hex: `#${hex}`, opacity };
+}
+
+/** Every colour in a CSS gradient, in order. */
+const gradientColours = (image) =>
+  (String(image || '').match(new RegExp(COLOUR, 'g')) || [])
+    .map(cssColour)
+    .filter(Boolean);
+
+/**
+ * The one solid colour seen behind `el` where nothing is drawn on it: its own
+ * background over its parents', down to the first that isn't see-through.
+ */
+export function solidColourBehind(el) {
+  const layers = [];
+  for (let e = el; e; e = e.parentElement) {
+    const c = cssColour(window.getComputedStyle(e).backgroundColor);
+    if (!c) continue;
+    layers.push(c);
+    if (c.opacity >= 1) break;
+  }
+  const part = (hex, i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+  let rgb = [255, 255, 255]; // what a browser paints behind a page
+  for (const c of layers.reverse()) {
+    rgb = rgb.map((v, i) => v + (part(c.hex, i) - v) * c.opacity);
+  }
+  return `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
 }
 
 const attrs = (c, name = 'fill') =>
@@ -41,8 +74,11 @@ function textRuns(root) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const text = n.textContent.replace(/\s+/g, ' ').trim();
     if (!text) continue;
+    // Only the words: a space before them is part of the gap, not of the text.
+    const raw = n.textContent;
     const range = document.createRange();
-    range.selectNodeContents(n);
+    range.setStart(n, raw.length - raw.trimStart().length);
+    range.setEnd(n, raw.trimEnd().length);
     const rect = range.getBoundingClientRect();
     if (!(rect.width > 0)) continue;
     runs.push({ text, rect, el: n.parentElement });
@@ -59,22 +95,27 @@ function hidden(el) {
 }
 
 /**
- * One line of text drawn where the page draws it. The exported font (Arial)
- * is narrower than the page's, so the line is pinned by the edge it is
- * aligned to (`align`: start, end or middle) rather than always by its left.
+ * Where a line of text goes. The exported font (Arial) is narrower than the
+ * page's, so the line is pinned by the edge it is aligned to (`align`: start,
+ * end or middle) rather than always by its left.
  */
+function textStart({ rect }, at, align) {
+  const edge =
+    align === 'end'
+      ? rect.right
+      : align === 'middle'
+        ? rect.left + rect.width / 2
+        : rect.left;
+  const p = at({ left: edge, top: rect.top });
+  return `x="${fixed(p.x)}" y="${fixed(p.y + rect.height * 0.78)}"`;
+}
+
+/** One line of text drawn where the page draws it. */
 function textSvg(ex, run, at, align = 'start') {
   const s = window.getComputedStyle(run.el);
   const fill = cssColour(s.color) || { hex: '#000000', opacity: 1 };
-  const edge =
-    align === 'end'
-      ? run.rect.right
-      : align === 'middle'
-        ? run.rect.left + run.rect.width / 2
-        : run.rect.left;
-  const p = at({ left: edge, top: run.rect.top });
   return (
-    `<text x="${fixed(p.x)}" y="${fixed(p.y + run.rect.height * 0.78)}"` +
+    `<text ${textStart(run, at, align)}` +
     ` font-size="${parseFloat(s.fontSize) || 11}px"` +
     ex._fontAttrs(s.fontWeight) +
     ` ${attrs(fill)} text-anchor="${align}">${ex._esc(run.text)}</text>`
@@ -90,16 +131,9 @@ function textSvg(ex, run, at, align = 'start') {
 function textBlockSvg(ex, runs, at, align, id) {
   const s = window.getComputedStyle(runs[0].el);
   const fill = cssColour(s.color) || { hex: '#000000', opacity: 1 };
-  const lines = runs.map((run) => {
-    const edge =
-      align === 'end'
-        ? run.rect.right
-        : align === 'middle'
-          ? run.rect.left + run.rect.width / 2
-          : run.rect.left;
-    const p = at({ left: edge, top: run.rect.top });
-    return `<tspan x="${fixed(p.x)}" y="${fixed(p.y + run.rect.height * 0.78)}">${ex._esc(run.text)}</tspan>`;
-  });
+  const lines = runs.map(
+    (run) => `<tspan ${textStart(run, at, align)}>${ex._esc(run.text)}</tspan>`,
+  );
   return (
     `<text id="${id}" font-size="${parseFloat(s.fontSize) || 11}px"` +
     ex._fontAttrs(s.fontWeight) +
@@ -353,32 +387,18 @@ export async function mediaPinsSvg(ex, ctx) {
         // Cut to a circle in the picture itself (clear corners), so the file
         // needs no clipping path: SVG Tiny and simple importers have none.
         const round = await roundPhoto(url, img);
-        if (round) {
-          parts.push(
-            ex._img(
-              +fixed(c.x - r),
-              +fixed(c.y - r),
-              +fixed(2 * r),
-              +fixed(2 * r),
-              round,
-            ),
-          );
-        } else {
-          parts.push(
-            ex._img(
-              +fixed(c.x - r),
-              +fixed(c.y - r),
-              +fixed(2 * r),
-              +fixed(2 * r),
-              url,
-            ),
-          );
-        }
+        parts.push(
+          ex._img(
+            +fixed(c.x - r),
+            +fixed(c.y - r),
+            +fixed(2 * r),
+            +fixed(2 * r),
+            round ?? url,
+          ),
+        );
       }
     } else {
-      const stops = (bs.backgroundImage.match(/rgba?\([^)]*\)/g) || [])
-        .map(cssColour)
-        .filter(Boolean);
+      const stops = gradientColours(bs.backgroundImage);
       let fill = stops[0] ? attrs(stops[0]) : 'fill="#7c3aed"';
       if (stops.length > 1) {
         const id = nextId('pinGrad');
@@ -430,9 +450,7 @@ export function cornerControlSvg(ex, ctx, control) {
     if (!(r.width > 0 && r.height > 0)) continue;
     const p = at(r);
     const radius = parseFloat(s.borderTopLeftRadius) || 0;
-    const stops = (s.backgroundImage.match(/rgba?\([^)]*\)/g) || [])
-      .map(cssColour)
-      .filter(Boolean);
+    const stops = gradientColours(s.backgroundImage);
     if (s.backgroundImage.includes('linear-gradient') && stops.length > 1) {
       const id = nextId('keyGrad');
       defs.push(

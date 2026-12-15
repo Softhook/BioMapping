@@ -48,6 +48,7 @@ export const GSRCollectiveProject = {
     btnToggleMapIsolines: 'toggleIsolines',
     btnToggleMapSurface: 'toggleSurface',
     btnToggleMapTracks: 'toggleTracks',
+    btnToggleMapMedia: 'toggleMedia',
   },
 
   // Collective view's own Arousal Places settings (AppState.collectivePlaces),

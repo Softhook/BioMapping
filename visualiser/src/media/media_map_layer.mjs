@@ -154,7 +154,13 @@ function addPin(state, item, offset) {
     riseOnHover: true,
     riseOffset: 2000,
   });
-  const pin = { marker, offset: String(offset), popupParts: null, audio: null };
+  const pin = {
+    marker,
+    place: `${item.lat},${item.lon}`,
+    offset: String(offset),
+    popupParts: null,
+    audio: null,
+  };
   marker.bindPopup(() => buildPopup(state.track, item, pin), {
     minWidth: 240,
     maxWidth: 300,
@@ -184,11 +190,14 @@ export function roomBelowRoute(track) {
  * has nothing to show, or has its media hidden.
  * @param {any} mapManager
  * @param {any} track
+ * @returns {boolean} whether any pin appeared, moved or went, so that text
+ *   placed around them has to be placed again
  */
 export function syncMediaOnMap(mapManager, track) {
-  if (!mapManager?.map || typeof L === 'undefined') return;
+  if (!mapManager?.map || typeof L === 'undefined') return false;
   const items = placedItems(track);
   let state = drawnOn.get(mapManager);
+  let moved = false;
 
   if (
     state &&
@@ -196,8 +205,9 @@ export function syncMediaOnMap(mapManager, track) {
   ) {
     teardownDrawn(mapManager, state);
     state = null;
+    moved = true;
   }
-  if (!items.length) return;
+  if (!items.length) return moved;
   if (!state) {
     state = {
       mode: 'single',
@@ -215,6 +225,7 @@ export function syncMediaOnMap(mapManager, track) {
     pin.audio?.pause?.();
     state.group.removeLayer(pin.marker);
     state.pins.delete(id);
+    moved = true;
   }
 
   const offsets = pinOffsets(items);
@@ -224,9 +235,15 @@ export function syncMediaOnMap(mapManager, track) {
     if (!pin) {
       pin = addPin(state, item, offset);
       state.pins.set(item.id, pin);
+      moved = true;
     } else {
+      const place = `${item.lat},${item.lon}`;
+      moved ||= pin.place !== place;
+      pin.place = place;
+      // Even when unmoved: a pin dropped back on its own place snaps to it.
       pin.marker.setLatLng([item.lat, item.lon]);
       if (pin.offset !== String(offset)) {
+        moved = true;
         pin.offset = String(offset);
         pin.marker.setIcon(buildIcon(item, offset));
       }
@@ -236,6 +253,7 @@ export function syncMediaOnMap(mapManager, track) {
       .getElement?.()
       ?.classList?.toggle('selected', AppState.selectedMediaId === item.id);
   }
+  return moved;
 }
 
 /**

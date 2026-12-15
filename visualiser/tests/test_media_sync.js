@@ -531,8 +531,9 @@ describe('Pins on the 2D map', () => {
       const pins = () => window.document.querySelectorAll('.media-pin');
       const popup = () => window.document.querySelector('.media-popup');
 
-      syncMediaOnMap(mm, track);
+      assert.equal(syncMediaOnMap(mm, track), true, 'pins appeared');
       assert.equal(pins().length, 2);
+      assert.equal(syncMediaOnMap(mm, track), false, 'the same pins again');
       pins()[1].click();
       const audio = popup().querySelector('audio');
       assert.ok(audio, 'the voice note is open');
@@ -542,7 +543,7 @@ describe('Pins on the 2D map', () => {
       assert.equal(putBack.hidden, true);
 
       setMediaItemTime(track, b.id, 130);
-      syncMediaOnMap(mm, track);
+      assert.equal(syncMediaOnMap(mm, track), true, 'one moved');
       assert.equal(popup().querySelector('audio'), audio, 'still the same one');
       assert.match(popup().textContent, /clock 130/);
       assert.equal(putBack.hidden, false);
@@ -554,7 +555,7 @@ describe('Pins on the 2D map', () => {
       syncMediaOnMap(mm, track);
       assert.equal(pins().length, 1);
       track.mediaHidden = true;
-      syncMediaOnMap(mm, track);
+      assert.equal(syncMediaOnMap(mm, track), true, 'pins went');
       assert.equal(pins().length, 0);
       track.mediaHidden = false;
       syncMediaOnMap(mm, track);
@@ -1105,6 +1106,14 @@ describe('In the app', () => {
       assert.equal(overlay.hidden, true, 'one of the page’s own pictures');
       send('drop');
       send('dragend');
+
+      // In Collective view each file goes to the walk it was made on, so the
+      // overlay must not name the one that happens to be open.
+      App.viewMode = 'collective';
+      send('dragenter');
+      assert.match(overlay.textContent, /the walk it was made on/);
+      assert.doesNotMatch(overlay.textContent, /walk\.csv/);
+      send('dragleave');
 
       App.viewMode = 'live';
       send('dragenter');

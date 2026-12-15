@@ -35,7 +35,6 @@ import { GeoUtils } from '../gps/geo_utils.mjs';
  *   x: number,
  *   y: number,
  *   radiusPx: number,
- *   badgeRadiusPx?: number,
  *   ringsPx?: Array<Array<{x: number, y: number}>>,
  *   footprintRadiusM: number,
  * }} LayoutPlace
@@ -60,20 +59,16 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /**
  * Exact distance along the ray from `(place.x, place.y)` at angle `ang` to the
- * outer edge of the drawn Arousal Place polygon (`place.ringsPx`), or to its
- * badge edge (`place.badgeRadiusPx`) when zoomed out so the polygon shrinks
- * inside the badge. Falls back to `place.radiusPx` when no rings are given.
+ * outer edge of the drawn Arousal Place polygon (`place.ringsPx`). Falls back
+ * to `place.radiusPx` when no rings are given.
  *
  * @param {LayoutPlace} place
  * @param {number} ang
  * @returns {number}
  */
 export function boundaryDistAtAngle(place, ang) {
-  const badgeR = place.badgeRadiusPx > 0 ? place.badgeRadiusPx : 0;
   const rings = place.ringsPx;
-  if (!Array.isArray(rings) || !rings.length) {
-    return Math.max(badgeR, place.radiusPx || 0);
-  }
+  if (!Array.isArray(rings) || !rings.length) return place.radiusPx || 0;
 
   const cosA = Math.cos(ang);
   const sinA = Math.sin(ang);
@@ -99,8 +94,7 @@ export function boundaryDistAtAngle(place, ang) {
     }
   }
 
-  if (maxT >= 0) return Math.max(badgeR, maxT);
-  return Math.max(badgeR, place.radiusPx || 0);
+  return maxT >= 0 ? maxT : place.radiusPx || 0;
 }
 
 /**
@@ -379,7 +373,7 @@ export function computeCollectiveMediaLayout(entries, places = [], opts = {}) {
     label: p.label,
     x: p.x,
     y: p.y,
-    r: Math.max(p.badgeRadiusPx || 0, p.radiusPx || 0),
+    r: p.radiusPx || 0,
   }));
 
   // 2. Place-anchored halos: orbit each place's boundary in angle order.

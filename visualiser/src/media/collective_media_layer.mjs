@@ -13,7 +13,6 @@ import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
-import { GeoUtils } from '../gps/geo_utils.mjs';
 import { computeCollectiveMediaLayout } from './collective_media_layout.mjs';
 import { guard } from './media_guard.mjs';
 import {
@@ -36,7 +35,8 @@ function pixelOriginKey(map) {
 /**
  * What a laid-out pin takes up on screen, for the labels to avoid: its square,
  * plus small squares along the line that joins it to its place (the thread
- * back to the exact GPS dot only shows on hover, so it is left out). Each is `{cx, cy, half}`; line squares have `line: true`.
+ * back to the exact GPS dot only shows on hover, so it is left out). Each is
+ * `{cx, cy, half}`; line squares have `line: true`.
  */
 function pinFootprint(entry, layout) {
   const cx = entry.x + layout.dx;
@@ -71,6 +71,12 @@ function footprintBox(b, pad) {
   };
 }
 
+/** What every pin takes up, as text, to tell whether any of it has changed. */
+const boxesKey = (state) =>
+  (state?.boxes ?? [])
+    .map((b) => `${Math.round(b.cx)},${Math.round(b.cy)},${b.half}`)
+    .join(' ');
+
 function collectiveLayoutSig(layout) {
   return `${layout.dx},${layout.dy},${layout.stemDx},${layout.stemDy},${layout.size},${layout.mode}`;
 }
@@ -96,15 +102,17 @@ function collectCollectiveEntries(map, tracks) {
   return entries;
 }
 
+/**
+ * The Arousal Places as drawn now, in screen pixels: the outlines that
+ * arousal_places.mjs recorded when it drew them. None while they are hidden.
+ */
 function projectArousalPlaces(mapManager) {
-  if (mapManager.showClusters === false) return [];
   if (
-    !mapManager._lastArousalInput?.view?.collective ||
-    !mapManager.clusterLayers?.length
+    mapManager.showClusters === false ||
+    !mapManager._lastArousalInput?.view?.collective
   ) {
     return [];
   }
-
   const C = GSR_CONST.AROUSAL_PLACES;
   const mergeM =
     typeof AppState.collectivePlaces?.placeMergeDistance === 'number'
@@ -112,128 +120,33 @@ function projectArousalPlaces(mapManager) {
       : C.mergeM;
   const footprintRadiusM = mergeM / 2 + C.footprintPadM;
 
-  // Prefer the already-clipped rings recorded by arousal_places.mjs so we
-  // never duplicate the O(P²) nearest-neighbour clipping math on every zoom.
-  const preclipped = mapManager._renderedPlaceGeoms;
-  if (Array.isArray(preclipped) && preclipped.length) {
-    return preclipped.map((g) => {
-      const center = projectPoint(mapManager.map, g.lat, g.lon);
-      const ringsPx = [];
-      let radiusPx = 0;
-      for (const ring of g.rings || []) {
-        if (!ring?.length) continue;
-        const projRing = [];
-        for (const pt of ring) {
-          const sp = projectPoint(mapManager.map, pt.lat, pt.lon);
-          projRing.push({ x: sp.x, y: sp.y });
-          const dPx = Math.hypot(sp.x - center.x, sp.y - center.y);
-          if (dPx > radiusPx) radiusPx = dPx;
-        }
-        if (projRing.length >= 2) ringsPx.push(projRing);
-      }
-      if (!ringsPx.length) {
-        const northLat = g.lat + footprintRadiusM / 111320;
-        const edge = projectPoint(mapManager.map, northLat, g.lon);
-        radiusPx = Math.max(
-          g.badgeRadiusPx,
-          Math.hypot(edge.x - center.x, edge.y - center.y),
-        );
-      }
-      return {
-        label: g.label,
-        lat: g.lat,
-        lon: g.lon,
-        x: center.x,
-        y: center.y,
-        radiusPx,
-        badgeRadiusPx: g.badgeRadiusPx,
-        ringsPx,
-        footprintRadiusM,
-      };
-    });
-  }
-
-  // Fallback for minimal test stubs that populate _arousalPlacesCache directly.
-  const cache = mapManager._arousalPlacesCache;
-  const places = cache?.places;
-  if (!Array.isArray(places) || !places.length) return [];
-
-  const gapFactor = C.drawGapFactor || 0.46;
-  const rings = cache.blobRings || [];
-  const lastIdx = Math.max(1, places.length - 1);
-
-  return places.map((place, idx) => {
-    const center = projectPoint(mapManager.map, place.lat, place.lon);
-    const scale = GeoUtils.getGeodesicScale(place.lat);
-    let nearestGapM = Infinity;
-    for (let j = 0; j < places.length; j++) {
-      if (j === idx) continue;
-      const d = GeoUtils.distanceMeters(
-        place.lat,
-        place.lon,
-        places[j].lat,
-        places[j].lon,
-        scale,
-      );
-      if (d < nearestGapM) nearestGapM = d;
-    }
-    const capM = Number.isFinite(nearestGapM)
-      ? nearestGapM * gapFactor
-      : Infinity;
-
+  return (mapManager._renderedPlaceGeoms ?? []).map((g) => {
+    const center = projectPoint(mapManager.map, g.lat, g.lon);
     const ringsPx = [];
     let radiusPx = 0;
-    for (const path of rings[idx] || []) {
-      if (!Array.isArray(path) || path.length < 2) continue;
-      let k = 1;
-      if (Number.isFinite(capM) && capM > 0) {
-        let maxSq = 0;
-        for (const pt of path) {
-          const dSq = GeoUtils.distanceMetersSq(
-            place.lat,
-            place.lon,
-            pt.lat,
-            pt.lon,
-            scale,
-          );
-          if (dSq > maxSq) maxSq = dSq;
-        }
-        if (maxSq > 0) {
-          const ratio = capM / Math.sqrt(maxSq);
-          if (ratio < 1) k = ratio;
-        }
-      }
+    for (const ring of g.rings || []) {
+      if (!ring?.length) continue;
       const projRing = [];
-      for (const pt of path) {
-        const lat = k < 1 ? place.lat + (pt.lat - place.lat) * k : pt.lat;
-        const lon = k < 1 ? place.lon + (pt.lon - place.lon) * k : pt.lon;
-        const sp = projectPoint(mapManager.map, lat, lon);
+      for (const pt of ring) {
+        const sp = projectPoint(mapManager.map, pt.lat, pt.lon);
         projRing.push({ x: sp.x, y: sp.y });
         const dPx = Math.hypot(sp.x - center.x, sp.y - center.y);
         if (dPx > radiusPx) radiusPx = dPx;
       }
       if (projRing.length >= 2) ringsPx.push(projRing);
     }
-
-    const rankRatio = 1 - idx / lastIdx;
-    const badgeRadiusPx = Math.round(18 + rankRatio * 12) / 2;
     if (!ringsPx.length) {
-      const effM = Math.min(footprintRadiusM, capM);
-      const northLat = place.lat + effM / 111320;
-      const edge = projectPoint(mapManager.map, northLat, place.lon);
-      radiusPx = Math.max(
-        badgeRadiusPx,
-        Math.hypot(edge.x - center.x, edge.y - center.y),
-      );
+      const northLat = g.lat + footprintRadiusM / 111320;
+      const edge = projectPoint(mapManager.map, northLat, g.lon);
+      radiusPx = Math.hypot(edge.x - center.x, edge.y - center.y);
     }
     return {
-      label: place.label,
-      lat: place.lat,
-      lon: place.lon,
+      label: g.label,
+      lat: g.lat,
+      lon: g.lon,
       x: center.x,
       y: center.y,
       radiusPx,
-      badgeRadiusPx,
       ringsPx,
       footprintRadiusM,
     };
@@ -400,14 +313,17 @@ function addCollectivePin(state, track, item, layout) {
  * @param {any} mapManager
  * @param {any[]} tracks
  * @param {{visible?: boolean}} [opts]
+ * @returns {boolean} whether the pins now take up different room, so that text
+ *   placed around them has to be placed again
  */
 export function syncCollectiveMediaOnMap(
   mapManager,
   tracks,
   { visible = true } = {},
 ) {
-  if (!mapManager?.map || typeof L === 'undefined') return;
+  if (!mapManager?.map || typeof L === 'undefined') return false;
   let state = drawnOn.get(mapManager);
+  const before = boxesKey(state);
 
   const entries = visible
     ? collectCollectiveEntries(mapManager.map, tracks)
@@ -417,23 +333,10 @@ export function syncCollectiveMediaOnMap(
     teardownDrawn(mapManager, state);
     state = null;
   }
-  if (!entries.length) return;
+  if (!entries.length) return before !== '';
 
   if (!state) {
-    const onZoomEnd = () => {
-      const cur = drawnOn.get(mapManager);
-      if (cur?.mode !== 'collective') return;
-      const z =
-        typeof mapManager.map.getZoom === 'function'
-          ? mapManager.map.getZoom()
-          : 16;
-      if (
-        cur.boxesZoom === z &&
-        cur.boxesOrigin === pixelOriginKey(mapManager.map)
-      )
-        return;
-      syncCollectiveMediaOnMap(mapManager, cur.tracks, { visible: true });
-    };
+    const onZoomEnd = () => refreshCollectiveMediaOnZoom(mapManager);
     state = {
       mode: 'collective',
       tracks,
@@ -500,6 +403,7 @@ export function syncCollectiveMediaOnMap(
   state.boxes = screenBoxes;
   state.boxesZoom = zoom;
   state.boxesOrigin = pixelOriginKey(mapManager.map);
+  return boxesKey(state) !== before;
 }
 
 /**
@@ -509,9 +413,11 @@ export function syncCollectiveMediaOnMap(
  * first draw is made by the media UI).
  */
 export function resyncCollectiveMedia(mapManager, tracks) {
-  if (drawnOn.get(mapManager)?.mode !== 'collective') return;
-  syncCollectiveMediaOnMap(mapManager, tracks, {
-    visible: mapManager.showMedia !== false,
+  guard('laying them out on the map', () => {
+    if (drawnOn.get(mapManager)?.mode !== 'collective') return;
+    syncCollectiveMediaOnMap(mapManager, tracks, {
+      visible: mapManager.showMedia !== false,
+    });
   });
 }
 
@@ -520,17 +426,19 @@ export function resyncCollectiveMedia(mapManager, tracks) {
  * Called before peak label relayout so labels immediately reuse fresh pin boxes.
  */
 export function refreshCollectiveMediaOnZoom(mapManager) {
-  const cur = drawnOn.get(mapManager);
-  if (cur?.mode !== 'collective') return;
-  const z = mapManager.map?.getZoom?.() ?? 16;
-  // The media layer's own zoom listener may have laid the pins out already.
-  if (
-    cur.boxesZoom === z &&
-    cur.boxesOrigin === pixelOriginKey(mapManager.map)
-  ) {
-    return;
-  }
-  syncCollectiveMediaOnMap(mapManager, cur.tracks, { visible: true });
+  guard('laying them out on the map', () => {
+    const cur = drawnOn.get(mapManager);
+    if (cur?.mode !== 'collective') return;
+    const z = mapManager.map?.getZoom?.() ?? 16;
+    // The media layer's own zoom listener may have laid the pins out already.
+    if (
+      cur.boxesZoom === z &&
+      cur.boxesOrigin === pixelOriginKey(mapManager.map)
+    ) {
+      return;
+    }
+    syncCollectiveMediaOnMap(mapManager, cur.tracks, { visible: true });
+  });
 }
 
 /**

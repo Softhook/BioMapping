@@ -57,6 +57,9 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
    */
   clearContours() {
     this.contourLayers = this._clearLayerGroup(this.contourLayers);
+    // The SVG export draws from this: kept, it would put Collective view's
+    // surface into a later export of one walk.
+    this.surfaceData = null;
     if (this.surfaceOverlay) {
       this.map.removeLayer(this.surfaceOverlay);
       this.surfaceOverlay = null;
@@ -245,7 +248,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     }
 
     // 3. One global cross-track label layout pass avoiding other walks'
-    //    text blocks, Collective media pins, and Arousal Place badges.
+    //    text blocks, Collective media pins and hotspot stars.
     const globalLabelCandidates = [];
     for (const { track } of drawnTracks) {
       track.analyzer.peaks.forEach((peak, index) => {

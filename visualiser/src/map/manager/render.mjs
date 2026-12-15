@@ -330,7 +330,10 @@ export class GSRMapRender extends GSRMapToggles {
     this._refreshTrackLayers(
       activeTrack,
       new Set(['hotspot']),
-      () => this._renderHotspotMarkers(analyzer, activeTrack),
+      () => {
+        this._renderHotspotMarkers(analyzer, activeTrack);
+        this.relayoutPeakLabels(); // text steers clear of the stars
+      },
       true,
     );
   }
