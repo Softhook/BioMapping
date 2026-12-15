@@ -20,7 +20,6 @@ export class GSRMapBase {
   // Lifecycle stubs overridden by subclasses
   _initLegend() {}
   _refreshPathOnZoom() {}
-  _declutterArousalPlaceBadges() {}
   _relayoutPeakLabelsOnZoom() {}
 
   constructor(mapContainerId) {
@@ -183,7 +182,6 @@ export class GSRMapBase {
 
     this.map.on('zoomend', () => {
       try {
-        this._declutterArousalPlaceBadges();
         this._relayoutPeakLabelsOnZoom();
       } catch (_e) {
         /* a zoom must never break */

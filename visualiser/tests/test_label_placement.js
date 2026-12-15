@@ -442,7 +442,7 @@ test('candidateShapes: width follows text length and the best shape comes first'
   }
 });
 
-test('buildLabelledIcon: a single line gets the same inset as a block, without the panel', () => {
+test('buildLabelledIcon: a single line gets the same panel as a block', () => {
   const icon = GSRLabelManager.buildLabelledIcon(
     100,
     100,
@@ -455,8 +455,7 @@ test('buildLabelledIcon: a single line gets the same inset as a block, without t
     },
     { showGlow: false },
   );
-  assert.ok(icon.html.includes('peak-map-label-pad'));
-  assert.ok(!icon.html.includes('peak-map-label-block'));
+  assert.ok(icon.html.includes('peak-map-label-block'));
 });
 
 test('wrapLabelText: a number is not glued to a following small word', () => {

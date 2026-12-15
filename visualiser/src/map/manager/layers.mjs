@@ -71,13 +71,10 @@ export class GSRMapLayers extends GSRMapBase {
   }
 
   /**
-   * Remove the Arousal Places layers and forget their badges. The badge list
-   * must go with them: _declutterArousalPlaceBadges() re-adds its markers on
-   * every zoom, so a stale list puts the previous places back on the map.
+   * Remove the Arousal Places layers.
    */
   _clearArousalPlaceLayers() {
     this.clusterLayers = this._clearLayerGroup(this.clusterLayers);
-    this._arousalPlaceBadges = [];
     this._renderedPlaceGeoms = [];
   }
 

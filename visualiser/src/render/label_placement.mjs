@@ -391,10 +391,7 @@ export const GSRLabelManager = {
       }
     }
 
-    const labelClass =
-      lines.length > 1
-        ? 'peak-map-label peak-map-label-block'
-        : 'peak-map-label peak-map-label-pad';
+    const labelClass = 'peak-map-label peak-map-label-block';
     const horizPos =
       align === 'right'
         ? `right:${cRight - box.right}px;`

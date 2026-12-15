@@ -456,7 +456,6 @@ export const GSRMapExporter = {
       tracks: GSRMapExporter._vectors(ctx, render.paths),
       contours: GSRMapExporter._vectors(ctx, mgr.contourLayers),
       clusters: GSRMapExporter._vectors(ctx, mgr.clusterLayers),
-      placeBadges: GSRMapExporter._placeBadges(ctx, mgr.clusterLayers),
       dotsAndLabels: GSRMapExporter._markers(ctx, render.peakMarkers),
       hotspots: GSRMapExporter._markers(ctx, render.hotspots),
     };
@@ -567,7 +566,6 @@ export const GSRMapExporter = {
       ['Arousal_Peak_Dots', 'Arousal Peak Dots', L.dotsAndLabels.dots],
       ['Hotspot_Dots', 'Hotspot Dots', L.hotspots.dots],
       ['Arousal_Peak_Labels', 'Arousal Peak Labels', L.dotsAndLabels.labels],
-      ['Arousal_Place_Badges', 'Arousal Place Badges', L.placeBadges],
     ];
 
     const lines = [
@@ -1216,57 +1214,6 @@ export const GSRMapExporter = {
       );
     }
     return `M${pts.join(' L')} Z`;
-  },
-
-  /**
-   * Arousal Place badges (the numbered P1..Pn circles). They're HTML markers
-   * sitting in mgr.clusterLayers next to the place outlines, so _vectors()
-   * skips them. Badges folded into a neighbour at the current zoom are off
-   * the map and skipped too, matching what's on screen.
-   * @private
-   */
-  _placeBadges(ctx, layers) {
-    const out = [];
-    const esc = GSRMapExporter._esc;
-    for (const m of layers || []) {
-      if (m?._gsrKind !== 'arousalPlace' || typeof m.getLatLng !== 'function')
-        continue;
-      if (typeof ctx.map?.hasLayer === 'function' && !ctx.map.hasLayer(m))
-        continue;
-      const badge = m.getElement?.()?.querySelector('.arousal-place-badge');
-      if (!badge) continue;
-      const p = ctx.project(m.getLatLng());
-      if (!p || typeof p.x !== 'number') continue;
-
-      const s = window.getComputedStyle(badge);
-      const r = (parseFloat(s.width) || 22) / 2;
-      const merged = badge.classList.contains('merged');
-      const sup = badge.querySelector('sup');
-      const extra = sup ? sup.textContent.trim() : '';
-      const label = badge.textContent
-        .trim()
-        .slice(0, extra ? -extra.length : undefined);
-      const fontSize = parseFloat(s.fontSize) || 11;
-      const x = p.x.toFixed(3);
-      const y = p.y.toFixed(3);
-
-      out.push(
-        `<g>` +
-          `<circle cx="${x}" cy="${y}" r="${r.toFixed(3)}"` +
-          ` fill="${esc(GSRMapExporter._toHex(s.backgroundColor || '#e59e00'))}"` +
-          ` stroke="#ffffff" stroke-opacity="0.9"` +
-          ` stroke-width="${merged ? 3 : 1.5}" />` +
-          `<text x="${x}" y="${(p.y + fontSize * 0.35).toFixed(3)}"` +
-          ` font-size="${fontSize}px"` +
-          GSRMapExporter._fontAttrs(700) +
-          ` fill="#0b0f17" text-anchor="middle">${esc(label)}` +
-          (extra
-            ? `<tspan font-size="${(fontSize * 0.62).toFixed(2)}px" dy="${(-fontSize * 0.35).toFixed(2)}">${esc(extra)}</tspan>`
-            : '') +
-          `</text></g>`,
-      );
-    }
-    return out;
   },
 
   // ═══════════════════════════════════════════════════════════════════

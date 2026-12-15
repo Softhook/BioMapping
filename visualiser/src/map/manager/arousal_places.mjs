@@ -2,7 +2,7 @@
  * GSRMapManager — the Arousal Places map layer (one link of the class chain in
  * map/map.mjs): proximity clusters of arousal peaks become ranked, clickable
  * "place" records (dwell-normalised scoring in spatial/arousal_places.mjs),
- * each drawn as a clipped concave outline plus a numbered P1..Pn badge.
+ * each drawn as a clipped concave outline.
  *
  * _renderArousalPlacesFor() is the single entry point for both views:
  * _renderPeakMarkers() (manager/peaks.mjs) passes one track's active peaks,
@@ -334,14 +334,13 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
 
   /**
    * Render the ranked place records from GSRArousalPlaces.buildPlaces(): per
-   * place, a clipped concave outline (cosmetic) plus a numbered P1..Pn badge at
-   * the centroid, both opening MapPopups.buildArousalPlacePopup() on click.
+   * place, a clipped concave outline (cosmetic) that opens
+   * MapPopups.buildArousalPlacePopup() on click.
    *
    * No two places may visually overlap: compactClusters()'s seed separation
    * spaces the centroids, and each outline is scaled toward its own centroid so
    * its farthest vertex stays within drawGapFactor (<= 0.5) of the nearest other
-   * place. Badges are screen-space, so _declutterArousalPlaceBadges() folds any
-   * that would still collide into the top-ranked one with a "+N" count.
+   * place.
    *
    * Layers go on this.clusterLayers (shared with the globe3d handoff and the
    * clear paths) and honour this.showClusters.
@@ -355,31 +354,16 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
    * @private
    */
   _renderArousalPlaces(places, blobRings, ctx) {
-    this._arousalPlaceBadges = [];
     this._renderedPlaceGeoms = [];
     if (!Array.isArray(places) || places.length === 0) return;
 
     const rates = places.map((p) => p.rate).filter((r) => isFinite(r));
     const rateMin = rates.length ? Math.min(...rates) : 0;
     const rateMax = rates.length ? Math.max(...rates) : 1;
-    const lastIdx = Math.max(1, places.length - 1);
     const gapFactor = ctx.drawGapFactor || 0.46;
 
     places.forEach((place, i) => {
       const style = this._placeStyle(place, ctx, rateMin, rateMax);
-
-      // The badge encodes RANK (P1 = biggest/darkest) — a channel separate from
-      // the outline (inter-track agreement in collective, rate in single).
-      const rankRatio = 1 - i / lastIdx; // 1 at P1 -> 0 at Pn
-      const desc = {
-        lat: place.lat,
-        lon: place.lon,
-        label: place.label,
-        px: Math.round(18 + rankRatio * 12), // 18..30 px
-        color: `hsl(${18 - rankRatio * 18}, ${55 + rankRatio * 35}%, ${58 - rankRatio * 22}%)`,
-        fontRem: (0.6 + rankRatio * 0.18).toFixed(2),
-        tooltip: style.tooltip,
-      };
 
       const capM = this._nearestPlaceGap(places, i) * gapFactor;
       const clippedRings = [];
@@ -413,51 +397,18 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
         this.clusterLayers.push(poly);
       });
 
-      const badge = L.marker([place.lat, place.lon], {
-        icon: this._arousalBadgeIcon(desc),
-      });
-      badge.setZIndexOffset(1200 + Math.round(rankRatio * 100));
-      badge.bindTooltip(style.tooltip, {
-        sticky: true,
-        className: 'contour-tooltip-label',
-      });
-      badge._gsrKind = 'arousalPlace';
-      if (this.showClusters) badge.addTo(this.map);
-      this.clusterLayers.push(badge);
-
-      desc.marker = badge;
-      // Kept so _declutterArousalPlaceBadges can rebind the plain popup once
-      // a folded badge separates back out on zoom-in.
-      desc.popupBuilder = () => MapPopups.buildArousalPlacePopup(place, ctx);
-      badge.bindPopup(desc.popupBuilder);
-      this._arousalPlaceBadges.push(desc);
       this._renderedPlaceGeoms.push({
         label: place.label,
         lat: place.lat,
         lon: place.lon,
-        badgeRadiusPx: desc.px / 2,
+        badgeRadiusPx: 0,
         rings: clippedRings,
       });
-    });
-
-    this._declutterArousalPlaceBadges();
-  }
-
-  /** The divIcon for one Arousal Place badge; `extra` > 0 renders a "+N" merge count. @private */
-  _arousalBadgeIcon({ px, color, fontRem, label }, extra = 0) {
-    return L.divIcon({
-      className: 'arousal-place-badge-wrap',
-      html:
-        `<span class="arousal-place-badge${extra ? ' merged' : ''}" ` +
-        `style="--place-color:${color};width:${px}px;height:${px}px;font-size:${fontRem}rem">` +
-        `${label}${extra ? `<sup>+${extra}</sup>` : ''}</span>`,
-      iconSize: [px, px],
-      iconAnchor: [px / 2, px / 2],
     });
   }
 
   /**
-   * Outline style for one Arousal Place (the badge is styled separately by rank).
+   * Outline style for one Arousal Place.
    * Collective view (2+ active tracks): the amber→red ramp is inter-track
    * *agreement* (walks that reacted / walks that passed through); a one-walker
    * place renders faint and dashed ("provisional"). Single-track (or a lone collective track): the
@@ -544,74 +495,5 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
       lat: cLat + (p.lat - cLat) * k,
       lon: cLon + (p.lon - cLon) * k,
     }));
-  }
-
-  /**
-   * Fold Arousal Place badges that would visually collide at the current zoom
-   * into the top-ranked badge of each colliding group, which then shows a "+N"
-   * count and lists the folded places in its tooltip. Re-run on zoomend (map_base.mjs)
-   * and when the layer is toggled back on, so badges separate again on zoom-in.
-   * Screen-space presentation only — the outlines and clusterLayers are untouched.
-   */
-  _declutterArousalPlaceBadges() {
-    const badges = this._arousalPlaceBadges;
-    if (
-      !badges?.length ||
-      !this.map ||
-      !this.showClusters ||
-      typeof this.map.latLngToContainerPoint !== 'function'
-    )
-      return;
-
-    let pts;
-    try {
-      pts = badges.map((b) => this.map.latLngToContainerPoint([b.lat, b.lon]));
-    } catch (_e) {
-      return;
-    }
-
-    // Best-rank-first (badges are already P1..Pn): each badge either survives or
-    // folds into the first earlier survivor whose icon it would touch.
-    const survivors = []; // { i, folded: [label, ...] }
-    badges.forEach((b, i) => {
-      const host = survivors.find((s) => {
-        const need = (b.px + badges[s.i].px) / 2 + 2;
-        const dx = pts[i].x - pts[s.i].x,
-          dy = pts[i].y - pts[s.i].y;
-        return dx * dx + dy * dy < need * need;
-      });
-      if (host) host.folded.push(b.label);
-      else survivors.push({ i, folded: [] });
-      /** @type {GSRMapManager} */ (/** @type {unknown} */ (this))._toggleLayer(
-        b.marker,
-        !host,
-      );
-    });
-
-    for (const { i, folded } of survivors) {
-      const b = badges[i];
-      b.marker.setIcon(this._arousalBadgeIcon(b, folded.length));
-      const mergeNote = folded.length
-        ? `${[b.label, ...folded].join(', ')} · ${folded.length + 1} places here — zoom in to separate`
-        : null;
-      b.marker.setTooltipContent(mergeNote || b.tooltip);
-      // The merge note above is hover-only (bindTooltip), unreachable on
-      // touch. Fold it into the popup too so tapping a merged badge on
-      // mobile still surfaces it, not just the top-ranked place's own info.
-      b.marker.bindPopup(
-        mergeNote
-          ? () => this._buildFoldedPlacePopup(b, mergeNote)
-          : b.popupBuilder,
-      );
-    }
-  }
-
-  /** Popup for a folded "+N" Arousal Place badge: the top place's card with a merge note prepended. @private */
-  _buildFoldedPlacePopup(b, mergeNote) {
-    const container = b.popupBuilder();
-    const note = L.DomUtil.create('div', 'popup-note');
-    note.textContent = mergeNote;
-    container.insertBefore(note, container.firstChild);
-    return container;
   }
 }

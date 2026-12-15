@@ -1,5 +1,5 @@
 {
-  "savedFrom": "e226426",
+  "savedFrom": "adf418f",
   "parts": {
     "line_0s_w5_gsr": {
       "count": 1,
@@ -14,8 +14,8 @@
       "hash": "f52ea8a1d290da72"
     },
     "places_0s": {
-      "count": 26,
-      "hash": "3660824007613671"
+      "count": 13,
+      "hash": "5005a3195efe3af3"
     },
     "line_0s_w5_phasic": {
       "count": 1,
@@ -71,7 +71,7 @@
     },
     "collective_0s": {
       "count": 1,
-      "hash": "c4218036cbb569b1"
+      "hash": "f513edb5c98c153c"
     },
     "line_2s_w5_gsr": {
       "count": 1,
@@ -86,8 +86,8 @@
       "hash": "916bbfe719e36277"
     },
     "places_2s": {
-      "count": 26,
-      "hash": "be3e3e97c6e02dac"
+      "count": 13,
+      "hash": "62aeb2eb75745db7"
     },
     "line_2s_w5_phasic": {
       "count": 1,
@@ -143,7 +143,7 @@
     },
     "collective_2s": {
       "count": 1,
-      "hash": "afffd608272e9e3a"
+      "hash": "32284fd8c9062ba9"
     },
     "line_5.3s_w5_gsr": {
       "count": 1,
@@ -158,8 +158,8 @@
       "hash": "465a049978f86235"
     },
     "places_5.3s": {
-      "count": 26,
-      "hash": "2f11411e6ec2f913"
+      "count": 13,
+      "hash": "242170903eb2b137"
     },
     "line_5.3s_w5_phasic": {
       "count": 1,
@@ -215,7 +215,7 @@
     },
     "collective_5.3s": {
       "count": 1,
-      "hash": "9bab7eed671e3352"
+      "hash": "04efd8ec51cf6360"
     }
   }
 }

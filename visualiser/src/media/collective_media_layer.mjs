@@ -33,6 +33,44 @@ function pixelOriginKey(map) {
   return o ? `${o.x},${o.y}` : '';
 }
 
+/**
+ * What a laid-out pin takes up on screen, for the labels to avoid: its square,
+ * plus small squares along the line that joins it to its place (the thread
+ * back to the exact GPS dot only shows on hover, so it is left out). Each is `{cx, cy, half}`; line squares have `line: true`.
+ */
+function pinFootprint(entry, layout) {
+  const cx = entry.x + layout.dx;
+  const cy = entry.y + layout.dy;
+  const out = [{ cx, cy, half: layout.size / 2 }];
+  const addLine = (toX, toY) => {
+    const len = Math.hypot(toX - cx, toY - cy);
+    if (len < 8) return;
+    const steps = Math.ceil(len / 10);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      out.push({
+        cx: cx + (toX - cx) * t,
+        cy: cy + (toY - cy) * t,
+        half: 2,
+        line: true,
+      });
+    }
+  };
+  addLine(cx + layout.stemDx, cy + layout.stemDy);
+  return out;
+}
+
+/** A footprint square as a label obstacle, with `pad` of air around a pin. */
+function footprintBox(b, pad) {
+  const half = b.half + (b.line ? 3 : pad);
+  return {
+    left: b.cx - half,
+    top: b.cy - half,
+    right: b.cx + half,
+    bottom: b.cy + half,
+  };
+}
+
 function collectiveLayoutSig(layout) {
   return `${layout.dx},${layout.dy},${layout.stemDx},${layout.stemDy},${layout.size},${layout.mode}`;
 }
@@ -433,11 +471,7 @@ export function syncCollectiveMediaOnMap(
   for (const entry of entries) {
     const layout = layouts.get(entry.key);
     if (!layout) continue;
-    screenBoxes.push({
-      cx: entry.x + layout.dx,
-      cy: entry.y + layout.dy,
-      half: layout.size / 2,
-    });
+    screenBoxes.push(...pinFootprint(entry, layout));
     const sig = collectiveLayoutSig(layout);
     let pin = state.pins.get(entry.key);
     if (!pin) {
@@ -528,15 +562,7 @@ export function getCollectiveMediaObstacleBoxes(
       curState.boxesOrigin === pixelOriginKey(mapManager.map) &&
       Array.isArray(curState.boxes)
     ) {
-      return curState.boxes.map((b) => {
-        const half = b.half + pad;
-        return {
-          left: b.cx - half,
-          top: b.cy - half,
-          right: b.cx + half,
-          bottom: b.cy + half,
-        };
-      });
+      return curState.boxes.map((b) => footprintBox(b, pad));
     }
 
     const list = Array.isArray(tracks) ? tracks : [tracks];
@@ -549,15 +575,9 @@ export function getCollectiveMediaObstacleBoxes(
     for (const entry of entries) {
       const layout = layouts.get(entry.key);
       if (!layout) continue;
-      const half = layout.size / 2 + pad;
-      const cx = entry.x + layout.dx;
-      const cy = entry.y + layout.dy;
-      boxes.push({
-        left: cx - half,
-        top: cy - half,
-        right: cx + half,
-        bottom: cy + half,
-      });
+      for (const b of pinFootprint(entry, layout)) {
+        boxes.push(footprintBox(b, pad));
+      }
     }
     return boxes;
   }, []);

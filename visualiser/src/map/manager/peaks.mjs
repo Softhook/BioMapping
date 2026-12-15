@@ -67,8 +67,7 @@ function labelLayoutSig(dirResult, px, py) {
 }
 
 /**
- * Collect fixed screen-space obstacle rects (media pins and Arousal Place
- * badges) so text blocks steer clear of them.
+ * Collect fixed screen-space obstacle rects (media pins and hotspot stars) so text blocks steer clear of them.
  */
 function collectLabelObstacles(
   mgr,
@@ -78,17 +77,23 @@ function collectLabelObstacles(
   const boxes = collective
     ? getCollectiveMediaObstacleBoxes(mgr, tracksOrTrack, { pad: 8 })
     : getSingleMediaObstacleBoxes(mgr, tracksOrTrack, { pad: 8 });
-  if (!mgr?.map) return boxes;
-  if (mgr.showClusters !== false && Array.isArray(mgr._arousalPlaceBadges)) {
-    for (const b of mgr._arousalPlaceBadges) {
-      if (!Number.isFinite(b.lat) || !Number.isFinite(b.lon)) continue;
-      const pt = mgr.map.latLngToLayerPoint([b.lat, b.lon]);
-      const half = (b.px || 24) / 2 + 5;
+  if (!mgr?.map || mgr.showHotspots === false) return boxes;
+  // Hotspot stars matter most, so text steers clear of them. The box is the
+  // star's glyph, small enough that a peak's own label can still sit beside
+  // its own star at the second-closest gap.
+  const tracks = Array.isArray(tracksOrTrack) ? tracksOrTrack : [tracksOrTrack];
+  const HALF = 9;
+  for (const t of tracks) {
+    const analyzer = t?.analyzer;
+    for (const peak of analyzer?.memorableEvents || []) {
+      const coords = analyzer.placeOf(peak.index);
+      if (!coords) continue;
+      const pt = mgr.map.latLngToLayerPoint([coords.lat, coords.lon]);
       boxes.push({
-        left: pt.x - half,
-        top: pt.y - half,
-        right: pt.x + half,
-        bottom: pt.y + half,
+        left: pt.x - HALF,
+        top: pt.y - HALF,
+        right: pt.x + HALF,
+        bottom: pt.y + HALF,
       });
     }
   }
@@ -269,9 +274,6 @@ export class GSRMapPeaks extends GSRMapPath {
         [this._placesTrack(trackId, analyzer)],
         { collective: false, activeTrackCount: 1 },
       );
-      // The badges only exist now, so labels placed before them may sit under
-      // one: settle them around the badges before the user sees them.
-      if (this._arousalPlaceBadges?.length) this._relayoutPeakLabels();
     }
   }
 
@@ -346,7 +348,7 @@ export class GSRMapPeaks extends GSRMapPath {
     const marker = L.marker([coords.lat, coords.lon], {
       icon: GSRMapMarkers.buildHotspotIcon(L),
     });
-    marker.setZIndexOffset(1500); // Above labelled peaks and Arousal Place badges
+    marker.setZIndexOffset(900); // Below labelled peaks (1000) so a star never covers text
     this._attachTrackLayer(
       track,
       marker,

@@ -606,3 +606,38 @@ describe('collective_media_layout: keeps pins on their own side, and off other p
     assert.ok(d >= place.radiusPx + l.size / 2, `pin is ${d}px from the place`);
   });
 });
+
+describe('collective media: label obstacles include the line from a pin to its place', () => {
+  it('adds thin boxes along the stem, and the labels avoid them', async () => {
+    const { getCollectiveMediaObstacleBoxes } = await import(
+      '../src/media/collective_media_layer.mjs'
+    );
+    const map = {
+      getZoom: () => 16,
+      latLngToLayerPoint: ([lat, lon]) => ({ x: lon * 1e5, y: -lat * 1e5 }),
+    };
+    const track = {
+      id: 't',
+      mediaHidden: false,
+      mediaItems: [
+        {
+          id: 'm',
+          type: 'photo',
+          matched: true,
+          lat: 51.5,
+          lon: -0.1,
+        },
+      ],
+    };
+    const boxes = getCollectiveMediaObstacleBoxes(
+      { map, showMedia: true },
+      [track],
+      { pad: 8 },
+    );
+    // One box for the pin, then a run of small ones along its stem.
+    assert.ok(boxes.length > 2, `expected stem boxes, got ${boxes.length}`);
+    const pin = boxes[0];
+    const stemBox = boxes[boxes.length - 1];
+    assert.ok(stemBox.right - stemBox.left < pin.right - pin.left);
+  });
+});

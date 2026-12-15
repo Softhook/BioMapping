@@ -89,11 +89,6 @@ export class GSRMapToggles extends GSRMapCollective {
     this.clusterLayers.forEach((m) => {
       this._toggleLayer(m, visible);
     });
-    // Re-apply badge de-clutter: the loop above re-added every badge, including
-    // ones a previous pass had folded away.
-    if (visible) {
-      this._declutterArousalPlaceBadges();
-    }
   }
 
   /**

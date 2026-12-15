@@ -1960,13 +1960,6 @@ input[type="range"]:focus-visible,
   box-sizing: border-box;
 }
 
-.peak-map-label-pad {
-  /* Same inset as the block, no panel: a single line then fills the box that
-     was reserved for it and sits level with its dot. */
-  padding: 3px 6px;
-  border: 1px solid transparent;
-}
-
 .peak-map-label-block {
   padding: 3px 6px;
   border-radius: 5px;
@@ -2817,40 +2810,6 @@ input[type="range"]:focus-visible,
 
 .tq-warnings li {
   margin: 1px 0;
-}
-
-/* Arousal Place numbered badges (map_manager_peaks.js _renderArousalPlaces) */
-.arousal-place-badge-wrap {
-  background: none;
-  border: none;
-}
-.arousal-place-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--place-color, #e59e00);
-  color: #0b0f17;
-  font-family: var(--font-display);
-  font-size: 0.7rem;
-  font-weight: 800;
-  line-height: 1;
-  border: 1.5px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  cursor: pointer;
-}
-/* A badge standing in for several collided places (see _declutterArousalPlaceBadges) */
-.arousal-place-badge.merged {
-  border-style: double;
-  border-width: 3px;
-}
-.arousal-place-badge sup {
-  font-size: 0.62em;
-  font-weight: 700;
-  line-height: 0;
-  margin-left: 0.05em;
 }
 
 .map-popup-card .popup-subhead {
@@ -5978,12 +5937,9 @@ body:has(.live-mode) {
 }
 
 .media-pin-photo {
-  padding: 2px;
   overflow: hidden;
-  background: radial-gradient(circle at 32% 28%, #ffffff, #cbd5e1 85%);
-  box-shadow:
-    0 3px 10px rgba(0, 0, 0, 0.38),
-    0 0 0 1.5px rgba(255, 255, 255, 0.92);
+  background: #cbd5e1;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
 }
 
 .media-pin-photo img {
