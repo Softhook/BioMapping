@@ -1,8 +1,8 @@
 /**
  * The main panels across a change of view (GSREvents.showView), on the real
  * index.html: a panel left full screen closes, the map is opened or shut for
- * the new view's walks, and Esc while drawing a street leaves a full-screen
- * map as it is.
+ * the new view's walks, the open walk is framed again if the smaller Single map
+ * cuts it off, and Esc while drawing a street leaves a full-screen map as it is.
  *
  * Run: node --test tests/test_view_switch_panels.js  (or `npm test` for all)
  */
@@ -69,6 +69,31 @@ test('the map is opened or shut for every view but Live, before the view draws',
     'not on entering Live (no map there)',
   );
   assert.ok(calls.includes('single:single'), 'on entering Single');
+});
+
+test('opening Single asks for the walk to be framed: what was shown is noted before the map is measured again', async () => {
+  const { window, $, click } = await boot();
+  const mm = window.AppState.mapManager;
+  const calls = [];
+  mm.noteViewLeft = (view) => calls.push(`left ${view}`);
+  mm.frameWalkIfCutOff = () => calls.push('frame if cut off');
+  mm.map.invalidateSize = () => calls.push('measured');
+
+  click($('btnCollectiveView'));
+  click($('btnSingleView'));
+  assert.deepStrictEqual(calls, [
+    'left single',
+    'measured',
+    'left collective',
+    'measured',
+    'frame if cut off',
+  ]);
+
+  // Live hides the map: there is nothing to note on the way back.
+  click($('btnLiveView'));
+  calls.length = 0;
+  click($('btnSingleView'));
+  assert.deepStrictEqual(calls, ['measured']);
 });
 
 test('Esc while drawing a street stops the drawing and leaves the map full screen; the next Esc leaves full screen', async () => {

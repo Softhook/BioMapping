@@ -7,17 +7,24 @@
  * walks: place-anchored halos around Arousal Places, 360° standoffs for
  * corridor items, in-place DOM updates on zoom (zero photo flicker), and
  * obstacle boxes for peak label placement.
+ *
+ * While the map zooms, the pins are laid out again on every frame, so those
+ * around an Arousal Place keep to its edge as it grows or shrinks. Each keeps
+ * its spot there; only one that touches another moves, with a short glide, and
+ * none sets off when the zoom is about to stop.
  */
 
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import { isZoomSettling } from '../map/smooth_wheel_zoom.mjs';
 import { computeCollectiveMediaLayout } from './collective_media_layout.mjs';
 import { guard } from './media_guard.mjs';
 import {
   buildMediaPreview,
   drawnOn,
+  mayGlide,
   popupButton,
   popupText,
   projectPoint,
@@ -81,12 +88,18 @@ function collectiveLayoutSig(layout) {
   return `${layout.dx},${layout.dy},${layout.stemDx},${layout.stemDy},${layout.size},${layout.mode}`;
 }
 
-function collectCollectiveEntries(map, tracks) {
+/** @typedef {(lat: number, lon: number) => {x: number, y: number}} Project */
+
+/** Where places are on the map's layers now. @returns {Project} */
+const projectNow = (map) => (lat, lon) => projectPoint(map, lat, lon);
+
+/** @param {any} map @param {any[]} tracks @param {Project} [project] */
+function collectCollectiveEntries(map, tracks, project = projectNow(map)) {
   const entries = [];
   if (!Array.isArray(tracks)) return entries;
   for (const track of tracks) {
     for (const item of placedItems(track, { ignoreHidden: true })) {
-      const pt = projectPoint(map, item.lat, item.lon);
+      const pt = project(item.lat, item.lon);
       entries.push({
         key: `${track.id}:${item.id}`,
         track,
@@ -105,8 +118,13 @@ function collectCollectiveEntries(map, tracks) {
 /**
  * The Arousal Places as drawn now, in screen pixels: the outlines that
  * arousal_places.mjs recorded when it drew them. None while they are hidden.
+ * @param {any} mapManager
+ * @param {Project} [project]
  */
-function projectArousalPlaces(mapManager) {
+function projectArousalPlaces(
+  mapManager,
+  project = projectNow(mapManager.map),
+) {
   if (
     mapManager.showClusters === false ||
     !mapManager._lastArousalInput?.view?.collective
@@ -121,14 +139,14 @@ function projectArousalPlaces(mapManager) {
   const footprintRadiusM = mergeM / 2 + C.footprintPadM;
 
   return (mapManager._renderedPlaceGeoms ?? []).map((g) => {
-    const center = projectPoint(mapManager.map, g.lat, g.lon);
+    const center = project(g.lat, g.lon);
     const ringsPx = [];
     let radiusPx = 0;
     for (const ring of g.rings || []) {
       if (!ring?.length) continue;
       const projRing = [];
       for (const pt of ring) {
-        const sp = projectPoint(mapManager.map, pt.lat, pt.lon);
+        const sp = project(pt.lat, pt.lon);
         projRing.push({ x: sp.x, y: sp.y });
         const dPx = Math.hypot(sp.x - center.x, sp.y - center.y);
         if (dPx > radiusPx) radiusPx = dPx;
@@ -137,7 +155,7 @@ function projectArousalPlaces(mapManager) {
     }
     if (!ringsPx.length) {
       const northLat = g.lat + footprintRadiusM / 111320;
-      const edge = projectPoint(mapManager.map, northLat, g.lon);
+      const edge = project(northLat, g.lon);
       radiusPx = Math.hypot(edge.x - center.x, edge.y - center.y);
     }
     return {
@@ -224,6 +242,85 @@ function updateCollectivePinDom(pin, layout) {
   return true;
 }
 
+// A pin this far (px) from where following the zoom would take it has a new
+// spot, and glides to it. Half the way that is left takes GLIDE_HALF_MS.
+const NEW_SPOT_PX = 10;
+const GLIDE_HALF_MS = 25;
+const GLIDE_KEYS = ['dx', 'dy', 'stemDx', 'stemDy', 'size'];
+
+/** Draw a pin at its layout plus whatever is left of its glide. */
+function drawPin(pin) {
+  const shown = { ...pin.layout };
+  if (pin.glide) for (const k of GLIDE_KEYS) shown[k] += pin.glide[k];
+  if (!updateCollectivePinDom(pin, shown)) {
+    pin.marker.setIcon(buildCollectiveIcon(pin.track, pin.item, pin.layout));
+  }
+  // An open popup points at the pin. (Not popup.update(): that also pans.)
+  const popup = pin.marker.getPopup?.();
+  if (popup?.isOpen?.()) popup._updatePosition?.();
+}
+
+/**
+ * Give a pin its new layout. `zoomBy` is how far the map has zoomed since the
+ * last one, for a pin that may glide; leave it out to put the pin there now.
+ */
+function layOutPin(pin, layout, zoomBy) {
+  const old = pin.layout;
+  pin.layout = layout;
+  pin.layoutSig = collectiveLayoutSig(layout);
+  if (zoomBy === undefined || !mayGlide()) {
+    pin.glide = null;
+  } else {
+    // The eye expects the end of the pin's line to move with the map (at a
+    // place's edge it does; at the photo's own spot it is 0 away and stays),
+    // and the pin to keep its distance from there.
+    const s = 2 ** zoomBy;
+    const off = Math.hypot(
+      layout.dx - ((old.dx + old.stemDx) * s - old.stemDx),
+      layout.dy - ((old.dy + old.stemDy) * s - old.stemDy),
+    );
+    if (off > NEW_SPOT_PX) {
+      const left = {};
+      for (const k of GLIDE_KEYS) {
+        left[k] = old[k] + (pin.glide?.[k] ?? 0) - layout[k];
+      }
+      pin.glide = left;
+    }
+  }
+  drawPin(pin);
+}
+
+/** How every pin is laid out now, for them to keep their spots. */
+const layoutsNow = (state) =>
+  new Map([...state.pins].map(([key, pin]) => [key, pin.layout]));
+
+/** Bring gliding pins to their spots, a little on every frame. */
+function runGlides(mapManager, state) {
+  if (state.gliding) return;
+  if (![...state.pins.values()].some((pin) => pin.glide)) return;
+  state.gliding = true;
+  let last = performance.now();
+  const frame = (now) => {
+    state.gliding = false;
+    if (drawnOn.get(mapManager) !== state) return;
+    const keep = 0.5 ** (Math.max(0, now - last) / GLIDE_HALF_MS);
+    last = now;
+    for (const pin of state.pins.values()) {
+      if (!pin.glide) continue;
+      let most = 0;
+      for (const k of GLIDE_KEYS) {
+        pin.glide[k] *= keep;
+        most = Math.max(most, Math.abs(pin.glide[k]));
+      }
+      if (most < 0.5) pin.glide = null;
+      else state.gliding = true;
+      drawPin(pin);
+    }
+    if (state.gliding) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
 function buildCollectivePopup(track, item, pin) {
   const root = document.createElement('div');
   root.className = 'media-popup media-popup-collective';
@@ -284,7 +381,11 @@ function addCollectivePin(state, track, item, layout) {
   });
   const pin = {
     marker,
+    layout,
     layoutSig: collectiveLayoutSig(layout),
+    // What is left of its way to `layout` while it glides there.
+    /** @type {Record<string, number>|null} */
+    glide: null,
     lat: item.lat,
     lon: item.lon,
     placeLabel: layout.placeLabel,
@@ -312,14 +413,15 @@ function addCollectivePin(state, track, item, layout) {
  *
  * @param {any} mapManager
  * @param {any[]} tracks
- * @param {{visible?: boolean}} [opts]
+ * @param {{visible?: boolean, glide?: boolean}} [opts] - `glide`: for a zoom,
+ *   when a pin that gets a new spot should glide to it
  * @returns {boolean} whether the pins now take up different room, so that text
  *   placed around them has to be placed again
  */
 export function syncCollectiveMediaOnMap(
   mapManager,
   tracks,
-  { visible = true } = {},
+  { visible = true, glide = false } = {},
 ) {
   if (!mapManager?.map || typeof L === 'undefined') return false;
   let state = drawnOn.get(mapManager);
@@ -336,19 +438,24 @@ export function syncCollectiveMediaOnMap(
   if (!entries.length) return before !== '';
 
   if (!state) {
-    const onZoomEnd = () => refreshCollectiveMediaOnZoom(mapManager);
+    const onZoom = () => refreshCollectiveMediaOnZoom(mapManager);
+    const onZoomAnim = (e) => glideToZoom(mapManager, e.zoom);
     state = {
       mode: 'collective',
       tracks,
       group: L.layerGroup().addTo(mapManager.map),
       pins: new Map(),
-      onZoomEnd,
+      onZoom,
+      onZoomAnim,
+      gliding: false,
       boxes: [],
       boxesZoom: null,
       boxesOrigin: '',
     };
     if (typeof mapManager.map.on === 'function') {
-      mapManager.map.on('zoomend', onZoomEnd);
+      mapManager.map.on('zoom', onZoom);
+      mapManager.map.on('zoomend', onZoom);
+      mapManager.map.on('zoomanim', onZoomAnim);
     }
     drawnOn.set(mapManager, state);
   } else {
@@ -368,8 +475,13 @@ export function syncCollectiveMediaOnMap(
       ? mapManager.map.getZoom()
       : 16;
   const places = projectArousalPlaces(mapManager);
-  const layouts = computeCollectiveMediaLayout(entries, places, { zoom });
+  const layouts = computeCollectiveMediaLayout(entries, places, {
+    zoom,
+    previous: layoutsNow(state),
+    hold: glide && isZoomSettling(mapManager.map),
+  });
 
+  const zoomBy = glide ? zoom - (state.boxesZoom ?? zoom) : undefined;
   const screenBoxes = [];
   for (const entry of entries) {
     const layout = layouts.get(entry.key);
@@ -387,14 +499,7 @@ export function syncCollectiveMediaOnMap(
         pin.lon = entry.lon;
         pin.marker.setLatLng([entry.lat, entry.lon]);
       }
-      if (pin.layoutSig !== sig) {
-        pin.layoutSig = sig;
-        if (!updateCollectivePinDom(pin, layout)) {
-          pin.marker.setIcon(
-            buildCollectiveIcon(entry.track, entry.item, layout),
-          );
-        }
-      }
+      if (pin.layoutSig !== sig) layOutPin(pin, layout, zoomBy);
       if (pin.popupParts?.sub) {
         pin.popupParts.sub.textContent = popupText(entry.track, entry.item);
       }
@@ -403,7 +508,31 @@ export function syncCollectiveMediaOnMap(
   state.boxes = screenBoxes;
   state.boxesZoom = zoom;
   state.boxesOrigin = pixelOriginKey(mapManager.map);
+  if (glide) runGlides(mapManager, state);
   return boxesKey(state) !== before;
+}
+
+/**
+ * The zoom buttons and double-click: Leaflet stretches the whole picture to
+ * `zoom` by itself, with no frames in between to follow. Send the pins on
+ * their way to where they will be then.
+ */
+function glideToZoom(mapManager, zoom) {
+  guard('laying them out on the map', () => {
+    const state = drawnOn.get(mapManager);
+    if (state?.mode !== 'collective' || !mayGlide()) return;
+    const project = (lat, lon) => mapManager.map.project([lat, lon], zoom);
+    const layouts = computeCollectiveMediaLayout(
+      collectCollectiveEntries(mapManager.map, state.tracks, project),
+      projectArousalPlaces(mapManager, project),
+      { zoom, previous: layoutsNow(state) },
+    );
+    for (const [key, pin] of state.pins) {
+      const layout = layouts.get(key);
+      if (layout) layOutPin(pin, layout, 0); // not zoomed yet
+    }
+    runGlides(mapManager, state);
+  });
 }
 
 /**
@@ -422,8 +551,8 @@ export function resyncCollectiveMedia(mapManager, tracks) {
 }
 
 /**
- * Re-layout Collective media pins in place when the map zoom settles.
- * Called before peak label relayout so labels immediately reuse fresh pin boxes.
+ * Re-layout Collective media pins in place as the map zooms, and when the zoom
+ * settles. Also called before peak label relayout so labels immediately reuse fresh pin boxes.
  */
 export function refreshCollectiveMediaOnZoom(mapManager) {
   guard('laying them out on the map', () => {
@@ -437,7 +566,10 @@ export function refreshCollectiveMediaOnZoom(mapManager) {
     ) {
       return;
     }
-    syncCollectiveMediaOnMap(mapManager, cur.tracks, { visible: true });
+    syncCollectiveMediaOnMap(mapManager, cur.tracks, {
+      visible: true,
+      glide: true,
+    });
   });
 }
 

@@ -57,8 +57,7 @@ test('relayoutPeakLabels: the hover text comes and goes with the "…" as a labe
     key: 1,
     peak: { label: text },
     coords: { lat: 0, lon: 0 },
-    dirResult: placed(10, false),
-    sig: '',
+    spot: placed(10, false),
     marker: {
       setIcon() {},
       bindTooltip: (html) => tooltips.push(html),
@@ -71,11 +70,11 @@ test('relayoutPeakLabels: the hover text comes and goes with the "…" as a labe
     _labelledPeakEntries: [entry],
   });
   const real = {
-    positions: GSRLabelManager.computeLabelPositions,
+    positions: GSRLabelManager.keepLabelPositions,
     icon: GSRLabelManager.buildLabelledIcon,
   };
   const relayout = (left, truncated) => {
-    GSRLabelManager.computeLabelPositions = () =>
+    GSRLabelManager.keepLabelPositions = () =>
       new Map([[1, placed(left, truncated)]]);
     mgr.relayoutPeakLabels();
   };
@@ -85,10 +84,51 @@ test('relayoutPeakLabels: the hover text comes and goes with the "…" as a labe
     relayout(30, true); // moved, still cropped
     relayout(40, false); // all of it fits again
   } finally {
-    GSRLabelManager.computeLabelPositions = real.positions;
+    GSRLabelManager.keepLabelPositions = real.positions;
     GSRLabelManager.buildLabelledIcon = real.icon;
   }
   assert.strictEqual(tooltips.length, 2, 'bound once, then taken off');
   assert.match(tooltips[0], /&lt;b&gt;long/);
   assert.strictEqual(tooltips[1], null);
+});
+
+test('relayoutPeakLabels: a peak with its popup open is left alone, and the others go round it', () => {
+  global.L = { divIcon: (opts) => opts };
+  const swapped = [];
+  const entry = (key, left) => {
+    const marker = { setIcon: () => swapped.push(key) };
+    // Right of its dot, but not near it.
+    const box = { left, top: -10, right: left + 60, bottom: 10 };
+    const spot = { dir: 'E', box, dist: left, lines: ['Text'] };
+    return {
+      key,
+      peak: { label: 'Text' },
+      coords: { lat: 0, lon: 0 },
+      spot,
+      marker,
+    };
+  };
+  const [near, far] = [entry('near', 6), entry('far', 20)];
+  const map = { latLngToLayerPoint: () => ({ x: 0, y: 0 }), _popup: null };
+  const mgr = Object.assign(Object.create(GSRMapPeaks.prototype), {
+    map,
+    _lastLabelRelayout: { mode: 'single', track: null },
+    _labelledPeakEntries: [near, far],
+  });
+  try {
+    // The two labels lie on each other. Its label may be being typed, and
+    // swapping its marker would shut the popup: so the other one has to go.
+    map._popup = { isOpen: () => true, _source: far.marker };
+    mgr.relayoutPeakLabels();
+    assert.deepStrictEqual(swapped, ['near']);
+
+    // With a photo open instead, the one further from its dot goes.
+    swapped.length = 0;
+    mgr._labelledPeakEntries = [entry('near', 6), entry('far', 20)];
+    map._popup = { isOpen: () => true, _source: { photo: true } };
+    mgr.relayoutPeakLabels();
+    assert.deepStrictEqual(swapped, ['far']);
+  } finally {
+    delete global.L;
+  }
 });

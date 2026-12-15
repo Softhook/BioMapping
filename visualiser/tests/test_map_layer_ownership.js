@@ -239,6 +239,9 @@ function installRecordingLeaflet(window) {
       setZIndexOffset() {
         return this;
       },
+      setIcon() {
+        return this;
+      },
       setOpacity(value) {
         this._opacity = value;
         return this;
@@ -2261,6 +2264,41 @@ test("refreshCollectivePeakMarkers: rebuilds only the target track's peak/connec
     pathAfterA.length + hotspotAfterA.length + peakAfterA.length,
     'A: group contains only path+hotspot+peak/connector layers — nothing orphaned or duplicated',
   );
+});
+
+test("refreshCollectivePeakMarkers: the edited walk's text does not land on another walk's", async () => {
+  const { window, mapManager } = await bootWithRecordingL();
+  // The same route twice, so both walks' first peaks want the same room.
+  const trackA = addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
+  const trackB = addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
+  trackA.analyzer.peaks[0].label = 'By the canal';
+  trackB.analyzer.peaks[0].label = 'Crossing the road';
+  mapManager.renderCollectiveData(
+    window.AppState.collectiveManager,
+    { showShadedSurface: false },
+    0,
+  );
+
+  const checkApart = (when) => {
+    // (The stand-in map has every peak at the same point.)
+    const boxes = mapManager._labelledPeakEntries.map((e) => e.spot?.box);
+    assert.strictEqual(boxes.length, 2, `${when}: both labels are there`);
+    assert.ok(boxes[0] && boxes[1], `${when}: both labels have room`);
+    const [a, b] = boxes;
+    assert.ok(
+      a.right <= b.left ||
+        b.right <= a.left ||
+        a.bottom <= b.top ||
+        b.bottom <= a.top,
+      `${when}: one label lies on the other`,
+    );
+  };
+  checkApart('drawn');
+  for (const track of [trackA, trackB]) {
+    track.analyzer.peaks[0].label += ' again';
+    mapManager.refreshCollectivePeakMarkers(track);
+    checkApart(`${track.id} edited`);
+  }
 });
 
 test('refreshCollectivePeakMarkers: falls back to a full collective rebuild when the track has no layerGroup', async () => {

@@ -58,6 +58,7 @@ const {
   exactLayerPoint,
   isUserMovingMap,
   isWheelZooming,
+  isZoomSettling,
   ZOOMING_CLASS,
 } = require('../src/map/smooth_wheel_zoom.mjs');
 
@@ -571,4 +572,49 @@ test('interrupting flyTo mid-flight re-projects canvas layers instead of offsett
     window.HTMLCanvasElement.prototype.getContext = origGetContext;
     window.Date.now = origDateNow;
   }
+});
+
+test('a zoom says when it is about to stop, up to and with its zoomend', () => {
+  const { map, el } = makeMap();
+  const seen = [];
+  map.on('zoom', () =>
+    seen.push([map.getZoom(), isZoomSettling(map) ? 'settling' : 'busy']),
+  );
+  let atEnd = null;
+  map.on('zoomend', () => {
+    atEnd = isZoomSettling(map);
+  });
+  for (let i = 0; i < 3; i++) wheel(el, -100);
+  flushFrames();
+
+  const firstSettling = seen.findIndex(([, how]) => how === 'settling');
+  assert.ok(firstSettling > 3, 'busy to begin with');
+  assert.ok(
+    seen.slice(firstSettling).every(([, how]) => how === 'settling'),
+    'and settling from then on',
+  );
+  const left = map.getZoom() - seen[firstSettling][0];
+  assert.ok(left > 0 && left < 0.1, `with ${left} left to go`);
+  assert.strictEqual(atEnd, true);
+  assert.ok(!isZoomSettling(map), 'over');
+
+  map.setZoom(14, { animate: false });
+  assert.strictEqual(atEnd, false, 'a jump does not settle');
+});
+
+test('a slow steady scroll does not count as settling all the way', () => {
+  const { map, el } = makeMap();
+  let last = map.getZoom();
+  let furthest = 0;
+  map.on('zoom', () => {
+    if (!isZoomSettling(map)) last = map.getZoom();
+    furthest = Math.max(furthest, map.getZoom() - last);
+  });
+  for (let i = 0; i < 200; i++) {
+    wheel(el, -2); // never more than a hair left to go
+    flushFrames(1);
+  }
+  flushFrames();
+  assert.ok(map.getZoom() > 16, `came a long way: ${map.getZoom()}`);
+  assert.ok(furthest < 0.18, `at most ${furthest} without a busy frame`);
 });

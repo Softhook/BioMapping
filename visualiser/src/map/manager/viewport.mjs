@@ -40,6 +40,67 @@ export class GSRMapViewport extends GSRMapProcess {
   }
 
   /**
+   * The share of a walk's route (0 to 1) inside the map as it is now, or null
+   * when the map is hidden or the walk has no route.
+   */
+  _shareInView(track) {
+    const size = this.map?.getSize?.();
+    if (!size?.x || !size.y || !track?.analyzer?.raw?.length) return null;
+    const { drawPoints } = this._getOrBuildDrawPoints(
+      track.id,
+      track.analyzer,
+      track.gpsFilterParams || {},
+    );
+    if (!drawPoints?.length) return null;
+    const bounds = this.map.getBounds();
+    const inside = drawPoints.filter((p) => bounds.contains([p.lat, p.lon]));
+    return inside.length / drawPoints.length;
+  }
+
+  /** The map's top-left corner and zoom. They stay the same when the panel
+   * changes height for another view. */
+  _cornerAndZoom() {
+    return {
+      corner: this.map.containerPointToLatLng([0, 0]),
+      zoom: this.map.getZoom(),
+    };
+  }
+
+  /**
+   * The app is about to leave `view`, and the map panel to change size. Note
+   * what the map showed, for frameWalkIfCutOff().
+   */
+  noteViewLeft(view, track) {
+    this._shareWhenLeft = this._shareInView(track);
+    if (view === 'single' && this._shareWhenLeft !== null) {
+      this._singleViewLeft = this._cornerAndZoom();
+    }
+  }
+
+  /**
+   * Single view has just opened from another map view, and its map is shorter:
+   * the bottom of the picture is cut off, and the open walk may be there. Have
+   * the next renderData() frame the walk when
+   *  - most of it was in view before, and less of it is now, or
+   *  - none of it is in view.
+   * Someone zoomed in on part of the walk keeps that, and a map that hasn't
+   * moved since Single view was last open stays just as it was left.
+   */
+  frameWalkIfCutOff(track) {
+    const before = this._shareWhenLeft;
+    const now = this._shareInView(track);
+    if (now === null) return;
+    const left = this._singleViewLeft;
+    if (left && Math.abs(left.zoom - this.map.getZoom()) < 0.001) {
+      const at = this.map.latLngToContainerPoint(left.corner);
+      if (Math.abs(at.x) < 2 && Math.abs(at.y) < 2) return;
+    }
+    if (now === 0 || (before >= 0.5 && now < before)) {
+      this._lastFitBoundsTrackId = null;
+    }
+  }
+
+  /**
    * Fit the map to one track's drawn path — Collective view's track-list
    * click. Reuses the per-track draw-point cache the collective render fills.
    *

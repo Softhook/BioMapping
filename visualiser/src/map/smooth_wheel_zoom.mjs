@@ -73,6 +73,11 @@ const MAX_STEP = 1;
 const EASE = 0.3;
 const FRAME_MS = 1000 / 60;
 const SETTLE_EPSILON = 0.005;
+// A zoom with less than this left to go is settling (the last ~130 ms)…
+const SETTLING_DELTA = 0.08;
+// …unless it has come this far since it last was not: a slow, steady scroll
+// always has little left to go.
+const SETTLING_MAX = 0.16;
 // Redraw the vector canvas mid-zoom once its stretch reaches this many zoom
 // levels, no more often than an adaptive time floor allows, so slower devices
 // back off by themselves instead of dropping frames.
@@ -96,6 +101,8 @@ function wheelPixels(e, map) {
 const smoothMaps = new WeakSet(); // maps with this handler
 const zoomingMaps = new WeakSet(); // …of those, the ones gliding right now
 
+const settlingMaps = new WeakSet(); // …and of those, the ones about to stop
+
 const pressedMaps = new WeakMap(); // map -> Set of pointer ids down on it
 
 /**
@@ -104,6 +111,15 @@ const pressedMaps = new WeakMap(); // map -> Set of pointer ids down on it
  */
 export function isWheelZooming(map) {
   return zoomingMaps.has(map);
+}
+
+/**
+ * True in the last moments of a wheel/trackpad zoom, its 'zoomend' included.
+ * For things that rearrange themselves as the map zooms: what they start now
+ * would still be moving once the map has stopped.
+ */
+export function isZoomSettling(map) {
+  return settlingMaps.has(map);
 }
 
 /**
@@ -552,11 +568,21 @@ export function enableSmoothWheelZoom(map) {
   let anchorLatLng = null; // …and the map position pinned to it
   let lastTime = 0;
   let frame = null;
+  let busyZoom = NaN; // the last zoom on the way that was not settling
 
   // Move to `zoom` with anchorLatLng exactly under `anchor`. Solving from the
   // pinned lat/lng each frame (rather than nudging the previous centre) keeps
   // errors from piling up.
   function glideTo(zoom) {
+    if (
+      Math.abs(targetZoom - zoom) < SETTLING_DELTA &&
+      Math.abs(zoom - busyZoom) < SETTLING_MAX
+    ) {
+      settlingMaps.add(map);
+    } else {
+      settlingMaps.delete(map);
+      busyZoom = zoom;
+    }
     const halfSize = map.getSize().divideBy(2);
     const centerPx = map
       .project(anchorLatLng, zoom)
@@ -615,6 +641,7 @@ export function enableSmoothWheelZoom(map) {
     delete map.latLngToLayerPoint; // back to Leaflet's rounded version
     snapToPixels();
     map._moveEnd(true);
+    settlingMaps.delete(map);
   }
 
   function step(now) {

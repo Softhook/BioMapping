@@ -100,6 +100,9 @@ export const ViewSwitcherEvents = {
       single(from) {
         AppState.mapManager?.clearCollectiveLayers();
         remeasureMap(from);
+        if (from !== 'live') {
+          AppState.mapManager?.frameWalkIfCutOff?.(AppState.activeTrack);
+        }
         // The sliders may still show Collective's Places settings: show the
         // open walk's own again.
         const track = AppState.activeTrack;
@@ -183,6 +186,9 @@ export const ViewSwitcherEvents = {
       // Set first: the view being left reads it (Street's leave() puts the
       // OSM buildings back only for a view that shows them).
       AppState.viewMode = view;
+      if (from !== 'live') {
+        AppState.mapManager?.noteViewLeft?.(from, AppState.activeTrack);
+      }
       leave[from]?.();
       markView(view);
       // The map opens if this view's walks have GPS and shuts if none do (a

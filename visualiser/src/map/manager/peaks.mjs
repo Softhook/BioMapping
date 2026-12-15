@@ -28,7 +28,11 @@ import { ResponseDelay } from '../../signal/response_delay.mjs';
 import { GSRUI } from '../../ui/ui.mjs';
 import { GSRMapMarkers } from '../map_markers.mjs';
 import { MapPopups } from '../map_popups.mjs';
+import { isZoomSettling } from '../smooth_wheel_zoom.mjs';
 import { GSRMapPath } from './path.mjs';
+
+// How long a label takes to fade in at a new spot.
+const LABEL_FADE_MS = 150;
 
 /**
  * GSRMapManager: the whole class chain, for calls to methods that later links define.
@@ -75,11 +79,14 @@ function syncCroppedTooltip(marker, text, cropped) {
   });
 }
 
-/** Compact signature of a placed label's relative offset & shape. */
-function labelLayoutSig(dirResult, px, py) {
-  if (!dirResult?.box) return 'unplaced';
-  const b = dirResult.box;
-  return `${dirResult.dir}:${Math.round(b.left - px)},${Math.round(b.top - py)},${Math.round(b.right - b.left)}x${Math.round(b.bottom - b.top)}:${dirResult.gap ?? 0}`;
+/** Let a label that has just been given a new spot fade in there. */
+function fadeInLabel(marker) {
+  const parts = marker
+    .getElement?.()
+    ?.querySelectorAll('.peak-map-label, .peak-map-leader');
+  for (const el of parts ?? []) {
+    el.animate?.([{ opacity: 0 }, {}], LABEL_FADE_MS);
+  }
 }
 
 /**
@@ -185,7 +192,7 @@ export class GSRMapPeaks extends GSRMapPath {
           obstacles ? { obstacles } : undefined,
         );
 
-    // Track labelled peak markers so zoomend can update their icons in place
+    // Track labelled peak markers so a zoom can update their icons in place
     // without removing/re-adding dots, connectors, or Arousal Places.
     if (!this._labelledPeakEntries) this._labelledPeakEntries = [];
 
@@ -223,8 +230,8 @@ export class GSRMapPeaks extends GSRMapPath {
           index,
           coords,
           marker,
-          dirResult: dirResult || null,
-          sig: labelLayoutSig(dirResult, px, py),
+          // Where its text is, measured from its dot. None when not shown.
+          spot: GSRLabelManager.spotFromDot(dirResult, px, py),
           buildPopup,
           onClick,
         });
@@ -472,11 +479,11 @@ export class GSRMapPeaks extends GSRMapPath {
   /**
    * Re-render ONLY one track's collective-mode peak dot markers + connector
    * lines — used by updatePeakLabel() in collective view. A label edit only
-   * ever changes that one peak's label chip/popup plus this track's own
-   * 360° label-collision layout (see _renderCollectiveTrackPeaks's doc
-   * comment: that layout is computed per-track, not globally) — nothing
-   * else in collective mode reads peak.label. Path, hotspots, clusters, and
-   * the contour surface are all left untouched by reference.
+   * ever changes that one peak's label chip/popup and where the text goes —
+   * nothing else in collective mode reads peak.label. Path, hotspots,
+   * clusters, and the contour surface are all left untouched by reference.
+   * The text is then placed again across every walk, since this walk's new
+   * text may want room another walk's text is in.
    *
    * Deliberately NOT reused for togglePeakExclusion() in collective mode:
    * `excluded` IS read by both the global clustering pass
@@ -514,53 +521,42 @@ export class GSRMapPeaks extends GSRMapPath {
         this._renderCollectiveTrackPeaks(track, layerGroup, trackColor, null),
       true,
     );
+    this.relayoutPeakLabels();
   }
 
   /**
-   * Re-compute screen-space peak label positions once a zoom settles, updating
-   * each marker's icon IN PLACE (zero marker/connector/Arousal-Place teardown,
-   * so zooming never flickers).
+   * Keep the labels clear of each other while the map zooms, frame by frame,
+   * so that nothing is left to move once it stops. Markers are updated IN
+   * PLACE (zero marker/connector/Arousal-Place teardown, so zooming never
+   * flickers).
    */
   _relayoutPeakLabelsOnZoom() {
     if (!this.map) return;
     // Update Collective media pins in place first so label obstacle boxes reuse
     // that single layout pass rather than computing media layout twice.
     refreshCollectiveMediaOnZoom(this);
-    this.relayoutPeakLabels();
+    if (!isZoomSettling(this.map)) this.relayoutPeakLabels();
   }
 
   /**
-   * Re-place the labelled peaks around the photo pins, voice-note pins and
-   * hotspot stars as they are now, updating markers in place. Used after a
-   * zoom, and whenever pins or stars appear, move or go without the peaks
-   * themselves being redrawn.
+   * Bring the labelled peaks in line with the zoom, photo pins, voice-note pins
+   * and hotspot stars as they are now. Each label keeps its spot beside its
+   * dot unless something touches it (GSRLabelManager.keepLabelPositions).
+   * @param {{afresh?: boolean}} [opts] - `afresh`: give every label its best
+   *   spot anew
    */
-  relayoutPeakLabels() {
+  relayoutPeakLabels({ afresh = false } = {}) {
     if (!this.map) return;
     const info = this._lastLabelRelayout;
-    const entries = this._labelledPeakEntries;
-    if (!info || !entries?.length) return;
-    // Don't touch markers while a peak popup/editor is open.
-    if (/** @type {any} */ (this.map)._popup?.isOpen?.()) return;
+    const entries = (this._labelledPeakEntries ?? []).filter((e) =>
+      e.peak?.label?.trim(),
+    );
+    if (!info || !entries.length) return;
 
-    const candidates = [];
-    const projected = new Map();
-    for (const entry of entries) {
-      const text = entry.peak?.label;
-      if (!text?.trim()) continue;
-      const pt = this.map.latLngToLayerPoint([
-        entry.coords.lat,
-        entry.coords.lon,
-      ]);
-      projected.set(entry.key, pt);
-      candidates.push({
-        idx: entry.key,
-        px: pt.x,
-        py: pt.y,
-        text,
-      });
-    }
-    if (!candidates.length) return;
+    const candidates = entries.map(({ key, peak, coords }) => {
+      const pt = this.map.latLngToLayerPoint([coords.lat, coords.lon]);
+      return { idx: key, px: pt.x, py: pt.y, text: peak.label };
+    });
 
     const isCollective = info.mode === 'collective';
     const tracksOrTrack = isCollective
@@ -568,46 +564,50 @@ export class GSRMapPeaks extends GSRMapPath {
       : info.track;
     const obstacles = tracksOrTrack
       ? this._collectLabelObstacles(tracksOrTrack, { collective: isCollective })
-      : null;
-    const nextPositions = GSRLabelManager.computeLabelPositions(
-      candidates,
-      obstacles ? { obstacles } : undefined,
-    );
+      : [];
+    // Swapping a peak's marker shuts its popup, maybe while its label is being
+    // typed: that one stays as it is.
+    const popup = /** @type {any} */ (this.map)._popup;
+    const open = popup?.isOpen?.()
+      ? entries.find((e) => e.marker === popup._source)
+      : undefined;
+    /** @type {Map<any, any>} */
+    let spots;
+    if (afresh && !open) {
+      spots = GSRLabelManager.computeLabelPositions(candidates, { obstacles });
+      for (const { idx, px, py } of candidates) {
+        spots.set(idx, GSRLabelManager.spotFromDot(spots.get(idx), px, py));
+      }
+    } else {
+      spots = GSRLabelManager.keepLabelPositions(
+        candidates,
+        new Map(entries.map((e) => [e.key, e.spot])),
+        { obstacles, hold: open?.key },
+      );
+    }
 
     for (const entry of entries) {
-      const pt = projected.get(entry.key);
-      if (!pt) continue;
-      const nextDir = nextPositions.get(entry.key) || null;
-      const nextSig = labelLayoutSig(nextDir, pt.x, pt.y);
-      if (nextSig === entry.sig) continue;
+      const spot = spots.get(entry.key) ?? null;
+      if (spot !== entry.spot) this._moveLabel(entry, spot);
+    }
+  }
 
-      const wasPlaced = Boolean(entry.dirResult);
-      const isPlaced = Boolean(nextDir);
-
-      if (
-        wasPlaced &&
-        isPlaced &&
-        typeof entry.marker?.setIcon === 'function'
-      ) {
-        // Fast, flicker-free in-place icon update.
-        entry.marker.setIcon(
-          GSRLabelManager.buildLabelledIcon(
-            pt.x,
-            pt.y,
-            entry.peak.label || '',
-            nextDir,
-            { showGlow: false, dotPx: 6 },
-          ),
-        );
-        if (Boolean(nextDir.truncated) !== Boolean(entry.dirResult.truncated)) {
-          syncCroppedTooltip(entry.marker, entry.peak.label, nextDir.truncated);
-        }
-        entry.dirResult = nextDir;
-        entry.sig = nextSig;
-        continue;
+  /** Draw a labelled peak with its text at `spot`, or without it (null). */
+  _moveLabel(entry, spot) {
+    const label = entry.peak.label;
+    if (entry.spot && spot) {
+      // Fast, flicker-free in-place icon update.
+      entry.marker.setIcon(
+        GSRLabelManager.buildLabelledIcon(0, 0, label, spot, {
+          showGlow: false,
+          dotPx: 6,
+        }),
+      );
+      if (Boolean(spot.truncated) !== Boolean(entry.spot.truncated)) {
+        syncCroppedTooltip(entry.marker, label, spot.truncated);
       }
-
-      // Flipped between placed label <-> unplaced dot: swap just this marker.
+    } else {
+      // Its text comes or goes: swap just this marker.
       const oldMarker = entry.marker;
       if (entry.layerGroup?.hasLayer?.(oldMarker)) {
         entry.layerGroup.removeLayer(oldMarker);
@@ -618,21 +618,18 @@ export class GSRMapPeaks extends GSRMapPath {
         const idx = entry.track._ownedLayers.indexOf(oldMarker);
         if (idx >= 0) entry.track._ownedLayers.splice(idx, 1);
       }
-
-      const fresh = this._buildPeakMarker(
+      entry.marker = this._buildPeakMarker(
         entry.coords.lat,
         entry.coords.lon,
-        entry.peak.label || '',
-        nextDir,
-        pt.x,
-        pt.y,
+        label,
+        spot,
+        0,
+        0,
       );
-      attachPeakMarker(this, fresh, entry);
-
-      entry.marker = fresh;
-      entry.dirResult = nextDir;
-      entry.sig = nextSig;
+      attachPeakMarker(this, entry.marker, entry);
     }
+    entry.spot = spot;
+    if (spot) fadeInLabel(entry.marker);
   }
 
   /**

@@ -214,7 +214,6 @@ export function syncMediaOnMap(mapManager, track) {
       track,
       group: L.layerGroup().addTo(mapManager.map),
       pins: new Map(),
-      onZoomEnd: null,
     };
     drawnOn.set(mapManager, state);
   }

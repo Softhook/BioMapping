@@ -21,6 +21,7 @@ export class GSRMapBase {
   _initLegend() {}
   _refreshPathOnZoom() {}
   _relayoutPeakLabelsOnZoom() {}
+  relayoutPeakLabels(_opts) {}
 
   constructor(mapContainerId) {
     this.containerId = mapContainerId;
@@ -81,6 +82,11 @@ export class GSRMapBase {
     // the user back out to full-extent zoom on every tweak — see _fitBounds callers below).
     this._lastFitBoundsTrackId = null;
     this._lastFitBoundsTrackSet = null;
+    // What the map showed when a view was last left (see frameWalkIfCutOff).
+    /** @type {number|null} */
+    this._shareWhenLeft = null;
+    /** @type {{corner: L.LatLng, zoom: number}|null} */
+    this._singleViewLeft = null;
     /** @type {string|null} */
     this._lastCollectiveSignature = null;
 
@@ -175,12 +181,12 @@ export class GSRMapBase {
     // any layout measured with the fallback.
     document.fonts
       ?.load?.('600 10px Inter')
-      .then(() => this._relayoutPeakLabelsOnZoom())
+      .then(() => this.relayoutPeakLabels({ afresh: true }))
       .catch(() => {});
 
-    // Peak text blocks are screen-space — re-layout them once the new zoom
-    // settles so labels never collide across zoom levels.
-    this.map.on('zoomend', () => {
+    // Peak text blocks are screen-space, so dots and pins can run into them as
+    // the map zooms: keep them clear on every frame, not all at once at the end.
+    this.map.on('zoom zoomend', () => {
       try {
         this._relayoutPeakLabelsOnZoom();
       } catch (_e) {

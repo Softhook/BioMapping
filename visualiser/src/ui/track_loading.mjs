@@ -19,6 +19,23 @@ import { GSRNotices } from '../core/notices.mjs';
 import { isMediaFile, isUnsupportedHeicFile } from '../media/media_files.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 
+/** A recording. The CSV reader makes a walk out of almost anything it is
+ * given, so other files (a phone's videos, the .AAE files next to its
+ * photos) must not get that far. */
+function isWalkFile(file) {
+  return /\.(csv|txt)$/i.test(file.name) || file.type === 'text/csv';
+}
+
+/** Say which files were not opened, naming the first few. */
+function tellLeftOut(files) {
+  if (!files.length) return;
+  const names = files.slice(0, 3).map((f) => `“${f.name}”`);
+  if (files.length > 3) names.push(`${files.length - 3} more`);
+  GSRNotices.warn(
+    `Left out ${names.join(', ')}: only walks (.csv), projects (.zip), photos and voice notes can be opened.`,
+  );
+}
+
 export const TrackLoading = {
   /** Saved before file dialog opens (browser exits fullscreen on dialog open). */
   _browserFsSave: false,
@@ -114,7 +131,7 @@ export const TrackLoading = {
    * whole track library, so anything that came with it is left out. Photos
    * and voice notes go on the open walk — or, when walks come with them, on
    * the last of those; in Collective view, on whichever walk they were made
-   * on — and everything else is loaded as a GSR CSV.
+   * on. Any other kind of file is left out, with a message.
    * @param {File[]} files
    * @param {Map<File, FileSystemFileHandle>} [fileHandles]
    */
@@ -143,9 +160,11 @@ export const TrackLoading = {
     const mediaFiles = files.filter(
       (f) => isMediaFile(f) && !isUnsupportedHeicFile(f),
     );
-    const trackFiles = files.filter(
+    const otherFiles = files.filter(
       (f) => !isMediaFile(f) && !isUnsupportedHeicFile(f),
     );
+    const trackFiles = otherFiles.filter(isWalkFile);
+    tellLeftOut(otherFiles.filter((f) => !isWalkFile(f)));
 
     if (trackFiles.length === 0) {
       if (AppState.fileInput) AppState.fileInput.value = '';

@@ -260,6 +260,20 @@ describe('When a photo or voice note was made', () => {
     ]);
     assert.equal(added[0].time, 300);
   });
+
+  it('takes a photo with a time zone at its word', async () => {
+    // Taken at 10:05 British Summer Time (09:05 UTC), an hour before the walk.
+    // The same digits read as UTC would fall 5 minutes into it.
+    const start = Date.UTC(2026, 6, 14, 10, 0, 0) / 1000;
+    const track = makeTrack({ start });
+    const photo = photoFile('a.jpg', '2026:07:14 10:05:00', '+01:00');
+    const { added, items } = await add(track, [photo]);
+    assert.equal(added[0].matched, false);
+    assert.equal(added[0].sourceTimeEpoch, start - 55 * 60);
+
+    const { matchTrackForMedia } = await model();
+    assert.equal(matchTrackForMedia([track], items[0].times), null);
+  });
 });
 
 describe('Where it goes on the walk', () => {
@@ -1069,6 +1083,54 @@ describe('In the app', () => {
       assert.equal(track.mediaItems.length, 0);
     } finally {
       Object.assign(GSRNotices, real);
+    }
+  });
+
+  it('a video or an .AAE file dropped with photos does not take them', async () => {
+    const { window, track, App } = await bootWithWalk();
+    const { GSRNotices, GSRTrackManager } = window;
+    const realWarn = GSRNotices.warn;
+    const told = [];
+    GSRNotices.warn = (msg) => told.push(msg);
+    const video = new window.File(
+      [new Uint8Array([0, 0, 0, 20, 102, 10, 7, 44, 9, 10, 1, 44, 2, 10])],
+      'IMG_0002.MOV',
+      { type: 'video/quicktime' },
+    );
+    const edits = new window.File(['<?xml?>\n<plist/>\n'], 'IMG_0001.AAE');
+    const settle = async (n) => {
+      for (let i = 0; i < 50 && track.mediaItems.length < n; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    };
+    try {
+      GSRTrackManager.handleIncomingFiles([video, ...two(), edits]);
+      await settle(2);
+      assert.equal(track.mediaItems.length, 2, 'on the walk that was open');
+      assert.equal(App.collectiveManager.tracks.length, 1, 'no junk walk');
+      assert.equal(told.length, 1);
+      assert.match(told[0], /“IMG_0002.MOV”, “IMG_0001.AAE”/);
+
+      // On their own: told, and nothing else.
+      GSRTrackManager.handleIncomingFiles([video]);
+      assert.equal(told.length, 2);
+      assert.equal(App.collectiveManager.tracks.length, 1);
+
+      // A real walk with them still opens, and still gets the photos.
+      GSRTrackManager.handleIncomingFiles([
+        video,
+        new window.File([walkCsv()], 'Second.CSV'),
+        photoFile('three.jpg', '2026:12:14 10:01:40'),
+      ]);
+      const second = () => App.collectiveManager.tracks[1];
+      for (let i = 0; i < 50 && !second()?.mediaItems.length; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      assert.equal(second().name, 'Second.CSV');
+      assert.equal(second().mediaItems.length, 1);
+      assert.equal(track.mediaItems.length, 2);
+    } finally {
+      GSRNotices.warn = realWarn;
     }
   });
 

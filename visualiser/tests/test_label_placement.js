@@ -528,3 +528,112 @@ test('wrapLabelText: a number is not glued to a following small word', () => {
   );
   assert.ok(!r.lines.join(' ').includes('12\u00a0and'));
 });
+
+// ── Keeping spots as the map zooms (keepLabelPositions) ─────────────────────
+
+const overlapping = (a, b) =>
+  a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+const onMap = (p, spot) => ({
+  left: spot.box.left + p.px,
+  top: spot.box.top + p.py,
+  right: spot.box.right + p.px,
+  bottom: spot.box.bottom + p.py,
+});
+/** Labels as first placed, each spot measured from its dot. */
+function firstSpots(peaks, opts) {
+  const at = GSRLabelManager.computeLabelPositions(peaks, opts);
+  return new Map(
+    peaks.map((p) => [
+      p.idx,
+      GSRLabelManager.spotFromDot(at.get(p.idx), p.px, p.py),
+    ]),
+  );
+}
+const peakAt = (idx, px, py, text = `Label ${idx}`) => ({ idx, px, py, text });
+
+test('keepLabelPositions: when one label has to go, every other one stays', () => {
+  // Five labels in a row, well apart.
+  const peaks = [0, 1, 2, 3, 4].map((i) => peakAt(i, i * 150, 100));
+  const before = firstSpots(peaks);
+  const calm = GSRLabelManager.keepLabelPositions(peaks, before);
+  for (const p of peaks) {
+    assert.strictEqual(calm.get(p.idx), before.get(p.idx), 'all as it was');
+  }
+
+  // Dot 2 comes up against dot 1 (as when zooming out).
+  peaks[2].px = peaks[1].px + 8;
+  const after = GSRLabelManager.keepLabelPositions(peaks, before);
+  const moved = peaks.filter((p) => after.get(p.idx) !== before.get(p.idx));
+  assert.strictEqual(moved.length, 1, 'only one of the two that touch');
+  assert.strictEqual(after.size, 5, 'and it found another spot');
+  const boxes = peaks.map((p) => onMap(p, after.get(p.idx)));
+  boxes.forEach((a, i) => {
+    for (const b of boxes.slice(0, i)) assert.ok(!overlapping(a, b));
+  });
+
+  // Asked again, nothing more happens.
+  const again = GSRLabelManager.keepLabelPositions(peaks, after);
+  for (const p of peaks) {
+    assert.strictEqual(again.get(p.idx), after.get(p.idx));
+  }
+});
+
+test('keepLabelPositions: text with no room goes, and is back once there is', () => {
+  const crowd = (gap) =>
+    Array.from({ length: 30 }, (_, i) =>
+      peakAt(i, (i % 6) * gap, Math.floor(i / 6) * gap),
+    );
+  let spots = firstSpots(crowd(200));
+  const zoomTo = (gap) => {
+    const peaks = crowd(gap);
+    const next = GSRLabelManager.keepLabelPositions(peaks, spots);
+    spots = new Map(peaks.map((p) => [p.idx, next.get(p.idx) ?? null]));
+    return next.size;
+  };
+  assert.strictEqual(zoomTo(200), 30);
+  const few = zoomTo(20);
+  assert.ok(few > 0 && few < 30, `some have room, not all: ${few}`);
+  assert.strictEqual(zoomTo(200), 30);
+});
+
+test('keepLabelPositions: a label on a photo pin steps off it, one beside it stays', () => {
+  const peaks = [peakAt('a', 0, 0), peakAt('b', 300, 0)];
+  const before = firstSpots(peaks);
+  const b = onMap(peaks[1], before.get('b'));
+  const pinOver = (box) => ({
+    left: box.left + 10,
+    top: box.top - 10,
+    right: box.left + 50,
+    bottom: box.top + 30,
+  });
+  const obstacles = [
+    pinOver(onMap(peaks[0], before.get('a'))),
+    // Within the air around a pin, not on the pin itself.
+    { left: b.right - 5, top: b.top, right: b.right + 40, bottom: b.bottom },
+  ];
+  const after = GSRLabelManager.keepLabelPositions(peaks, before, {
+    obstacles,
+  });
+  assert.strictEqual(after.get('b'), before.get('b'));
+  assert.notStrictEqual(after.get('a'), before.get('a'));
+  assert.ok(!overlapping(onMap(peaks[0], after.get('a')), obstacles[0]));
+});
+
+test('keepLabelPositions: a label sent far off comes back when there is room', () => {
+  const far = GSRLabelManager.spotFromDot(
+    {
+      dir: 'E',
+      gap: 44,
+      dist: 70,
+      box: { left: 44, top: -11, right: 104, bottom: 11 },
+      lines: ['Label a'],
+    },
+    0,
+    0,
+  );
+  const after = GSRLabelManager.keepLabelPositions(
+    [peakAt('a', 0, 0)],
+    new Map([['a', far]]),
+  );
+  assert.ok(after.get('a').dist < 20, `now ${after.get('a').dist}`);
+});

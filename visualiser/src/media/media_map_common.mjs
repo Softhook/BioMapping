@@ -8,12 +8,13 @@
  * popup preview/button builders, coordinate projection, and teardown.
  */
 
+import { exactLayerPoint } from '../map/smooth_wheel_zoom.mjs';
 import { describeItemTime } from './track_media.mjs';
 
 /**
  * Active media layer drawn on each map manager:
- *   Single view:     `{ mode: 'single', track, group, pins, onZoomEnd: null }`
- *   Collective view: `{ mode: 'collective', tracks, group, pins, onZoomEnd, boxes, boxesZoom }`
+ *   Single view:     `{ mode: 'single', track, group, pins }`
+ *   Collective view: `{ mode: 'collective', tracks, group, pins, onZoom, onZoomAnim, boxes, boxesZoom }`
  * @type {WeakMap<object, any>}
  */
 export const drawnOn = new WeakMap();
@@ -22,8 +23,10 @@ export const drawnOn = new WeakMap();
 export function teardownDrawn(mapManager, state) {
   if (!state) return;
   for (const pin of state.pins.values()) pin.audio?.pause?.();
-  if (state.onZoomEnd && typeof mapManager.map?.off === 'function') {
-    mapManager.map.off('zoomend', state.onZoomEnd);
+  if (state.onZoom && typeof mapManager.map?.off === 'function') {
+    mapManager.map.off('zoom', state.onZoom);
+    mapManager.map.off('zoomend', state.onZoom);
+    mapManager.map.off('zoomanim', state.onZoomAnim);
   }
   mapManager.map.removeLayer(state.group);
   drawnOn.delete(mapManager);
@@ -37,10 +40,23 @@ export function closeMediaPopups(mapManager) {
   }
 }
 
-/** Project `(lat, lon)` into Leaflet layer pixels (with a safe fallback for test stubs). */
+/** Whether things on the map may glide to a new spot, rather than jump. */
+export function mayGlide() {
+  return (
+    typeof requestAnimationFrame === 'function' &&
+    !globalThis.document?.hidden &&
+    !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+  );
+}
+
+/**
+ * Project `(lat, lon)` into Leaflet layer pixels (with a safe fallback for test
+ * stubs). To a fraction of a pixel, at rest too, so that pins do not shift once
+ * more just as a zoom settles.
+ */
 export function projectPoint(map, lat, lon) {
   if (typeof map?.latLngToLayerPoint === 'function') {
-    const pt = map.latLngToLayerPoint([lat, lon]);
+    const pt = exactLayerPoint(map, [lat, lon]);
     if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) return pt;
   }
   return { x: lon * 1e5, y: -lat * 1e5 };

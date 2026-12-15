@@ -628,6 +628,87 @@ describe('collective_media_layout: keeps pins on their own side, and off other p
   });
 });
 
+describe('collective_media_layout: pins keep their spots (`previous`)', () => {
+  /** Six photos in a row, no places, with one layout following the other. */
+  async function makeRow() {
+    const { computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    const entries = Array.from({ length: 6 }, (_, i) => ({
+      key: `p${i}`,
+      type: 'photo',
+      lat: 51.5,
+      lon: i * 0.01,
+      x: i * 150,
+      y: 0,
+    }));
+    const layOut = (previous, opts) =>
+      computeCollectiveMediaLayout(entries, [], {
+        zoom: 16,
+        previous,
+        ...opts,
+      });
+    const moved = (a, b) =>
+      entries
+        .filter(({ key }) => {
+          const [p, q] = [a.get(key), b.get(key)];
+          return p.dx !== q.dx || p.dy !== q.dy;
+        })
+        .map(({ key }) => key);
+    const overlaps = (layout) => {
+      const at = entries.map((e) => {
+        const l = layout.get(e.key);
+        return { x: e.x + l.dx, y: e.y + l.dy, size: l.size };
+      });
+      return at.flatMap((a, i) =>
+        at
+          .slice(0, i)
+          .filter(
+            (b) =>
+              Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <
+              (a.size + b.size) / 2 - 1,
+          ),
+      ).length;
+    };
+    return { entries, layOut, moved, overlaps };
+  }
+
+  it('when two come to touch, one moves and all the others stay', async () => {
+    const { entries, layOut, moved, overlaps } = await makeRow();
+    const first = layOut();
+    assert.deepEqual(moved(first, layOut(first)), []);
+
+    entries[2].x = entries[1].x + 12;
+    const next = layOut(first);
+    assert.deepEqual(moved(first, next), ['p2']);
+    assert.equal(overlaps(next), 0);
+    assert.deepEqual(moved(next, layOut(next)), [], 'and that is all');
+  });
+
+  it('can be told to leave even those that touch', async () => {
+    const { entries, layOut, moved } = await makeRow();
+    const first = layOut();
+    entries[2].x = entries[1].x + 12;
+    assert.deepEqual(moved(first, layOut(first, { hold: true })), []);
+  });
+
+  it('one sent far out comes back when there is room', async () => {
+    const { layOut, moved } = await makeRow();
+    const first = layOut();
+    const far = new Map(first);
+    far.set('p3', {
+      ...first.get('p3'),
+      slot: { ang: Math.PI / 2, ring: 5 },
+    });
+    const next = layOut(far);
+    assert.ok(next.get('p3').slot.ring <= 1);
+    assert.deepEqual(
+      moved(first, next).filter((key) => key !== 'p3'),
+      [],
+    );
+  });
+});
+
 describe('collective media: label obstacles include the line from a pin to its place', () => {
   it('adds thin boxes along the stem, and the labels avoid them', async () => {
     const { getCollectiveMediaObstacleBoxes } = await import(

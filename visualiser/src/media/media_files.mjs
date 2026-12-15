@@ -79,15 +79,14 @@ async function readPhoto(file) {
     found.directionDeg = exif.directionDeg;
   }
   if (exif?.wallEpoch) {
-    // Without a time zone in the photo, take the digits as this computer's
-    // local time, then as UTC.
+    // A photo that states its time zone has one possible time. Without one,
+    // take the digits as this computer's local time, then as UTC.
     return {
       ...found,
       timeSource: 'exif',
-      times: [
-        exif.utcEpoch ?? localFromWallEpoch(exif.wallEpoch),
-        exif.wallEpoch,
-      ],
+      times: Number.isFinite(exif.utcEpoch)
+        ? [exif.utcEpoch]
+        : [localFromWallEpoch(exif.wallEpoch), exif.wallEpoch],
     };
   }
   if (fromName) {
