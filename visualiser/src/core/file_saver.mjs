@@ -36,12 +36,6 @@ export const GSRFileSaver = {
           description: 'Zip Archive (*.zip)',
           ext,
         };
-      case '.html':
-        return {
-          mimeType: 'text/html',
-          description: 'HTML File (*.html)',
-          ext,
-        };
       default:
         return {
           mimeType: 'application/octet-stream',

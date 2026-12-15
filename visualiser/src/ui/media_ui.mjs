@@ -95,13 +95,6 @@ export const GSRMediaUI = {
       });
     }
 
-    const btnShareHtml = document.getElementById('btnShareHtmlProject');
-    if (btnShareHtml) {
-      btnShareHtml.addEventListener('click', () => {
-        Controllers.collectiveProject?.exportShareableHtml?.();
-      });
-    }
-
     const fineSlider = /** @type {HTMLInputElement|null} */ (
       document.getElementById('mediaOffsetSlider')
     );

@@ -35,7 +35,6 @@ export const GSRTrackManager = {
     'exportCzmlBtn',
     'exportKmlBtn',
     'exportProjectBtn',
-    'exportShareHtmlBtn',
   ],
 
   /**

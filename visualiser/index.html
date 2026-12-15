@@ -164,9 +164,6 @@
               <button class="btn btn-primary btn-sm" id="btnSaveMediaProject" type="button" title="Save this walk together with its synced photos and voice notes as a single .zip project">
                 <i class="fa-solid fa-file-zipper"></i> Save Walk + Media (.zip)
               </button>
-              <button class="btn btn-secondary btn-sm" id="btnShareHtmlProject" type="button" title="Export a self-opening .html file that opens this walk directly in Bio Mapping and plays the 3D tour">
-                <i class="fa-solid fa-share-nodes"></i> Shareable HTML (.html)
-              </button>
             </div>
           </div>
         </section>
@@ -767,9 +764,6 @@
               </button>
               <button class="btn btn-secondary" id="exportProjectBtn" disabled title="Bundles every loaded track's processed CSV plus collective view settings into one .zip you can re-import to keep working later" type="button">
                 <i class="fa-solid fa-file-zipper"></i> Export Collective Project (.zip)
-              </button>
-              <button class="btn btn-secondary" id="exportShareHtmlBtn" disabled title="Creates a single self-opening .html file anyone can double-click or drag into a browser to open this project and play the 3D tour" type="button">
-                <i class="fa-solid fa-share-nodes"></i> Export Shareable HTML (.html)
               </button>
             </div>
           </div>
@@ -1414,25 +1408,6 @@
     <button class="media-lightbox-close" id="btnMediaLightboxClose" type="button" aria-label="Close photo">&times;</button>
     <img class="media-lightbox-img" id="mediaLightboxImg" src="" alt="">
     <div class="media-lightbox-caption" id="mediaLightboxCaption"></div>
-  </div>
-
-  <!-- Title card shown when launched from a self-opening shareable .html file (?share=1) -->
-  <div class="share-splash-overlay" id="shareSplashOverlay" hidden role="dialog" aria-modal="true" aria-labelledby="shareSplashTitle">
-    <div class="share-splash-card">
-      <p class="share-splash-kicker">Bio Mapping 2</p>
-      <h2 class="share-splash-title" id="shareSplashTitle">Bio Mapping Walk</h2>
-      <p class="share-splash-subtitle" id="shareSplashSubtitle" hidden></p>
-      <p class="share-splash-error" id="shareSplashError" hidden></p>
-      <div class="share-splash-actions">
-        <button class="btn btn-primary share-splash-play" id="shareSplashPlayBtn" type="button" disabled>
-          <i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Loading walk…
-        </button>
-        <button class="share-splash-explore" id="shareSplashExploreBtn" type="button" hidden>
-          Open without auto-play
-        </button>
-      </div>
-      <p class="share-splash-hint" id="shareSplashHint" hidden></p>
-    </div>
   </div>
 
 </body>

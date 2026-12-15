@@ -226,7 +226,6 @@ export function setup() {
   Controllers.events.cacheDOMElements();
   Controllers.events.initializeLabels();
   Controllers.events.setupEventListeners();
-  Controllers.shareReceiver?.init();
 
   noLoop();
   GSRRenderer.drawPlaceholder();
