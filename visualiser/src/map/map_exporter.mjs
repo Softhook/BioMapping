@@ -220,10 +220,21 @@ export const GSRMapExporter = {
 
     const w = el.clientWidth || 800;
     const h = el.clientHeight || 600;
+    // Leaflet's own latLngToContainerPoint() rounds every point to a whole
+    // screen pixel, which is right for drawing but would snap every exported
+    // vertex (a building corner, a track bend) to a 1 px grid. The export is
+    // vector and gets zoomed in, so keep the unrounded position.
+    const map = mgr.map;
+    const exactPoint =
+      typeof map.project === 'function' &&
+      typeof map.getPixelBounds === 'function';
     const project = (ll) => {
       if (!ll) return { x: 0, y: 0 };
       const { lat, lon } = GSRMapExporter._parseLatLng(ll);
-      return mgr.map.latLngToContainerPoint([lat, lon]);
+      if (!exactPoint) return map.latLngToContainerPoint([lat, lon]);
+      const p = map.project([lat, lon]);
+      const origin = map.getPixelBounds().min;
+      return { x: p.x - origin.x, y: p.y - origin.y };
     };
     return { w, h, project };
   },
@@ -1138,14 +1149,18 @@ export const GSRMapExporter = {
     if (exact || !cull) {
       pts = rawPts;
     } else {
-      // Filter consecutive micro-jitter points in pixel space (< 1.5px apart)
+      // Drop consecutive points that sit on top of each other. Track points
+      // are real data, so only near-duplicates (< 0.3 px) go: the export is
+      // zoomed in later. Contour and isoband rings are already smoothed to a
+      // far finer spacing than any screen shows, so they thin at 1.5 px.
+      const minGapSq = curveMode === 'bspline' ? 2.25 : 0.09;
       pts = [rawPts[0]];
       for (let i = 1; i < rawPts.length; i++) {
         const prev = pts[pts.length - 1];
         const curr = rawPts[i];
         if (!curr || !prev) continue;
         const distSq = (curr.x - prev.x) ** 2 + (curr.y - prev.y) ** 2;
-        if (i === rawPts.length - 1 || distSq >= 2.25) {
+        if (i === rawPts.length - 1 || distSq >= minGapSq) {
           pts.push(curr);
         }
       }
@@ -1186,7 +1201,9 @@ export const GSRMapExporter = {
       if (GSRMapMarkers.isPeakDot(m)) {
         const p = project(m.getLatLng());
         if (p && typeof p.x === 'number') {
-          dots.push(GSRMapMarkers.peakDotSvg(m, p.x, p.y));
+          dots.push(
+            GSRMapMarkers.peakDotSvg(m, +p.x.toFixed(3), +p.y.toFixed(3)),
+          );
         }
         continue;
       }
@@ -1195,8 +1212,8 @@ export const GSRMapExporter = {
 
       const p = project(m.getLatLng());
       if (!p || typeof p.x !== 'number') continue;
-      const cx = p.x,
-        cy = p.y;
+      const cx = +p.x.toFixed(3),
+        cy = +p.y.toFixed(3);
       const op = GSRMapExporter._esc(
         parseFloat(window.getComputedStyle(el).opacity) || 1,
       );

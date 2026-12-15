@@ -256,6 +256,36 @@ function traceSvg(el, S) {
 }
 
 /**
+ * A photo cropped to fill a circle (like the page's object-fit: cover), as a
+ * PNG with clear corners. Null when it can't be drawn.
+ */
+async function roundPhoto(url, img) {
+  try {
+    const pic = new Image();
+    pic.src = url;
+    await pic.decode();
+    const nw = pic.naturalWidth || img.naturalWidth;
+    const nh = pic.naturalHeight || img.naturalHeight;
+    if (!nw || !nh) return null;
+    const side = Math.min(nw, nh, 512);
+    const canvas = document.createElement('canvas');
+    canvas.width = side;
+    canvas.height = side;
+    const g = canvas.getContext('2d');
+    if (!g) return null;
+    g.beginPath();
+    g.arc(side / 2, side / 2, side / 2, 0, Math.PI * 2);
+    g.closePath();
+    g.clip();
+    const k = Math.max(side / nw, side / nh);
+    g.drawImage(pic, (side - nw * k) / 2, (side - nh * k) / 2, nw * k, nh * k);
+    return canvas.toDataURL('image/png');
+  } catch (_err) {
+    return null;
+  }
+}
+
+/**
  * Photo and voice-note pins (single and Collective) with their stems, hover
  * threads and place halos, bottom layer first. Photos are copied into the
  * file, so the export needs nothing outside itself.
@@ -320,28 +350,30 @@ export async function mediaPinsSvg(ex, ctx) {
         `<circle cx="${fixed(c.x)}" cy="${fixed(c.y)}" r="${fixed(r)}" fill="#cbd5e1" />`,
       );
       if (url) {
-        const id = nextId('pinClip');
-        defs.push(
-          `<clipPath id="${id}"><circle cx="${fixed(c.x)}" cy="${fixed(c.y)}" r="${fixed(r)}" /></clipPath>`,
-        );
-        // object-fit: cover — fill the circle, cropping the long side.
-        const k = Math.max(
-          (2 * r) / (img.naturalWidth || 1),
-          (2 * r) / (img.naturalHeight || 1),
-        );
-        const w = (img.naturalWidth || 1) * k;
-        const h = (img.naturalHeight || 1) * k;
-        parts.push(
-          `<g clip-path="url(#${id})">` +
+        // Cut to a circle in the picture itself (clear corners), so the file
+        // needs no clipping path: SVG Tiny and simple importers have none.
+        const round = await roundPhoto(url, img);
+        if (round) {
+          parts.push(
             ex._img(
-              +fixed(c.x - w / 2),
-              +fixed(c.y - h / 2),
-              +fixed(w),
-              +fixed(h),
+              +fixed(c.x - r),
+              +fixed(c.y - r),
+              +fixed(2 * r),
+              +fixed(2 * r),
+              round,
+            ),
+          );
+        } else {
+          parts.push(
+            ex._img(
+              +fixed(c.x - r),
+              +fixed(c.y - r),
+              +fixed(2 * r),
+              +fixed(2 * r),
               url,
-            ) +
-            `</g>`,
-        );
+            ),
+          );
+        }
       }
     } else {
       const stops = (bs.backgroundImage.match(/rgba?\([^)]*\)/g) || [])
