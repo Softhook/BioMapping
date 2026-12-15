@@ -78,7 +78,9 @@ function getMeasureCtx() {
       const c = document.createElement('canvas');
       const ctx = c.getContext?.('2d') ?? null;
       if (ctx && typeof ctx.measureText === 'function') {
-        ctx.font = '600 10px Inter, system-ui, -apple-system, sans-serif';
+        // The same list as --font-sans in styles.css, so widths match what is drawn.
+        ctx.font =
+          '600 10px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         if (ctx.measureText('M').width > 0) {
           measureCtx = ctx;
           return measureCtx;
@@ -399,7 +401,10 @@ function tidyText(text) {
   return String(text ?? '')
     .trim()
     .replace(/\s+/g, ' ')
-    .replace(/(\d) (?=[A-Za-zµμ°%]{1,3}(?![A-Za-z]))/g, `$1${NBSP}`)
+    .replace(
+      /(\d) (?!(?:and|the|or|of|in|on|at|to|by|for|but|was|are|not|so|is|it|as|a|an)\b)(?=[A-Za-zµμ°%]{1,3}(?![A-Za-z]))/g,
+      `$1${NBSP}`,
+    )
     .replace(/\b(Mr|Mrs|Ms|Dr|St|Mt|No)(\.?) (?=[A-Z0-9])/g, `$1$2${NBSP}`);
 }
 

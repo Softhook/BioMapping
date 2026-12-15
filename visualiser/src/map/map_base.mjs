@@ -174,6 +174,13 @@ export class GSRMapBase {
 
     // Arousal Place badges and peak text blocks are screen-space — re-layout
     // both once the new zoom settles so labels never collide across zoom levels.
+    // Label widths are measured with the page font; once it has loaded, redo
+    // any layout measured with the fallback.
+    document.fonts
+      ?.load?.('600 10px Inter')
+      .then(() => this._relayoutPeakLabelsOnZoom())
+      .catch(() => {});
+
     this.map.on('zoomend', () => {
       try {
         this._declutterArousalPlaceBadges();

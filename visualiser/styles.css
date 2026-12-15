@@ -1960,6 +1960,13 @@ input[type="range"]:focus-visible,
   box-sizing: border-box;
 }
 
+.peak-map-label-pad {
+  /* Same inset as the block, no panel: a single line then fills the box that
+     was reserved for it and sits level with its dot. */
+  padding: 3px 6px;
+  border: 1px solid transparent;
+}
+
 .peak-map-label-block {
   padding: 3px 6px;
   border-radius: 5px;

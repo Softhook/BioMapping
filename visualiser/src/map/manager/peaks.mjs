@@ -269,6 +269,9 @@ export class GSRMapPeaks extends GSRMapPath {
         [this._placesTrack(trackId, analyzer)],
         { collective: false, activeTrackCount: 1 },
       );
+      // The badges only exist now, so labels placed before them may sit under
+      // one: settle them around the badges before the user sees them.
+      if (this._arousalPlaceBadges?.length) this._relayoutPeakLabels();
     }
   }
 
@@ -516,7 +519,16 @@ export class GSRMapPeaks extends GSRMapPath {
     // Update Collective media pins in place first so label obstacle boxes reuse
     // that single layout pass rather than computing media layout twice.
     refreshCollectiveMediaOnZoom(this);
+    this._relayoutPeakLabels();
+  }
 
+  /**
+   * Re-place the labelled peaks around the current media pins and Arousal
+   * Place badges, updating markers in place. Used after a zoom, and in Single
+   * view right after the badges are drawn (they come after the labels).
+   */
+  _relayoutPeakLabels() {
+    if (!this.map) return;
     const info = this._lastLabelRelayout;
     const entries = this._labelledPeakEntries;
     if (!info || !entries?.length) return;

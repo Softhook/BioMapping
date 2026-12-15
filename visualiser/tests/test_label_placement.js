@@ -441,3 +441,27 @@ test('candidateShapes: width follows text length and the best shape comes first'
     assert.ok(shape.lines.length <= 4);
   }
 });
+
+test('buildLabelledIcon: a single line gets the same inset as a block, without the panel', () => {
+  const icon = GSRLabelManager.buildLabelledIcon(
+    100,
+    100,
+    'Bus stop',
+    {
+      dir: 'E',
+      gap: 6,
+      lines: ['Bus stop'],
+      box: { left: 106, top: 89, right: 170, bottom: 111 },
+    },
+    { showGlow: false },
+  );
+  assert.ok(icon.html.includes('peak-map-label-pad'));
+  assert.ok(!icon.html.includes('peak-map-label-block'));
+});
+
+test('wrapLabelText: a number is not glued to a following small word', () => {
+  const r = GSRLabelManager.wrapLabelText(
+    'Counted 12 and then 5 at the lights',
+  );
+  assert.ok(!r.lines.join(' ').includes('12\u00a0and'));
+});

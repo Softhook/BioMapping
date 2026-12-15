@@ -103,8 +103,15 @@ export function boundaryDistAtAngle(place, ang) {
   return Math.max(badgeR, place.radiusPx || 0);
 }
 
-function overlapsObstacles(cx, cy, size, obstacles, pad) {
+/**
+ * True when a pin of `size` centred at (cx, cy) touches a placed pin
+ * (`obstacles`, squares) or a place's drawn area (`discs`, circles).
+ */
+function overlapsObstacles(cx, cy, size, obstacles, pad, discs = []) {
   const half = size / 2 + pad;
+  for (const d of discs) {
+    if (Math.hypot(cx - d.x, cy - d.y) < d.r + half) return true;
+  }
   for (const o of obstacles) {
     const oh = o.size / 2 + pad;
     if (Math.abs(cx - o.px) < half + oh && Math.abs(cy - o.py) < half + oh) {
@@ -127,6 +134,7 @@ function resolveHaloCollision(
   obstacles,
   pad,
   ringStep,
+  discs,
 ) {
   const orbitAt = (ang) =>
     Math.max(boundaryDistAtAngle(place, ang) + clearancePx, minOrbitR);
@@ -134,7 +142,7 @@ function resolveHaloCollision(
   const r0 = orbitAt(idealAng);
   const hx = place.x + Math.cos(idealAng) * r0;
   const hy = place.y + Math.sin(idealAng) * r0;
-  if (!overlapsObstacles(hx, hy, size, obstacles, pad)) {
+  if (!overlapsObstacles(hx, hy, size, obstacles, pad, discs)) {
     return { px: hx, py: hy, ang: idealAng };
   }
 
@@ -161,7 +169,7 @@ function resolveHaloCollision(
       const r = c.baseR + extraR;
       const px = place.x + c.cosA * r;
       const py = place.y + c.sinA * r;
-      if (!overlapsObstacles(px, py, size, obstacles, pad)) {
+      if (!overlapsObstacles(px, py, size, obstacles, pad, discs)) {
         return { px, py, ang: c.ang };
       }
     }
@@ -191,7 +199,7 @@ export function collectivePinSizes(zoom) {
  * Returns the chosen screen-space centre `{ px, py }`.
  */
 function placeRadialStandoff(entry, allEntries, obstacles, opts) {
-  const { minStandoff, ringStep, pad, size } = opts;
+  const { minStandoff, ringStep, pad, size, discs = [] } = opts;
 
   // Pre-filter nearby anchors once per entry (avoids O(112 × N²) inner scans)
   // and use squared distances instead of Math.hypot inside the candidate loop.
@@ -229,7 +237,7 @@ function placeRadialStandoff(entry, allEntries, obstacles, opts) {
       const ang = ANGLES_16[ai];
       const px = entry.x + Math.cos(ang) * r;
       const py = entry.y + Math.sin(ang) * r;
-      if (overlapsObstacles(px, py, size, obstacles, pad)) continue;
+      if (overlapsObstacles(px, py, size, obstacles, pad, discs)) continue;
 
       const angDiff = Math.abs(
         Math.atan2(Math.sin(ang - outwardAngle), Math.cos(ang - outwardAngle)),
@@ -257,6 +265,35 @@ function placeRadialStandoff(entry, allEntries, obstacles, opts) {
     };
   }
   return best;
+}
+
+/**
+ * Spread sorted angles (radians, circular) just enough that neighbours are at
+ * least `sep` apart, moving each as little as possible so a pin stays on the
+ * side of the place where it was recorded.
+ * @param {number[]} angs sorted ascending
+ * @param {number} sep
+ * @returns {number[]}
+ */
+export function spreadAngles(angs, sep) {
+  const n = angs.length;
+  const out = angs.slice();
+  if (n < 2) return out;
+  for (let iter = 0; iter < 60; iter++) {
+    let moved = false;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const gap = j === 0 ? out[0] + Math.PI * 2 - out[i] : out[j] - out[i];
+      if (gap < sep - 1e-6) {
+        const push = (sep - gap) / 2;
+        out[i] -= push;
+        out[j] += push;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return out;
 }
 
 /**
@@ -338,6 +375,12 @@ export function computeCollectiveMediaLayout(entries, places = [], opts = {}) {
 
   /** @type {Array<{px: number, py: number, size: number}>} */
   const obstacles = [];
+  const discsOf = places.map((p) => ({
+    label: p.label,
+    x: p.x,
+    y: p.y,
+    r: Math.max(p.badgeRadiusPx || 0, p.radiusPx || 0),
+  }));
 
   // 2. Place-anchored halos: orbit each place's boundary in angle order.
   for (const place of places) {
@@ -355,13 +398,25 @@ export function computeCollectiveMediaLayout(entries, places = [], opts = {}) {
       );
 
     const n = sorted.length;
-    const minOrbitR = n > 1 ? (n * (photoSize + 6)) / (Math.PI * 2) : 0;
+    const minOrbitR =
+      n > 1 ? (n * (photoSize + pad * 2 + 4)) / (Math.PI * 2) : 0;
     const clearancePx = photoSize * 0.56 + 10;
-    const startAng = sorted[0].trueAng;
+    // Each pin keeps its true direction from the place, moved only as far as
+    // needed to leave room for its neighbours on the orbit.
+    const meanEdge =
+      sorted.reduce((s, it) => s + boundaryDistAtAngle(place, it.trueAng), 0) /
+      n;
+    const orbitR = Math.max(minOrbitR, meanEdge + clearancePx);
+    const idealAngs = spreadAngles(
+      sorted.map((it) => it.trueAng),
+      (photoSize + pad * 2 + 4) / orbitR,
+    );
+    // Other places' drawn areas are no-go for this place's pins.
+    const otherDiscs = discsOf.filter((d) => d.label !== place.label);
 
     sorted.forEach(({ entry }, i) => {
       const size = entry.type === 'photo' ? photoSize : audioSize;
-      const idealAng = n === 1 ? startAng : startAng + (i * Math.PI * 2) / n;
+      const idealAng = idealAngs[i];
       const resolved = resolveHaloCollision(
         place,
         idealAng,
@@ -371,6 +426,7 @@ export function computeCollectiveMediaLayout(entries, places = [], opts = {}) {
         obstacles,
         pad,
         ringStep,
+        otherDiscs,
       );
       const hx = resolved.px;
       const hy = resolved.py;
@@ -416,6 +472,7 @@ export function computeCollectiveMediaLayout(entries, places = [], opts = {}) {
       ringStep,
       pad,
       size,
+      discs: discsOf,
     });
     obstacles.push({ px: pos.px, py: pos.py, size });
     result.set(entry.key, {

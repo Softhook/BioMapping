@@ -537,3 +537,72 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
     }
   });
 });
+
+describe('collective_media_layout: keeps pins on their own side, and off other places', () => {
+  it('spreadAngles only moves neighbours apart as far as needed, and leaves clear ones alone', async () => {
+    const { spreadAngles } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    assert.deepEqual(spreadAngles([0, 1, 2], 0.5), [0, 1, 2]);
+    const out = spreadAngles([0, 0.1, 0.2], 0.5);
+    for (let i = 0; i < 2; i++) assert.ok(out[i + 1] - out[i] >= 0.5 - 1e-3);
+    // Squeezed together, they spread around the middle of where they were.
+    assert.ok(Math.abs((out[0] + out[2]) / 2 - 0.1) < 1e-6);
+  });
+
+  it('halo pins stay near the side of the place where they were recorded', async () => {
+    const { computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    const place = {
+      label: 'P',
+      lat: 51.5,
+      lon: -0.1,
+      x: 0,
+      y: 0,
+      radiusPx: 30,
+      footprintRadiusM: 40,
+    };
+    const entries = [0, 1, 2].map((i) => {
+      const a = i * 0.1;
+      const x = Math.cos(a) * 20;
+      const y = Math.sin(a) * 20;
+      return {
+        key: `k${i}`,
+        type: 'photo',
+        lat: 51.5 + y * 1e-6,
+        lon: -0.1 + x * 1e-6,
+        x,
+        y,
+      };
+    });
+    const out = computeCollectiveMediaLayout(entries, [place], { zoom: 16 });
+    for (const e of entries) {
+      const l = out.get(e.key);
+      const ang = Math.atan2(e.y + l.dy, e.x + l.dx);
+      assert.ok(Math.abs(ang) < 1.3, `pin at ${ang} rad should face the right`);
+    }
+  });
+
+  it('a pin outside every place is not put on top of another place', async () => {
+    const { computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    const place = {
+      label: 'P',
+      lat: 52,
+      lon: 0,
+      x: 100,
+      y: 0,
+      radiusPx: 40,
+      footprintRadiusM: 5,
+    };
+    // Far from the place on the map, but its pin could drift towards it.
+    const entry = { key: 'c', type: 'photo', lat: 51, lon: 0, x: 60, y: 0 };
+    const out = computeCollectiveMediaLayout([entry], [place], { zoom: 16 });
+    const l = out.get('c');
+    assert.equal(l.mode, 'corridor');
+    const d = Math.hypot(entry.x + l.dx - place.x, entry.y + l.dy - place.y);
+    assert.ok(d >= place.radiusPx + l.size / 2, `pin is ${d}px from the place`);
+  });
+});
