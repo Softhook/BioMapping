@@ -13,6 +13,8 @@ const test = require('node:test');
 global.L = { divIcon: (opts) => opts };
 
 const { GSRLabelManager } = require('../src/render/label_placement.mjs');
+const { hyphenationPoints } = require('../src/render/hyphenate.mjs');
+const { candidateShapes } = require('../src/render/label_typeset.mjs');
 
 test('textWidth: empty string returns just the padding', () => {
   assert.strictEqual(GSRLabelManager.textWidth(''), 8);
@@ -359,22 +361,83 @@ test('buildLabelledIcon: renders multi-line block, directional alignment, leader
   assert.ok(!icon.html.includes('width:105px'));
 });
 
-test('findHyphenPoints & wrapLabelText: hyphenates long English words cleanly while skipping short words', () => {
-  assert.deepStrictEqual(GSRLabelManager.findHyphenPoints('street'), []);
-  const pts = GSRLabelManager.findHyphenPoints('construction');
-  assert.ok(pts.length >= 1, 'should find syllable break in "construction"');
-  for (const p of pts) {
-    assert.ok(
-      p >= 3 && 'construction'.length - p >= 3,
-      'min 3 chars each side',
-    );
-  }
+test('hyphenationPoints: Liang rule — odd digits allow a break, even forbid, min pieces respected', () => {
+  // "hy3ph": break between y and p (3). "4n1a": no break before n (4), a weak
+  // one between n and a (1). "2ti" has an even digit: no break there.
+  const patterns = 'hy3ph 4n1a 2ti';
+  const pts = hyphenationPoints('hyphenation', {
+    patterns,
+    leftMin: 2,
+    rightMin: 3,
+  });
+  assert.deepStrictEqual(pts, [
+    { pos: 2, quality: 3 },
+    { pos: 6, quality: 1 },
+  ]);
+  const strict = hyphenationPoints('hyphenation', {
+    patterns,
+    leftMin: 3,
+    rightMin: 3,
+  });
+  assert.deepStrictEqual(
+    strict,
+    [{ pos: 6, quality: 1 }],
+    'a break only 2 letters in is refused when leftMin is 3',
+  );
+  assert.deepStrictEqual(hyphenationPoints('ab', { patterns }), []);
+  assert.deepStrictEqual(hyphenationPoints("it's", { patterns }), []);
+});
 
-  // Narrow block with long words uses hyphenation instead of leaving huge gaps
-  const wrapped = GSRLabelManager.wrapLabelText(
-    'Uncomfortable construction noise near intersections',
+test('findHyphenPoints: leaves short words, acronyms, names, mixed case and digits whole', () => {
+  assert.deepStrictEqual(GSRLabelManager.findHyphenPoints('street'), []);
+  assert.deepStrictEqual(GSRLabelManager.findHyphenPoints('CONSTRUCTION'), []);
+  assert.deepStrictEqual(GSRLabelManager.findHyphenPoints('Construction'), []);
+  assert.deepStrictEqual(GSRLabelManager.findHyphenPoints('constRuction'), []);
+  assert.deepStrictEqual(GSRLabelManager.findHyphenPoints('construction2'), []);
+});
+
+test('wrapLabelText: breaks after an existing hyphen without adding a second one', () => {
+  const r = GSRLabelManager.wrapLabelText(
+    'A well-known quiet courtyard behind the old market hall today',
+    { maxWidth: 100 },
+  );
+  assert.ok(!r.lines.some((l) => l.includes('--')), JSON.stringify(r.lines));
+  assert.ok(r.lines.length >= 2);
+});
+
+test('wrapLabelText: a number stays with its unit, and a title with its name', () => {
+  const r = GSRLabelManager.wrapLabelText(
+    'Skin jumped by 12 μS right beside Dr Okafor near the fountain',
     { maxWidth: 112 },
   );
-  assert.ok(wrapped.lines.length >= 2 && wrapped.lines.length <= 4);
-  assert.strictEqual(wrapped.truncated, false);
+  const text = r.lines.join('\n');
+  assert.ok(!/12\n/.test(text) && !/Dr\n/.test(text), JSON.stringify(r.lines));
+  assert.ok(text.includes('12\u00a0μS'));
+});
+
+test('candidateShapes: width follows text length and the best shape comes first', () => {
+  const short = candidateShapes('Bus stop');
+  assert.strictEqual(short[0].lines.length, 1);
+  assert.strictEqual(short[0].penalty, 0);
+
+  const mid = candidateShapes(
+    'Loud bus squeezing past cyclists right at the corner',
+  );
+  const long = candidateShapes(
+    'This is an extraordinarily long field observation note taken during a busy evening walk through the market square with sirens and street musicians',
+  );
+  assert.ok(mid[0].width <= 176 && long[0].width <= 176);
+  assert.ok(long[0].lines.length >= mid[0].lines.length);
+  for (const set of [mid, long]) {
+    assert.strictEqual(set[0].penalty, 0);
+    assert.ok(set.length <= 3);
+    for (let i = 1; i < set.length; i++) {
+      assert.ok(set[i].penalty >= set[i - 1].penalty);
+    }
+  }
+  // A block is never wider than the text inside it needs plus padding.
+  for (const shape of mid) {
+    assert.ok(shape.width <= 176);
+    assert.ok(shape.lines.length <= 4);
+  }
 });

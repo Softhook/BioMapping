@@ -13,6 +13,7 @@
 import { AppState } from '../../core/app_state.mjs';
 import { GSR_CONST } from '../../core/constants.mjs';
 import { GeoUtils } from '../../gps/geo_utils.mjs';
+import { resyncCollectiveMedia } from '../../media/collective_media_layer.mjs';
 import { GSRLabelManager } from '../../render/label_placement.mjs';
 import { StatsMath } from '../../signal/stats_math.mjs';
 import { GSRSpatialClustering } from '../../spatial/spatial_clustering.mjs';
@@ -260,6 +261,9 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
         });
       });
     }
+    // Bring the media pins up to date first, so the boxes labels avoid are the
+    // pins as they will actually be drawn, not those of an earlier render.
+    resyncCollectiveMedia(this, activeTracks);
     const collectiveObstacles = this._collectLabelObstacles(activeTracks, {
       collective: true,
     });

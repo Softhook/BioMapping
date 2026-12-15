@@ -10,11 +10,10 @@
 import { GSRNotices } from '../core/notices.mjs';
 import { StatsMath } from '../signal/stats_math.mjs';
 import {
-  DEFAULT_MAX_WIDTH,
+  candidateShapes,
   estimateRawPx,
   findHyphenPoints,
   MAX_LINES,
-  NARROW_MAX_WIDTH,
   wrapLabelText,
 } from './label_typeset.mjs';
 
@@ -152,21 +151,10 @@ export const GSRLabelManager = {
       /** @type {Array<{lines: string[], width: number, height: number, truncated: boolean, shapePenalty: number}>} */
       const shapes = [];
       if (p.text) {
-        const primary = wrapLabelText(p.text, {
-          maxWidth: DEFAULT_MAX_WIDTH,
-          maxLines: MAX_LINES,
-        });
-        shapes.push({ ...primary, shapePenalty: 0 });
-        p.tw = primary.width;
-        if (primary.lines.length >= 2 && primary.width > NARROW_MAX_WIDTH + 8) {
-          const narrow = wrapLabelText(p.text, {
-            maxWidth: NARROW_MAX_WIDTH,
-            maxLines: MAX_LINES,
-          });
-          if (narrow.width < primary.width - 8) {
-            shapes.push({ ...narrow, shapePenalty: 5 });
-          }
+        for (const shape of candidateShapes(p.text, { maxLines: MAX_LINES })) {
+          shapes.push({ ...shape, shapePenalty: shape.penalty });
         }
+        p.tw = shapes[0].width;
       } else {
         p.tw = 120;
         shapes.push({

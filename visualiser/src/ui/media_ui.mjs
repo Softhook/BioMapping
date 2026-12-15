@@ -149,6 +149,11 @@ export const GSRMediaUI = {
         return;
       }
 
+      // The Media button belongs to Collective view; Single view has its own
+      // per-walk eye button.
+      const mediaToggle = document.getElementById('btnToggleMapMedia');
+      if (mediaToggle) mediaToggle.hidden = true;
+
       const track = shownTrack();
       if (!findItem(track, AppState.selectedMediaId)) {
         AppState.selectedMediaId = null;

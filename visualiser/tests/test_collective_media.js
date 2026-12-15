@@ -320,8 +320,10 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
     const layersOnMap = new Set();
     const listeners = new Map();
     let zoom = 16;
+    let origin = { x: 0, y: 0 };
 
     const fakeMap = {
+      getPixelOrigin: () => origin,
       addLayer(l) {
         layersOnMap.add(l);
       },
@@ -336,8 +338,8 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       },
       getZoom: () => zoom,
       latLngToLayerPoint: ([lat, lon]) => ({
-        x: lon * 1e5 * (zoom / 16),
-        y: -lat * 1e5 * (zoom / 16),
+        x: lon * 1e5 * (zoom / 16) - origin.x,
+        y: -lat * 1e5 * (zoom / 16) - origin.y,
       }),
     };
 
@@ -495,6 +497,27 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       listeners.get('zoomend')();
       const sizeAfter = createdMarkers[0].icon.iconSize[0];
       assert.ok(sizeAfter > sizeBefore);
+
+      // Boxes saved for label placement are dropped when Leaflet re-centres
+      // at the same zoom (the pixel origin moves), not reused out of place.
+      const { getCollectiveMediaObstacleBoxes, resyncCollectiveMedia } =
+        await import('../src/media/collective_media_layer.mjs');
+      const boxesBefore = getCollectiveMediaObstacleBoxes(mapManager, [t1, t2]);
+      origin = { x: 500, y: 300 };
+      const boxesMoved = getCollectiveMediaObstacleBoxes(mapManager, [t1, t2]);
+      assert.equal(boxesMoved.length, boxesBefore.length);
+      const dLeft = boxesBefore[0].left - boxesMoved[0].left;
+      assert.ok(
+        Math.abs(dLeft - 500) < 1e-6,
+        `boxes should follow the new origin, moved by ${dLeft}`,
+      );
+      // Re-laying the pins on demand also refreshes the saved boxes.
+      resyncCollectiveMedia(mapManager, [t1, t2]);
+      assert.equal(
+        getCollectiveMediaObstacleBoxes(mapManager, [t1, t2])[0].left,
+        boxesMoved[0].left,
+      );
+      origin = { x: 0, y: 0 };
 
       // Hiding tears down layer and zoomend listener
       syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: false });

@@ -26,6 +26,13 @@ import {
 } from './media_map_common.mjs';
 import { placedItems } from './track_media.mjs';
 
+/** Leaflet's pixel origin moves on any re-centre, so cached boxes go with it. */
+function pixelOriginKey(map) {
+  const o =
+    typeof map?.getPixelOrigin === 'function' ? map.getPixelOrigin() : null;
+  return o ? `${o.x},${o.y}` : '';
+}
+
 function collectiveLayoutSig(layout) {
   return `${layout.dx},${layout.dy},${layout.stemDx},${layout.stemDy},${layout.size},${layout.mode}`;
 }
@@ -382,7 +389,11 @@ export function syncCollectiveMediaOnMap(
         typeof mapManager.map.getZoom === 'function'
           ? mapManager.map.getZoom()
           : 16;
-      if (cur.boxesZoom === z) return;
+      if (
+        cur.boxesZoom === z &&
+        cur.boxesOrigin === pixelOriginKey(mapManager.map)
+      )
+        return;
       syncCollectiveMediaOnMap(mapManager, cur.tracks, { visible: true });
     };
     state = {
@@ -393,6 +404,7 @@ export function syncCollectiveMediaOnMap(
       onZoomEnd,
       boxes: [],
       boxesZoom: null,
+      boxesOrigin: '',
     };
     if (typeof mapManager.map.on === 'function') {
       mapManager.map.on('zoomend', onZoomEnd);
@@ -453,6 +465,20 @@ export function syncCollectiveMediaOnMap(
   }
   state.boxes = screenBoxes;
   state.boxesZoom = zoom;
+  state.boxesOrigin = pixelOriginKey(mapManager.map);
+}
+
+/**
+ * Re-lay the Collective pins now, if they are on the map, so their boxes match
+ * the walks, Arousal Places and view as they stand. The label pass calls this
+ * before reading the boxes. A no-op when no Collective pins are drawn (the
+ * first draw is made by the media UI).
+ */
+export function resyncCollectiveMedia(mapManager, tracks) {
+  if (drawnOn.get(mapManager)?.mode !== 'collective') return;
+  syncCollectiveMediaOnMap(mapManager, tracks, {
+    visible: mapManager.showMedia !== false,
+  });
 }
 
 /**
@@ -461,9 +487,16 @@ export function syncCollectiveMediaOnMap(
  */
 export function refreshCollectiveMediaOnZoom(mapManager) {
   const cur = drawnOn.get(mapManager);
-  if (cur?.mode === 'collective') {
-    syncCollectiveMediaOnMap(mapManager, cur.tracks, { visible: true });
+  if (cur?.mode !== 'collective') return;
+  const z = mapManager.map?.getZoom?.() ?? 16;
+  // The media layer's own zoom listener may have laid the pins out already.
+  if (
+    cur.boxesZoom === z &&
+    cur.boxesOrigin === pixelOriginKey(mapManager.map)
+  ) {
+    return;
   }
+  syncCollectiveMediaOnMap(mapManager, cur.tracks, { visible: true });
 }
 
 /**
@@ -492,6 +525,7 @@ export function getCollectiveMediaObstacleBoxes(
     if (
       curState?.mode === 'collective' &&
       curState.boxesZoom === zoom &&
+      curState.boxesOrigin === pixelOriginKey(mapManager.map) &&
       Array.isArray(curState.boxes)
     ) {
       return curState.boxes.map((b) => {
