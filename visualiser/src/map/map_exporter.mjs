@@ -15,13 +15,17 @@ import { ContourRingGeometry } from '../render/contour_ring_geometry.mjs';
 import { StatsMath } from '../signal/stats_math.mjs';
 import { Hillshade } from './hillshade.mjs';
 import { MapColors } from './map_colors.mjs';
+import {
+  cornerControlSvg,
+  labelSvg,
+  mediaPinsSvg,
+} from './map_exporter_dom.mjs';
 import { GSRMapMarkers } from './map_markers.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
 const AI_NS = 'http://ns.adobe.com/AdobeIllustrator/10.0/';
 const BG = '#0b0d16';
-const LABEL = '#000000';
 // Safari stops drawing canvases above about 16.7 million pixels in all.
 const PNG_MAX_PIXELS = 16_000_000;
 const PNG_MAX_SIDE = 16_000;
@@ -520,6 +524,17 @@ export const GSRMapExporter = {
       clusters: GSRMapExporter._vectors(ctx, mgr.clusterLayers),
       dotsAndLabels: GSRMapExporter._markers(ctx, render.peakMarkers),
       hotspots: GSRMapExporter._markers(ctx, render.hotspots),
+      media: await mediaPinsSvg(GSRMapExporter, ctx),
+      legend: cornerControlSvg(
+        GSRMapExporter,
+        ctx,
+        ctx.el.querySelector('.map-legend'),
+      ),
+      credit: cornerControlSvg(
+        GSRMapExporter,
+        ctx,
+        ctx.el.querySelector('.leaflet-control-attribution'),
+      ),
     };
   },
 
@@ -595,10 +610,15 @@ export const GSRMapExporter = {
       ? `${maskAttr} style="isolation: isolate;"`
       : 'style="isolation: isolate;"';
 
-    const defsContent =
-      rfObj.defs && rfObj.defs.length > 0
-        ? `  <defs>\n${rfObj.defs.map((d) => `    ${d}`).join('\n')}\n  </defs>`
-        : '';
+    const allDefs = [
+      ...(rfObj.defs || []),
+      ...(L.media?.defs || []),
+      ...(L.legend?.defs || []),
+      ...(L.credit?.defs || []),
+    ];
+    const defsContent = allDefs.length
+      ? `  <defs>\n${allDefs.map((d) => `    ${d}`).join('\n')}\n  </defs>`
+      : '';
 
     const specs = [
       ['Base_Map_Tiles', 'Base Map Tiles', L.tiles],
@@ -626,8 +646,11 @@ export const GSRMapExporter = {
       ['Contour_Lines', 'Contour Lines', L.contours],
       ['Cluster_Metaballs', 'Cluster Metaballs', L.clusters],
       ['Arousal_Peak_Dots', 'Arousal Peak Dots', L.dotsAndLabels.dots],
+      ['Photo_Voice_Pins', 'Photos and Voice Notes', L.media?.items],
       ['Hotspot_Dots', 'Hotspot Dots', L.hotspots.dots],
       ['Arousal_Peak_Labels', 'Arousal Peak Labels', L.dotsAndLabels.labels],
+      ['Colour_Key', 'Colour Key', L.legend?.items],
+      ['Credit', 'Credit', L.credit?.items],
     ];
 
     const lines = [
@@ -1180,7 +1203,10 @@ export const GSRMapExporter = {
 
       const d = GSRMapExporter._dotSvg(el, cx, cy, op);
       if (d) dots.push(d);
-      const l = GSRMapExporter._labelSvg(el, cx, cy, op);
+      const l =
+        ctx?.map && ctx?.el
+          ? labelSvg(GSRMapExporter, ctx, m, el, cx, cy, op)
+          : null;
       if (l) labels.push(l);
     }
     return { dots, labels };
@@ -1215,37 +1241,6 @@ export const GSRMapExporter = {
       ` stroke="${GSRMapExporter._esc(s.borderColor || '#ffffff')}"` +
       ` stroke-width="${GSRMapExporter._esc(strokeWidth)}"` +
       ` opacity="${opacity}" />`
-    );
-  },
-
-  _labelSvg(el, cx, cy, opacity) {
-    const lbl = el.querySelector('.peak-map-label');
-    if (!lbl || window.getComputedStyle(lbl).display === 'none') return null;
-
-    const ls = window.getComputedStyle(lbl);
-    const tx = GSRMapExporter._esc(lbl.textContent.trim());
-
-    let x = cx;
-    let y = cy - 8;
-
-    try {
-      const lr = lbl.getBoundingClientRect();
-      const wr = el.getBoundingClientRect();
-      if (lr && wr && wr.width > 0) {
-        x = cx + (lr.left - wr.left) + lr.width / 2;
-        y = cy + (lr.top - wr.top) + lr.height * 0.78;
-      }
-    } catch (err) {
-      GSRNotices.report(err, 'map_exporter:label placement');
-    }
-
-    return (
-      `<text x="${x.toFixed(3)}"` +
-      ` y="${y.toFixed(3)}"` +
-      ` font-size="${GSRMapExporter._esc(ls.fontSize || '11px')}"` +
-      GSRMapExporter._fontAttrs(ls.fontWeight) +
-      ` fill="${LABEL}" text-anchor="middle"` +
-      ` opacity="${opacity}">${tx}</text>`
     );
   },
 
