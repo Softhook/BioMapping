@@ -138,12 +138,35 @@ export function recomputeTrackMedia(track, drawPoints = null) {
   });
 }
 
-/** The items that can be shown on a map: on the walk, with a place. */
-export function placedItems(track) {
-  if (!track?.mediaItems || track.mediaHidden) return [];
+/**
+ * The items that can be shown on a map: on the walk, with a place.
+ * Pass `{ ignoreHidden: true }` in Collective view, where the map's own Media
+ * toggle controls visibility rather than Single view's per-walk eye button.
+ */
+export function placedItems(track, { ignoreHidden = false } = {}) {
+  if (!track?.mediaItems || (!ignoreHidden && track.mediaHidden)) return [];
   return track.mediaItems.filter(
     (m) => m.matched && Number.isFinite(m.lat) && Number.isFinite(m.lon),
   );
+}
+
+/**
+ * Find the first walk in `tracks` whose clock window contains one of `candidates`
+ * (Unix seconds), or null when none match.
+ */
+export function matchTrackForMedia(tracks, candidates, lengthSec = 0) {
+  if (!Array.isArray(tracks) || !candidates?.length) return null;
+  const times = candidates.filter((t) => Number.isFinite(t));
+  if (!times.length) return null;
+  for (const track of tracks) {
+    const start = walkStart(track);
+    if (start === null) continue;
+    const shift = (track.mediaOffsetSec || 0) - start;
+    if (times.some((t) => fallsInWalk(track, t + shift, lengthSec))) {
+      return track;
+    }
+  }
+  return null;
 }
 
 /**

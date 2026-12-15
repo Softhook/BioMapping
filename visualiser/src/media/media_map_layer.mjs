@@ -3,7 +3,9 @@
 // See LICENCE.md in the project root for terms.
 
 /**
- * Photo and voice-note pins on the 2D map, and the popup each one opens.
+ * Single-view photo and voice-note pins on the 2D map, and the popup each one
+ * opens. (Collective-view pins live in `collective_media_layer.mjs`; shared
+ * layer registry and popup helpers live in `media_map_common.mjs`.)
  *
  * The pins live in a layer group of their own, so the map can clear and redraw
  * everything else without touching them: syncMediaOnMap() only changes what
@@ -13,10 +15,19 @@
 import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
-import { describeItemTime, isMoved, placedItems } from './track_media.mjs';
+import { guard } from './media_guard.mjs';
+import {
+  buildMediaPreview,
+  closeMediaPopups,
+  drawnOn,
+  popupButton,
+  popupText,
+  projectPoint,
+  teardownDrawn,
+} from './media_map_common.mjs';
+import { isMoved, placedItems } from './track_media.mjs';
 
-// What is drawn on each map: {track, group, pins: Map<item id, pin>}.
-const drawnOn = new WeakMap();
+export { closeMediaPopups };
 
 // From a place to the middle of its pin, and the most it may be when many
 // share one place.
@@ -27,61 +38,13 @@ const ROOM_BELOW_PX = 32;
 // Between the middles of two pins that share a place.
 const PIN_GAP_PX = 42;
 
-/** The skin reading paired with the item's place, "4.21 μS". */
-function readingText(analyzer, item) {
-  const idx = analyzer?.findClosestIndex?.(item.time) ?? -1;
-  const at = analyzer?.readingAt?.(idx) ?? -1;
-  const val = (analyzer?.filtered?.[at] ?? analyzer?.raw?.[at])?.val;
-  return Number.isFinite(val) ? `${val.toFixed(2)} μS` : '';
-}
-
-function popupText(track, item) {
-  return [describeItemTime(track, item), readingText(track.analyzer, item)]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-function button(label, title, className, onClick) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = `media-popup-btn ${className}`.trim();
-  b.textContent = label;
-  b.title = title;
-  b.addEventListener('click', (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
-}
-
 /** The popup's content. `pin` keeps the parts that change while it is open. */
 function buildPopup(track, item, pin) {
   const root = document.createElement('div');
   root.className = 'media-popup';
-
-  if (item.type === 'photo') {
-    const frame = document.createElement('button');
-    frame.type = 'button';
-    frame.className = 'media-popup-photo';
-    frame.title = 'See it full size';
-    const img = document.createElement('img');
-    img.src = item.objectUrl || item.thumbUrl || '';
-    img.alt = item.name;
-    img.draggable = false;
-    frame.append(img);
-    frame.addEventListener('click', () =>
-      Controllers.mediaUi?.openViewer(item),
-    );
-    root.append(frame);
-  } else {
-    const audio = document.createElement('audio');
-    audio.className = 'media-popup-audio';
-    audio.controls = true;
-    audio.preload = 'metadata';
-    audio.src = item.objectUrl || '';
-    pin.audio = audio;
-    root.append(audio);
-  }
+  root.append(
+    buildMediaPreview(item, pin, () => Controllers.mediaUi?.openViewer(item)),
+  );
 
   const title = document.createElement('div');
   title.className = 'media-popup-title';
@@ -92,20 +55,23 @@ function buildPopup(track, item, pin) {
   root.append(title, sub);
 
   const ui = () => Controllers.mediaUi;
-  const reset = button('Put back', 'Back to the time in its file', '', () =>
-    ui()?.resetItem(item.id),
+  const reset = popupButton(
+    'Put back',
+    'Back to the time in its file',
+    '',
+    () => ui()?.resetItem(item.id),
   );
   const actions = document.createElement('div');
   actions.className = 'media-popup-actions';
   actions.append(
-    button('−1s', 'Move it 1 second earlier', '', () =>
+    popupButton('−1s', 'Move it 1 second earlier', '', () =>
       ui()?.nudgeItem(item.id, -1),
     ),
-    button('+1s', 'Move it 1 second later', '', () =>
+    popupButton('+1s', 'Move it 1 second later', '', () =>
       ui()?.nudgeItem(item.id, 1),
     ),
     reset,
-    button('Remove', 'Take it off this walk', 'danger', () =>
+    popupButton('Remove', 'Take it off this walk', 'danger', () =>
       ui()?.removeItem(item.id),
     ),
   );
@@ -197,7 +163,6 @@ function addPin(state, item, offset) {
   marker.on('popupclose', () => {
     pin.audio?.pause?.();
   });
-  // Leaflet opens the popup itself.
   marker.on('click', () =>
     Controllers.mediaUi?.selectItem(item.id, { onMap: false }),
   );
@@ -225,18 +190,21 @@ export function syncMediaOnMap(mapManager, track) {
   const items = placedItems(track);
   let state = drawnOn.get(mapManager);
 
-  if (state && (!items.length || state.track !== track)) {
-    for (const pin of state.pins.values()) pin.audio?.pause?.();
-    mapManager.map.removeLayer(state.group);
-    drawnOn.delete(mapManager);
+  if (
+    state &&
+    (!items.length || state.mode !== 'single' || state.track !== track)
+  ) {
+    teardownDrawn(mapManager, state);
     state = null;
   }
   if (!items.length) return;
   if (!state) {
     state = {
+      mode: 'single',
       track,
       group: L.layerGroup().addTo(mapManager.map),
       pins: new Map(),
+      onZoomEnd: null,
     };
     drawnOn.set(mapManager, state);
   }
@@ -276,10 +244,7 @@ export function syncMediaOnMap(mapManager, track) {
  */
 export function showMediaOnMap(mapManager, itemId, { popup = true } = {}) {
   const pin = drawnOn.get(mapManager)?.pins.get(itemId);
-  // Leaflet can't scroll a map that is shut or behind the 3D view.
   if (!pin || !mapManager.map.getContainer().offsetWidth) return false;
-  // Opening a popup scrolls the map just enough to fit the popup in. If it is
-  // already open, openPopup() is a no-op, so pan back to it explicitly.
   if (popup) {
     if (pin.marker.isPopupOpen?.()) {
       mapManager.map.panInside(pin.marker.getLatLng(), { padding: [60, 60] });
@@ -292,10 +257,39 @@ export function showMediaOnMap(mapManager, itemId, { popup = true } = {}) {
   return true;
 }
 
-/** Shut any open photo or voice-note popup, and pause any playing audio. */
-export function closeMediaPopups(mapManager) {
-  for (const pin of drawnOn.get(mapManager)?.pins.values() ?? []) {
-    pin.audio?.pause?.();
-    pin.marker.closePopup();
-  }
+/**
+ * Screen-space bounding boxes of visible Single-view media pins for peak label
+ * collision avoidance.
+ *
+ * @param {any} mapManager
+ * @param {any} track
+ * @param {{pad?: number}} [opts]
+ * @returns {Array<{left: number, top: number, right: number, bottom: number}>}
+ */
+export function getSingleMediaObstacleBoxes(
+  mapManager,
+  track,
+  { pad = 8 } = {},
+) {
+  return guard('placing labels around them', () => {
+    if (!mapManager?.map || !track) return [];
+    const items = placedItems(track);
+    if (!items.length) return [];
+    const offsets = pinOffsets(items);
+    const boxes = [];
+    for (const item of items) {
+      const pt = projectPoint(mapManager.map, item.lat, item.lon);
+      const [dx, dy] = offsets.get(item.id) || [0, STEM_PX];
+      const half = (item.type === 'photo' ? 38 : 30) / 2 + pad;
+      const cx = pt.x + dx;
+      const cy = pt.y + dy;
+      boxes.push({
+        left: cx - half,
+        top: cy - half,
+        right: cx + half,
+        bottom: cy + half,
+      });
+    }
+    return boxes;
+  }, []);
 }

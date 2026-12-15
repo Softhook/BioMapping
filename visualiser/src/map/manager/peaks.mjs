@@ -18,6 +18,11 @@
  */
 
 import { GSRNotices } from '../../core/notices.mjs';
+import {
+  getCollectiveMediaObstacleBoxes,
+  refreshCollectiveMediaOnZoom,
+} from '../../media/collective_media_layer.mjs';
+import { getSingleMediaObstacleBoxes } from '../../media/media_map_layer.mjs';
 import { GSRLabelManager } from '../../render/label_placement.mjs';
 import { ResponseDelay } from '../../signal/response_delay.mjs';
 import { GSRUI } from '../../ui/ui.mjs';
@@ -29,6 +34,66 @@ import { GSRMapPath } from './path.mjs';
  * GSRMapManager: the whole class chain, for calls to methods that later links define.
  * @import { GSRMapManager } from '../map.mjs'
  */
+
+/**
+ * Attach a constructed peak marker to its track layer group, dim if excluded,
+ * and wire its popup and click handler. Module-private (rather than `this.*`)
+ * so tests that borrow `_renderTrackPeaksCore` onto a plain mock object work.
+ */
+function attachPeakMarker(
+  mgr,
+  marker,
+  { track, layerGroup, peakKind, peak, index, coords, buildPopup, onClick },
+) {
+  marker._gsrPeakIndex = index;
+  const shouldAdd = Boolean(
+    mgr.showPeaks || (mgr.showLabels && marker.hasLabel),
+  );
+  mgr._attachTrackLayer(track, marker, peakKind, shouldAdd, layerGroup);
+  if (peak.excluded) GSRMapMarkers.dimPeakMarker(marker);
+  marker.bindPopup(() => buildPopup(peak, index, coords, marker), {
+    closeButton: false,
+    minWidth: 300,
+    maxWidth: 300,
+  });
+  if (onClick) marker.on('click', () => onClick(index));
+}
+
+/** Compact signature of a placed label's relative offset & shape. */
+function labelLayoutSig(dirResult, px, py) {
+  if (!dirResult?.box) return 'unplaced';
+  const b = dirResult.box;
+  return `${dirResult.dir}:${Math.round(b.left - px)},${Math.round(b.top - py)},${Math.round(b.right - b.left)}x${Math.round(b.bottom - b.top)}:${dirResult.gap ?? 0}`;
+}
+
+/**
+ * Collect fixed screen-space obstacle rects (media pins and Arousal Place
+ * badges) so text blocks steer clear of them.
+ */
+function collectLabelObstacles(
+  mgr,
+  tracksOrTrack,
+  { collective = false } = {},
+) {
+  const boxes = collective
+    ? getCollectiveMediaObstacleBoxes(mgr, tracksOrTrack, { pad: 8 })
+    : getSingleMediaObstacleBoxes(mgr, tracksOrTrack, { pad: 8 });
+  if (!mgr?.map) return boxes;
+  if (mgr.showClusters !== false && Array.isArray(mgr._arousalPlaceBadges)) {
+    for (const b of mgr._arousalPlaceBadges) {
+      if (!Number.isFinite(b.lat) || !Number.isFinite(b.lon)) continue;
+      const pt = mgr.map.latLngToLayerPoint([b.lat, b.lon]);
+      const half = (b.px || 24) / 2 + 5;
+      boxes.push({
+        left: pt.x - half,
+        top: pt.y - half,
+        right: pt.x + half,
+        bottom: pt.y + half,
+      });
+    }
+  }
+  return boxes;
+}
 
 export class GSRMapPeaks extends GSRMapPath {
   /**
@@ -48,6 +113,8 @@ export class GSRMapPeaks extends GSRMapPath {
       onClick,
       activePeaksSink,
       trackId,
+      obstacles = null,
+      precomputedLabels = null,
     } = cfg;
     const map = this.map;
     const labelCandidates = [];
@@ -90,44 +157,56 @@ export class GSRMapPeaks extends GSRMapPath {
       }
     });
 
-    const labelPositions =
-      GSRLabelManager.computeLabelPositions(labelCandidates);
+    const labelPositions = precomputedLabels
+      ? null
+      : GSRLabelManager.computeLabelPositions(
+          labelCandidates,
+          obstacles ? { obstacles } : undefined,
+        );
+
+    // Track labelled peak markers so zoomend can update their icons in place
+    // without removing/re-adding dots, connectors, or Arousal Places.
+    if (!this._labelledPeakEntries) this._labelledPeakEntries = [];
 
     allPeaks.forEach(({ peak, index, coords, px, py }) => {
+      const key = `${trackId}:${index}`;
+      const dirResult = precomputedLabels
+        ? precomputedLabels.get(key)
+        : labelPositions.get(index);
       const marker = this._buildPeakMarker(
         coords.lat,
         coords.lon,
         peak.label || '',
-        labelPositions.get(index),
+        dirResult,
         px,
         py,
       );
-      // Tag the peak index so focusOnPeak can resolve the marker.
-      marker._gsrPeakIndex = index;
-      const shouldAdd = Boolean(
-        this.showPeaks || (this.showLabels && marker.hasLabel),
-      );
-      this._attachTrackLayer(track, marker, peakKind, shouldAdd, layerGroup);
-
-      if (peak.excluded) {
-        GSRMapMarkers.dimPeakMarker(marker);
-      }
-
-      // closeButton: false — the map already closes an open popup on any
-      // click elsewhere (Leaflet's default closePopupOnClick), so the corner
-      // × was redundant chrome that only ate into the label textarea's space.
-      // minWidth (not just maxWidth) — Leaflet's popup shrinks to its content's
-      // natural width and only clamps DOWN at maxWidth; without a matching
-      // minWidth it never grows past whatever the Street View button + Exclude
-      // row need, ignoring the (width:100%) textarea entirely since a percentage
-      // width can't push an auto-sized parent wider.
-      marker.bindPopup(() => buildPopup(peak, index, coords, marker), {
-        closeButton: false,
-        minWidth: 300,
-        maxWidth: 300,
+      attachPeakMarker(this, marker, {
+        track,
+        layerGroup,
+        peakKind,
+        peak,
+        index,
+        coords,
+        buildPopup,
+        onClick,
       });
-      if (onClick) {
-        marker.on('click', () => onClick(index));
+
+      if (marker.hasLabel) {
+        this._labelledPeakEntries.push({
+          key,
+          track,
+          layerGroup,
+          peakKind,
+          peak,
+          index,
+          coords,
+          marker,
+          dirResult: dirResult || null,
+          sig: labelLayoutSig(dirResult, px, py),
+          buildPopup,
+          onClick,
+        });
       }
     });
 
@@ -150,11 +229,18 @@ export class GSRMapPeaks extends GSRMapPath {
     }
   }
 
+  /** @protected */
+  _collectLabelObstacles(tracksOrTrack, opts) {
+    return collectLabelObstacles(this, tracksOrTrack, opts);
+  }
+
   _renderPeakMarkers(analyzer, _data, track, options) {
     options = options || {};
     const trackId = track ? track.id : 'single';
     const activePeaks = options.skipClustering ? null : [];
 
+    this._labelledPeakEntries = [];
+    this._lastLabelRelayout = { mode: 'single', analyzer, track };
     this._renderTrackPeaksCore(analyzer, track, {
       layerGroup: track ? track.layerGroup : null,
       peakKind: 'peak',
@@ -170,6 +256,9 @@ export class GSRMapPeaks extends GSRMapPath {
       onClick: (index) => GSRUI.focusOnPeak(index, 'map'),
       activePeaksSink: activePeaks,
       trackId,
+      obstacles: track
+        ? collectLabelObstacles(this, track, { collective: false })
+        : null,
     });
 
     if (!options.skipClustering && activePeaks) {
@@ -214,6 +303,13 @@ export class GSRMapPeaks extends GSRMapPath {
           { showGlow: false, dotPx: 6 },
         ),
       });
+      // When very long text was cropped to 4 lines, surface the full text on hover.
+      if (dirResult.truncated) {
+        marker.bindTooltip(GSRNotices.escapeHtml(displayLabel), {
+          direction: 'top',
+          offset: [0, -6],
+        });
+      }
       marker.setZIndexOffset(1000);
       marker.hasLabel = true;
       return marker;
@@ -327,7 +423,13 @@ export class GSRMapPeaks extends GSRMapPath {
    * peaks. Shared by renderCollectiveData() and refreshCollectivePeakMarkers().
    * @protected
    */
-  _renderCollectiveTrackPeaks(track, layerGroup, trackColor, activePeaksSink) {
+  _renderCollectiveTrackPeaks(
+    track,
+    layerGroup,
+    trackColor,
+    activePeaksSink,
+    precomputedLabels = null,
+  ) {
     this._renderTrackPeaksCore(track.analyzer, track, {
       layerGroup,
       peakKind: 'collectivePeak',
@@ -350,6 +452,10 @@ export class GSRMapPeaks extends GSRMapPath {
       onClick: null,
       activePeaksSink,
       trackId: track.id,
+      precomputedLabels,
+      obstacles: precomputedLabels
+        ? null
+        : collectLabelObstacles(this, [track], { collective: true }),
     });
   }
 
@@ -383,6 +489,11 @@ export class GSRMapPeaks extends GSRMapPath {
 
     const layerGroup = track.layerGroup;
     const trackColor = track.color || '#0ea5e9';
+    if (this._labelledPeakEntries) {
+      this._labelledPeakEntries = this._labelledPeakEntries.filter(
+        (e) => e.track !== track,
+      );
+    }
 
     /** @type {GSRMapManager} */ (
       /** @type {unknown} */ (this)
@@ -393,6 +504,112 @@ export class GSRMapPeaks extends GSRMapPath {
         this._renderCollectiveTrackPeaks(track, layerGroup, trackColor, null),
       true,
     );
+  }
+
+  /**
+   * Re-compute screen-space peak label positions once a zoom settles, updating
+   * each marker's icon IN PLACE (zero marker/connector/Arousal-Place teardown,
+   * so zooming never flickers).
+   */
+  _relayoutPeakLabelsOnZoom() {
+    if (!this.map) return;
+    // Update Collective media pins in place first so label obstacle boxes reuse
+    // that single layout pass rather than computing media layout twice.
+    refreshCollectiveMediaOnZoom(this);
+
+    const info = this._lastLabelRelayout;
+    const entries = this._labelledPeakEntries;
+    if (!info || !entries?.length) return;
+    // Don't touch markers while a peak popup/editor is open.
+    if (/** @type {any} */ (this.map)._popup?.isOpen?.()) return;
+
+    const candidates = [];
+    const projected = new Map();
+    for (const entry of entries) {
+      const text = entry.peak?.label;
+      if (!text?.trim()) continue;
+      const pt = this.map.latLngToLayerPoint([
+        entry.coords.lat,
+        entry.coords.lon,
+      ]);
+      projected.set(entry.key, pt);
+      candidates.push({
+        idx: entry.key,
+        px: pt.x,
+        py: pt.y,
+        text,
+      });
+    }
+    if (!candidates.length) return;
+
+    const isCollective = info.mode === 'collective';
+    const tracksOrTrack = isCollective
+      ? (info.drawnTracks || []).map((d) => d.track)
+      : info.track;
+    const obstacles = tracksOrTrack
+      ? this._collectLabelObstacles(tracksOrTrack, { collective: isCollective })
+      : null;
+    const nextPositions = GSRLabelManager.computeLabelPositions(
+      candidates,
+      obstacles ? { obstacles } : undefined,
+    );
+
+    for (const entry of entries) {
+      const pt = projected.get(entry.key);
+      if (!pt) continue;
+      const nextDir = nextPositions.get(entry.key) || null;
+      const nextSig = labelLayoutSig(nextDir, pt.x, pt.y);
+      if (nextSig === entry.sig) continue;
+
+      const wasPlaced = Boolean(entry.dirResult);
+      const isPlaced = Boolean(nextDir);
+
+      if (
+        wasPlaced &&
+        isPlaced &&
+        typeof entry.marker?.setIcon === 'function'
+      ) {
+        // Fast, flicker-free in-place icon update.
+        entry.marker.setIcon(
+          GSRLabelManager.buildLabelledIcon(
+            pt.x,
+            pt.y,
+            entry.peak.label || '',
+            nextDir,
+            { showGlow: false, dotPx: 6 },
+          ),
+        );
+        entry.dirResult = nextDir;
+        entry.sig = nextSig;
+        continue;
+      }
+
+      // Flipped between placed label <-> unplaced dot: swap just this marker.
+      const oldMarker = entry.marker;
+      if (entry.layerGroup?.hasLayer?.(oldMarker)) {
+        entry.layerGroup.removeLayer(oldMarker);
+      } else if (this.map.hasLayer?.(oldMarker)) {
+        this.map.removeLayer(oldMarker);
+      }
+      if (entry.track?._ownedLayers) {
+        const idx = entry.track._ownedLayers.indexOf(oldMarker);
+        if (idx >= 0) entry.track._ownedLayers.splice(idx, 1);
+      }
+
+      const fresh = this._buildPeakMarker(
+        entry.coords.lat,
+        entry.coords.lon,
+        entry.peak.label || '',
+        nextDir,
+        pt.x,
+        pt.y,
+      );
+      attachPeakMarker(this, fresh, entry);
+
+      entry.marker = fresh;
+      entry.dirResult = nextDir;
+      entry.sig = nextSig;
+    }
   }
 
   /**

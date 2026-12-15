@@ -1,0 +1,516 @@
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const { JSDOM } = require('jsdom');
+
+function makeProjector(scale = 1e5) {
+  return (lat, lon) => ({ x: lon * scale, y: -lat * scale });
+}
+
+function boxesOverlap(a, b, pad = 0) {
+  const ha = a.size / 2 + pad;
+  const hb = b.size / 2 + pad;
+  return Math.abs(a.cx - b.cx) < ha + hb && Math.abs(a.cy - b.cy) < ha + hb;
+}
+
+describe('collective_media_layout (Place-Anchored Halos + 360° Corridor Standoffs)', () => {
+  it('places items inside an Arousal Place into a non-overlapping halo around the place', async () => {
+    const { computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    const proj = makeProjector(1e5);
+    const placeLat = 51.5;
+    const placeLon = -0.1;
+    const pCenter = proj(placeLat, placeLon);
+
+    const places = [
+      {
+        label: 'P1',
+        lat: placeLat,
+        lon: placeLon,
+        x: pCenter.x,
+        y: pCenter.y,
+        radiusPx: 30,
+        footprintRadiusM: 40,
+      },
+    ];
+
+    // 6 items clustered within ~15 m of P1
+    const offsets = [
+      [0.00008, 0.00004],
+      [-0.00006, 0.00009],
+      [0.00005, -0.00008],
+      [-0.00009, -0.00003],
+      [0.00002, 0.00001],
+      [-0.00002, -0.00006],
+    ];
+    const entries = offsets.map(([dLat, dLon], i) => {
+      const lat = placeLat + dLat;
+      const lon = placeLon + dLon;
+      const pt = proj(lat, lon);
+      return {
+        key: `t${i % 2}:m${i}`,
+        type: i === 2 ? 'audio' : 'photo',
+        lat,
+        lon,
+        x: pt.x,
+        y: pt.y,
+      };
+    });
+
+    const layouts = computeCollectiveMediaLayout(entries, places, { zoom: 16 });
+    assert.equal(layouts.size, 6);
+
+    const boxes = [];
+    for (const e of entries) {
+      const l = layouts.get(e.key);
+      assert.equal(l.mode, 'halo');
+      assert.equal(l.placeLabel, 'P1');
+      const cx = e.x + l.dx;
+      const cy = e.y + l.dy;
+      const distFromPlace = Math.hypot(cx - pCenter.x, cy - pCenter.y);
+      assert.ok(
+        distFromPlace > places[0].radiusPx,
+        `expected halo pin outside place radius (${distFromPlace} > ${places[0].radiusPx})`,
+      );
+      boxes.push({ cx, cy, size: l.size });
+    }
+
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        assert.equal(
+          boxesOverlap(boxes[i], boxes[j]),
+          false,
+          `halo pins ${i} and ${j} should not overlap`,
+        );
+      }
+    }
+  });
+
+  it('places corridor items outside Arousal Places with 360° collision-free standoffs', async () => {
+    const { computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    const proj = makeProjector(1e5);
+    const placeCenter = proj(51.5, -0.1);
+    const places = [
+      {
+        label: 'P1',
+        lat: 51.5,
+        lon: -0.1,
+        x: placeCenter.x,
+        y: placeCenter.y,
+        radiusPx: 28,
+        footprintRadiusM: 30,
+      },
+    ];
+
+    // 2 items inside P1, 3 corridor items ~120 m away (close to each other)
+    const raw = [
+      { key: 't1:p1', type: 'photo', lat: 51.50002, lon: -0.10001 },
+      { key: 't2:p2', type: 'audio', lat: 51.49998, lon: -0.09998 },
+      { key: 't1:c1', type: 'photo', lat: 51.5012, lon: -0.1 },
+      { key: 't2:c2', type: 'photo', lat: 51.50121, lon: -0.10001 },
+      { key: 't3:c3', type: 'audio', lat: 51.50119, lon: -0.09999 },
+    ];
+    const entries = raw.map((r) => ({ ...r, ...proj(r.lat, r.lon) }));
+
+    const layouts = computeCollectiveMediaLayout(entries, places, { zoom: 16 });
+    assert.equal(layouts.get('t1:p1').mode, 'halo');
+    assert.equal(layouts.get('t2:p2').mode, 'halo');
+    assert.equal(layouts.get('t1:c1').mode, 'corridor');
+    assert.equal(layouts.get('t1:c1').placeLabel, null);
+    assert.equal(layouts.get('t2:c2').mode, 'corridor');
+    assert.equal(layouts.get('t3:c3').mode, 'corridor');
+
+    const boxes = entries.map((e) => {
+      const l = layouts.get(e.key);
+      return { cx: e.x + l.dx, cy: e.y + l.dy, size: l.size };
+    });
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        assert.equal(
+          boxesOverlap(boxes[i], boxes[j]),
+          false,
+          `pins ${i} and ${j} should not overlap`,
+        );
+      }
+    }
+  });
+
+  it('releases place halos toward exact walk points on deep zoom', async () => {
+    const { computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    const proj = makeProjector(4e5);
+    const placeCenter = proj(51.5, -0.1);
+    const places = [
+      {
+        label: 'P1',
+        lat: 51.5,
+        lon: -0.1,
+        x: placeCenter.x,
+        y: placeCenter.y,
+        radiusPx: 60,
+        footprintRadiusM: 40,
+      },
+    ];
+    const entries = [
+      { key: 't1:m1', type: 'photo', lat: 51.50003, lon: -0.10002 },
+      { key: 't2:m2', type: 'photo', lat: 51.49997, lon: -0.09998 },
+    ].map((r) => ({ ...r, ...proj(r.lat, r.lon) }));
+
+    const overview = computeCollectiveMediaLayout(entries, places, {
+      zoom: 16,
+    });
+    const deep = computeCollectiveMediaLayout(entries, places, { zoom: 20 });
+    assert.equal(overview.get('t1:m1').mode, 'halo');
+    assert.equal(deep.get('t1:m1').mode, 'released');
+  });
+
+  it('prevents halos of two close Arousal Places from colliding with each other', async () => {
+    const { computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    const proj = makeProjector(1e5);
+    // P1 and P2 only ~45 px apart on screen
+    const p1c = proj(51.5, -0.1);
+    const p2c = proj(51.5, -0.09955);
+    const places = [
+      {
+        label: 'P1',
+        lat: 51.5,
+        lon: -0.1,
+        x: p1c.x,
+        y: p1c.y,
+        radiusPx: 20,
+        footprintRadiusM: 30,
+      },
+      {
+        label: 'P2',
+        lat: 51.5,
+        lon: -0.09955,
+        x: p2c.x,
+        y: p2c.y,
+        radiusPx: 20,
+        footprintRadiusM: 30,
+      },
+    ];
+
+    const raw = [
+      { key: 't1:a1', type: 'photo', lat: 51.50002, lon: -0.10002 },
+      { key: 't2:a2', type: 'photo', lat: 51.49998, lon: -0.09998 },
+      { key: 't3:a3', type: 'photo', lat: 51.50001, lon: -0.09995 },
+      { key: 't1:b1', type: 'photo', lat: 51.50002, lon: -0.09958 },
+      { key: 't2:b2', type: 'photo', lat: 51.49998, lon: -0.09952 },
+      { key: 't3:b3', type: 'photo', lat: 51.50001, lon: -0.09955 },
+    ];
+    const entries = raw.map((r) => ({ ...r, ...proj(r.lat, r.lon) }));
+
+    const layouts = computeCollectiveMediaLayout(entries, places, { zoom: 16 });
+    const boxes = entries.map((e) => {
+      const l = layouts.get(e.key);
+      return { key: e.key, cx: e.x + l.dx, cy: e.y + l.dy, size: l.size };
+    });
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        assert.equal(
+          boxesOverlap(boxes[i], boxes[j]),
+          false,
+          `neighbouring halo pins ${boxes[i].key} and ${boxes[j].key} should not overlap`,
+        );
+      }
+    }
+  });
+
+  it('anchors legs onto the exact drawn polygon boundary on elongated places and onto the badge when zoomed out', async () => {
+    const { boundaryDistAtAngle, computeCollectiveMediaLayout } = await import(
+      '../src/media/collective_media_layout.mjs'
+    );
+    // Elongated place: 160 px wide (half-width 80), 40 px tall (half-height 20)
+    const cx = 500;
+    const cy = 500;
+    const rectRing = [
+      { x: cx - 80, y: cy - 20 },
+      { x: cx + 80, y: cy - 20 },
+      { x: cx + 80, y: cy + 20 },
+      { x: cx - 80, y: cy + 20 },
+    ];
+    const elongatedPlace = {
+      label: 'P1',
+      lat: 51.5,
+      lon: -0.1,
+      x: cx,
+      y: cy,
+      radiusPx: Math.hypot(80, 20),
+      badgeRadiusPx: 12,
+      ringsPx: [rectRing],
+      footprintRadiusM: 40,
+    };
+
+    assert.ok(Math.abs(boundaryDistAtAngle(elongatedPlace, 0) - 80) < 0.5);
+    assert.ok(
+      Math.abs(boundaryDistAtAngle(elongatedPlace, -Math.PI / 2) - 20) < 0.5,
+    );
+
+    // One item due north of the centre: its leg endpoint must land at y = cy - 20 (NOT cy - 82)
+    const northEntry = {
+      key: 't1:n1',
+      type: 'photo',
+      lat: 51.50005,
+      lon: -0.1,
+      x: cx,
+      y: cy - 10,
+    };
+    const layouts = computeCollectiveMediaLayout(
+      [northEntry],
+      [elongatedPlace],
+      { zoom: 17 },
+    );
+    const l = layouts.get('t1:n1');
+    const pinY = northEntry.y + l.dy;
+    const legEndY = pinY + l.stemDy;
+    assert.ok(
+      Math.abs(legEndY - (cy - 20)) <= 1.5,
+      `expected north leg anchor on polygon edge y=${cy - 20}, got ${legEndY}`,
+    );
+
+    // Zoomed out: tiny 6 px polygon shrinks inside 12 px badge -> anchors to badge edge (12 px)
+    const tinyRing = [
+      { x: cx - 3, y: cy - 3 },
+      { x: cx + 3, y: cy - 3 },
+      { x: cx + 3, y: cy + 3 },
+      { x: cx - 3, y: cy + 3 },
+    ];
+    const zoomedOutPlace = {
+      ...elongatedPlace,
+      radiusPx: 4,
+      badgeRadiusPx: 12,
+      ringsPx: [tinyRing],
+    };
+    assert.strictEqual(boundaryDistAtAngle(zoomedOutPlace, 0), 12);
+  });
+});
+
+describe('matchTrackForMedia (multi-walk clock matching)', () => {
+  it('assigns each media timestamp to the walk whose window contains it', async () => {
+    const { matchTrackForMedia } = await import('../src/media/track_media.mjs');
+    const makeWalk = (id, startEpoch, durSec) => ({
+      id,
+      mediaOffsetSec: 0,
+      analyzer: {
+        recordingStartTime: startEpoch,
+        raw: [{ time: 0 }, { time: durSec }],
+      },
+    });
+    const w1 = makeWalk('w1', 1700000000, 600);
+    const w2 = makeWalk('w2', 1700003600, 600);
+    assert.equal(matchTrackForMedia([w1, w2], [1700000120]), w1);
+    assert.equal(matchTrackForMedia([w1, w2], [1700003800]), w2);
+    assert.equal(matchTrackForMedia([w1, w2], [1700099999]), null);
+  });
+});
+
+describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
+  it('renders pins from multiple tracks, re-layouts on zoomend, and tears down cleanly', async () => {
+    const dom = new JSDOM('<!doctype html><html><body></body></html>');
+    const prevDoc = globalThis.document;
+    const prevL = globalThis.L;
+    globalThis.document = dom.window.document;
+
+    const layersOnMap = new Set();
+    const listeners = new Map();
+    let zoom = 16;
+
+    const fakeMap = {
+      addLayer(l) {
+        layersOnMap.add(l);
+      },
+      removeLayer(l) {
+        layersOnMap.delete(l);
+      },
+      on(ev, fn) {
+        listeners.set(ev, fn);
+      },
+      off(ev, fn) {
+        if (listeners.get(ev) === fn) listeners.delete(ev);
+      },
+      getZoom: () => zoom,
+      latLngToLayerPoint: ([lat, lon]) => ({
+        x: lon * 1e5 * (zoom / 16),
+        y: -lat * 1e5 * (zoom / 16),
+      }),
+    };
+
+    const createdMarkers = [];
+    globalThis.L = {
+      layerGroup() {
+        const children = new Set();
+        return {
+          children,
+          addTo(m) {
+            m.addLayer(this);
+            return this;
+          },
+          addLayer(c) {
+            children.add(c);
+          },
+          removeLayer(c) {
+            children.delete(c);
+          },
+        };
+      },
+      divIcon(opts) {
+        return opts;
+      },
+      marker(latlng, opts) {
+        const m = {
+          latlng,
+          opts,
+          icon: opts.icon,
+          popupFn: null,
+          addTo(g) {
+            g.addLayer(this);
+            return this;
+          },
+          bindPopup(fn) {
+            this.popupFn = fn;
+            return this;
+          },
+          on() {
+            return this;
+          },
+          setLatLng(ll) {
+            this.latlng = ll;
+          },
+          setIcon(ic) {
+            this.icon = ic;
+          },
+          closePopup() {},
+        };
+        createdMarkers.push(m);
+        return m;
+      },
+    };
+
+    try {
+      const { syncCollectiveMediaOnMap } = await import(
+        '../src/media/collective_media_layer.mjs'
+      );
+      const { syncMediaOnMap } = await import(
+        '../src/media/media_map_layer.mjs'
+      );
+      const { Controllers } = await import('../src/core/controllers.mjs');
+
+      let openedWalk = null;
+      const prevMediaUi = Controllers.mediaUi;
+      Controllers.mediaUi = {
+        openWalkForItem(trackId, itemId) {
+          openedWalk = { trackId, itemId };
+        },
+        openViewer() {},
+      };
+
+      const makeTrack = (id, name, color, lat, lon) => ({
+        id,
+        name,
+        color,
+        mediaHidden: false,
+        analyzer: {
+          findClosestIndex: () => 0,
+          readingAt: () => 0,
+          raw: [{ time: 10, val: 4.2 }],
+          formatClockTime: () => '10:00:10',
+        },
+        mediaItems: [
+          {
+            id: `m_${id}`,
+            type: 'photo',
+            name: `${id}.jpg`,
+            matched: true,
+            time: 10,
+            lat,
+            lon,
+            thumbUrl: 'blob:thumb',
+            objectUrl: 'blob:full',
+            itemOffsetSec: 0,
+            manualTime: null,
+            durationSec: 0,
+          },
+        ],
+      });
+
+      const t1 = makeTrack('t1', 'Morning Walk', '#0ea5e9', 51.50002, -0.1);
+      const t2 = makeTrack('t2', 'Evening Walk', '#f97316', 51.49998, -0.10001);
+      // Even if a walk had media hidden in Single view, Collective view shows it.
+      t2.mediaHidden = true;
+
+      const mapManager = {
+        map: fakeMap,
+        showClusters: true,
+        clusterLayers: [{}],
+        _lastArousalInput: { view: { collective: true } },
+        _arousalPlacesCache: {
+          places: [{ label: 'P1', lat: 51.5, lon: -0.1 }],
+          blobRings: [[]],
+        },
+      };
+
+      syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
+      assert.equal(createdMarkers.length, 2);
+      assert.equal(createdMarkers[0].opts.draggable, false);
+      assert.ok(listeners.has('zoomend'));
+      // Halo pins include the hover GPS trace span
+      assert.ok(createdMarkers[0].icon.html.includes('media-pin-trace'));
+
+      // Popup shows walk name, P1 badge, and Open walk button
+      const popupEl = createdMarkers[0].popupFn();
+      assert.ok(popupEl.textContent.includes('Morning Walk'));
+      assert.ok(popupEl.textContent.includes('P1'));
+      const openBtn = popupEl.querySelector('.media-popup-btn');
+      openBtn.click();
+      assert.deepEqual(openedWalk, { trackId: 't1', itemId: 'm_t1' });
+
+      // Toggling Places off updates popup placeLabel dynamically (no stale P1)
+      mapManager.showClusters = false;
+      syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
+      const popupNoPlace = createdMarkers[0].popupFn();
+      assert.equal(popupNoPlace.textContent.includes('P1'), false);
+
+      // Stale Single-view cache is ignored when _lastArousalInput is not collective
+      mapManager.showClusters = true;
+      mapManager._lastArousalInput = { view: { collective: false } };
+      syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
+      assert.equal(
+        createdMarkers[0].popupFn().textContent.includes('P1'),
+        false,
+      );
+
+      // Restore collective places for zoom check
+      mapManager._lastArousalInput = { view: { collective: true } };
+      syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
+
+      // Zooming updates icon sizing
+      const sizeBefore = createdMarkers[0].icon.iconSize[0];
+      zoom = 19;
+      listeners.get('zoomend')();
+      const sizeAfter = createdMarkers[0].icon.iconSize[0];
+      assert.ok(sizeAfter > sizeBefore);
+
+      // Hiding tears down layer and zoomend listener
+      syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: false });
+      assert.equal(layersOnMap.size, 0);
+      assert.equal(listeners.has('zoomend'), false);
+
+      // Switching from collective to single view also cleans up zoomend
+      syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
+      assert.ok(listeners.has('zoomend'));
+      syncMediaOnMap(mapManager, t1);
+      assert.equal(listeners.has('zoomend'), false);
+
+      Controllers.mediaUi = prevMediaUi;
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.L = prevL;
+    }
+  });
+});

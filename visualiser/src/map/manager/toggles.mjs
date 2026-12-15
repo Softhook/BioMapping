@@ -130,4 +130,11 @@ export class GSRMapToggles extends GSRMapCollective {
       if (m._gsrKind === 'collectivePath') this._toggleLayer(m, visible);
     }
   }
+
+  /**
+   * Toggle the visibility of the collective photos & voice notes layer.
+   */
+  toggleMedia(visible) {
+    this.showMedia = visible;
+  }
 }

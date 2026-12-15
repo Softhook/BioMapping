@@ -13,6 +13,7 @@
 import { AppState } from '../../core/app_state.mjs';
 import { GSR_CONST } from '../../core/constants.mjs';
 import { GeoUtils } from '../../gps/geo_utils.mjs';
+import { GSRLabelManager } from '../../render/label_placement.mjs';
 import { StatsMath } from '../../signal/stats_math.mjs';
 import { GSRSpatialClustering } from '../../spatial/spatial_clustering.mjs';
 import { Hillshade } from '../hillshade.mjs';
@@ -37,6 +38,8 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     this._clearArousalPlaceLayers();
     this._lastArousalInput = null;
     this._lastCollectiveSignature = null;
+    this._lastLabelRelayout = null;
+    this._labelledPeakEntries = [];
     this.clearContours();
     this._clearRfFluid();
     // There is no graph to scrub in collective view — drop any scrub indicator
@@ -130,7 +133,11 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     // for tracks whose data didn't change (see that method's doc comment).
     const rfTracksData = [];
 
-    // 1. Draw dashed, semi-transparent paths for each track
+    // 1. Draw dashed, semi-transparent paths for each track and gather active
+    //    peaks for Arousal Places. Label projection runs after auto-fit below
+    //    so screen-space layout uses the fitted zoom on first entry.
+    const drawnTracks = [];
+
     activeTracks.forEach((track) => {
       const p = track.gpsFilterParams || {};
 
@@ -174,13 +181,20 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
         layerGroup,
       );
 
-      // 2. Draw peak dot markers — 360° label placement with collision avoidance
-      this._renderCollectiveTrackPeaks(
-        track,
-        layerGroup,
-        trackColor,
-        allActivePeaksAcrossTracks,
-      );
+      // Collect active peaks for Arousal Places.
+      track.analyzer.peaks.forEach((peak) => {
+        const coords = track.analyzer.placeOf(peak.index);
+        if (!coords || peak.excluded) return;
+        allActivePeaksAcrossTracks.push({
+          lat: coords.lat,
+          lon: coords.lon,
+          amplitude: peak.amplitude,
+          trackId: track.id,
+          time: peak.time - (track.analyzer.responseDelay || 0),
+        });
+      });
+
+      drawnTracks.push({ track, layerGroup, trackColor });
 
       // Hotspot markers for this track — same shared icon/styling as the
       // single-track view (_renderHotspotMarkers), deliberately NOT
@@ -203,15 +217,17 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     );
 
     // Collective Arousal Places across every active track (manager/arousal_places.mjs).
+    // Rendered before the global label pass so media-pin halo boxes reflect the
+    // current Arousal Places and labels step cleanly around them.
     this._renderArousalPlacesFor(
       allActivePeaksAcrossTracks,
       activeTracks.map((t) => this._placesTrack(t.id, t.analyzer)),
       { collective: true, activeTrackCount: activeTracks.length },
     );
 
-    // 3. Zoom and Pan Map to fit collective bounding envelope — but only when the active
-    // track set actually changed (tracks added/removed/toggled). Re-fitting on every contour
-    // slider tweak would reset the zoom the user had picked to inspect a specific area.
+    // 2. Zoom and Pan Map to fit collective bounding envelope BEFORE projecting
+    //    screen-space text labels and media obstacle boxes — only when the active
+    //    track set actually changed, not on every slider tweak.
     if (trackSetSignature !== this._lastFitBoundsTrackSet) {
       const bounds = collectiveManager.getBounds();
       if (bounds && this.map) {
@@ -225,6 +241,42 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       if (!this._lastFitBoundsTrackId && AppState.activeTrackId) {
         this._lastFitBoundsTrackId = AppState.activeTrackId;
       }
+    }
+
+    // 3. One global cross-track label layout pass avoiding other walks'
+    //    text blocks, Collective media pins, and Arousal Place badges.
+    const globalLabelCandidates = [];
+    for (const { track } of drawnTracks) {
+      track.analyzer.peaks.forEach((peak, index) => {
+        if (!peak.label?.trim()) return;
+        const coords = track.analyzer.placeOf(peak.index);
+        if (!coords) return;
+        const pt = this.map.latLngToLayerPoint([coords.lat, coords.lon]);
+        globalLabelCandidates.push({
+          idx: `${track.id}:${index}`,
+          px: pt.x,
+          py: pt.y,
+          text: peak.label,
+        });
+      });
+    }
+    const collectiveObstacles = this._collectLabelObstacles(activeTracks, {
+      collective: true,
+    });
+    const globalLabelPositions = GSRLabelManager.computeLabelPositions(
+      globalLabelCandidates,
+      { obstacles: collectiveObstacles },
+    );
+    this._labelledPeakEntries = [];
+    this._lastLabelRelayout = { mode: 'collective', drawnTracks };
+    for (const { track, layerGroup, trackColor } of drawnTracks) {
+      this._renderCollectiveTrackPeaks(
+        track,
+        layerGroup,
+        trackColor,
+        null,
+        globalLabelPositions,
+      );
     }
 
     // 4. Calculate and render topographic contour lines

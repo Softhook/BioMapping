@@ -1,0 +1,100 @@
+// Copyright (c) 2026 Christian Nold
+// Licensed under the Bio Mapping Community Licence 1.0.
+// See LICENCE.md in the project root for terms.
+
+/**
+ * Shared 2D map-layer primitives used by both Single view (`media_map_layer.mjs`)
+ * and Collective view (`collective_media_layer.mjs`): the per-map layer registry,
+ * popup preview/button builders, coordinate projection, and teardown.
+ */
+
+import { describeItemTime } from './track_media.mjs';
+
+/**
+ * Active media layer drawn on each map manager:
+ *   Single view:     `{ mode: 'single', track, group, pins, onZoomEnd: null }`
+ *   Collective view: `{ mode: 'collective', tracks, group, pins, onZoomEnd, boxes, boxesZoom }`
+ * @type {WeakMap<object, any>}
+ */
+export const drawnOn = new WeakMap();
+
+/** Remove the active media layer group and any zoom listener from `mapManager`. */
+export function teardownDrawn(mapManager, state) {
+  if (!state) return;
+  for (const pin of state.pins.values()) pin.audio?.pause?.();
+  if (state.onZoomEnd && typeof mapManager.map?.off === 'function') {
+    mapManager.map.off('zoomend', state.onZoomEnd);
+  }
+  mapManager.map.removeLayer(state.group);
+  drawnOn.delete(mapManager);
+}
+
+/** Shut any open photo or voice-note popup, and pause any playing audio. */
+export function closeMediaPopups(mapManager) {
+  for (const pin of drawnOn.get(mapManager)?.pins.values() ?? []) {
+    pin.audio?.pause?.();
+    pin.marker.closePopup();
+  }
+}
+
+/** Project `(lat, lon)` into Leaflet layer pixels (with a safe fallback for test stubs). */
+export function projectPoint(map, lat, lon) {
+  if (typeof map?.latLngToLayerPoint === 'function') {
+    const pt = map.latLngToLayerPoint([lat, lon]);
+    if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) return pt;
+  }
+  return { x: lon * 1e5, y: -lat * 1e5 };
+}
+
+/** The skin reading paired with the item's place, "4.21 μS". */
+function readingText(analyzer, item) {
+  const idx = analyzer?.findClosestIndex?.(item.time) ?? -1;
+  const at = analyzer?.readingAt?.(idx) ?? -1;
+  const val = (analyzer?.filtered?.[at] ?? analyzer?.raw?.[at])?.val;
+  return Number.isFinite(val) ? `${val.toFixed(2)} μS` : '';
+}
+
+/** Subtitle text shared by Single & Collective popups: clock time + GSR reading. */
+export function popupText(track, item) {
+  return [describeItemTime(track, item), readingText(track.analyzer, item)]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** Action button inside a media popup. */
+export function popupButton(label, title, className, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = `media-popup-btn ${className}`.trim();
+  b.textContent = label;
+  b.title = title;
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    onClick();
+  });
+  return b;
+}
+
+/** Photo thumbnail button or inline `<audio>` player shared by Single & Collective popups. */
+export function buildMediaPreview(item, pin, onPhotoClick) {
+  if (item.type === 'photo') {
+    const frame = document.createElement('button');
+    frame.type = 'button';
+    frame.className = 'media-popup-photo';
+    frame.title = 'See it full size';
+    const img = document.createElement('img');
+    img.src = item.objectUrl || item.thumbUrl || '';
+    img.alt = item.name;
+    img.draggable = false;
+    frame.append(img);
+    frame.addEventListener('click', onPhotoClick);
+    return frame;
+  }
+  const audio = document.createElement('audio');
+  audio.className = 'media-popup-audio';
+  audio.controls = true;
+  audio.preload = 'metadata';
+  audio.src = item.objectUrl || '';
+  pin.audio = audio;
+  return audio;
+}

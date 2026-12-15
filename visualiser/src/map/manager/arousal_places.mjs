@@ -356,6 +356,7 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
    */
   _renderArousalPlaces(places, blobRings, ctx) {
     this._arousalPlaceBadges = [];
+    this._renderedPlaceGeoms = [];
     if (!Array.isArray(places) || places.length === 0) return;
 
     const rates = places.map((p) => p.rate).filter((r) => isFinite(r));
@@ -381,6 +382,7 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
       };
 
       const capM = this._nearestPlaceGap(places, i) * gapFactor;
+      const clippedRings = [];
       (blobRings?.[i] || []).forEach((path) => {
         const clipped = this._clipRingToRadius(
           path,
@@ -388,6 +390,7 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
           place.lon,
           capM,
         );
+        clippedRings.push(clipped);
         const poly = L.polygon(
           clipped.map((p) => [p.lat, p.lon]),
           {
@@ -428,6 +431,13 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
       desc.popupBuilder = () => MapPopups.buildArousalPlacePopup(place, ctx);
       badge.bindPopup(desc.popupBuilder);
       this._arousalPlaceBadges.push(desc);
+      this._renderedPlaceGeoms.push({
+        label: place.label,
+        lat: place.lat,
+        lon: place.lon,
+        badgeRadiusPx: desc.px / 2,
+        rings: clippedRings,
+      });
     });
 
     this._declutterArousalPlaceBadges();

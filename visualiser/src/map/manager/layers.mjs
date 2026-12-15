@@ -78,6 +78,7 @@ export class GSRMapLayers extends GSRMapBase {
   _clearArousalPlaceLayers() {
     this.clusterLayers = this._clearLayerGroup(this.clusterLayers);
     this._arousalPlaceBadges = [];
+    this._renderedPlaceGeoms = [];
   }
 
   /**
@@ -229,6 +230,8 @@ export class GSRMapLayers extends GSRMapBase {
     // last input reference must not — refreshArousalPlaces() would otherwise
     // replay places for a track that's no longer rendered.
     this._lastArousalInput = null;
+    this._lastLabelRelayout = null;
+    this._labelledPeakEntries = [];
 
     // NOTE: the OSM vector overlay is deliberately NOT cleared here. It is
     // area-scoped, not path-scoped — a GSR/GPS slider re-render doesn't change

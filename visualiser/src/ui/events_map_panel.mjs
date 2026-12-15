@@ -93,6 +93,13 @@ export const MapPanelEvents = {
     bindSharedToggle('btnToggleMapHotspots', 'toggleHotspots', 'hotspots');
     bindSharedToggle('btnToggleMapLabels', 'toggleLabels', 'labels');
     bindSharedToggle('btnToggleMapClusters', 'toggleClusters', 'clusters');
+    // Toggling Arousal Places in Collective view changes whether media orbits
+    // place halos or uses 360° standoffs, so re-sync the media layer too.
+    document
+      .getElementById('btnToggleMapClusters')
+      ?.addEventListener('click', () => {
+        if (AppState.viewMode === 'collective') Controllers.mediaUi?.sync();
+      });
 
     const btnJunctionDebug = document.getElementById('btnToggleJunctionDebug');
     if (btnJunctionDebug) {
@@ -136,6 +143,19 @@ export const MapPanelEvents = {
           btnToggleMapTracks.classList.contains('active'),
         );
     });
+
+    const btnToggleMapMedia = document.getElementById('btnToggleMapMedia');
+    if (btnToggleMapMedia) {
+      btnToggleMapMedia.addEventListener('click', () => {
+        btnToggleMapMedia.classList.toggle('active');
+        if (AppState.mapManager) {
+          AppState.mapManager.toggleMedia(
+            btnToggleMapMedia.classList.contains('active'),
+          );
+        }
+        Controllers.mediaUi?.sync();
+      });
+    }
 
     document
       .getElementById('mapColoringMetric')

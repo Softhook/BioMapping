@@ -17,6 +17,7 @@ import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
+import { syncCollectiveMediaOnMap } from '../media/collective_media_layer.mjs';
 import { GSRGlobe3DMedia } from '../media/globe3d_media.mjs';
 import { attachMediaItems, readMediaFiles } from '../media/media_files.mjs';
 import { guard } from '../media/media_guard.mjs';
@@ -28,7 +29,9 @@ import {
 } from '../media/media_map_layer.mjs';
 import {
   describeItemTime,
+  matchTrackForMedia,
   moveOthersLike,
+  placedItems,
   recomputeTrackMedia,
   releaseMediaItem,
   removeMediaItem,
@@ -87,6 +90,17 @@ function show(track) {
 function changed(track) {
   track.hasUnsavedMedia = track.mediaItems.length > 0;
   show(shownTrack());
+  // Re-run peak label placement in Single view so text blocks step around
+  // newly added, moved, or removed media pins.
+  if (
+    AppState.viewMode === 'single' &&
+    track === AppState.activeTrack &&
+    track.analyzer?.peaks?.some((p) => p.label?.trim())
+  ) {
+    AppState.mapManager?.refreshPeakMarkers?.(track.analyzer, track, {
+      skipClustering: true,
+    });
+  }
   AppState.emit('media:updated');
   redrawGraph();
 }
@@ -109,6 +123,32 @@ export const GSRMediaUI = {
   /** Bring everything in step with the walk and view on screen. */
   sync() {
     guard('showing them', () => {
+      if (AppState.viewMode === 'collective') {
+        AppState.selectedMediaId = null;
+        const tracks = AppState.collectiveManager?.getActiveTracks() ?? [];
+        for (const t of tracks) {
+          if (!t.mediaItems?.length) continue;
+          const route = routeOf(t);
+          if (
+            t._mediaRouteRef !== route ||
+            t.mediaItems.some((m) => m.matched && !Number.isFinite(m.lat))
+          ) {
+            recomputeTrackMedia(t, route);
+            t._mediaRouteRef = route;
+          }
+        }
+        const hasAny = tracks.some(
+          (t) => placedItems(t, { ignoreHidden: true }).length > 0,
+        );
+        const toggleBtn = document.getElementById('btnToggleMapMedia');
+        if (toggleBtn) toggleBtn.hidden = !hasAny;
+        syncCollectiveMediaOnMap(AppState.mapManager, tracks, {
+          visible: AppState.mapManager?.showMedia !== false,
+        });
+        GSRMediaCard.draw(null);
+        return;
+      }
+
       const track = shownTrack();
       if (!findItem(track, AppState.selectedMediaId)) {
         AppState.selectedMediaId = null;
@@ -125,10 +165,15 @@ export const GSRMediaUI = {
   // ── Adding and removing ────────────────────────────────────────────────────
 
   /**
-   * Add photo and audio files to the open walk.
+   * Add photo and audio files. In Collective view, match each file by clock
+   * time across every loaded walk; in Single view (or Street), add to the open walk.
    * @param {File[]} files
    */
   async addFiles(files) {
+    if (AppState.viewMode === 'collective') {
+      await GSRMediaUI._addFilesCollective(files);
+      return;
+    }
     const track = AppState.activeTrack;
     if (!track?.analyzer?.raw?.length) {
       GSRNotices.warn(
@@ -164,6 +209,97 @@ export const GSRMediaUI = {
       GSRMediaCard.expand();
     }
     GSRMediaUI._reportAdded(track, added, read);
+  },
+
+  /**
+   * Match dropped media files across all active walks in Collective view by
+   * clock timestamp, without switching away from Collective view.
+   * @param {File[]} files
+   */
+  async _addFilesCollective(files) {
+    const tracks = AppState.collectiveManager?.getActiveTracks() ?? [];
+    if (!tracks.length) {
+      GSRNotices.warn(
+        'Open at least one walk first, then add photos or voice notes.',
+      );
+      return;
+    }
+    const release = BusyOverlay.begin('Matching to walks…');
+    let read;
+    try {
+      read = await readMediaFiles(files, {
+        known: tracks.flatMap((t) => t.mediaItems || []),
+        onProgress: (done, of) =>
+          BusyOverlay.setLabel(`Reading ${done + 1} of ${of}…`),
+      });
+    } finally {
+      release();
+    }
+
+    const activeNow = AppState.collectiveManager?.getActiveTracks() ?? [];
+    /** @type {Map<any, Array<{item: any, times: number[]}>>} */
+    const byTrack = new Map();
+    const unmatched = [];
+    for (const entry of read.items) {
+      const match = matchTrackForMedia(
+        activeNow,
+        entry.times,
+        entry.item.durationSec,
+      );
+      if (match) {
+        let arr = byTrack.get(match);
+        if (!arr) {
+          arr = [];
+          byTrack.set(match, arr);
+        }
+        arr.push(entry);
+      } else {
+        unmatched.push(entry);
+      }
+    }
+
+    const addedAll = [];
+    for (const [track, bucket] of byTrack) {
+      const route = routeOf(track);
+      const added = attachMediaItems(track, bucket, route);
+      if (added.length) {
+        track._mediaRouteRef = route;
+        track.hasUnsavedMedia = true;
+        addedAll.push(...added);
+      }
+    }
+    for (const { item } of unmatched) releaseMediaItem(item);
+
+    if (addedAll.length) {
+      if (AppState.mapManager && AppState.mapManager.showMedia === false) {
+        AppState.mapManager.toggleMedia(true);
+        document.getElementById('btnToggleMapMedia')?.classList.add('active');
+      }
+      GSRMediaUI.sync();
+      AppState.emit('media:updated');
+    }
+
+    const parts = [];
+    if (addedAll.length) {
+      const walkCount = byTrack.size;
+      parts.push(
+        `Added ${countText(addedAll)} across ${walkCount === 1 ? `“${[...byTrack.keys()][0].name}”` : `${walkCount} walks`}.`,
+      );
+    }
+    if (unmatched.length) {
+      parts.push(
+        `${unmatched.length} ${unmatched.length === 1 ? 'file did' : 'files did'} not match any loaded walk’s clock time — open that walk in Single view to adjust its clock offset.`,
+      );
+    }
+    if (read.duplicates) parts.push(`${read.duplicates} already added.`);
+    if (read.unreadable.length) {
+      parts.push(`This browser can’t open ${read.unreadable.join(', ')}.`);
+    }
+    if (parts.length) {
+      const level =
+        unmatched.length || read.unreadable.length ? 'warn' : 'info';
+      GSRNotices[level](parts.join(' '));
+    }
   },
 
   _reportAdded(track, added, { duplicates, unreadable }) {
@@ -383,13 +519,24 @@ export const GSRMediaUI = {
   },
 
   /** Show a photo full size, or a voice note's player. */
-  openViewer(item, whenClosed) {
-    const track = AppState.activeTrack;
-    GSRMediaViewer.open(
-      item,
-      `${item.name} · ${describeItemTime(track, item)}`,
-      whenClosed,
-    );
+  openViewer(item, whenClosed, track = AppState.activeTrack) {
+    const parts = [
+      AppState.viewMode === 'collective' && track?.name,
+      item.name,
+      track ? describeItemTime(track, item) : '',
+    ].filter(Boolean);
+    GSRMediaViewer.open(item, parts.join(' · '), whenClosed);
+  },
+
+  /** Jump from a Collective media pin to its walk in Single view. */
+  openWalkForItem(trackId, itemId) {
+    if (!trackId) return;
+    closeMediaPopups(AppState.mapManager);
+    if (AppState.viewMode !== 'single') Controllers.events?.showView('single');
+    if (AppState.activeTrackId !== trackId) {
+      Controllers.trackManager?.switchActiveTrack(trackId);
+    }
+    if (itemId) GSRMediaUI.selectItem(itemId);
   },
 
   /** Hide the pins and badges, or show them again. */

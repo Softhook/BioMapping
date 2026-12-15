@@ -1944,19 +1944,39 @@ input[type="range"]:focus-visible,
 .peak-map-label {
   position: absolute;
   z-index: 20;
+  width: max-content;
   font-family: var(--font-sans);
   font-size: 10px;
   font-weight: 600;
   color: #fff;
   text-shadow:
-    0 0 4px rgba(0, 0, 0, 0.95),
-    0 0 8px rgba(0, 0, 0, 0.85),
-    0 1px 3px rgba(0, 0, 0, 0.8);
+    0 1px 2px rgba(0, 0, 0, 0.72),
+    0 0 5px rgba(0, 0, 0, 0.52);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow: visible;
   pointer-events: none;
-  line-height: 1.2;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  box-sizing: border-box;
+}
+
+.peak-map-label-block {
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+
+.peak-map-leader {
+  position: absolute;
+  z-index: 15;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.65);
+  opacity: 0.7;
+  transform-origin: 0 50%;
+  pointer-events: none;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.45);
 }
 
 /* Pulsing ring behind a hotspot marker on the GSR canvas graph — a DOM
@@ -2908,6 +2928,8 @@ input[type="range"]:focus-visible,
 #mapPanel:not([data-view="collective"]) #btnToggleMapIsolines,
 #mapPanel:not([data-view="collective"]) #btnToggleMapSurface,
 #mapPanel:not([data-view="collective"]) #btnToggleMapTracks,
+#mapPanel:not([data-view="collective"]) #btnToggleMapMedia,
+#btnToggleMapMedia[hidden],
 #mapPanel:not([data-view="collective"]) #topoSource,
 #mapPanel[data-view="collective"] #mapColoringMetric {
   display: none !important;
@@ -5605,7 +5627,8 @@ body:has(.live-mode) {
   display: none !important;
 }
 
-#map.hide-map-labels .peak-map-label {
+#map.hide-map-labels .peak-map-label,
+#map.hide-map-labels .peak-map-leader {
   display: none !important;
 }
 
@@ -5992,6 +6015,93 @@ body:has(.live-mode) {
     0 5px 16px rgba(0, 0, 0, 0.45),
     0 0 0 2px #ffffff,
     0 0 0 4px var(--color-voice);
+}
+
+/* Collective view pins: read-only, colour-coded by walk */
+.media-pin.collective .media-pin-photo,
+.media-pin.collective .media-pin-voice {
+  cursor: pointer;
+}
+
+.media-pin.collective .media-pin-photo {
+  box-shadow:
+    0 3px 10px rgba(0, 0, 0, 0.38),
+    0 0 0 2.5px var(--pin-colour);
+}
+
+.media-pin.collective .media-pin-voice {
+  background: linear-gradient(
+    145deg,
+    var(--pin-colour),
+    color-mix(in srgb, var(--pin-colour) 78%, #000000)
+  );
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 3px 10px rgba(0, 0, 0, 0.35),
+    0 0 0 2px rgba(255, 255, 255, 0.95);
+}
+
+/* Hover trace for place-halo pins: dashed thread back to the exact GPS dot */
+.media-pin-trace {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 50%;
+  height: 0;
+  border-top: 2px dashed var(--pin-colour);
+  transform-origin: 0 50%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+
+.media-pin-trace::after {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pin-colour);
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95);
+  content: "";
+}
+
+.media-pin.collective:hover .media-pin-trace {
+  opacity: 0.95;
+}
+
+.media-popup-walk {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.media-popup-walk-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.media-popup-walk-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.media-popup-place-badge {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(220, 38, 38, 0.14);
+  color: #dc2626;
+  font-size: 0.68rem;
+  font-weight: 700;
+  flex: none;
 }
 
 /* Map popup */

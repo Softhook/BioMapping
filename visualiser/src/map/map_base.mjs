@@ -21,6 +21,7 @@ export class GSRMapBase {
   _initLegend() {}
   _refreshPathOnZoom() {}
   _declutterArousalPlaceBadges() {}
+  _relayoutPeakLabelsOnZoom() {}
 
   constructor(mapContainerId) {
     this.containerId = mapContainerId;
@@ -38,6 +39,7 @@ export class GSRMapBase {
     this.showIsolines = true;
     this.showSurface = true;
     this.showTracks = true;
+    this.showMedia = true;
     this.showRFFluid = false;
     this.hasRfData = false;
     this.clusterLayers = [];
@@ -58,6 +60,10 @@ export class GSRMapBase {
     // scoreTracks, view) so refreshArousalPlaces() can replay it.
     this._arousalPlacesCache = null;
     this._lastArousalInput = null;
+    /** @type {any} */
+    this._lastLabelRelayout = null;
+    /** @type {any[]} */
+    this._labelledPeakEntries = [];
 
     // The set of track layerGroups THIS manager has rendered
     // (trackId -> track). Clearing iterates this set rather than re-reading
@@ -166,11 +172,12 @@ export class GSRMapBase {
       )._schedulePathRefreshOnZoom(),
     );
 
-    // Arousal Place badges are screen-space — re-fold/unfold colliding ones once
-    // the new zoom settles (see _declutterArousalPlaceBadges).
+    // Arousal Place badges and peak text blocks are screen-space — re-layout
+    // both once the new zoom settles so labels never collide across zoom levels.
     this.map.on('zoomend', () => {
       try {
         this._declutterArousalPlaceBadges();
+        this._relayoutPeakLabelsOnZoom();
       } catch (_e) {
         /* a zoom must never break */
       }

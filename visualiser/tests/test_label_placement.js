@@ -263,3 +263,118 @@ test('buildLabelledIcon: respects custom wrapper/dot class and dot pixel size ov
   assert.ok(icon.html.includes('custom-dot'));
   assert.ok(icon.html.includes('width:20px;height:20px'));
 });
+
+test('wrapLabelText: follows typographic rules (no single-word lines, no stranded connectors, balanced widths)', () => {
+  const short = GSRLabelManager.wrapLabelText('Bus stop');
+  assert.deepStrictEqual(short.lines, ['Bus stop']);
+  assert.strictEqual(short.truncated, false);
+
+  // Phrases that naive greedy wrapping turns into a lone orphan word on line 2
+  const phrases = [
+    'Loud bus squeezing past cyclists right at the corner',
+    'Very noisy delivery van reversing into the narrow side street',
+    'Stopped to listen to the birds singing in the plane trees',
+    'Sudden siren from the ambulance turning left',
+  ];
+  for (const phrase of phrases) {
+    const res = GSRLabelManager.wrapLabelText(phrase);
+    assert.ok(res.lines.length >= 2 && res.lines.length <= 4);
+    assert.strictEqual(res.truncated, false);
+    for (const line of res.lines) {
+      const words = line.split(' ');
+      assert.ok(
+        words.length >= 2,
+        `expected no single-word line in "${phrase}", got: ${JSON.stringify(res.lines)}`,
+      );
+    }
+    for (let i = 0; i < res.lines.length - 1; i++) {
+      const lastWord = res.lines[i]
+        .split(' ')
+        .at(-1)
+        .toLowerCase()
+        .replace(/[^a-z]/g, '');
+      assert.ok(
+        !['a', 'an', 'the', 'of', 'to', 'in'].includes(lastWord),
+        `should not strand connector "${lastWord}" at end of line in ${JSON.stringify(res.lines)}`,
+      );
+    }
+  }
+
+  const huge = GSRLabelManager.wrapLabelText(
+    'This is an extraordinarily long field observation note taken during a busy evening walk through the market square with sirens, delivery vans, street musicians, and crowds spilling off the pavement into the cycle lane.',
+  );
+  assert.strictEqual(huge.lines.length, 4);
+  assert.strictEqual(huge.truncated, true);
+  assert.ok(huge.lines[3].endsWith('…'));
+});
+
+test('computeLabelPositions: steers multi-line blocks clear of fixed media pin obstacles', () => {
+  const obstacle = { left: 75, top: 102, right: 125, bottom: 152 };
+  const result = GSRLabelManager.computeLabelPositions(
+    [
+      {
+        idx: 't1:0',
+        px: 100,
+        py: 100,
+        text: 'Sudden siren from ambulance turning onto the high street',
+      },
+    ],
+    { obstacles: [obstacle] },
+  );
+  const placed = result.get('t1:0');
+  assert.ok(placed, 'label should still be placed around the obstacle');
+  const b = placed.box;
+  const overlaps =
+    b.left < obstacle.right &&
+    b.right > obstacle.left &&
+    b.top < obstacle.bottom &&
+    b.bottom > obstacle.top;
+  assert.strictEqual(
+    overlaps,
+    false,
+    'placed label must not overlap media pin obstacle',
+  );
+});
+
+test('buildLabelledIcon: renders multi-line block, directional alignment, leader, and no colour bar', () => {
+  const dirResult = {
+    dir: 'W',
+    gap: 20,
+    lines: ['Loud bus squeezing', 'past the corner'],
+    box: { left: 10, top: 85, right: 115, bottom: 119 },
+  };
+  const icon = GSRLabelManager.buildLabelledIcon(
+    130,
+    100,
+    'Loud bus squeezing past the corner',
+    dirResult,
+    { showGlow: false },
+  );
+  assert.ok(icon.html.includes('peak-map-label-block'));
+  assert.ok(icon.html.includes('Loud bus squeezing<br>past the corner'));
+  assert.ok(icon.html.includes('text-align:right'));
+  assert.ok(icon.html.includes('peak-map-leader'));
+  assert.ok(!icon.html.includes('border-left:'));
+  assert.ok(!icon.html.includes('border-right:'));
+  assert.ok(!icon.html.includes('width:105px'));
+});
+
+test('findHyphenPoints & wrapLabelText: hyphenates long English words cleanly while skipping short words', () => {
+  assert.deepStrictEqual(GSRLabelManager.findHyphenPoints('street'), []);
+  const pts = GSRLabelManager.findHyphenPoints('construction');
+  assert.ok(pts.length >= 1, 'should find syllable break in "construction"');
+  for (const p of pts) {
+    assert.ok(
+      p >= 3 && 'construction'.length - p >= 3,
+      'min 3 chars each side',
+    );
+  }
+
+  // Narrow block with long words uses hyphenation instead of leaving huge gaps
+  const wrapped = GSRLabelManager.wrapLabelText(
+    'Uncomfortable construction noise near intersections',
+    { maxWidth: 112 },
+  );
+  assert.ok(wrapped.lines.length >= 2 && wrapped.lines.length <= 4);
+  assert.strictEqual(wrapped.truncated, false);
+});

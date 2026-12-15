@@ -1,29 +1,34 @@
 /**
  * GSR Label Manager — cartographic label placement and HTML icon building,
  * kept apart from the Leaflet rendering that uses it.
+ *
+ * Text measurement, syllable hyphenation, and balanced multi-line wrapping live
+ * in `label_typeset.mjs`. This module handles 360° collision avoidance and
+ * Leaflet `divIcon` construction.
  */
 
 import { GSRNotices } from '../core/notices.mjs';
 import { StatsMath } from '../signal/stats_math.mjs';
+import {
+  DEFAULT_MAX_WIDTH,
+  estimateRawPx,
+  findHyphenPoints,
+  MAX_LINES,
+  NARROW_MAX_WIDTH,
+  wrapLabelText,
+} from './label_typeset.mjs';
 
 /**
- * @typedef {{box: {left: number, top: number, right: number, bottom: number},
- *   dir: string}} LabelSpot  A label's chosen box and its direction from the dot.
+ * @typedef {{left: number, top: number, right: number, bottom: number}} Box
+ * @typedef {{box: Box, dir: string, dist?: number, gap?: number,
+ *   lines?: string[], truncated?: boolean}} LabelSpot
+ *   A label's chosen box, direction from the dot, and wrapped lines.
  */
 
+const LABEL_SPACING_PX = 6; // minimum air between two placed text blocks
+
 /**
- * Uniform 1-D spatial index for equal-height axis-aligned boxes.
- *
- * Every box handed in is exactly `bandHeight` tall, so filing it under the
- * single key `floor(box.top / bandHeight)` is enough for overlap queries: two
- * boxes of that height that overlap vertically have their tops within
- * `bandHeight` of each other, so their keys differ by at most one. A query
- * therefore scans keys k-1..k+1 and sees every stored box that could overlap,
- * each exactly once (every box lives in exactly one band). No multi-band
- * membership, no de-duplication.
- *
- * add / remove are O(1); a query is O(boxes in the three scanned bands), which
- * for non-degenerate label layouts is a small constant.
+ * Uniform 1-D spatial index for variable-height axis-aligned boxes.
  */
 class YBandIndex {
   constructor(bandHeight, overlapFn) {
@@ -32,23 +37,28 @@ class YBandIndex {
     this._bands = new Map(); // key:int → Set<box>
   }
 
-  _key(box) {
-    return Math.floor(box.top / this._h);
+  _range(box) {
+    return [Math.floor(box.top / this._h), Math.floor(box.bottom / this._h)];
   }
 
   add(box) {
-    const k = this._key(box);
-    let band = this._bands.get(k);
-    if (!band) {
-      band = new Set();
-      this._bands.set(k, band);
+    const [k0, k1] = this._range(box);
+    for (let k = k0; k <= k1; k++) {
+      let band = this._bands.get(k);
+      if (!band) {
+        band = new Set();
+        this._bands.set(k, band);
+      }
+      band.add(box);
     }
-    band.add(box);
   }
 
   remove(box) {
-    const band = this._bands.get(this._key(box));
-    if (band) band.delete(box);
+    const [k0, k1] = this._range(box);
+    for (let k = k0; k <= k1; k++) {
+      const band = this._bands.get(k);
+      if (band) band.delete(box);
+    }
   }
 
   clear() {
@@ -57,13 +67,19 @@ class YBandIndex {
 
   /** Count stored boxes that overlap `box`, ignoring the identical `skipBox`. */
   countOverlaps(box, skipBox) {
-    const k = this._key(box);
+    const [k0, k1] = this._range(box);
     let n = 0;
-    for (let dk = -1; dk <= 1; dk++) {
-      const band = this._bands.get(k + dk);
+    const seen = k1 > k0 ? new Set() : null;
+    for (let k = k0; k <= k1; k++) {
+      const band = this._bands.get(k);
       if (!band) continue;
       for (const other of band) {
-        if (other !== skipBox && this._overlap(box, other)) n++;
+        if (other === skipBox) continue;
+        if (seen) {
+          if (seen.has(other)) continue;
+          seen.add(other);
+        }
+        if (this._overlap(box, other)) n++;
       }
     }
     return n;
@@ -71,9 +87,9 @@ class YBandIndex {
 
   /** True as soon as any stored box overlaps `box`. */
   hasOverlap(box) {
-    const k = this._key(box);
-    for (let dk = -1; dk <= 1; dk++) {
-      const band = this._bands.get(k + dk);
+    const [k0, k1] = this._range(box);
+    for (let k = k0; k <= k1; k++) {
+      const band = this._bands.get(k);
       if (!band) continue;
       for (const other of band) {
         if (this._overlap(box, other)) return true;
@@ -83,89 +99,150 @@ class YBandIndex {
   }
 }
 
+/** Text alignment for a label placed in direction `dir`. */
+function alignmentFor(dir, lineCount) {
+  if (dir === 'E' || dir === 'NE' || dir === 'SE') return 'left';
+  if (dir === 'W' || dir === 'NW' || dir === 'SW') return 'right';
+  return lineCount >= 3 ? 'left' : 'center';
+}
+
 export const GSRLabelManager = {
-  /**
-   * Estimate pixel width of label text at font-size 10px (Inter proportionals).
-   */
+  /** Estimate pixel width of single-line label text at font-size 10px (Inter). */
   textWidth(t) {
-    let w = 0;
-    for (const ch of t) {
-      if (ch >= 'A' && ch <= 'Z') w += 7.5;
-      else if (ch >= 'a' && ch <= 'z') w += 5.5;
-      else if (ch >= '0' && ch <= '9') w += 5.5;
-      else if (ch === ' ' || ch === '.' || ch === ',') w += 3;
-      else if (ch === 'i' || ch === 'l' || ch === 'I') w += 4;
-      else if (ch === 'm' || ch === 'w' || ch === 'W' || ch === 'M') w += 8.5;
-      else w += 5;
-    }
-    return Math.ceil(Math.min(w + 8, 160)); // 8px padding, sane cap
+    return Math.ceil(Math.min(estimateRawPx(t) + 8, 160));
   },
 
+  findHyphenPoints,
+  wrapLabelText,
+
   /**
-   * Compute 360° label positions using simulated annealing — the standard
-   * cartographic approach for point-feature label placement. Its random
-   * choices come from a fixed sequence, so the same labels at the same dots
-   * always get the same layout: labels stay put when the map redraws.
+   * Compute 360° label positions using greedy initialisation + simulated
+   * annealing (skipped automatically when greedy seats every label cleanly).
    *
-   * @param {Array} peaksWithCoords — array of { idx, px, py, text }
-   * @returns {Map<number, LabelSpot>} map from peakIndex to positioned candidate
+   * Fixed obstacles (media pins, Arousal Place badges) steer labels into clear
+   * slots during placement without ever deleting a label when no obstacle-free
+   * slot exists.
+   *
+   * @param {Array} peaksWithCoords - array of { idx, px, py, text }
+   * @param {{obstacles?: Box[]}} [opts] - fixed obstacle rects (media pins, badges)
+   * @returns {Map<any, LabelSpot>} map from peak key/index to positioned candidate
    */
-  computeLabelPositions(peaksWithCoords) {
+  computeLabelPositions(peaksWithCoords, opts = {}) {
     if (peaksWithCoords.length === 0) return new Map();
 
-    const H = 18; // label box height (px)
-    const BASE = 3,
-      STEP = 4,
-      TIERS = 3; // gaps: 3, 7, 11 px
-    const OVERLAP_PENALTY = 100;
+    const BAND_H = 22;
+    const GAPS = [6, 12, 20, 30, 44];
+    const OVERLAP_PENALTY = 120;
+    const OBSTACLE_PENALTY = 180;
     const DIST_FACTOR = 1.0;
 
-    const overlap = (a, b) =>
-      a.left < b.right &&
-      a.right > b.left &&
-      a.top < b.bottom &&
-      a.bottom > b.top;
+    const labelsOverlap = (a, b) =>
+      a.left - LABEL_SPACING_PX < b.right &&
+      a.right + LABEL_SPACING_PX > b.left &&
+      a.top - LABEL_SPACING_PX < b.bottom &&
+      a.bottom + LABEL_SPACING_PX > b.top;
 
-    // ── Build candidate sets (per-label width) ────────────────────────────
+    const hitsObstacle = (a, b) =>
+      a.left - 2 < b.right &&
+      a.right + 2 > b.left &&
+      a.top - 2 < b.bottom &&
+      a.bottom + 2 > b.top;
+
     const items = peaksWithCoords.map((p) => {
-      const W = p.text ? GSRLabelManager.textWidth(p.text) : 120;
-      p.tw = W; // cache for later use
-      const halfW = W / 2;
-      /** @type {Array<[string, (px: number, py: number, g: number) => number, (px: number, py: number, g: number) => number]>} */
-      const gens = [
-        ['S', (px, _py, _g) => px - halfW, (_px, py, g) => py + g],
-        ['N', (px, _py, _g) => px - halfW, (_px, py, g) => py - H - g],
-        ['E', (px, _py, g) => px + g, (_px, py, _g) => py - H / 2],
-        ['W', (px, _py, g) => px - W - g, (_px, py, _g) => py - H / 2],
-        ['SE', (px, _py, g) => px + g, (_px, py, g) => py + g],
-        ['SW', (px, _py, g) => px - W - g, (_px, py, g) => py + g],
-        ['NE', (px, _py, g) => px + g, (_px, py, g) => py - H - g],
-        ['NW', (px, _py, g) => px - W - g, (_px, py, g) => py - H - g],
-      ];
+      /** @type {Array<{lines: string[], width: number, height: number, truncated: boolean, shapePenalty: number}>} */
+      const shapes = [];
+      if (p.text) {
+        const primary = wrapLabelText(p.text, {
+          maxWidth: DEFAULT_MAX_WIDTH,
+          maxLines: MAX_LINES,
+        });
+        shapes.push({ ...primary, shapePenalty: 0 });
+        p.tw = primary.width;
+        if (primary.lines.length >= 2 && primary.width > NARROW_MAX_WIDTH + 8) {
+          const narrow = wrapLabelText(p.text, {
+            maxWidth: NARROW_MAX_WIDTH,
+            maxLines: MAX_LINES,
+          });
+          if (narrow.width < primary.width - 8) {
+            shapes.push({ ...narrow, shapePenalty: 5 });
+          }
+        }
+      } else {
+        p.tw = 120;
+        shapes.push({
+          lines: [],
+          width: 120,
+          height: 18,
+          truncated: false,
+          shapePenalty: 0,
+        });
+      }
 
       const candidates = [];
-      for (let tier = 0; tier < TIERS; tier++) {
-        const gap = BASE + tier * STEP;
-        for (const [dir, lf, tf] of gens) {
-          const left = lf(p.px, p.py, gap);
-          const top = tf(p.px, p.py, gap);
-          const box = { left, top, right: left + W, bottom: top + H };
-          const dist = Math.hypot(left + halfW - p.px, top + H / 2 - p.py);
-          candidates.push({ dir, box, dist });
+      for (const shape of shapes) {
+        const W = shape.width;
+        const H = shape.height;
+        const halfW = W / 2;
+        const halfH = H / 2;
+        /** @type {Array<[string, (px: number, py: number, g: number) => number, (px: number, py: number, g: number) => number]>} */
+        const gens = [
+          ['S', (px, _py, _g) => px - halfW, (_px, py, g) => py + g],
+          ['N', (px, _py, _g) => px - halfW, (_px, py, g) => py - H - g],
+          ['E', (px, _py, g) => px + g, (_px, py, _g) => py - halfH],
+          ['W', (px, _py, g) => px - W - g, (_px, py, _g) => py - halfH],
+          ['SE', (px, _py, g) => px + g, (_px, py, g) => py + g],
+          ['SW', (px, _py, g) => px - W - g, (_px, py, g) => py + g],
+          ['NE', (px, _py, g) => px + g, (_px, py, g) => py - H - g],
+          ['NW', (px, _py, g) => px - W - g, (_px, py, g) => py - H - g],
+        ];
+        for (const gap of GAPS) {
+          for (const [dir, lf, tf] of gens) {
+            const left = lf(p.px, p.py, gap);
+            const top = tf(p.px, p.py, gap);
+            const box = { left, top, right: left + W, bottom: top + H };
+            const nearX = Math.max(left, Math.min(p.px, left + W));
+            const nearY = Math.max(top, Math.min(p.py, top + H));
+            const edgeDist = Math.hypot(nearX - p.px, nearY - p.py);
+            const centerDist = Math.hypot(
+              left + halfW - p.px,
+              top + halfH - p.py,
+            );
+            const dist = edgeDist + centerDist * 0.25 + shape.shapePenalty;
+            candidates.push({
+              dir,
+              box,
+              dist,
+              gap,
+              lines: shape.lines,
+              truncated: shape.truncated,
+            });
+          }
         }
       }
       candidates.sort((a, b) => a.dist - b.dist);
       return { idx: p.idx, px: p.px, py: p.py, candidates };
     });
 
-    // Index the placed label boxes by vertical band so overlap tests scan only
-    // a few nearby boxes, not all of them. Every candidate box is exactly H
-    // tall, which is what lets YBandIndex file each box under a single key and
-    // still answer overlap queries exactly (see its doc comment).
-    const yIndex = new YBandIndex(H, overlap);
+    const yIndex = new YBandIndex(BAND_H, labelsOverlap);
+    const obstacleIndex = new YBandIndex(BAND_H, hitsObstacle);
+    for (const ob of opts.obstacles || []) {
+      if (
+        ob &&
+        Number.isFinite(ob.left) &&
+        Number.isFinite(ob.top) &&
+        Number.isFinite(ob.right) &&
+        Number.isFinite(ob.bottom)
+      ) {
+        obstacleIndex.add(ob);
+      }
+    }
+    const hasObstacles = (opts.obstacles?.length ?? 0) > 0;
+    const isClear = (box) =>
+      !yIndex.hasOverlap(box) &&
+      (!hasObstacles || !obstacleIndex.hasOverlap(box));
 
-    // ── Initialise via fast greedy pass ───────────────────────────────────
-    const state = []; // [{ item, candIdx, cand }]
+    // ── Greedy initialisation ──────────────────────────────────────────────
+    const state = [];
     const unplaced = new Set(items.map((_, i) => i));
 
     while (unplaced.size > 0) {
@@ -174,7 +251,7 @@ export const GSRLabelManager = {
         bestD = Infinity;
       for (const i of unplaced) {
         for (const c of items[i].candidates) {
-          if (!yIndex.hasOverlap(c.box)) {
+          if (isClear(c.box)) {
             if (c.dist < bestD) {
               bestD = c.dist;
               bestI = i;
@@ -190,16 +267,27 @@ export const GSRLabelManager = {
       yIndex.add(bestC.box);
       unplaced.delete(bestI);
     }
-    // Any remaining items get their first candidate (will be penalised)
+
+    const greedyAllClean = unplaced.size === 0;
     for (const i of unplaced) {
-      state.push({ item: items[i], candIdx: 0, cand: items[i].candidates[0] });
-      yIndex.add(items[i].candidates[0].box);
+      const fallback =
+        items[i].candidates.find((c) => !yIndex.hasOverlap(c.box)) ??
+        items[i].candidates[0];
+      const idx = items[i].candidates.indexOf(fallback);
+      state.push({ item: items[i], candIdx: idx, cand: fallback });
+      yIndex.add(fallback.box);
     }
 
-    // ── Simulated annealing ───────────────────────────────────────────────
-    // The live placement is state[si].cand plus its matching box in yIndex.
-    const N = state.length;
+    // Fast path: when greedy already seated every label at its best clear slot,
+    // skip simulated annealing entirely.
+    if (greedyAllClean && state.every((st) => st.candIdx === 0)) {
+      const results = new Map();
+      for (const st of state) results.set(st.item.idx, st.cand);
+      return results;
+    }
 
+    // ── Simulated annealing ────────────────────────────────────────────────
+    const N = state.length;
     const ITERS = Math.max(300, N * 30);
     let T = 50;
     const rand = StatsMath.seededRandom(1);
@@ -209,14 +297,13 @@ export const GSRLabelManager = {
       const st = state[si];
       const oldBox = st.cand.box;
 
-      // Overlap counts come from the band index — a few nearby boxes, not all N.
-      // oldBox is in the index, so skip it; cand.box is not yet in, so nothing
-      // to skip there beyond oldBox (this label's current entry).
       const oldScore =
         st.cand.dist * DIST_FACTOR +
-        yIndex.countOverlaps(oldBox, oldBox) * OVERLAP_PENALTY;
+        yIndex.countOverlaps(oldBox, oldBox) * OVERLAP_PENALTY +
+        (hasObstacles
+          ? obstacleIndex.countOverlaps(oldBox, null) * OBSTACLE_PENALTY
+          : 0);
 
-      // Pick a random different candidate
       const newIdx =
         (st.candIdx +
           1 +
@@ -226,12 +313,13 @@ export const GSRLabelManager = {
 
       const newScore =
         cand.dist * DIST_FACTOR +
-        yIndex.countOverlaps(cand.box, oldBox) * OVERLAP_PENALTY;
+        yIndex.countOverlaps(cand.box, oldBox) * OVERLAP_PENALTY +
+        (hasObstacles
+          ? obstacleIndex.countOverlaps(cand.box, null) * OBSTACLE_PENALTY
+          : 0);
 
       const delta = newScore - oldScore;
-
       if (delta < 0 || rand() < Math.exp(-delta / T)) {
-        // Accept — swap this label's box in the index
         yIndex.remove(oldBox);
         yIndex.add(cand.box);
         st.candIdx = newIdx;
@@ -239,12 +327,10 @@ export const GSRLabelManager = {
       }
 
       T *= 0.995;
-      if (T < 0.01) T = 50; // reheat if stuck
+      if (T < 0.01) T = 50;
     }
 
-    // ── Build result: greedy-pack by distance to keep the most labels ─────
-    // Reuse the index, rebuilt from the kept boxes only, as the running
-    // "already placed" set for the overlap filter.
+    // ── Final greedy pack (prevents label-vs-label overlap only) ──────────
     yIndex.clear();
     const results = new Map();
     const ranked = [...state].sort((a, b) => a.cand.dist - b.cand.dist);
@@ -258,22 +344,21 @@ export const GSRLabelManager = {
   },
 
   /**
-   * Build a Leaflet divIcon that renders both the peak dot and its label,
-   * positioned via 360° collision avoidance.
-   * @param {number} px - Dot center X (pixel)
-   * @param {number} py - Dot center Y (pixel)
-   * @param {string} labelText - Label text
-   * @param {LabelSpot} dirResult - Direction result with bounding box
-   * @param {object} [opts] - Optional styling overrides
-   * @param {number} [opts.dotSize=24] - Icon-box sizing/positioning reference (not the visible dot diameter — see dotPx)
-   * @param {string} [opts.wrapperClass='stress-peak-icon-wrapper'] - Container CSS class
-   * @param {string} [opts.dotClass='peak-dot'] - Dot CSS class
-   * @param {string} [opts.dotExtraStyle=''] - Extra inline styles for the dot
-   * @param {boolean} [opts.showGlow=true] - Whether to show the animated glow ring
-   * @param {number} [opts.dotPx=10] - Actual rendered dot diameter in pixels
-   * @param {string} [opts.labelFontSize='10px'] - Label font size
-   * @param {string} [opts.labelFontWeight='600'] - Label font weight
-   * @param {string} [opts.labelExtraStyle=''] - Extra inline styles for the label
+   * Build a Leaflet divIcon rendering both the peak dot and its wrapped label.
+   * @param {number} px
+   * @param {number} py
+   * @param {string} labelText
+   * @param {LabelSpot} dirResult
+   * @param {object} [opts]
+   * @param {number} [opts.dotSize=24]
+   * @param {string} [opts.wrapperClass='stress-peak-icon-wrapper']
+   * @param {string} [opts.dotClass='peak-dot']
+   * @param {string} [opts.dotExtraStyle='']
+   * @param {boolean} [opts.showGlow=true]
+   * @param {number} [opts.dotPx=10]
+   * @param {string} [opts.labelFontSize='10px']
+   * @param {string} [opts.labelFontWeight='600']
+   * @param {string} [opts.labelExtraStyle='']
    */
   buildLabelledIcon(px, py, labelText, dirResult, opts = {}) {
     const {
@@ -289,25 +374,43 @@ export const GSRLabelManager = {
     } = opts;
 
     const box = dirResult.box;
-    const W = box.right - box.left;
     const DS = dotSize;
-
-    const dotL = px - DS / 2,
-      dotR = px + DS / 2;
-    const dotT = py - DS / 2,
-      dotB = py + DS / 2;
-    const cLeft = Math.min(dotL, box.left);
-    const cRight = Math.max(dotR, box.right);
-    const cTop = Math.min(dotT, box.top);
-    const cBottom = Math.max(dotB, box.bottom);
+    const cLeft = Math.min(px - DS / 2, box.left);
+    const cRight = Math.max(px + DS / 2, box.right);
+    const cTop = Math.min(py - DS / 2, box.top);
+    const cBottom = Math.max(py + DS / 2, box.bottom);
     const cW = cRight - cLeft;
     const cH = cBottom - cTop;
-    const dotCx = px - cLeft,
-      dotCy = py - cTop;
-    const labelL = box.left - cLeft,
-      labelT = box.top - cTop;
+    const dotCx = px - cLeft;
+    const dotCy = py - cTop;
+    const labelL = box.left - cLeft;
+    const labelT = box.top - cTop;
 
-    const escapedLabel = GSRNotices.escapeHtml(labelText);
+    const lines = dirResult.lines?.length ? dirResult.lines : [labelText];
+    const align = alignmentFor(dirResult.dir, lines.length);
+    const escapedHtml = lines
+      .map((line) => GSRNotices.escapeHtml(line))
+      .join('<br>');
+
+    let leaderHtml = '';
+    if ((dirResult.gap ?? 0) >= 18) {
+      const nearX = Math.max(box.left, Math.min(px, box.right)) - cLeft;
+      const nearY = Math.max(box.top, Math.min(py, box.bottom)) - cTop;
+      const len = Math.hypot(nearX - dotCx, nearY - dotCy);
+      if (len > 4) {
+        const ang = Math.atan2(nearY - dotCy, nearX - dotCx);
+        leaderHtml = `<span class="peak-map-leader" style="left:${dotCx}px;top:${dotCy}px;width:${len.toFixed(1)}px;transform:rotate(${ang.toFixed(4)}rad);"></span>`;
+      }
+    }
+
+    const labelClass =
+      lines.length > 1
+        ? 'peak-map-label peak-map-label-block'
+        : 'peak-map-label';
+    const horizPos =
+      align === 'right'
+        ? `right:${cRight - box.right}px;`
+        : `left:${labelL}px;`;
 
     const html = [
       '<div class="',
@@ -317,41 +420,12 @@ export const GSRLabelManager = {
       'px;height:',
       cH,
       'px;">',
+      leaderHtml,
       showGlow
-        ? '<div class="peak-glow-ring" style="position:absolute;top:' +
-          (dotCy - 12) +
-          'px;left:' +
-          (dotCx - 12) +
-          'px;"></div>'
+        ? `<div class="peak-glow-ring" style="position:absolute;top:${dotCy - 12}px;left:${dotCx - 12}px;"></div>`
         : '',
-      '<div class="',
-      dotClass,
-      '" style="position:absolute;top:',
-      dotCy - dotPx / 2,
-      'px;left:',
-      dotCx - dotPx / 2,
-      'px;width:',
-      dotPx,
-      'px;height:',
-      dotPx,
-      'px;',
-      dotExtraStyle,
-      '"></div>',
-      '<div class="peak-map-label" style="position:absolute;top:',
-      labelT,
-      'px;left:',
-      labelL,
-      'px;width:',
-      W,
-      'px;text-align:center;font-size:',
-      labelFontSize,
-      ';font-weight:',
-      labelFontWeight,
-      ';',
-      labelExtraStyle,
-      '">',
-      escapedLabel,
-      '</div>',
+      `<div class="${dotClass}" style="position:absolute;top:${dotCy - dotPx / 2}px;left:${dotCx - dotPx / 2}px;width:${dotPx}px;height:${dotPx}px;${dotExtraStyle}"></div>`,
+      `<div class="${labelClass}" style="position:absolute;top:${labelT}px;${horizPos}text-align:${align};font-size:${labelFontSize};font-weight:${labelFontWeight};${labelExtraStyle}">${escapedHtml}</div>`,
       '</div>',
     ].join('');
 

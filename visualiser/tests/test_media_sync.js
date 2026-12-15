@@ -807,9 +807,13 @@ describe('In the app', () => {
 
     window.GSREvents.showView('collective');
     assert.equal(card.hidden, true);
-    // Added from another view: back to the walk they belong to.
+    // Added from Collective view: matches the walk by clock time and stays in Collective view.
     await ui.addFiles([photoFile('three.jpg', '2026:12:14 10:01:40')]);
-    assert.equal(window.AppState.viewMode, 'single');
+    assert.equal(window.AppState.viewMode, 'collective');
+    assert.equal(track.mediaItems.length, 3);
+
+    window.GSREvents.showView('single');
+    assert.equal(card.hidden, false);
     assert.equal(rows(), 3);
 
     for (const item of [...track.mediaItems]) ui.removeItem(item.id);
