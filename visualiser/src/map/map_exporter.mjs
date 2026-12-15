@@ -92,7 +92,9 @@ export const GSRMapExporter = {
     if (!lib?.toBlob || !el) return null;
     try {
       // Let a zoom or pan that is still settling finish first.
-      await new Promise((r) => requestAnimationFrame(() => r()));
+      await /** @type {Promise<void>} */ (
+        new Promise((r) => requestAnimationFrame(() => r()))
+      );
       return await lib.toBlob(el, {
         pixelRatio: GSRMapExporter._pngScale(el.clientWidth, el.clientHeight),
         cacheBust: false,
