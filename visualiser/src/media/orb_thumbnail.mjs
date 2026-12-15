@@ -14,6 +14,8 @@
 
 const ORB_SIZE_PX = 72; // Rendered at ~34-36px on screen (2x retina crispness)
 const SRC_SIZE_PX = 128;
+// A very large photo on a slow computer can take several seconds.
+const DECODE_TIMEOUT_MS = 10000;
 
 /**
  * Apply spherical globe distortion to a square source canvas and return a PNG
@@ -123,136 +125,127 @@ function renderOrbFromSquareCanvas(srcCanvas) {
   return outCanvas.toDataURL('image/png');
 }
 
+/** False where there is no real browser canvas to draw on (Node, jsdom). */
+function canDraw(blob) {
+  return (
+    typeof Blob !== 'undefined' &&
+    blob instanceof Blob &&
+    typeof document !== 'undefined' &&
+    typeof Image !== 'undefined' &&
+    typeof URL?.createObjectURL === 'function'
+  );
+}
+
 /**
- * Create a spherical mini-globe thumbnail data URL for a photo Blob.
- * Resolves to null if running in a headless/jsdom environment or if image
- * decoding fails.
+ * Decode a picture. Throws if the browser can't read it; returns null if it
+ * takes implausibly long, so one picture can't hold everything up.
  * @param {Blob} blob
- * @returns {Promise<string|null>}
+ * @returns {Promise<HTMLImageElement|null>}
  */
-export function createOrbThumbnail(blob) {
-  if (
-    !blob ||
-    typeof Blob === 'undefined' ||
-    !(blob instanceof Blob) ||
-    typeof document === 'undefined' ||
-    typeof Image === 'undefined' ||
-    typeof URL === 'undefined' ||
-    typeof URL.createObjectURL !== 'function'
-  ) {
-    return Promise.resolve(null);
-  }
-  return new Promise((resolve) => {
+function loadImage(blob) {
+  return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
     const img = new Image();
-    let settled = false;
-    const finish = (val) => {
-      if (settled) return;
-      settled = true;
+    const settle = (fn, val) => {
       clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
       URL.revokeObjectURL(url);
-      resolve(val);
+      fn(val);
     };
-    const timer = setTimeout(() => finish(null), 2500);
-    img.onload = () => {
-      try {
-        const srcCanvas = document.createElement('canvas');
-        srcCanvas.width = SRC_SIZE_PX;
-        srcCanvas.height = SRC_SIZE_PX;
-        const ctx = srcCanvas.getContext('2d');
-        if (!ctx) {
-          finish(null);
-          return;
-        }
-        const side = Math.min(
-          img.naturalWidth || img.width,
-          img.naturalHeight || img.height,
-        );
-        const sx = ((img.naturalWidth || img.width) - side) / 2;
-        const sy = ((img.naturalHeight || img.height) - side) / 2;
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, SRC_SIZE_PX, SRC_SIZE_PX);
-        finish(renderOrbFromSquareCanvas(srcCanvas));
-      } catch {
-        finish(null);
-      }
-    };
-    img.onerror = () => finish(null);
+    const timer = setTimeout(() => settle(resolve, null), DECODE_TIMEOUT_MS);
+    img.onload = () => settle(resolve, img);
+    img.onerror = () => settle(reject, new Error('Not a picture we can show'));
     img.src = url;
   });
 }
 
 /**
- * Downscale a large camera photo to a web-friendly JPEG (default max 1600 px on
- * the longest edge, quality 0.82) for compact `.zip` project bundles. Returns
- * the original Blob untouched if it is already within `maxDim`, or if canvas
- * APIs are unavailable (e.g. Node/jsdom).
+ * Draw part or all of `img` onto a new canvas.
+ * @returns {HTMLCanvasElement|null}
+ */
+function drawToCanvas(img, width, height, sx, sy, sw, sh) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, width, height);
+  return canvas;
+}
+
+/**
+ * A photo's mini-globe thumbnail, as a data URL. Null where there is no canvas
+ * to draw it on; throws if the file isn't a picture the browser can show.
+ * @param {Blob} blob
+ * @returns {Promise<string|null>}
+ */
+export async function createOrbThumbnail(blob) {
+  if (!canDraw(blob)) return null;
+  const img = await loadImage(blob);
+  if (!img) return null;
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const side = Math.min(w, h);
+  if (!side) return null;
+  try {
+    const square = drawToCanvas(
+      img,
+      SRC_SIZE_PX,
+      SRC_SIZE_PX,
+      (w - side) / 2,
+      (h - side) / 2,
+      side,
+      side,
+    );
+    return square && renderOrbFromSquareCanvas(square);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Shrink a camera photo for a project .zip: at most `maxDim` px on its longest
+ * edge, as JPEG. The original is kept if that wouldn't make it smaller, or if
+ * it can't be redrawn.
  * @param {Blob} blob
  * @param {number} [maxDim]
  * @param {number} [quality]
  * @returns {Promise<{ blob: Blob, mime: string }>}
  */
-export function resizePhotoForExport(blob, maxDim = 1600, quality = 0.82) {
-  const fallback = { blob, mime: blob?.type || 'image/jpeg' };
-  if (
-    !blob ||
-    typeof Blob === 'undefined' ||
-    !(blob instanceof Blob) ||
-    typeof document === 'undefined' ||
-    typeof Image === 'undefined' ||
-    typeof URL === 'undefined' ||
-    typeof URL.createObjectURL !== 'function'
-  ) {
-    return Promise.resolve(fallback);
+export async function resizePhotoForExport(
+  blob,
+  maxDim = 1600,
+  quality = 0.82,
+) {
+  const original = { blob, mime: blob.type || 'image/jpeg' };
+  if (!canDraw(blob)) return original;
+  const img = await loadImage(blob).catch(() => null);
+  if (!img) return original;
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const longest = Math.max(w, h);
+  if (!longest || (longest <= maxDim && blob.type === 'image/jpeg')) {
+    return original;
   }
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    let settled = false;
-    const finish = (val) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      URL.revokeObjectURL(url);
-      resolve(val);
-    };
-    const timer = setTimeout(() => finish(fallback), 3000);
-    img.onload = () => {
-      try {
-        const w = img.naturalWidth || img.width;
-        const h = img.naturalHeight || img.height;
-        const longest = Math.max(w, h);
-        if (!longest || (longest <= maxDim && blob.type === 'image/jpeg')) {
-          finish(fallback);
-          return;
-        }
-        const scale = Math.min(1, maxDim / longest);
-        const outW = Math.max(1, Math.round(w * scale));
-        const outH = Math.max(1, Math.round(h * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = outW;
-        canvas.height = outH;
-        const ctx = canvas.getContext('2d');
-        if (!ctx || typeof canvas.toBlob !== 'function') {
-          finish(fallback);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, outW, outH);
-        canvas.toBlob(
-          (resized) => {
-            if (resized && resized.size > 0 && resized.size < blob.size) {
-              finish({ blob: resized, mime: 'image/jpeg' });
-            } else {
-              finish(fallback);
-            }
-          },
-          'image/jpeg',
-          quality,
-        );
-      } catch {
-        finish(fallback);
-      }
-    };
-    img.onerror = () => finish(fallback);
-    img.src = url;
-  });
+  const scale = Math.min(1, maxDim / longest);
+  try {
+    const canvas = drawToCanvas(
+      img,
+      Math.max(1, Math.round(w * scale)),
+      Math.max(1, Math.round(h * scale)),
+      0,
+      0,
+      w,
+      h,
+    );
+    if (!canvas || typeof canvas.toBlob !== 'function') return original;
+    /** @type {Blob|null} */
+    const small = await new Promise((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', quality),
+    );
+    return small?.size > 0 && small.size < blob.size
+      ? { blob: small, mime: 'image/jpeg' }
+      : original;
+  } catch {
+    return original;
+  }
 }

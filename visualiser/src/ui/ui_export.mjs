@@ -131,10 +131,9 @@ export const ExportUI = {
     }
     if (saved !== false) {
       if (track) track.hasUnsavedLabels = false;
-      if (track?.mediaItems?.length > 0) {
+      if (track?.hasUnsavedMedia) {
         GSRNotices.info(
-          'CSV saved — use Save Walk + Media (.zip) in the Media card to keep photos and voice notes together with this walk.',
-          'media',
+          'A CSV can’t hold photos or voice notes. To keep them, save the project (.zip) from the Photos & audio card.',
         );
       }
       return true;

@@ -51,11 +51,21 @@ export class GSRGlobeTour extends GSRGlobeReplayTour {
   pauseTour() {
     if (!this._isTouring || this._isPaused) return;
     this._tourOp('pause');
+    this.tourVoice?.pause();
+    this._tourPauseCallback?.(true);
   }
 
   resumeTour() {
     if (!this._isTouring || !this._isPaused) return;
     this._tourOp('resume');
+    this.tourVoice?.resume();
+    this._tourPauseCallback?.(false);
+  }
+
+  /** Register a callback fired as (paused) whenever a running tour is paused
+   * or set going again, however that came about. */
+  onTourPauseChange(cb) {
+    this._tourPauseCallback = typeof cb === 'function' ? cb : null;
   }
 
   /** Toggle pause/resume — the Space-bar shortcut's entry point. */
@@ -71,10 +81,19 @@ export class GSRGlobeTour extends GSRGlobeReplayTour {
    * the next/previous hotspot.
    */
   tourNext() {
-    if (this._isTouring) this._tourOp('step', 1);
+    this._stepTour(1);
   }
 
   tourPrevious() {
-    if (this._isTouring) this._tourOp('step', -1);
+    this._stepTour(-1);
+  }
+
+  _stepTour(delta) {
+    if (!this._isTouring) return;
+    const wasPaused = this._isPaused;
+    this._tourOp('step', delta);
+    if (wasPaused && this._isTouring && !this._isPaused) {
+      this._tourPauseCallback?.(false);
+    }
   }
 }

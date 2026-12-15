@@ -15,7 +15,6 @@
  * clearMap() also calls _clearRfFluid / updateLegend, and clearAll() calls
  * clearCollectiveLayers, which classes further down the chain define.
  */
-import { clearTrackMediaOnMap } from '../../media/media_map_layer.mjs';
 import { GSRMapBase } from '../map_base.mjs';
 
 /**
@@ -214,7 +213,6 @@ export class GSRMapLayers extends GSRMapBase {
    */
   clearMap() {
     if (!this.map) return;
-    clearTrackMediaOnMap(this);
 
     // Clear exactly what THIS manager rendered. Iterating
     // _renderedTrackGroups — rather than re-reading AppState.collectiveManager

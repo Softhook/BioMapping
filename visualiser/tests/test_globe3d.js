@@ -3273,3 +3273,103 @@ test('camera pitch clamping constrains pitch within [-89.9°, -10.0°] and clean
   );
   assert.strictEqual(mgr._pitchClampRemover, null);
 });
+
+// ── Voice notes during a tour (manager.tourVoice) ───────────────────────────
+
+/** A stand-in for the voice note media/globe3d_media.mjs puts on the manager. */
+function fakeVoice(mgr, walkTime) {
+  const calls = [];
+  const voice = {
+    calls,
+    at: walkTime,
+    done: null,
+    walkTime: () => voice.at,
+    pause: () => calls.push('pause'),
+    resume: () => calls.push('resume'),
+    stop: () => {
+      calls.push('stop');
+      mgr.tourVoice = null;
+    },
+    whenDone: (cb) => {
+      voice.done = cb;
+    },
+  };
+  mgr.tourVoice = voice;
+  return voice;
+}
+
+test('the replay clock follows a voice note, and pause, resume, jump and stop reach it', () => {
+  replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  replayTrack(mgr, 60);
+  const pauses = [];
+  mgr.onTourPauseChange((paused) => pauses.push(paused));
+
+  mgr.startReplayTour();
+  mgr._replayTick(1000);
+  mgr._replayTick(1250); // 5 s into the walk
+  let voice = fakeVoice(mgr, 3);
+  mgr._replayTick(1300);
+  assert.strictEqual(mgr._replay.time, 3, 'goes back to where the note starts');
+  voice.at = 4.2;
+  mgr._replayTick(1550);
+  assert.strictEqual(mgr._replay.time, 4.2, 'then goes at its pace');
+  voice.at = null; // over, but not cleared away yet
+  mgr._replayTick(1650);
+  assert.ok(mgr._replay.time > 4.2, 'a finished note never holds the clock');
+
+  mgr.toggleTourPause();
+  mgr.toggleTourPause();
+  assert.deepStrictEqual(voice.calls, ['pause', 'resume']);
+  assert.deepStrictEqual(pauses, [true, false]);
+
+  mgr.pauseTour();
+  mgr.tourPrevious(); // sets a paused tour going again
+  assert.deepStrictEqual(voice.calls.slice(2), ['pause', 'stop']);
+  assert.deepStrictEqual(pauses, [true, false, true, false]);
+
+  voice = fakeVoice(mgr, 3);
+  mgr.stopTour();
+  assert.deepStrictEqual(voice.calls, ['stop']);
+  mgr.destroy();
+});
+
+test('a hotspot tour waits for the voice note at a stop, and only that stop', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  freshEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  const peaks = [2, 5, 8].map((time) => ({
+    index: time,
+    time,
+    onsetTime: time - 1,
+    amplitude: 1.0,
+  }));
+  const { drawPoints, analyzer } = hotspotTourFixture(10, peaks);
+  mgr.currentDrawPoints = drawPoints;
+  mgr.currentAnalyzer = analyzer;
+  mgr.currentPeaks = analyzer.peaks;
+  mgr.heightMetric = 'phasic';
+  mgr.extrusionScale = 10;
+  mgr.baseHeight = 2;
+  let flight = null;
+  mgr.viewer.camera.flyTo = (opts) => {
+    flight = opts;
+  };
+
+  mgr.startHotspotTour();
+  const voice = fakeVoice(mgr, 2);
+  flight.complete();
+  t.mock.timers.tick(10000);
+  assert.strictEqual(mgr._tourStepIndex, 0, 'still there while it plays');
+
+  mgr.tourVoice = null;
+  voice.done();
+  assert.strictEqual(mgr._tourStepIndex, 1, 'moves on when it is over');
+  voice.done();
+  assert.strictEqual(mgr._tourStepIndex, 1, 'a late call moves nothing');
+
+  mgr.stopTour();
+  mgr.destroy();
+});

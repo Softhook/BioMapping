@@ -282,10 +282,10 @@ export class GSRGlobeBase {
     // the 2D map's peak-marker click. See onPeakClick() / _renderPeakSpires().
     this._peakClickCb = null;
     this._mediaClickCb = null;
-    this._mediaSlowdown = false;
-    this._mediaAudioSync = null;
-    this._mediaHoldHotspot = false;
-    this._mediaPendingAdvance = null;
+    // The voice note a tour is playing, or null: the replay's clock follows
+    // it and the hotspot tour waits for it. Set by media/globe3d_media.mjs.
+    this.tourVoice = null;
+    this._tourPauseCallback = null;
 
     // Scrub-hover interaction — the host registers a callback and this class
     // calls it as (drawPointOrigIdx, {lat, lon}) while the pointer is over the
@@ -1006,10 +1006,8 @@ export class GSRGlobeBase {
     this._screenSpaceHandler = null;
     this._peakClickCb = null;
     this._mediaClickCb = null;
-    this._mediaSlowdown = false;
-    this._mediaAudioSync = null;
-    this._mediaHoldHotspot = false;
-    this._mediaPendingAdvance = null;
+    this.tourVoice = null;
+    this._tourPauseCallback = null;
 
     if (this.viewer && !this.viewer.isDestroyed()) {
       if (this._peakPoints && this.viewer.scene?.primitives) {
@@ -1291,8 +1289,8 @@ export class GSRGlobeBase {
   }
 
   /**
-   * Register a callback fired as (mediaId) when the user clicks a floating 3D
-   * photo orb or voice-note stem.
+   * Register a callback fired as (mediaId) when the user clicks a photo or
+   * voice-note pin.
    */
   onMediaClick(cb) {
     this._mediaClickCb = typeof cb === 'function' ? cb : null;

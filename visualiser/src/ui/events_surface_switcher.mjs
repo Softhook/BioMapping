@@ -76,6 +76,7 @@ export const SurfaceSwitcherEvents = {
       // effect immediately; the globe re-syncs from GSRGlobe3DView.activate()
       // once its manager is built (its manager isn't ready yet here).
       Controllers.ui?.syncOsmOverlay?.();
+      Controllers.mediaUi?.sync();
 
       if (!toGlobe && AppState.mapManager?.map) {
         // pan: true keeps the view centred if the window was resized while the

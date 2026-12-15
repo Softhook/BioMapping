@@ -528,7 +528,8 @@ export const GSREvents = {
     this._bindGsrAnalysisControls();
     this._bindTimelineControls();
     this._bindFileAndExportControls();
-    Controllers.mediaUi?.init?.();
+    this.bindCollapseButton('btnMediaCollapse', 'mediaCard');
+    Controllers.mediaUi?.init();
     this._bindGpsControls();
     this._bindMapPanelControls();
     this._bindPresetControls();

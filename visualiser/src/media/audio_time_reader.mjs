@@ -3,23 +3,24 @@
 // See LICENCE.md in the project root for terms.
 
 /**
- * Pure timestamp extractor for Android voice-note audio files (.m4a, .mp4,
- * .mp3, .ogg, .wav, .webm, .3gp) — zero external dependencies.
- *
- * Uses a three-tier fallback chain so recordings survive cloud transfers and
- * work across common Android voice recorder apps:
- *   1. Internal MP4/M4A `mvhd` creation_time (UTC seconds, survives transfers),
- *      minus clip duration when written at recording finalization (standard on
- *      Android `MPEG4Writer` / iOS `AVAssetWriter`)
+ * When a voice note (.m4a, .mp4, .mp3, .ogg, .wav, .webm, .3gp) was recorded,
+ * from the best clue in the file:
+ *   1. Internal MP4/M4A `mvhd` creation_time (UTC seconds, kept when the file
+ *      is copied or sent), minus the clip's length when it was written as the
+ *      recording finished (as Android `MPEG4Writer` / iOS `AVAssetWriter` do)
  *   2. Date/time embedded in the filename (e.g. `Recording_20261214_105512.m4a`,
  *      `Voice 261214_105512.m4a`)
- *   3. `file.lastModified` minus clip duration (local fallback)
+ *   3. `file.lastModified` minus the clip's length (wrong for a copied file)
  */
 
 // Seconds between 1904-01-01 00:00:00 UTC (MP4/QuickTime epoch) and 1970-01-01
 const MP4_EPOCH_OFFSET_S = 2082844800;
 // Sanity floor: ignore 0 / 1970 / pre-2000 unset timestamps
 const MIN_VALID_EPOCH_S = 946684800; // 2000-01-01T00:00:00Z
+// The box types an MP4/M4A file can start with.
+const MP4_FIRST_BOXES = new Set(['ftyp', 'moov', 'mdat', 'free', 'wide']);
+// Far more than any recording's `moov` box; a bigger one is a broken file.
+const MAX_MOOV_BYTES = 32 * 1024 * 1024;
 
 function readFourCC(view, offset) {
   return (
@@ -28,6 +29,37 @@ function readFourCC(view, offset) {
     String.fromCharCode(view.getUint8(offset + 2)) +
     String.fromCharCode(view.getUint8(offset + 3))
   );
+}
+
+/**
+ * Read just the `moov` box of an MP4/M4A file, hopping over the sound itself,
+ * so an hour-long recording isn't loaded into memory for its start time.
+ * @param {File} file
+ * @returns {Promise<ArrayBuffer|null>} null when the file isn't MP4
+ */
+export async function readMp4Header(file) {
+  if (typeof file.slice !== 'function') return file.arrayBuffer();
+  let offset = 0;
+  while (offset + 8 <= file.size) {
+    const head = new DataView(
+      await file.slice(offset, offset + 16).arrayBuffer(),
+    );
+    const type = readFourCC(head, 4);
+    if (offset === 0 && !MP4_FIRST_BOXES.has(type)) return null;
+    let size = head.getUint32(0, false);
+    if (size === 0) size = file.size - offset;
+    else if (size === 1 && head.byteLength >= 16) {
+      size = head.getUint32(8, false) * 4294967296 + head.getUint32(12, false);
+    }
+    if (size < 8) return null;
+    if (type === 'moov') {
+      return size <= MAX_MOOV_BYTES
+        ? file.slice(offset, offset + size).arrayBuffer()
+        : null;
+    }
+    offset += size;
+  }
+  return null;
 }
 
 /**
@@ -41,17 +73,7 @@ export function parseMp4CreationTime(buffer) {
   const view = new DataView(buffer);
   const len = view.byteLength;
 
-  // Quick check: first box is usually `ftyp`, `moov`, `mdat`, `free`, or `wide`
-  const firstType = readFourCC(view, 4);
-  if (
-    firstType !== 'ftyp' &&
-    firstType !== 'moov' &&
-    firstType !== 'mdat' &&
-    firstType !== 'free' &&
-    firstType !== 'wide'
-  ) {
-    return null;
-  }
+  if (!MP4_FIRST_BOXES.has(readFourCC(view, 4))) return null;
 
   let offset = 0;
   while (offset + 8 <= len) {
@@ -145,7 +167,8 @@ function _findMvhdInMoov(view, start, end) {
  *
  * Examples handled:
  *   - `Recording_20261214_105512.m4a`
- *   - `PXL_20261214_105512123.jpg`
+ *   - `PXL_20261214_105512123.jpg` / `IMG_20261214_105512123_HDR.jpg`
+ *     (the last three digits are milliseconds)
  *   - `2026-12-14_10-55-12.m4a` / `2026-12-14 10.55.12.wav`
  *   - `Voice 261214_105512.m4a` (Samsung 2-digit year)
  *
@@ -155,9 +178,9 @@ function _findMvhdInMoov(view, start, end) {
 export function parseFilenameTimestamp(filename) {
   if (!filename || typeof filename !== 'string') return null;
 
-  // Pattern 1: 4-digit year YYYY[-_]?MM[-_]?DD[_ -T]HH[-_.:]?MM[-_.:]?SS
+  // Pattern 1: 4-digit year YYYY[-_]?MM[-_]?DD[_ -T]HH[-_.:]?MM[-_.:]?SS[mmm]
   let m = filename.match(
-    /(?:^|[^\d])(20\d{2})[-_]?(\d{2})[-_]?(\d{2})[_ T-](\d{2})[-_.:]?(\d{2})[-_.:]?(\d{2})(?:[^\d]|$)/,
+    /(?:^|[^\d])(20\d{2})[-_]?(\d{2})[-_]?(\d{2})[_ T-](\d{2})[-_.:]?(\d{2})[-_.:]?(\d{2})(?:\d{3})?(?:[^\d]|$)/,
   );
   let year;
   let month;
@@ -208,41 +231,39 @@ export function parseFilenameTimestamp(filename) {
 }
 
 /**
- * Probe an audio Blob's duration in seconds using an in-memory HTMLAudioElement.
- * Safely resolves to 0 in non-browser / jsdom environments.
+ * How long a recording lasts, in seconds, by asking the browser. 0 when it
+ * can't tell; throws when it can't play the file at all.
  * @param {Blob} blob
  * @returns {Promise<number>}
  */
-export function probeAudioDuration(blob) {
+export async function probeAudioDuration(blob) {
   if (
     typeof document === 'undefined' ||
-    typeof URL === 'undefined' ||
-    typeof URL.createObjectURL !== 'function'
+    !(blob instanceof Blob) ||
+    typeof URL?.createObjectURL !== 'function'
   ) {
-    return Promise.resolve(0);
+    return 0;
   }
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(blob);
-    const audio = document.createElement('audio');
-    audio.preload = 'metadata';
-    const done = (dur) => {
-      audio.onloadedmetadata = null;
-      audio.onerror = null;
-      audio.src = '';
-      URL.revokeObjectURL(url);
-      resolve(Number.isFinite(dur) && dur > 0 ? dur : 0);
-    };
-    const timer = setTimeout(() => done(0), 2500);
-    audio.onloadedmetadata = () => {
-      clearTimeout(timer);
-      done(audio.duration);
-    };
-    audio.onerror = () => {
-      clearTimeout(timer);
-      done(0);
-    };
-    audio.src = url;
-  });
+  const url = URL.createObjectURL(blob);
+  const audio = document.createElement('audio');
+  let timer;
+  try {
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(() => resolve(0), 2500);
+      audio.onloadedmetadata = () =>
+        // Infinity: some recorders leave the length out.
+        resolve(Number.isFinite(audio.duration) ? audio.duration : 0);
+      audio.onerror = () => reject(new Error('Not a sound we can play'));
+      audio.preload = 'metadata';
+      audio.src = url;
+    });
+  } finally {
+    clearTimeout(timer);
+    audio.onloadedmetadata = null;
+    audio.onerror = null;
+    audio.removeAttribute('src');
+    URL.revokeObjectURL(url);
+  }
 }
 
 /**

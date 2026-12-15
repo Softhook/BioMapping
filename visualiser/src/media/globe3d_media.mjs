@@ -3,550 +3,370 @@
 // See LICENCE.md in the project root for terms.
 
 /**
- * GSRGlobe3DMedia — 3D CesiumJS representation of synchronized photos
- * (floating spherical orbs on vertical stems) and voice notes, plus the
- * living 3D Tour cinema card with elastic-time audio playback.
+ * Photos and voice notes in the 3D view: pins on stems above the arousal wall,
+ * and a small card that shows each one as a tour reaches it.
  *
- * All Cesium calls degrade to harmless no-ops when `window.Cesium` or the
- * viewer is absent (e.g. jsdom test harness).
+ * A voice note that is part of a tour is put on the globe manager as
+ * `tourVoice` (a {@link TourVoice}). That is the only thing the tours know
+ * about media: the replay's clock follows it, the hotspot tour waits for it,
+ * and both pause, resume and stop it.
+ *
+ * Every entry point here is guarded (media_guard.mjs): a fault leaves the
+ * globe and its tours running.
+ *
+ * @typedef {object} TourVoice
+ * @property {() => number|null} walkTime - walk time being heard, or null once over
+ * @property {() => void} pause
+ * @property {() => void} resume
+ * @property {() => void} stop
+ * @property {(cb: () => void) => void} whenDone - cb runs once it is over
+ *   (ended, dismissed or unplayable), but not after stop()
  */
 
-import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { guard } from './media_guard.mjs';
+import { describeItemTime, placedItems } from './track_media.mjs';
 
-const PHOTO_CARD_HOLD_MS = 4500;
-const HOTSPOT_MEDIA_WINDOW_S = 25;
-const DEFAULT_STEM_CLEARANCE_M = 22;
+// How long a photo stays up during the replay.
+const PHOTO_SHOWN_MS = 4500;
+// Photos and notes this close to a hotspot's place belong to that stop.
+const HOTSPOT_WINDOW_S = 25;
+// After a start or a jump, things this far back still count as just reached.
+const LOOK_BACK_S = 1.5;
+// Clear space between the top of the wall and a pin.
+const PIN_CLEARANCE_M = 22;
+const PHOTO_COLOUR = '#0d9488';
+const VOICE_COLOUR = '#7c3aed';
 
-let _cachedMicOrbUrl = null;
+// Pins drawn on each globe manager.
+const pinsOn = new WeakMap();
 
-/**
- * Draw a crisp 64×64 purple spherical microphone badge once for 3D billboards.
- * @returns {string|null}
- */
-function getMicOrbDataUrl() {
-  if (_cachedMicOrbUrl) return _cachedMicOrbUrl;
-  if (typeof document === 'undefined') return null;
+// The card: what it shows now.
+let photo = null;
+let photoTimer = null;
+/** @type {{item: any, audio: HTMLAudioElement, manager: any, slot: TourVoice|null, onDone: (() => void)|null}|null} */
+let voice = null;
+
+// Where the running tour has got to.
+let lastReplayTime = null;
+let currentStop = null;
+
+let micIcon = null;
+
+/** A purple ball with a white microphone, drawn once. */
+function getMicIcon() {
+  if (micIcon) return micIcon;
   const c = document.createElement('canvas');
   c.width = 64;
   c.height = 64;
   const ctx = c.getContext?.('2d');
   if (!ctx) return null;
-
-  // Spherical purple orb gradient
-  const grad = ctx.createRadialGradient(22, 20, 4, 32, 32, 28);
-  grad.addColorStop(0, '#c4b5fd');
-  grad.addColorStop(0.35, '#7c3aed');
-  grad.addColorStop(1, '#4c1d95');
+  const ball = ctx.createRadialGradient(22, 20, 4, 32, 32, 28);
+  ball.addColorStop(0, '#c4b5fd');
+  ball.addColorStop(0.35, VOICE_COLOUR);
+  ball.addColorStop(1, '#4c1d95');
   ctx.beginPath();
   ctx.arc(32, 32, 27, 0, Math.PI * 2);
-  ctx.fillStyle = grad;
+  ctx.fillStyle = ball;
   ctx.fill();
   ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
   ctx.strokeStyle = '#ffffff';
   ctx.stroke();
-
-  // Simple crisp microphone glyph
   ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  // Capsule
   ctx.beginPath();
   ctx.roundRect?.(26, 17, 12, 18, 6);
   ctx.fill();
-  // Cradle arc
   ctx.beginPath();
   ctx.arc(32, 31, 10, 0.15 * Math.PI, 0.85 * Math.PI);
-  ctx.stroke();
-  // Stem + base
-  ctx.beginPath();
   ctx.moveTo(32, 41);
   ctx.lineTo(32, 47);
   ctx.moveTo(26, 47);
   ctx.lineTo(38, 47);
   ctx.stroke();
-
-  _cachedMicOrbUrl = c.toDataURL('image/png');
-  return _cachedMicOrbUrl;
+  micIcon = c.toDataURL('image/png');
+  return micIcon;
 }
 
-/**
- * Compute the real 3D wall height at `timeSec` using the same metric series &
- * extrusion scale as `peaks.mjs._peakWallHeight`, so floating orbs always sit
- * cleanly above the emotional ribbon even on tall spikes.
- * @param {any} manager
- * @param {any} track
- * @param {number} timeSec
- * @returns {number}
- */
-function estimateWallHeightAtTime(manager, track, timeSec) {
-  const baseH = Number(manager?.baseHeight ?? 2);
-  const scale = Number(manager?.extrusionScale ?? 8);
-  const analyzer = track?.analyzer;
-  const raw = analyzer?.raw;
-  if (!raw || raw.length === 0) return baseH + DEFAULT_STEM_CLEARANCE_M;
-
-  let lo = 0;
-  let hi = raw.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (raw[mid].time < timeSec) lo = mid + 1;
-    else hi = mid;
-  }
-
-  let val = 0;
-  if (typeof manager?._getMetricSeries === 'function') {
-    const heightMetric = manager.heightMetric || 'phasic';
-    const series = manager._getMetricSeries(analyzer, heightMetric);
-    if (series && Number.isFinite(series[lo])) {
-      val = series[lo];
-    }
-  } else if (
-    analyzer.phasic?.[lo] &&
-    Number.isFinite(analyzer.phasic[lo].val)
+function drawPins(manager, track) {
+  const viewer = manager?.viewer;
+  if (
+    !viewer ||
+    viewer.isDestroyed?.() ||
+    !viewer.entities ||
+    typeof Cesium === 'undefined'
   ) {
-    val = analyzer.phasic[lo].val;
+    return;
   }
+  for (const pin of pinsOn.get(manager) ?? []) viewer.entities.remove(pin);
+  const pins = [];
+  pinsOn.set(manager, pins);
 
-  return baseH + Math.max(0, val) * scale + DEFAULT_STEM_CLEARANCE_M;
+  for (const item of placedItems(track)) {
+    const isPhoto = item.type === 'photo';
+    const image = isPhoto ? item.thumbUrl || item.objectUrl : getMicIcon();
+    if (!image) continue;
+    const size = isPhoto ? 40 : 32;
+    const wall = manager._getPointHeight(
+      track.analyzer.findClosestIndex(item.time),
+    );
+    const top = wall + PIN_CLEARANCE_M;
+    const pin = viewer.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(item.lon, item.lat, top),
+      billboard: {
+        image,
+        width: size,
+        height: size,
+        scaleByDistance: new Cesium.NearFarScalar(80, 1.15, 2200, 0.45),
+        verticalOrigin: Cesium.VerticalOrigin.CENTER,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY,
+      },
+      polyline: {
+        positions: Cesium.Cartesian3.fromDegreesArrayHeights([
+          item.lon,
+          item.lat,
+          0,
+          item.lon,
+          item.lat,
+          top - 2,
+        ]),
+        width: 1.5,
+        material: Cesium.Color.fromCssColorString(
+          isPhoto ? PHOTO_COLOUR : VOICE_COLOUR,
+        ).withAlpha(0.7),
+      },
+    });
+    pin._biomapMediaId = item.id;
+    pins.push(pin);
+  }
+  manager._requestRender?.();
+}
+
+// ── The card ─────────────────────────────────────────────────────────────────
+
+/** One half of the card: the photo, or the voice note with its player. */
+function fillSlot(name, ...children) {
+  const card = document.getElementById('g3dTourMediaCard');
+  const slot = card?.querySelector(`[data-slot="${name}"]`);
+  slot?.replaceChildren(...children);
+  if (card) {
+    card.hidden = ![...card.querySelectorAll('[data-slot]')].some(
+      (s) => s.childElementCount,
+    );
+  }
+}
+
+function caption(track, item) {
+  const el = document.createElement('div');
+  el.className = 'g3d-tour-media-caption';
+  el.textContent = `${describeItemTime(track, item)} · ${item.name}`;
+  return el;
+}
+
+function hidePhoto() {
+  clearTimeout(photoTimer);
+  photo = null;
+  fillSlot('photo');
+}
+
+/** Show a photo; for good, or for a few seconds (longer while paused). */
+function showPhoto(manager, track, item, { brief }) {
+  hidePhoto();
+  photo = item;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'g3d-tour-media-photo';
+  button.title = 'See it full size';
+  const img = document.createElement('img');
+  img.src = item.objectUrl || item.thumbUrl || '';
+  img.alt = item.name;
+  img.draggable = false;
+  button.append(img);
+  button.addEventListener('click', () =>
+    GSRGlobe3DMedia.open(manager, track, item),
+  );
+  fillSlot('photo', button, caption(track, item));
+  if (!brief) return;
+  const hideLater = () => {
+    photoTimer = setTimeout(
+      () => (manager._isPaused ? hideLater() : hidePhoto()),
+      PHOTO_SHOWN_MS,
+    );
+  };
+  hideLater();
+}
+
+/** Take the voice note off the card. `tell` lets a waiting tour carry on. */
+function endVoice({ tell }) {
+  if (!voice) return;
+  const { audio, manager, slot, onDone } = voice;
+  voice = null;
+  if (slot && manager.tourVoice === slot) manager.tourVoice = null;
+  audio.pause();
+  fillSlot('voice');
+  if (tell) onDone?.();
+}
+
+/** Play a voice note in the card, as part of a tour or on its own. */
+function playVoice(manager, track, item, { inTour }) {
+  endVoice({ tell: false });
+  const audio = document.createElement('audio');
+  audio.className = 'g3d-tour-media-audio';
+  audio.controls = true;
+  audio.src = item.objectUrl || '';
+  // Skip what was said before the walk started. Wait for loadedmetadata if
+  // nothing is loaded yet, since WebKit throws InvalidStateError otherwise.
+  if (item.leadSec > 0) {
+    const seek = () => {
+      try {
+        audio.currentTime = item.leadSec;
+      } catch {
+        // Ignore if the element cannot seek (e.g. unplayable stub in tests).
+      }
+    };
+    if (audio.readyState >= 1) seek();
+    else audio.addEventListener('loadedmetadata', seek, { once: true });
+  }
+  const playing = { item, audio, manager, slot: null, onDone: null };
+  voice = playing;
+
+  const over = () => {
+    if (voice === playing) endVoice({ tell: true });
+  };
+  const play = () =>
+    audio.play()?.catch?.((err) => {
+      // Paused before it got going is fine; anything else means that it can't
+      // be heard (no sound allowed yet, unknown format), so don't wait for it.
+      if (err?.name !== 'AbortError') over();
+    });
+  audio.addEventListener('ended', over);
+  audio.addEventListener('error', over);
+
+  if (inTour) {
+    playing.slot = {
+      walkTime: () =>
+        audio.ended || audio.error
+          ? null
+          : item.time + Math.max(0, audio.currentTime - item.leadSec),
+      pause: () => audio.pause(),
+      resume: play,
+      stop: () => {
+        if (voice === playing) endVoice({ tell: false });
+      },
+      whenDone: (cb) => {
+        if (voice === playing) playing.onDone = cb;
+        else cb();
+      },
+    };
+    manager.tourVoice = playing.slot;
+  }
+  fillSlot('voice', audio, caption(track, item));
+  play();
+}
+
+function clearCard() {
+  hidePhoto();
+  endVoice({ tell: false });
 }
 
 export const GSRGlobe3DMedia = {
-  _seenReplayIds: new Set(),
-  _lastReplayTime: null,
-  _photoHideTimer: null,
-  _activeAudioEl: null,
-  _activeManager: null,
-
-  /**
-   * Remove all 3D media entities (stems + floating orbs) from `manager`.
-   * @param {any} manager
-   */
-  clear(manager) {
-    if (!manager) return;
-    const ents = manager._media3dEntities;
-    if (Array.isArray(ents) && manager.viewer?.entities) {
-      for (const ent of ents) {
-        manager.viewer.entities.remove(ent);
-      }
-    }
-    manager._media3dEntities = [];
+  /** Wire the card's close button. */
+  init() {
+    document
+      .getElementById('g3dTourMediaClose')
+      ?.addEventListener('click', () => {
+        hidePhoto();
+        endVoice({ tell: true });
+      });
   },
 
-  /**
-   * Render matched photos (as floating spherical orbs) and voice notes (as
-   * purple mic orbs) on slender vertical stems above the 3D ribbon.
-   * @param {any} manager
-   * @param {any} track
-   */
+  /** Draw the walk's pins again, and drop from the card anything that is no
+   * longer on the walk. */
   render(manager, track) {
-    this.clear(manager);
-    const Cesium = typeof window !== 'undefined' ? window.Cesium : null;
-    if (
-      !Cesium ||
-      !manager?.viewer?.entities ||
-      !track?.mediaItems?.length ||
-      track.mediaHidden
-    ) {
-      return;
-    }
-
-    const matched = track.mediaItems.filter(
-      (item) =>
-        item.matched && Number.isFinite(item.lat) && Number.isFinite(item.lon),
-    );
-    if (matched.length === 0) return;
-
-    const entities = [];
-    const micIcon = getMicOrbDataUrl();
-    const nearFar = new Cesium.NearFarScalar(80, 1.15, 2200, 0.45);
-    const stemColorPhoto =
-      Cesium.Color.fromCssColorString('#0d9488').withAlpha(0.7);
-    const stemColorAudio =
-      Cesium.Color.fromCssColorString('#7c3aed').withAlpha(0.75);
-
-    for (const item of matched) {
-      const topH = estimateWallHeightAtTime(manager, track, item.time);
-      const isPhoto = item.type === 'photo';
-      const image = isPhoto
-        ? item.thumbUrl || item.objectUrl || ''
-        : micIcon || '';
-      if (!image) continue;
-
-      const ent = manager.viewer.entities.add({
-        position: Cesium.Cartesian3.fromDegrees(item.lon, item.lat, topH),
-        billboard: {
-          image,
-          width: isPhoto ? 40 : 32,
-          height: isPhoto ? 40 : 32,
-          scaleByDistance: nearFar,
-          verticalOrigin: Cesium.VerticalOrigin.CENTER,
-          disableDepthTestDistance: Number.POSITIVE_INFINITY,
-        },
-        polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArrayHeights([
-            item.lon,
-            item.lat,
-            0,
-            item.lon,
-            item.lat,
-            Math.max(2, topH - 2),
-          ]),
-          width: 1.5,
-          material: isPhoto ? stemColorPhoto : stemColorAudio,
-        },
-      });
-      ent._biomapMediaId = item.id;
-      entities.push(ent);
-    }
-
-    manager._media3dEntities = entities;
-    if (typeof manager._requestRender === 'function') {
-      manager._requestRender();
-    }
+    guard('drawing them on the 3D map', () => {
+      const placed = placedItems(track);
+      if (photo && !placed.includes(photo)) hidePhoto();
+      if (voice && !placed.includes(voice.item)) endVoice({ tell: true });
+      drawPins(manager, track);
+    });
   },
 
   /**
-   * Called when the user clicks a floating 3D photo orb or audio stem.
-   * @param {any} manager
-   * @param {any} track
-   * @param {string} mediaId
+   * A pin or the card's photo was clicked, or a sidebar row while the 3D view
+   * is up. A running tour waits until the photo or note is closed again.
    */
-  onEntityClick(manager, track, mediaId) {
-    const item = track?.mediaItems?.find((m) => m.id === mediaId);
-    if (!item) return;
-    AppState.selectedMediaId = item.id;
-    Controllers.mediaUi?.refresh?.();
-    if (item.type === 'photo') {
-      Controllers.mediaUi?.openLightbox?.(item);
-    } else {
-      this._showTourCard(manager, track, item, {
-        autoPlay: true,
-        slowdown: false,
-        autoHide: false,
+  open(manager, track, item) {
+    guard('opening one in the 3D view', () => {
+      if (item.type === 'audio' && !manager?._isTouring) {
+        hidePhoto();
+        playVoice(manager, track, item, { inTour: false });
+        return;
+      }
+      const waits = Boolean(manager?._isTouring && !manager._isPaused);
+      if (waits) manager.pauseTour();
+      Controllers.mediaUi?.openViewer(item, () => {
+        if (waits) manager.resumeTour();
       });
-    }
+    });
   },
 
   /**
-   * Called on every Replay Tour frame with the current replay clock (`timeSec`).
-   * Triggers floating photo cards and elastic-time (1×) voice-note playback as
-   * the growing emotional ribbon reaches each moment.
+   * The replay has reached walk time `time`: show the photos and play the
+   * notes it has passed since the last call.
    * @param {any} manager
    * @param {any} track
-   * @param {number} replayTime
-   * @param {{ jumped?: boolean }} [opts]
+   * @param {number} time
+   * @param {{jumped?: boolean}} [opts] - the clock was moved to another hotspot
    */
-  onReplayProgress(manager, track, replayTime, { jumped = false } = {}) {
-    if (!track?.mediaItems?.length || track.mediaHidden) {
-      if (this._activeAudioEl || manager?._mediaAudioSync) {
-        this._stopAudio(manager);
-        this._hideTourCard();
-      }
-      return;
-    }
-    if (!Number.isFinite(replayTime)) return;
-
-    // If the currently synced audio item was deleted from the track, tear down
-    const activeSync = manager?._mediaAudioSync;
-    if (activeSync?.item && !track.mediaItems.includes(activeSync.item)) {
-      this._stopAudio(manager);
-      this._hideTourCard();
-    }
-
-    // Detect replay restart, explicit hotspot jump, or backward jump -> reset seen set.
-    // Don't kill an actively synced voice note if the user scrubs the audio bar back.
-    const isSyncedAudioActive =
-      this._activeAudioEl &&
-      manager?._mediaAudioSync?.audio === this._activeAudioEl;
-    if (
-      jumped ||
-      this._lastReplayTime === null ||
-      (!isSyncedAudioActive && replayTime < this._lastReplayTime - 1.0)
-    ) {
-      this._seenReplayIds.clear();
-      this._stopAudio(manager);
-      // Pre-mark items strictly before the starting time so jumping mid-walk
-      // doesn't replay every earlier photo/audio at once
-      for (const m of track.mediaItems) {
-        if (m.matched && Number.isFinite(m.time) && m.time < replayTime - 1.5) {
-          this._seenReplayIds.add(m.id);
-        }
-      }
-    }
-    const prevT = this._lastReplayTime ?? replayTime - 0.5;
-    this._lastReplayTime = replayTime;
-
-    // Find newly reached items in [prevT - 0.5, replayTime]
-    const reached = track.mediaItems.filter(
-      (m) =>
-        m.matched &&
-        Number.isFinite(m.time) &&
-        !this._seenReplayIds.has(m.id) &&
-        m.time <= replayTime &&
-        m.time >= prevT - 2.0,
-    );
-    if (reached.length === 0) return;
-
-    // Prefer audio if both a photo and voice note land in the same frame;
-    // otherwise show the latest reached photo.
-    const audioItem = reached.find((m) => m.type === 'audio');
-    if (audioItem) {
-      // Only mark items up to the audio's start time as seen so items swept up
-      // by a 20× approach overshoot aren't skipped once we snap back to 1×.
-      for (const item of reached) {
-        if (item.id === audioItem.id || item.time <= audioItem.time) {
-          this._seenReplayIds.add(item.id);
-        }
-      }
-      this._showTourCard(manager, track, audioItem, {
-        autoPlay: true,
-        slowdown: true,
-        autoHide: false,
-      });
-      return;
-    }
-
-    for (const item of reached) {
-      this._seenReplayIds.add(item.id);
-    }
-
-    const photoItem = reached[reached.length - 1];
-    // Don't interrupt an actively playing voice note with a photo hide timer
-    if (!this._activeAudioEl) {
-      this._showTourCard(manager, track, photoItem, {
-        autoPlay: false,
-        slowdown: false,
-        autoHide: true,
-      });
-    }
-  },
-
-  /**
-   * Called when the Hotspot Tour flies to a stop `wp`. Pairs any matched photo
-   * or voice note within ±25 s of that hotspot so the tour tells the story.
-   * @param {any} manager
-   * @param {any} track
-   * @param {any} wp
-   */
-  onHotspotStep(manager, track, wp) {
-    this._stopAudio(manager);
-    clearTimeout(this._photoHideTimer);
-    if (!wp || !track?.mediaItems?.length || track.mediaHidden) {
-      this._hideTourCard();
-      return;
-    }
-    const headTime = track.analyzer?.raw?.[wp.origIdx]?.time;
-    if (!Number.isFinite(headTime)) {
-      this._hideTourCard();
-      return;
-    }
-
-    const nearby = track.mediaItems
-      .filter(
-        (m) =>
-          m.matched &&
-          Number.isFinite(m.time) &&
-          Math.abs(m.time - headTime) <= HOTSPOT_MEDIA_WINDOW_S,
-      )
-      .sort(
-        (a, b) => Math.abs(a.time - headTime) - Math.abs(b.time - headTime),
+  onReplayProgress(manager, track, time, { jumped = false } = {}) {
+    guard('showing them in the 3D tour', () => {
+      const fresh = jumped || lastReplayTime === null;
+      if (fresh) clearCard();
+      const from = fresh ? time - LOOK_BACK_S : lastReplayTime;
+      lastReplayTime = time;
+      const reached = placedItems(track).filter(
+        (m) => m.time > from && m.time <= time,
       );
-
-    if (nearby.length === 0) {
-      this._hideTourCard();
-      return;
-    }
-
-    const chosen = nearby.find((m) => m.type === 'photo') || nearby[0];
-    const pairedAudio = nearby.find((m) => m.type === 'audio') || null;
-    this._showTourCard(manager, track, chosen, {
-      autoPlay: !!pairedAudio,
-      pairedAudio: chosen.type === 'photo' ? pairedAudio : null,
-      slowdown: false,
-      holdHotspot: !!pairedAudio,
-      autoHide: false,
+      const note = voice ? null : reached.find((m) => m.type === 'audio');
+      const upTo = note ? note.time : time;
+      const latest = reached.findLast(
+        (m) => m.type === 'photo' && m.time <= upTo,
+      );
+      if (latest) showPhoto(manager, track, latest, { brief: true });
+      if (note) {
+        playVoice(manager, track, note, { inTour: true });
+        // The replay's clock goes back to where the note starts (it can
+        // overshoot by a second or so), so carry on looking from there.
+        lastReplayTime = note.time;
+      }
     });
   },
 
-  /**
-   * Reset tour media state when any 3D tour stops.
-   * @param {any} manager
-   */
-  onTourEnd(manager) {
-    this._seenReplayIds.clear();
-    this._lastReplayTime = null;
-    this._stopAudio(manager, { triggerPendingAdvance: false });
-    clearTimeout(this._photoHideTimer);
-    this._hideTourCard();
-  },
-
-  _clearMediaHolds(manager, { triggerPendingAdvance = false } = {}) {
-    const mgr = manager || this._activeManager;
-    if (!mgr) return;
-    mgr._mediaSlowdown = false;
-    mgr._mediaAudioSync = null;
-    mgr._mediaHoldHotspot = false;
-    const pending = mgr._mediaPendingAdvance;
-    mgr._mediaPendingAdvance = null;
-    if (triggerPendingAdvance && typeof pending === 'function') {
-      pending();
-    }
-  },
-
-  _stopAudio(manager, { triggerPendingAdvance = false } = {}) {
-    this._clearMediaHolds(manager, { triggerPendingAdvance });
-    if (this._activeAudioEl) {
-      try {
-        this._activeAudioEl.pause();
-        this._activeAudioEl.src = '';
-      } catch {
-        // Ignore teardown errors
-      }
-      this._activeAudioEl = null;
-    }
-  },
-
-  _hideTourCard() {
-    const card =
-      typeof document !== 'undefined'
-        ? document.getElementById('g3dTourMediaCard')
-        : null;
-    if (card) {
-      card.hidden = true;
-      card.innerHTML = '';
-    }
-  },
-
-  _showTourCard(
-    manager,
-    track,
-    item,
-    {
-      autoPlay = false,
-      pairedAudio = null,
-      slowdown = false,
-      holdHotspot = false,
-      autoHide = false,
-    } = {},
-  ) {
-    if (typeof document === 'undefined') return;
-    const card = document.getElementById('g3dTourMediaCard');
-    if (!card) return;
-
-    this._stopAudio(manager);
-    clearTimeout(this._photoHideTimer);
-    this._activeManager = manager || null;
-
-    card.innerHTML = '';
-    card.hidden = false;
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'g3d-tour-media-close';
-    closeBtn.innerHTML = '&times;';
-    closeBtn.title = 'Dismiss';
-    closeBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this._stopAudio(manager, { triggerPendingAdvance: holdHotspot });
-      this._hideTourCard();
+  /** The hotspot tour is flying to stop `wp`: show what was taken there. */
+  onHotspotStep(manager, track, wp) {
+    guard('showing them in the 3D tour', () => {
+      // Resuming a paused tour flies to the same stop again: keep the card.
+      if (wp === currentStop) return;
+      currentStop = wp;
+      clearCard();
+      const at = track?.analyzer?.raw?.[wp.origIdx]?.time;
+      const gap = (m) => Math.abs(m.time - at);
+      const near = placedItems(track)
+        .filter((m) => gap(m) <= HOTSPOT_WINDOW_S)
+        .sort((a, b) => gap(a) - gap(b));
+      const nearPhoto = near.find((m) => m.type === 'photo');
+      const nearNote = near.find((m) => m.type === 'audio');
+      if (nearPhoto) showPhoto(manager, track, nearPhoto, { brief: false });
+      if (nearNote) playVoice(manager, track, nearNote, { inTour: true });
     });
-    card.appendChild(closeBtn);
+  },
 
-    if (item.type === 'photo') {
-      const img = document.createElement('img');
-      img.className = 'g3d-tour-media-photo';
-      img.src = item.objectUrl || item.thumbUrl || '';
-      img.alt = item.name || 'Walk photo';
-      img.title = 'Click to view full size';
-      img.addEventListener('click', () => {
-        if (manager?._isTouring && !manager._isPaused) {
-          manager.pauseTour?.();
-        }
-        Controllers.mediaUi?.openLightbox?.(item);
-      });
-      card.appendChild(img);
-    }
-
-    const audioSource = item.type === 'audio' ? item : pairedAudio;
-    if (audioSource) {
-      const badge = document.createElement('div');
-      badge.className = 'g3d-tour-media-voice-pill';
-      badge.innerHTML = slowdown
-        ? '<i class="fa-solid fa-microphone"></i> Voice note · 1× real time'
-        : '<i class="fa-solid fa-microphone"></i> Voice note';
-      card.appendChild(badge);
-
-      const audio = document.createElement('audio');
-      audio.className = 'g3d-tour-media-audio';
-      audio.controls = true;
-      audio.src = audioSource.objectUrl || '';
-      this._activeAudioEl = audio;
-
-      if (slowdown && manager) {
-        manager._mediaSlowdown = true;
-        if (Number.isFinite(audioSource.time)) {
-          const initialStart = audioSource.time;
-          manager._mediaAudioSync = {
-            audio,
-            item: audioSource,
-            startTime: initialStart,
-            getStartTime: () =>
-              Number.isFinite(audioSource.time)
-                ? audioSource.time
-                : initialStart,
-            stop: () => {
-              this._stopAudio(manager);
-              this._hideTourCard();
-            },
-          };
-          if (manager._replay) {
-            manager._replay.time = initialStart;
-          }
-          this._lastReplayTime = initialStart;
-        }
-      }
-      if (holdHotspot && manager) {
-        manager._mediaHoldHotspot = true;
-      }
-
-      const finishAudio = () => {
-        // Ignore stale ended/error events from a previously torn-down <audio>
-        // (e.g. setting audio.src = '' queues an async error event).
-        if (this._activeAudioEl !== audio) return;
-        this._activeAudioEl = null;
-        this._clearMediaHolds(manager, { triggerPendingAdvance: true });
-        if (slowdown) this._hideTourCard();
-      };
-      audio.addEventListener('ended', finishAudio);
-      audio.addEventListener('error', finishAudio);
-      card.appendChild(audio);
-
-      if (autoPlay && typeof audio.play === 'function') {
-        audio.play().catch(() => {
-          // Autoplay blocked by browser policy — release holds so tour
-          // doesn't stall forever; user can still click Play manually.
-          if (this._activeAudioEl !== audio) return;
-          this._clearMediaHolds(manager);
-        });
-      }
-    }
-
-    const footer = document.createElement('div');
-    footer.className = 'g3d-tour-media-caption';
-    const clockStr =
-      typeof track?.analyzer?.formatClockTime === 'function' &&
-      Number.isFinite(item.time)
-        ? track.analyzer.formatClockTime(item.time)
-        : '';
-    footer.textContent = clockStr ? `${clockStr} · ${item.name}` : item.name;
-    card.appendChild(footer);
-
-    if (autoHide) {
-      this._photoHideTimer = setTimeout(() => {
-        this._hideTourCard();
-      }, PHOTO_CARD_HOLD_MS);
-    }
+  /** A tour stopped, or the 3D view was left. */
+  onTourEnd() {
+    guard('tidying up after the 3D tour', () => {
+      lastReplayTime = null;
+      currentStop = null;
+      clearCard();
+    });
   },
 };

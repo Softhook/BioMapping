@@ -29,7 +29,7 @@ import { GSRNotices } from '../core/notices.mjs';
 import {
   restoreTrackMediaFromZip,
   serializeTrackMediaForZip,
-} from '../media/track_media.mjs';
+} from '../media/media_files.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { GSRStorage } from '../ui/storage.mjs';
 
@@ -153,38 +153,33 @@ export const GSRCollectiveProject = {
     };
   },
 
+  /**
+   * Save every open walk, with its photos and voice notes, as one .zip.
+   * @returns {Promise<boolean>} false if it wasn't saved
+   */
   async exportProject() {
     if (typeof JSZip === 'undefined') {
       GSRNotices.report(
         'Zip support failed to load (check your internet connection) — cannot export a project bundle right now.',
       );
-      return;
+      return false;
     }
 
     const tracks = AppState.collectiveManager.tracks;
     if (tracks.length === 0) {
       GSRNotices.warn('No tracks loaded to export.');
-      return;
+      return false;
     }
 
     const btn = document.getElementById('exportProjectBtn');
-    const mediaBtn = document.getElementById('btnSaveMediaProject');
     const originalHtml = btn ? btn.innerHTML : null;
-    const originalMediaHtml = mediaBtn ? mediaBtn.innerHTML : null;
     if (btn) {
       btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Zipping...';
       btn.setAttribute('disabled', 'true');
     }
-    if (mediaBtn) {
-      mediaBtn.innerHTML =
-        '<i class="fa-solid fa-spinner fa-spin"></i> Zipping...';
-      mediaBtn.setAttribute('disabled', 'true');
-    }
-
-    const hasAnyMedia = tracks.some((t) => t.mediaItems?.length > 0);
-    const releaseBusy = hasAnyMedia
-      ? BusyOverlay.begin('Packaging walk & media…')
-      : null;
+    const releaseBusy = BusyOverlay.begin('Saving project…');
+    const unsavedMedia = [];
+    const failedTrackIds = new Set();
 
     try {
       const zip = new JSZip();
@@ -220,15 +215,19 @@ export const GSRCollectiveProject = {
           compressionOptions: { level: 6 },
         });
 
-        const mediaMeta = await serializeTrackMediaForZip(track, slug, zip);
+        const media = await serializeTrackMediaForZip(track, slug, zip);
+        if (media.failed.length) {
+          unsavedMedia.push(...media.failed);
+          failedTrackIds.add(track.id);
+        }
         const entry = {
           id: track.id,
           name: track.name,
           color: track.color,
           enabled: track.enabled,
           file: filename,
+          ...media.fields,
         };
-        if (mediaMeta) Object.assign(entry, mediaMeta);
         manifestTracks.push(entry);
       }
 
@@ -243,22 +242,27 @@ export const GSRCollectiveProject = {
       const suggestedName = `biomapping_project_${stamp}.zip`;
       const saved = await GSRFileSaver.saveFile(blob, suggestedName);
       if (saved !== false) {
-        AppState.collectiveManager.tracks.forEach((t) => {
+        for (const t of tracks) {
           t.hasUnsavedLabels = false;
-        });
+          if (!failedTrackIds.has(t.id)) t.hasUnsavedMedia = false;
+        }
+        Controllers.mediaUi?.sync();
+        if (unsavedMedia.length) {
+          GSRNotices.warn(
+            `Project saved without ${unsavedMedia.join(', ')}: the browser can't read the file any more. Add it again and save once more.`,
+          );
+        }
       }
+      return saved !== false;
     } catch (err) {
       console.error('Project export failed:', err);
       GSRNotices.report(`Error exporting project: ${err.message}`);
+      return false;
     } finally {
-      releaseBusy?.();
+      releaseBusy();
       if (btn) {
         btn.innerHTML = originalHtml;
         btn.removeAttribute('disabled');
-      }
-      if (mediaBtn) {
-        mediaBtn.innerHTML = originalMediaHtml;
-        mediaBtn.removeAttribute('disabled');
       }
     }
   },
@@ -273,11 +277,13 @@ export const GSRCollectiveProject = {
     if (!file) return;
 
     if (AppState.collectiveManager.tracks.length > 0) {
+      const unsaved = AppState.collectiveManager.tracks.some(
+        (t) => t.hasUnsavedLabels || t.hasUnsavedMedia,
+      );
       // Ask via the shared notices layer (decision dialog).
       const choice = await GSRNotices.dialog({
         title: 'Replace Loaded Tracks',
-        message:
-          'Importing this project will replace all currently loaded tracks. Continue?',
+        message: `Importing this project will replace all currently loaded tracks.${unsaved ? ' Labels, photos or voice notes that you have not saved will be lost.' : ''} Continue?`,
         buttons: [{ label: 'Import', value: 'import', style: 'primary' }],
         dismissLabel: 'Cancel',
         tone: 'warn',
@@ -325,6 +331,7 @@ export const GSRCollectiveProject = {
 
       let newActiveId = null;
       const failedTracks = [];
+      const lostMedia = [];
       let deadline =
         (typeof performance !== 'undefined' ? performance.now() : 0) + 32;
       for (let i = 0; i < manifest.tracks.length; i++) {
@@ -361,11 +368,11 @@ export const GSRCollectiveProject = {
           newTrack.enabled = entry.enabled !== false;
           newTrack.isMemoryOnly = true;
           analyzer.analyze(newTrack.filterParams); // repopulate filtered/tonic/phasic/peaks so the track is ready to render immediately
-          if (Array.isArray(entry.media) && entry.media.length > 0) {
-            await restoreTrackMediaFromZip(newTrack, entry, zip);
-          }
           AppState.collectiveManager.addTrack(newTrack);
           if (i === manifest.activeTrackIndex) newActiveId = trackId;
+          lostMedia.push(
+            ...(await restoreTrackMediaFromZip(newTrack, entry, zip)),
+          );
         } catch (trackErr) {
           // One bad track (corrupt CSV, missing file) shouldn't sink the
           // whole batch — skip it and keep going, same policy
@@ -386,6 +393,12 @@ export const GSRCollectiveProject = {
         GSRNotices.warn(
           `Imported with ${failedTracks.length} track(s) skipped (could not be read):\n` +
             failedTracks.join('\n'),
+        );
+      }
+
+      if (lostMedia.length > 0) {
+        GSRNotices.warn(
+          `Could not read these photos or voice notes in the project: ${lostMedia.join(', ')}`,
         );
       }
 

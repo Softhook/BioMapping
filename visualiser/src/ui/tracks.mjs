@@ -80,9 +80,13 @@ export const GSRTrackManager = {
       // True for built-in demo / zip-imported tracks that have no standalone
       // CSV file on disk to overwrite.
       isMemoryOnly: false,
-      // Synchronized photos and voice notes attached to this walk.
+      // Photos and voice notes taken on this walk (media/track_media.mjs):
+      // the items, the seconds that they are all moved by, whether they are
+      // hidden, and whether any of that is not in a saved project yet.
       mediaItems: [],
       mediaOffsetSec: 0,
+      mediaHidden: false,
+      hasUnsavedMedia: false,
     };
   },
 
@@ -131,7 +135,7 @@ export const GSRTrackManager = {
     if (placeholder) placeholder.style.display = 'none';
 
     GSRTrackManager.renderTrackList();
-    Controllers.mediaUi?.refresh?.();
+    Controllers.mediaUi?.sync();
     // No loop() here — the canvas renders on demand: runAnalysis() above
     // draws it, and windowResized() draws again only if the graph's box
     // changed size (the first walk replaces the placeholder). Looping would
@@ -171,6 +175,7 @@ export const GSRTrackManager = {
       Controllers.ui._osmOverlayOn = false;
       Controllers.ui.syncOsmOverlay();
     }
+    Controllers.mediaUi?.sync();
   },
 
   deleteTrack(trackId) {
@@ -212,10 +217,11 @@ export const GSRTrackManager = {
       AppState.emit('trackRemoved', trackId);
       Controllers.ui?.refreshOsmControls?.();
       Controllers.ui?.updateEnvironmentalDashboard?.();
-      Controllers.mediaUi?.refresh?.();
     };
 
-    if (track.hasUnsavedLabels) {
+    if (track.hasUnsavedMedia) {
+      Controllers.ui.showUnsavedMediaModal(track, performDelete);
+    } else if (track.hasUnsavedLabels) {
       Controllers.ui.showUnsavedLabelsModal(track.name, trackId, performDelete);
     } else {
       performDelete();

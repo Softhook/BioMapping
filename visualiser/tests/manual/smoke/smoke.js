@@ -222,13 +222,68 @@ async function runSteps(root, label) {
     await B.sleep(3000);
     check('delete a walk', (await walkCount(page)) === before);
 
-    // 6. 3D globe and back.
+    // 6. A photo on the open walk, named after a time half way through it.
+    step = 'add photo';
+    const shown = () =>
+      page.evaluate(() => ({
+        rows: document.querySelectorAll('#mediaItemList li').length,
+        pins: document.querySelectorAll('.media-pin').length,
+      }));
+    const asText = (c) => `${c.rows} in the list, ${c.pins} on the map`;
+    const mediaBefore = await shown();
+    await page.evaluate(async (stateModule) => {
+      const { AppState } = await import(stateModule);
+      const { raw, recordingStartTime } = AppState.analyzer;
+      const atMs = (recordingStartTime + raw.at(-1).time / 2) * 1000;
+      const at = new Date(atMs - new Date(atMs).getTimezoneOffset() * 60000);
+      const digits = at.toISOString().replace(/\D/g, '');
+      const name = `IMG_${digits.slice(0, 8)}_${digits.slice(8, 14)}.jpg`;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 80;
+      canvas.getContext('2d').fillRect(0, 0, 40, 80);
+      const blob = await new Promise((done) =>
+        canvas.toBlob(done, 'image/jpeg'),
+      );
+      const files = new DataTransfer();
+      files.items.add(new File([blob], name, { type: 'image/jpeg' }));
+      const input = document.getElementById('fileInput');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, '/src/core/app_state.mjs');
+    await B.sleep(3000);
+    const withPhoto = await shown();
+    check(
+      'add a photo to a walk',
+      withPhoto.rows === mediaBefore.rows + 1 &&
+        withPhoto.pins === mediaBefore.pins + 1,
+      asText(withPhoto),
+    );
+
+    // 7. 3D globe and back.
     await click('btnGlobeSurface', 8000);
     check('3D globe opens', true);
     await click('btnMapSurface', 2000);
     check('back to the 2D map', true);
 
-    // 7. Live tab and back.
+    step = 'remove photo';
+    const beforeRemove = await shown();
+    await page.evaluate(() =>
+      [...document.querySelectorAll('#mediaItemList li')]
+        .at(-1)
+        ?.querySelector('.media-row-remove')
+        ?.click(),
+    );
+    await B.sleep(1000);
+    const withoutPhoto = await shown();
+    check(
+      'remove the photo',
+      beforeRemove.rows === mediaBefore.rows + 1 &&
+        withoutPhoto.rows === mediaBefore.rows &&
+        withoutPhoto.pins === mediaBefore.pins,
+      asText(withoutPhoto),
+    );
+
+    // 8. Live tab and back.
     await click('btnLiveView', 4000);
     const live = await page.$('#cacheMapBtn');
     check('live tab opens', Boolean(live));

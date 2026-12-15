@@ -1262,7 +1262,7 @@ test('handleIncomingFiles: a lone .zip is routed to GSRCollectiveProject.importP
   delete global.AppState;
 });
 
-test('handleIncomingFiles: a .zip mixed with loose CSVs wins — the CSVs are ignored entirely', () => {
+test('handleIncomingFiles: a .zip mixed with loose CSVs wins — the CSVs are left out, and the person is told', () => {
   resetSpies();
   global.AppState = freshAppState();
   let importedFile = null;
@@ -1272,12 +1272,24 @@ test('handleIncomingFiles: a .zip mixed with loose CSVs wins — the CSVs are ig
     },
   });
 
-  GSRTrackManager.handleIncomingFiles([
-    { name: 'walk.csv', content: 'x' },
-    { name: 'project.zip' },
-  ]);
+  const realWarn = GSRNotices.warn;
+  const warnings = [];
+  GSRNotices.warn = (msg) => warnings.push(msg);
+  try {
+    GSRTrackManager.handleIncomingFiles([
+      { name: 'walk.csv', content: 'x' },
+      { name: 'project.zip' },
+    ]);
+  } finally {
+    GSRNotices.warn = realWarn;
+  }
 
   assert.strictEqual(importedFile.name, 'project.zip');
+  assert.match(
+    warnings.join(),
+    /only the project/,
+    'the person is told the other file was left out',
+  );
   assert.strictEqual(global.AppState.collectiveManager.tracks.length, 0);
   delete global.GSRCollectiveProject;
   delete global.AppState;

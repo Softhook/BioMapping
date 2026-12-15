@@ -118,576 +118,999 @@ function buildSyntheticM4a(
   return buf;
 }
 
-describe('Synchronized media timestamp readers & track matching', () => {
-  it('parses EXIF DateTimeOriginal and OffsetTimeOriginal from JPEG', async () => {
+const WALK_START = Date.UTC(2026, 11, 14, 10, 0, 0) / 1000;
+
+/** A walk straight north for `seconds`, one point a second, with no media. */
+function makeTrack({ seconds = 600, start = WALK_START } = {}) {
+  const raw = Array.from({ length: seconds + 1 }, (_, t) => ({
+    time: t,
+    lat: 51.5 + t * 0.00001,
+    lon: -0.1,
+    val: 2 + t / 1000,
+    origIdx: t,
+  }));
+  return {
+    id: 't1',
+    name: 'walk.csv',
+    mediaItems: [],
+    mediaOffsetSec: 0,
+    mediaHidden: false,
+    analyzer: {
+      recordingStartTime: start,
+      raw,
+      findClosestIndex: (t) => Math.round(t),
+      readingAt: (i) => i,
+      getCoordinates: (t) => raw[Math.round(t)],
+      formatClockTime: (t) => `clock ${Math.round(t)}`,
+    },
+  };
+}
+
+/** A photo file; its time is `exif` ("2026:12:14 10:05:00") or its name. */
+function photoFile(name, exif = null, zone = '+00:00', size = 5000) {
+  const buf = exif ? buildSyntheticJpegExif(exif, zone) : new ArrayBuffer(8);
+  return {
+    name,
+    size,
+    type: 'image/jpeg',
+    lastModified: 1700000000000,
+    arrayBuffer: async () => buf,
+  };
+}
+
+/** A voice note that started at `startEpoch`. */
+function voiceFile(name, startEpoch, durationSec) {
+  const end = startEpoch + durationSec;
+  const buf = buildSyntheticM4a(end, durationSec, end);
+  return {
+    name,
+    size: 4000 + durationSec,
+    type: 'audio/mp4',
+    lastModified: 1700000000000,
+    arrayBuffer: async () => buf,
+  };
+}
+
+const model = () => import('../src/media/track_media.mjs');
+const files = () => import('../src/media/media_files.mjs');
+
+/** Read files and put them on the track, as the app does. */
+async function add(track, list) {
+  const { readMediaFiles, attachMediaItems } = await files();
+  const read = await readMediaFiles(list, { known: track.mediaItems });
+  return { ...read, added: attachMediaItems(track, read.items, null) };
+}
+
+describe('When a photo or voice note was made', () => {
+  it('reads the time and time zone of a photo', async () => {
     const { parseJpegExif } = await import('../src/media/exif_reader.mjs');
-    const buf = buildSyntheticJpegExif('2026:12:14 11:30:15', '+01:00');
-    const res = parseJpegExif(buf);
-    assert.ok(res);
+    const res = parseJpegExif(
+      buildSyntheticJpegExif('2026:12:14 11:30:15', '+01:00'),
+    );
     assert.equal(res.wallEpoch, Date.UTC(2026, 11, 14, 11, 30, 15) / 1000);
     assert.equal(res.utcEpoch, Date.UTC(2026, 11, 14, 10, 30, 15) / 1000);
-    assert.equal(res.offsetStr, '+01:00');
   });
 
-  it('parses MP4/M4A mvhd creation time and duration', async () => {
-    const { parseMp4CreationTime, extractAudioTimestamp } = await import(
+  it('works out when a voice note started, however the recorder dates it', async () => {
+    const { extractAudioTimestamp } = await import(
       '../src/media/audio_time_reader.mjs'
     );
-    const targetUtc = Date.UTC(2026, 11, 14, 10, 32, 0) / 1000;
-    // Standard Android/iOS recorder: creation_time === modification_time (end of clip)
-    const buf = buildSyntheticM4a(targetUtc, 18.5, targetUtc);
-    const res = parseMp4CreationTime(buf);
-    assert.ok(res);
-    assert.equal(res.utcEpoch, targetUtc);
-    assert.equal(res.modificationEpoch, targetUtc);
-    assert.equal(res.durationSec, 18.5);
-
-    const extracted = extractAudioTimestamp(buf, 'My recording 1.m4a');
-    assert.equal(extracted.source, 'mvhd');
-    assert.equal(extracted.durationSec, 18.5);
-    assert.equal(extracted.utcEpoch, targetUtc - 18.5);
-
-    // Recorder that writes creation_time at start and modification_time at end
-    const startWrittenBuf = buildSyntheticM4a(targetUtc, 60, targetUtc + 60);
-    const extractedStart = extractAudioTimestamp(
-      startWrittenBuf,
-      'My recording 2.m4a',
-    );
-    assert.equal(extractedStart.source, 'mvhd');
-    assert.equal(extractedStart.utcEpoch, targetUtc);
-
-    // Short 4s clip with a 2s save delay (modSpan=2 != 4) still treats creation as end
-    const shortDelayedBuf = buildSyntheticM4a(targetUtc, 4, targetUtc + 2);
-    const extractedShort = extractAudioTimestamp(
-      shortDelayedBuf,
-      'My recording 3.m4a',
-    );
-    assert.equal(extractedShort.source, 'mvhd');
-    assert.equal(extractedShort.utcEpoch, targetUtc - 4);
+    const at = Date.UTC(2026, 11, 14, 10, 32, 0) / 1000;
+    const startOf = (durationSec, modified) => {
+      const res = extractAudioTimestamp(
+        buildSyntheticM4a(at, durationSec, modified),
+        'My recording.m4a',
+      );
+      assert.equal(res.source, 'mvhd');
+      assert.equal(res.durationSec, durationSec);
+      return res.utcEpoch;
+    };
+    assert.equal(startOf(18.5, at), at - 18.5, 'dated when it finished');
+    assert.equal(startOf(60, at + 60), at, 'dated when it started');
+    assert.equal(startOf(4, at + 2), at - 4, 'finished, then saved 2 s later');
   });
 
-  it('parses common Android voice recorder filenames', async () => {
+  it('reads the time in a file name, with or without milliseconds', async () => {
     const { parseFilenameTimestamp } = await import(
       '../src/media/audio_time_reader.mjs'
     );
-    const a = parseFilenameTimestamp('Recording_20261214_105512.m4a');
-    assert.equal(a.wallEpoch, Date.UTC(2026, 11, 14, 10, 55, 12) / 1000);
-
-    const b = parseFilenameTimestamp('Voice 261214_105512.m4a');
-    assert.equal(b.wallEpoch, Date.UTC(2026, 11, 14, 10, 55, 12) / 1000);
+    const want = Date.UTC(2026, 11, 14, 10, 55, 12) / 1000;
+    for (const name of [
+      'Recording_20261214_105512.m4a',
+      'Voice 261214_105512.m4a',
+      'PXL_20261214_105512123.jpg',
+      'IMG_20261214_105512123_HDR.jpg',
+    ]) {
+      assert.equal(parseFilenameTimestamp(name)?.wallEpoch, want, name);
+    }
+    assert.equal(parseFilenameTimestamp('IMG_0042.jpg'), null);
   });
 
-  it('matches media to track, detects whole-hour timezone shifts, and snaps out-and-back drags to local time', async () => {
-    const {
-      ingestMediaFiles,
-      suggestHourOffset,
-      shiftTrackMediaOffset,
-      snapLatLngToTrackTime,
-      nudgeMediaItem,
-      removeMediaItem,
-    } = await import('../src/media/track_media.mjs');
-
-    const walkStart = Date.UTC(2026, 11, 14, 10, 0, 0) / 1000;
-    // Out-and-back walk: 0..600s going north, 600..1200s returning south along the same street
-    const drawPoints = [];
-    for (let t = 0; t <= 600; t += 10) {
-      drawPoints.push({ time: t, lat: 51.5 + (t / 600) * 0.005, lon: -0.1 });
-    }
-    for (let t = 610; t <= 1200; t += 10) {
-      drawPoints.push({
-        time: t,
-        lat: 51.5 + ((1200 - t) / 600) * 0.005,
-        lon: -0.1,
-      });
-    }
-
-    const track = {
-      id: 't1',
-      name: 'test_walk.csv',
-      mediaItems: [],
-      mediaOffsetSec: 0,
-      analyzer: {
-        recordingStartTime: walkStart,
-        raw: drawPoints,
-        getCoordinates: () => null,
+  it('finds the header of a long recording without reading the sound', async () => {
+    const { readMp4Header, parseMp4CreationTime } = await import(
+      '../src/media/audio_time_reader.mjs'
+    );
+    const small = new Uint8Array(buildSyntheticM4a(WALK_START, 14));
+    const sound = new Uint8Array(3_000_000);
+    new DataView(sound.buffer).setUint32(0, sound.length, false);
+    sound.set(new TextEncoder().encode('mdat'), 4);
+    // ftyp, then the sound, then moov: how phones write it.
+    const blob = new Blob([small.slice(0, 16), sound, small.slice(16)]);
+    let bytesRead = 0;
+    const file = {
+      size: blob.size,
+      slice: (a, b) => {
+        const part = blob.slice(a, b);
+        bytesRead += part.size;
+        return part;
       },
     };
+    const header = await readMp4Header(file);
+    assert.equal(parseMp4CreationTime(header).utcEpoch, WALK_START);
+    assert.ok(bytesRead < 1000, `read ${bytesRead} bytes`);
+    assert.equal(await readMp4Header(new Blob(['not a recording'])), null);
+  });
 
-    // Drop a photo 1 hour ahead (simulating a timezone shift)
-    const shiftedJpeg = buildSyntheticJpegExif('2026:12:14 11:05:00', '+00:00');
-    const fakePhoto = {
-      name: 'PXL_shifted.jpg',
-      type: 'image/jpeg',
-      lastModified: 0,
-      arrayBuffer: async () => shiftedJpeg,
-    };
+  it('takes a photo with no time zone as local time', async () => {
+    // The phone and this computer both said 10:05 when it was taken.
+    const start = new Date(2026, 6, 14, 10, 0, 0).getTime() / 1000;
+    const track = makeTrack({ start });
+    const { added } = await add(track, [
+      photoFile('a.jpg', '2026:07:14 10:05:00', null),
+    ]);
+    assert.equal(added[0].time, 300);
+  });
+});
 
-    const res = await ingestMediaFiles(track, [fakePhoto], drawPoints);
-    assert.equal(res.matchedCount, 0);
-    assert.equal(res.unmatchedCount, 1);
-    assert.ok(res.hourSuggestion);
-    assert.equal(res.hourSuggestion.shiftHours, -1);
-
-    // Apply the suggested -1h shift
-    shiftTrackMediaOffset(track, res.hourSuggestion.shiftSec, drawPoints);
-    const item = track.mediaItems[0];
-    assert.equal(item.matched, true);
-    assert.equal(item.time, 300); // 10:05:00 -> 300s into walk
-    assert.equal(suggestHourOffset(track), null);
-
-    // Out-and-back snap test: near t=300s, dragging slightly north snaps to ~360s (outbound), NOT ~840s (return)
-    const snapped = snapLatLngToTrackTime(
-      51.5 + (360 / 600) * 0.005,
-      -0.1,
-      item.time,
-      track.analyzer,
-      drawPoints,
+describe('Where it goes on the walk', () => {
+  it('offers a whole-hour move only when nothing fits by its own clock', async () => {
+    const { suggestHourOffset, setTrackMediaOffset } = await model();
+    const late = [
+      photoFile('b.jpg', '2026:12:14 11:05:00'),
+      photoFile('c.jpg', '2026:12:14 11:06:00'),
+    ];
+    const track = makeTrack();
+    await add(track, late);
+    const hours = suggestHourOffset(track);
+    assert.equal(hours.shiftHours, -1);
+    assert.equal(hours.wouldMatch, 2);
+    setTrackMediaOffset(track, hours.shiftSec);
+    assert.deepEqual(
+      track.mediaItems.map((m) => m.time),
+      [300, 360],
     );
-    assert.ok(snapped);
-    assert.equal(snapped.time, 360);
+    assert.equal(suggestHourOffset(track), null, 'nothing left to fix');
 
-    // Per-item nudge + duplicate guard + HEIC guard + remove
-    nudgeMediaItem(track, item.id, -5, drawPoints);
-    assert.equal(item.time, 295);
-
-    const { isUnsupportedHeicFile } = await import(
-      '../src/media/track_media.mjs'
-    );
+    const mixed = makeTrack();
+    await add(mixed, [photoFile('a.jpg', '2026:12:14 10:05:00'), ...late]);
     assert.equal(
-      isUnsupportedHeicFile({ name: 'IMG_001.HEIC', type: '' }),
-      true,
+      suggestHourOffset(mixed),
+      null,
+      'one fits, so the clocks agree: the others are from another time',
     );
+  });
+
+  it('keeps a voice note that was already running when the walk started', async () => {
+    const track = makeTrack();
+    const { added } = await add(track, [
+      voiceFile('early.m4a', WALK_START - 40, 60),
+      voiceFile('finished_just_before.m4a', WALK_START - 25, 20),
+      voiceFile('gone.m4a', WALK_START - 100, 60),
+    ]);
+    const early = added.find((m) => m.name === 'early.m4a');
+    assert.equal(early.matched, true);
+    assert.equal(early.time, 0);
+    assert.equal(early.leadSec, 40);
     assert.equal(
-      isUnsupportedHeicFile({ name: 'IMG_001.jpg', type: 'image/jpeg' }),
+      added.find((m) => m.name === 'finished_just_before.m4a').matched,
       false,
+      'finished 5 s before the walk began: must not match with leadSec > durationSec',
     );
+    assert.equal(added.find((m) => m.name === 'gone.m4a').matched, false);
+  });
 
-    const dupPhoto = {
-      name: 'PXL_dup.jpg',
-      size: 12345,
-      type: 'image/jpeg',
-      lastModified: 1700000000000,
-      arrayBuffer: async () => shiftedJpeg,
+  it('drops a pin on the near leg of a there-and-back walk', async () => {
+    const { snapLatLngToTrackTime } = await model();
+    const route = [];
+    for (let t = 0; t <= 1200; t += 10) {
+      const along = t <= 600 ? t : 1200 - t;
+      route.push({ time: t, lat: 51.5 + (along / 600) * 0.005, lon: -0.1 });
+    }
+    const at = 51.5 + (360 / 600) * 0.005; // passed at 360 s and at 840 s
+    const snap = (nearTime) =>
+      snapLatLngToTrackTime(at, -0.1, nearTime, null, route).time;
+    assert.equal(snap(300), 360);
+    assert.equal(snap(900), 840);
+  });
+
+  it('moves the others like the one put right, and leaves hand-moved ones', async () => {
+    const m = await model();
+    const track = makeTrack();
+    const { added } = await add(track, [
+      photoFile('a.jpg', '2026:12:14 10:01:00'),
+      photoFile('b.jpg', '2026:12:14 10:02:00'),
+      photoFile('c.jpg', '2026:12:14 10:03:00'),
+      photoFile('no_time.jpg'),
+    ]);
+    const [a, b, c] = added;
+    const free = added[3];
+    free.sourceTimeEpoch = null;
+    m.setMediaItemTime(track, free.id, 400);
+    m.setMediaItemTime(track, c.id, 200); // put right by hand earlier
+    m.setMediaItemTime(track, a.id, 70);
+    m.setMediaItemTime(track, a.id, 74); // two drags count as one move
+    assert.deepEqual(m.unmovedItems(track), [b]);
+
+    m.moveOthersLike(track, a.id);
+    assert.deepEqual(
+      [a, b, c, free].map((x) => x.time),
+      [74, 134, 200, 400],
+    );
+    assert.equal(track.mediaOffsetSec, 14);
+    assert.equal(m.isMoved(a), false);
+
+    const before = m.timingOf(b);
+    m.setMediaItemTime(track, b.id, 10);
+    m.restoreTiming(track, b.id, before);
+    assert.equal(b.time, 134, 'undo');
+  });
+
+  it('says how far off something is, in words', async () => {
+    const { describeItemTime } = await model();
+    const track = makeTrack();
+    const { added } = await add(track, [
+      photoFile('on.jpg', '2026:12:14 10:05:00'),
+      photoFile('after.jpg', '2026:12:14 12:20:00'),
+      photoFile('before.jpg', '2026:12:10 10:00:00'),
+      { ...photoFile('copied.jpg'), lastModified: (WALK_START + 60) * 1000 },
+    ]);
+    const say = (name) =>
+      describeItemTime(
+        track,
+        added.find((m) => m.name === name),
+      );
+    assert.equal(say('on.jpg'), 'clock 300');
+    assert.equal(say('after.jpg'), '2h 10m after the walk');
+    assert.equal(say('before.jpg'), '4 days before the walk');
+    assert.equal(say('copied.jpg'), 'clock 60 (file date)');
+  });
+});
+
+describe('Files in and out', () => {
+  it('skips files it has and files it cannot read, and adds the rest', async () => {
+    const { isMediaFile, isUnsupportedHeicFile } = await files();
+    const track = makeTrack();
+    const good = photoFile('good.jpg', '2026:12:14 10:05:00');
+    const bad = {
+      ...photoFile('bad.jpg'),
+      arrayBuffer: async () => {
+        throw new Error('gone');
+      },
     };
-    const r1 = await ingestMediaFiles(track, [dupPhoto], drawPoints);
-    const r2 = await ingestMediaFiles(track, [dupPhoto], drawPoints);
-    assert.equal(r1.added.length, 1);
-    assert.equal(r2.added.length, 0);
-    assert.equal(r2.skippedDuplicates, 1);
-
-    assert.equal(removeMediaItem(track, item.id), true);
+    const first = await add(track, [bad, good]);
+    assert.deepEqual(first.unreadable, ['bad.jpg']);
+    assert.equal(first.added.length, 1);
+    const again = await add(track, [good]);
+    assert.equal(again.duplicates, 1);
     assert.equal(track.mediaItems.length, 1);
+
+    assert.equal(isUnsupportedHeicFile({ name: 'IMG_1.HEIC', type: '' }), true);
+    assert.equal(isMediaFile({ name: 'walk.csv', type: 'text/csv' }), false);
   });
 
-  it('GSRGlobe3DMedia triggers elastic-time slowdown on replay voice notes and clears on tour end', async () => {
-    const { GSRGlobe3DMedia } = await import('../src/media/globe3d_media.mjs');
-    const manager = { _mediaSlowdown: false };
-    const track = {
-      mediaHidden: false,
-      mediaItems: [
-        {
-          id: 'p1',
-          type: 'photo',
-          name: 'bridge.jpg',
-          time: 100,
-          matched: true,
-        },
-        {
-          id: 'a1',
-          type: 'audio',
-          name: 'note.m4a',
-          time: 150,
-          durationSec: 12,
-          matched: true,
-        },
-      ],
-    };
-
-    GSRGlobe3DMedia.onTourEnd(manager);
-    // Replay passes photo at t=100 (no document in Node -> no-op card, no slowdown)
-    GSRGlobe3DMedia.onReplayProgress(manager, track, 99);
-    GSRGlobe3DMedia.onReplayProgress(manager, track, 100.5);
-    assert.equal(manager._mediaSlowdown, false);
-    assert.equal(GSRGlobe3DMedia._seenReplayIds.has('p1'), true);
-
-    // Replay passes audio at t=150 with overshoot to 153 — a later item at t=152
-    // must NOT be prematurely marked seen when snapping back to t=150
-    track.mediaItems.push({
-      id: 'p_after',
-      type: 'photo',
-      name: 'later.jpg',
-      time: 152,
-      matched: true,
-    });
-    GSRGlobe3DMedia.onReplayProgress(manager, track, 153);
-    assert.equal(GSRGlobe3DMedia._seenReplayIds.has('a1'), true);
-    assert.equal(GSRGlobe3DMedia._seenReplayIds.has('p_after'), false);
-
-    // Forward hotspot jump (`jumped: true`) skips earlier unseen items cleanly
-    track.mediaItems.push({
-      id: 'a_skipped',
-      type: 'audio',
-      name: 'skipped.m4a',
-      time: 170,
-      durationSec: 10,
-      matched: true,
-    });
-    GSRGlobe3DMedia.onReplayProgress(manager, track, 220, { jumped: true });
-    assert.equal(GSRGlobe3DMedia._seenReplayIds.has('a_skipped'), true);
-
-    // Hiding media tears down any active audio sync
-    manager._mediaSlowdown = true;
-    manager._mediaAudioSync = { audio: null, startTime: 150 };
-    track.mediaHidden = true;
-    GSRGlobe3DMedia.onReplayProgress(manager, track, 221);
-    assert.equal(manager._mediaSlowdown, false);
-    assert.equal(manager._mediaAudioSync, null);
-    track.mediaHidden = false;
-
-    // Tour end resets seen IDs and slowdown
-    manager._mediaSlowdown = true;
-    GSRGlobe3DMedia.onTourEnd(manager);
-    assert.equal(manager._mediaSlowdown, false);
-    assert.equal(GSRGlobe3DMedia._seenReplayIds.size, 0);
-  });
-
-  it('GSRGlobeReplayTour locks replay clock to synced audio, links pause/resume, and stops audio on hotspot step', async () => {
-    const { GSRGlobeReplayTour } = await import(
-      '../src/map/globe3d/replay_tour.mjs'
-    );
-
-    const pts = [
-      { time: 0, lat: 51.5, lon: -0.1, origIdx: 0 },
-      { time: 100, lat: 51.501, lon: -0.1, origIdx: 1 },
-      { time: 200, lat: 51.502, lon: -0.1, origIdx: 2 },
-    ];
-    let stopped = false;
-    const fakeAudio = {
-      currentTime: 0,
-      paused: false,
-      ended: false,
-      pause() {
-        this.paused = true;
-      },
-      play() {
-        this.paused = false;
-        return Promise.resolve();
-      },
-    };
-
-    const mgr = Object.create(GSRGlobeReplayTour.prototype);
-    mgr.viewer = {};
-    mgr.currentDrawPoints = pts;
-    mgr.currentPeaks = [{ time: 160, excluded: false }];
-    mgr.currentAnalyzer = { responseDelay: 2 };
-    mgr.wallPrimitive = null;
-    mgr._isPaused = false;
-    mgr._autoCameraSpeed = 1.0;
-    mgr._mediaSlowdown = true;
-    let audioStart = 30;
-    mgr._mediaAudioSync = {
-      audio: fakeAudio,
-      startTime: 30,
-      getStartTime: () => audioStart,
-      stop: () => {
-        stopped = true;
-        fakeAudio.pause();
-        mgr._mediaAudioSync = null;
-        mgr._mediaSlowdown = false;
-      },
-    };
-    mgr._replay = { time: 34, lastTickMs: 1000, tip: null };
-    mgr._applyReplayReveal = () => {};
-    mgr._updateReplayCamera = () => {};
-    mgr.setScrubPosition = () => {};
-    mgr._tourHotspots = () => [];
-    mgr._replayCallback = null;
-
-    // Audio at 0s -> snaps replay clock from overshot 34s back to 30s
-    mgr._replayTick(1200);
-    assert.equal(mgr._replay.time, 30);
-
-    // Audio advances to 12.5s -> replay clock locks to 42.5s regardless of frame dt
-    fakeAudio.currentTime = 12.5;
-    mgr._replayTick(1216);
-    assert.equal(mgr._replay.time, 42.5);
-
-    // Live nudge (-5s) shifts synced replay clock immediately to 37.5s
-    audioStart = 25;
-    mgr._replayTick(1224);
-    assert.equal(mgr._replay.time, 37.5);
-    audioStart = 30;
-
-    // Scrubbing audio backward to 5s pulls replay clock back to 35s
-    fakeAudio.currentTime = 5.0;
-    mgr._replayTick(1232);
-    assert.equal(mgr._replay.time, 35.0);
-
-    // Pause/resume tour links to audio
-    mgr._pauseReplayTour();
-    assert.equal(fakeAudio.paused, true);
-    mgr._resumeReplayTour();
-    assert.equal(fakeAudio.paused, false);
-
-    // Stepping to next hotspot invokes stop() teardown cleanly
-    mgr._stepReplayTour(1);
-    assert.equal(stopped, true);
-    assert.equal(mgr._mediaAudioSync, null);
-    assert.equal(mgr._mediaSlowdown, false);
-    assert.equal(fakeAudio.paused, true);
-    assert.equal(mgr._replay.time, 154); // 160 - 2 (responseDelay) - 4 (HOTSPOT_LEAD_S)
-  });
-
-  it('round-trips synchronized photos, voice notes, and offsets through JSZip', async () => {
+  it('comes back from a project the same, and still knows its own files', async () => {
     const JSZip = require('jszip');
-    const {
-      serializeTrackMediaForZip,
-      restoreTrackMediaFromZip,
-      cleanupTrackMedia,
-    } = await import('../src/media/track_media.mjs');
-
-    const walkStart = Date.UTC(2026, 11, 14, 10, 0, 0) / 1000;
-    const raw = [
-      { time: 0, lat: 51.5, lon: -0.1 },
-      { time: 600, lat: 51.505, lon: -0.1 },
-    ];
-    const jpegBytes = new Uint8Array(
-      buildSyntheticJpegExif('2026:12:14 10:02:00', '+00:00'),
-    );
-    const m4aBytes = new Uint8Array(buildSyntheticM4a(walkStart + 180, 14));
-
-    const sourceTrack = {
-      id: 't1',
-      name: 'morning_walk.csv',
-      mediaOffsetSec: -12,
-      mediaHidden: false,
-      analyzer: {
-        recordingStartTime: walkStart,
-        raw,
-        getCoordinates: (t) => ({
-          lat: 51.5 + (t / 600) * 0.005,
-          lon: -0.1,
-        }),
-      },
-      mediaItems: [
-        {
-          id: 'p1',
-          type: 'photo',
-          name: 'bridge.jpg',
-          mime: 'image/jpeg',
-          blob: new Blob([jpegBytes], { type: 'image/jpeg' }),
-          sourceTimeEpoch: walkStart + 120,
-          timeSource: 'exif',
-          itemOffsetSec: 4,
-          manualTime: null,
-          durationSec: 0,
-          exifLat: 51.501,
-          exifLon: -0.1,
-          directionDeg: 90,
-        },
-        {
-          id: 'a1',
-          type: 'audio',
-          name: 'Voice_100300.m4a',
-          mime: 'audio/mp4',
-          blob: new Blob([m4aBytes], { type: 'audio/mp4' }),
-          sourceTimeEpoch: walkStart + 180,
-          timeSource: 'mvhd',
-          itemOffsetSec: 0,
-          manualTime: null,
-          durationSec: 14,
-          exifLat: null,
-          exifLon: null,
-          directionDeg: null,
-        },
-      ],
-    };
+    const { serializeTrackMediaForZip, restoreTrackMediaFromZip } =
+      await files();
+    const { setMediaItemTime, setTrackMediaOffset } = await model();
+    const track = makeTrack();
+    const photo = photoFile('bridge view.jpg', '2026:12:14 10:02:00');
+    const { added } = await add(track, [
+      photo,
+      voiceFile('note.m4a', WALK_START + 180, 14),
+    ]);
+    for (const m of added) m.blob = new Blob(['data'], { type: m.mime });
+    setTrackMediaOffset(track, -12);
+    setMediaItemTime(track, added[0].id, 112);
+    added[0].directionDeg = 90;
 
     const zip = new JSZip();
-    const meta = await serializeTrackMediaForZip(
-      sourceTrack,
-      '01_morning_walk',
+    const { fields, failed } = await serializeTrackMediaForZip(
+      track,
+      '01_walk',
       zip,
-      { resizePhotos: false },
     );
-    assert.ok(meta);
-    assert.equal(meta.mediaOffsetSec, -12);
-    assert.equal(meta.media.length, 2);
+    assert.deepEqual(failed, []);
     assert.equal(
-      meta.media[0].file,
-      'media/01_morning_walk/photos/001_bridge.jpg',
+      fields.media.find((m) => m.type === 'photo').file,
+      'media/01_walk/photos/001_bridge_view.jpg',
     );
-    assert.equal(
-      meta.media[1].file,
-      'media/01_morning_walk/audio/001_Voice_100300.m4a',
+    const reopened = await JSZip.loadAsync(
+      await zip.generateAsync({ type: 'uint8array' }),
     );
-
-    // Generate real zip binary and reload it cleanly
-    const zipBytes = await zip.generateAsync({ type: 'uint8array' });
-    const reloadedZip = await JSZip.loadAsync(zipBytes);
-
-    const restoredTrack = {
-      id: 't2',
-      name: 'morning_walk.csv',
-      mediaOffsetSec: 0,
-      mediaItems: [],
-      analyzer: sourceTrack.analyzer,
-    };
-    await restoreTrackMediaFromZip(restoredTrack, meta, reloadedZip);
-
-    assert.equal(restoredTrack.mediaOffsetSec, -12);
-    assert.equal(restoredTrack.mediaItems.length, 2);
-    const p = restoredTrack.mediaItems.find((m) => m.type === 'photo');
-    const a = restoredTrack.mediaItems.find((m) => m.type === 'audio');
-    assert.equal(p.name, 'bridge.jpg');
-    assert.equal(p.matched, true);
-    assert.equal(p.time, 112); // 120 - 12 + 4
-    assert.equal(p.directionDeg, 90);
-    assert.equal(a.name, 'Voice_100300.m4a');
-    assert.equal(a.matched, true);
-    assert.equal(a.time, 168); // 180 - 12
-    assert.equal(a.durationSec, 14);
-
-    cleanupTrackMedia(restoredTrack);
-    assert.equal(restoredTrack.mediaItems.length, 0);
+    const back = makeTrack();
+    const lost = await restoreTrackMediaFromZip(
+      back,
+      JSON.parse(JSON.stringify(fields)),
+      reopened,
+    );
+    assert.deepEqual(lost, []);
+    assert.equal(back.mediaOffsetSec, -12);
+    const [p, v] = back.mediaItems;
+    assert.deepEqual(
+      [p.name, p.time, p.directionDeg],
+      ['bridge view.jpg', 112, 90],
+    );
+    assert.deepEqual([v.name, v.time, v.durationSec], ['note.m4a', 168, 14]);
+    assert.equal((await add(back, [photo])).duplicates, 1);
   });
 
-  it('bootApp integration: Media card hides when empty, shows on media add, hides on view switch, and hides cleanly when deleting the last item', async () => {
-    const { bootApp } = require('./support/boot_app.js');
-    const env = await bootApp();
+  it('loses only the item that cannot be saved or opened', async () => {
+    const JSZip = require('jszip');
+    const { serializeTrackMediaForZip, restoreTrackMediaFromZip } =
+      await files();
+    const track = makeTrack();
+    const { added } = await add(track, [
+      photoFile('moved_away.jpg', '2026:12:14 10:02:00', '+00:00', 1),
+      photoFile('fine.jpg', '2026:12:14 10:03:00', '+00:00', 2),
+      photoFile('damaged.jpg', '2026:12:14 10:04:00', '+00:00', 3),
+    ]);
+    Object.defineProperty(added[2], 'type', {
+      get() {
+        throw new Error('damaged');
+      },
+    });
+    added[0].blob = {
+      arrayBuffer: () => Promise.reject(new Error('NotReadableError')),
+    };
+    added[1].blob = new Blob(['data'], { type: 'image/jpeg' });
+    const zip = new JSZip();
+    const { fields, failed } = await serializeTrackMediaForZip(track, 'w', zip);
+    assert.deepEqual(failed, ['moved_away.jpg', 'damaged.jpg']);
+    assert.deepEqual(
+      fields.media.map((m) => m.name),
+      ['fine.jpg'],
+    );
+
+    // A damaged project: a missing file, a broken entry, and a hostile id.
+    fields.media[0].id = '"] evil';
+    fields.media.push({ name: 'missing.jpg', type: 'photo', file: 'x' }, null);
+    const back = makeTrack();
+    const lost = await restoreTrackMediaFromZip(back, fields, zip);
+    assert.deepEqual(lost, ['missing.jpg', 'unnamed file']);
+    assert.equal(back.mediaItems.length, 1);
+    assert.match(back.mediaItems[0].id, /^media_\d+$/);
+  });
+});
+
+describe('Pins on the 2D map', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { JSDOM } = require('jsdom');
+
+  /** Run `fn` with a real Leaflet map in a page of its own. */
+  async function withMap(fn) {
+    const dom = new JSDOM(
+      '<!doctype html><div id="map" style="width:600px;height:400px"></div>',
+      { runScripts: 'outside-only', pretendToBeVisual: true },
+    );
+    const { window } = dom;
+    const before = { document: global.document, L: global.L };
+    window.eval(
+      fs.readFileSync(
+        path.join(__dirname, '../vendor/leaflet/leaflet.js'),
+        'utf8',
+      ),
+    );
+    global.document = window.document;
+    global.L = window.L;
+    const { Controllers } = await import('../src/core/controllers.mjs');
+    const realUi = Controllers.mediaUi;
+    const mm = { map: global.L.map('map').setView([51.5, -0.1], 16) };
     try {
-      const { window } = env;
-      window.setup();
-      const { AppState, GSRTrackManager, GSRMediaUI } = window;
-      const doc = window.document;
-
-      const walkStart = Date.UTC(2026, 11, 14, 10, 0, 0) / 1000;
-      const csvLines = [
-        `# RecordingStartTime:${walkStart}`,
-        'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
-      ];
-      for (let t = 0; t <= 120; t += 1) {
-        csvLines.push(
-          `${t.toFixed(2)},${(51.5 + t * 0.00002).toFixed(7)},-0.1000000,1.0,1.5,8,3,1.5,0.0,${(2.0 + Math.sin(t / 10) * 0.3).toFixed(2)},3.0`,
-        );
-      }
-
-      const track = GSRTrackManager._addTrackFromCsv(
-        csvLines.join('\n'),
-        'track_media_test',
-        'media_walk.csv',
-      );
-      assert.ok(track);
-      GSRTrackManager.switchActiveTrack(track.id);
-
-      const card = doc.getElementById('mediaCard');
-      assert.ok(card);
-      // Hidden before any media is attached
-      assert.equal(card.hidden, true);
-
-      // Drop 2 photos onto the open track
-      const jpg1 = buildSyntheticJpegExif('2026:12:14 10:00:30', '+00:00');
-      const jpg2 = buildSyntheticJpegExif('2026:12:14 10:01:15', '+00:00');
-      const files = [
-        {
-          name: 'photo1.jpg',
-          size: jpg1.byteLength,
-          type: 'image/jpeg',
-          lastModified: 1700000001000,
-          arrayBuffer: async () => jpg1,
-        },
-        {
-          name: 'photo2.jpg',
-          size: jpg2.byteLength,
-          type: 'image/jpeg',
-          lastModified: 1700000002000,
-          arrayBuffer: async () => jpg2,
-        },
-      ];
-      await GSRMediaUI.addFilesToActiveTrack(files);
-
-      assert.equal(card.hidden, false);
-      assert.equal(track.mediaItems.length, 2);
-      assert.equal(doc.querySelectorAll('#mediaItemList li').length, 2);
-
-      // Switching away from Single View hides the Media card
-      AppState.viewMode = 'collective';
-      GSRMediaUI.refresh();
-      assert.equal(card.hidden, true);
-
-      // Switching back to Single View restores it
-      AppState.viewMode = 'single';
-      GSRMediaUI.refresh();
-      assert.equal(card.hidden, false);
-
-      // Delete first photo -> 1 left
-      GSRMediaUI.removeItem(track.mediaItems[0].id);
-      assert.equal(track.mediaItems.length, 1);
-      assert.equal(card.hidden, false);
-      assert.equal(doc.querySelectorAll('#mediaItemList li').length, 1);
-
-      // Delete the LAST photo -> 0 left, card hides, list is cleared
-      GSRMediaUI.removeItem(track.mediaItems[0].id);
-      assert.equal(track.mediaItems.length, 0);
-      assert.equal(card.hidden, true);
-      assert.equal(doc.querySelectorAll('#mediaItemList li').length, 0);
-
-      // Regression: media markers & audio duration bands must plot on place time
-      // (viewStartTime..viewEndTime), not shifted by the GSR Response delay.
-      globalThis.width = window.width = 1000;
-      globalThis.height = window.height = 400;
-      track.mediaItems.push({
-        id: 'audio-delay-test',
-        type: 'audio',
-        name: 'voice_note.m4a',
-        time: 30,
-        durationSec: 12,
-        matched: true,
-        manualTime: 30,
-        itemOffsetSec: 0,
-      });
-      AppState.viewStartTime = 0;
-      AppState.viewDuration = 100;
-      const expectedX =
-        window.GSR_CONST.MARGIN.left +
-        ((30 - 0) / 100) *
-          (window.width -
-            window.GSR_CONST.MARGIN.left -
-            window.GSR_CONST.MARGIN.right);
-
-      for (const graphView of ['signal', 'phasic', 'motion']) {
-        AppState.graphView = graphView;
-        AppState.setResponseDelay(5);
-        AppState.viewStartTime = 0;
-        AppState.viewDuration = 100;
-        window.draw();
-        const targetDelayed = AppState._mediaClickTargets.find(
-          (t) => t.id === 'audio-delay-test',
-        );
-        assert.ok(
-          targetDelayed,
-          `media marker should be drawn in ${graphView} view`,
-        );
-        assert.ok(
-          Math.abs(targetDelayed.x - expectedX) < 1e-6,
-          `${graphView} view: expected place-time x=${expectedX}, got ${targetDelayed.x}`,
-        );
-
-        AppState.setResponseDelay(0);
-        AppState.viewStartTime = 0;
-        AppState.viewDuration = 100;
-        window.draw();
-        const targetZero = AppState._mediaClickTargets.find(
-          (t) => t.id === 'audio-delay-test',
-        );
-        assert.ok(targetZero);
-        assert.ok(
-          Math.abs(targetDelayed.x - targetZero.x) < 1e-6,
-          `${graphView} view: media marker x should not move with Response delay`,
-        );
-      }
+      Controllers.mediaUi = { selectItem: () => {}, dropOnMap: () => {} };
+      const pinsModule = await import('../src/media/media_map_layer.mjs');
+      await fn({ window, mm, ...pinsModule });
     } finally {
-      env.cleanup?.();
+      mm.map.remove();
+      Controllers.mediaUi = realUi;
+      Object.assign(global, before);
+      window.close();
+    }
+  }
+
+  it('are left alone by a redraw, so an open popup stays open', () =>
+    withMap(async ({ window, mm, syncMediaOnMap, closeMediaPopups }) => {
+      const { setMediaItemTime, removeMediaItem } = await model();
+      const track = makeTrack();
+      const { added } = await add(track, [
+        photoFile('a.jpg', '2026:12:14 10:01:00'),
+        voiceFile('b.m4a', WALK_START + 120, 10),
+      ]);
+      const [a, b] = added;
+      const pins = () => window.document.querySelectorAll('.media-pin');
+      const popup = () => window.document.querySelector('.media-popup');
+
+      syncMediaOnMap(mm, track);
+      assert.equal(pins().length, 2);
+      pins()[1].click();
+      const audio = popup().querySelector('audio');
+      assert.ok(audio, 'the voice note is open');
+      const putBack = [...popup().querySelectorAll('button')].find(
+        (x) => x.textContent === 'Put back',
+      );
+      assert.equal(putBack.hidden, true);
+
+      setMediaItemTime(track, b.id, 130);
+      syncMediaOnMap(mm, track);
+      assert.equal(popup().querySelector('audio'), audio, 'still the same one');
+      assert.match(popup().textContent, /clock 130/);
+      assert.equal(putBack.hidden, false);
+
+      closeMediaPopups(mm);
+      assert.equal(popup(), null);
+
+      removeMediaItem(track, a.id);
+      syncMediaOnMap(mm, track);
+      assert.equal(pins().length, 1);
+      track.mediaHidden = true;
+      syncMediaOnMap(mm, track);
+      assert.equal(pins().length, 0);
+      track.mediaHidden = false;
+      syncMediaOnMap(mm, track);
+      syncMediaOnMap(mm, null); // another view, or no walk
+      assert.equal(pins().length, 0);
+    }));
+
+  it('hang clear of the star on their place and of each other', () =>
+    withMap(async ({ window, mm, syncMediaOnMap, roomBelowRoute }) => {
+      const { setMediaItemTime } = await model();
+      const track = makeTrack();
+      assert.equal(roomBelowRoute(track), 0, 'no photos, no extra room');
+      const { added } = await add(
+        track,
+        [1, 2, 3, 4, 5].map((i) =>
+          photoFile(`${i}.jpg`, `2026:12:14 10:0${i}:00`, '+00:00', i),
+        ),
+      );
+      assert.ok(roomBelowRoute(track) > 0);
+      // From each pin's place to its middle: the icon's margins, the other way.
+      const middles = () =>
+        [...window.document.querySelectorAll('.media-pin')].map((p) => ({
+          x: parseFloat(p.style.marginLeft) + 19,
+          y: parseFloat(p.style.marginTop) + 19,
+        }));
+      const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const PLACE = { x: 0, y: 0 };
+      const STAR_RADIUS = 14;
+      const PIN_RADIUS = 19;
+
+      syncMediaOnMap(mm, track);
+      for (const m of middles()) {
+        assert.equal(m.x, 0, 'a lone pin hangs straight down');
+        assert.ok(m.y >= STAR_RADIUS + PIN_RADIUS);
+      }
+
+      // All five at one place: they fan out, none above it.
+      for (const m of added) setMediaItemTime(track, m.id, 100);
+      syncMediaOnMap(mm, track);
+      const fan = middles();
+      fan.forEach((a, i) => {
+        assert.ok(a.y >= -1, 'below the label');
+        assert.ok(far(a, PLACE) >= STAR_RADIUS + PIN_RADIUS);
+        for (const b of fan.slice(i + 1)) {
+          assert.ok(far(a, b) >= 2 * PIN_RADIUS, 'no pin covers another');
+        }
+      });
+    }));
+
+  it('pauses a voice-note popup audio when the popup closes or pins are cleared', () =>
+    withMap(async ({ window, mm, syncMediaOnMap }) => {
+      const track = makeTrack();
+      await add(track, [voiceFile('note.m4a', WALK_START + 120, 30)]);
+      syncMediaOnMap(mm, track);
+      window.document.querySelector('.media-pin').click();
+      const audio = window.document.querySelector('.media-popup-audio');
+      assert.ok(audio);
+      let pauses = 0;
+      audio.pause = () => pauses++;
+
+      mm.map.closePopup();
+      assert.equal(pauses, 1, 'closing the popup pauses audio');
+
+      syncMediaOnMap(mm, null);
+      assert.equal(pauses, 2, 'clearing the layer also pauses audio');
+    }));
+});
+
+describe('In the 3D tours', () => {
+  const { JSDOM } = require('jsdom');
+  const CARD = `<!doctype html><div id="g3dTourMediaCard" hidden>
+    <button id="g3dTourMediaClose"></button>
+    <div data-slot="photo"></div><div data-slot="voice"></div></div>`;
+
+  /** Run `fn` with the tour card in the page and a pretend sound player. */
+  async function withCard(fn) {
+    const { window } = new JSDOM(CARD);
+    const realDocument = global.document;
+    global.document = window.document;
+    const player = { blocked: false, playing: 0 };
+    Object.assign(window.HTMLMediaElement.prototype, {
+      play() {
+        player.playing++;
+        return player.blocked
+          ? Promise.reject(new Error('NotAllowedError'))
+          : Promise.resolve();
+      },
+      pause() {},
+    });
+    const { GSRGlobe3DMedia } = await import('../src/media/globe3d_media.mjs');
+    const card = window.document.getElementById('g3dTourMediaCard');
+    GSRGlobe3DMedia.init();
+    try {
+      await fn({ media: GSRGlobe3DMedia, card, player, window });
+    } finally {
+      GSRGlobe3DMedia.onTourEnd();
+      global.document = realDocument;
+      window.close();
+    }
+  }
+
+  async function walkWithMedia() {
+    const track = makeTrack();
+    await add(track, [
+      photoFile('bridge.jpg', '2026:12:14 10:01:40'), // 100 s
+      photoFile('same.jpg', '2026:12:14 10:02:29', '+00:00', 2), // 149 s
+      voiceFile('note.m4a', WALK_START + 150, 12),
+      photoFile('during.jpg', '2026:12:14 10:02:35', '+00:00', 3), // 155 s
+    ]);
+    return track;
+  }
+
+  it('the replay shows every photo it passes, also while a note plays', () =>
+    withCard(async ({ media, card, player, window }) => {
+      const track = await walkWithMedia();
+      const manager = { tourVoice: null };
+      const step = (t, opts) => media.onReplayProgress(manager, track, t, opts);
+      const shown = () => card.querySelector('[data-slot="photo"] img')?.alt;
+
+      step(0);
+      assert.equal(card.hidden, true);
+      step(101);
+      assert.equal(shown(), 'bridge.jpg');
+      assert.equal(manager.tourVoice, null);
+
+      step(153); // one step passes a photo, then the start of a note
+      assert.equal(shown(), 'same.jpg');
+      assert.equal(player.playing, 1);
+      assert.equal(manager.tourVoice.walkTime(), 150, 'the clock waits for it');
+      step(150);
+      step(155.2);
+      assert.equal(shown(), 'during.jpg');
+      assert.ok(card.querySelector('audio'), 'and the note carries on');
+
+      const audio = card.querySelector('audio');
+      audio.currentTime = 4.5;
+      assert.equal(
+        manager.tourVoice.walkTime(),
+        154.5,
+        'walkTime advances with audio.currentTime',
+      );
+      let pauses = 0;
+      audio.pause = () => pauses++;
+      manager.tourVoice.pause();
+      assert.equal(pauses, 1);
+      manager.tourVoice.resume();
+      assert.equal(player.playing, 2);
+
+      audio.dispatchEvent(new window.Event('ended'));
+      assert.equal(manager.tourVoice, null);
+      assert.equal(card.querySelector('audio'), null);
+
+      step(90, { jumped: true });
+      assert.equal(card.hidden, true);
+      step(100);
+      assert.equal(shown(), 'bridge.jpg', 'shown again after going back');
+    }));
+
+  it('nothing leaves a tour waiting for a note that cannot finish', () =>
+    withCard(async ({ media, card, player }) => {
+      const track = await walkWithMedia();
+      const manager = { tourVoice: null };
+      const stop = (time) => ({ origIdx: time });
+      let released = 0;
+      const arrive = (at) => {
+        media.onHotspotStep(manager, track, at);
+        manager.tourVoice?.whenDone(() => released++);
+      };
+
+      arrive(stop(150));
+      assert.ok(card.querySelector('[data-slot="photo"] img'));
+      card.querySelector('#g3dTourMediaClose').click();
+      assert.equal(released, 1, 'closed by hand');
+      assert.equal(card.hidden, true);
+
+      arrive(stop(151));
+      track.mediaHidden = true;
+      media.render(manager, track);
+      assert.equal(released, 2, 'hidden with the eye button');
+      track.mediaHidden = false;
+
+      player.blocked = true;
+      arrive(stop(152));
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(released, 3, 'the browser refused to play it');
+      player.blocked = false;
+
+      const here = stop(153);
+      arrive(here);
+      const audio = card.querySelector('audio');
+      media.onHotspotStep(manager, track, here); // a paused tour goes on
+      assert.equal(card.querySelector('audio'), audio, 'not started again');
+      media.onHotspotStep(manager, track, stop(400));
+      assert.equal(manager.tourVoice, null);
+      assert.equal(released, 3, 'moving on is not the note finishing');
+    }));
+});
+
+describe('In the app', () => {
+  const { bootApp } = require('./support/boot_app.js');
+
+  function walkCsv(seconds = 120) {
+    const lines = [
+      `# RecordingStartTime:${WALK_START}`,
+      'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
+    ];
+    for (let t = 0; t <= seconds; t++) {
+      lines.push(
+        `${t.toFixed(2)},${(51.5 + t * 0.00002).toFixed(7)},-0.1000000,1.0,1.5,8,3,1.5,0.0,${(2 + Math.sin(t / 10) * 0.3).toFixed(2)},3.0`,
+      );
+    }
+    return lines.join('\n');
+  }
+
+  async function bootWithWalk() {
+    const { window } = await bootApp();
+    globalThis.width = window.width = 1000;
+    globalThis.height = window.height = 400;
+    window.setup();
+    const track = window.GSRTrackManager._addTrackFromCsv(
+      walkCsv(),
+      'walk_1',
+      'walk.csv',
+    );
+    window.GSRTrackManager.switchActiveTrack(track.id);
+    return {
+      window,
+      track,
+      $: (id) => window.document.getElementById(id),
+      ui: window.GSRMediaUI,
+      App: window.AppState,
+    };
+  }
+
+  const two = () => [
+    photoFile('one.jpg', '2026:12:14 10:00:30', '+00:00', 1),
+    photoFile('two.jpg', '2026:12:14 10:01:15', '+00:00', 2),
+  ];
+
+  it('the card follows the walk and the view', async () => {
+    const { window, track, $, ui } = await bootWithWalk();
+    const card = $('mediaCard');
+    const rows = () => $('mediaItemList').children.length;
+    assert.equal(card.hidden, true);
+
+    await ui.addFiles(two());
+    assert.equal(card.hidden, false);
+    assert.equal(rows(), 2);
+    assert.equal(track.hasUnsavedMedia, true);
+
+    window.GSREvents.showView('collective');
+    assert.equal(card.hidden, true);
+    // Added from another view: back to the walk they belong to.
+    await ui.addFiles([photoFile('three.jpg', '2026:12:14 10:01:40')]);
+    assert.equal(window.AppState.viewMode, 'single');
+    assert.equal(rows(), 3);
+
+    for (const item of [...track.mediaItems]) ui.removeItem(item.id);
+    assert.equal(card.hidden, true);
+    assert.equal(rows(), 0);
+    assert.equal(track.hasUnsavedMedia, false, 'nothing left to save');
+  });
+
+  it('sync offset +/- buttons, slider, and reset shift all media together', async () => {
+    const { window, track, $, ui } = await bootWithWalk();
+    await ui.addFiles(two());
+    const t0 = track.mediaItems[0].time;
+    const slider = $('mediaOffsetSlider');
+    const val = $('valMediaOffset');
+    const reset = $('btnMediaOffsetReset');
+
+    assert.equal(reset.hidden, true);
+    $('btnMediaShiftPlus5s').click();
+    assert.equal(track.mediaOffsetSec, 5);
+    assert.equal(track.mediaItems[0].time, t0 + 5);
+    assert.equal(reset.hidden, false);
+    assert.match(val.textContent, /\+5s/);
+
+    // Slide +10 s from the current +5 s anchor -> +15 s, then release resets slider to 0.
+    slider.dispatchEvent(new window.Event('mousedown'));
+    slider.value = '10';
+    slider.dispatchEvent(new window.Event('input'));
+    assert.equal(track.mediaOffsetSec, 15);
+    window.dispatchEvent(new window.Event('mouseup'));
+    assert.equal(slider.value, '0');
+
+    reset.click();
+    assert.equal(track.mediaOffsetSec, 0);
+    assert.equal(track.mediaItems[0].time, t0);
+    assert.equal(reset.hidden, true);
+  });
+
+  it('reopening the media viewer while open is not blanked by a queued close event', async () => {
+    const { window, track, $, ui } = await bootWithWalk();
+    await ui.addFiles(two());
+    const dialog = $('mediaViewer');
+    const body = $('mediaViewerBody');
+    let closedA = 0;
+    let closedB = 0;
+
+    // Simulate real browser <dialog>: showModal sets open, close() queues async 'close'.
+    dialog.showModal = () => {
+      dialog.setAttribute('open', '');
+    };
+    dialog.close = () => {
+      dialog.removeAttribute('open');
+      setTimeout(() => dialog.dispatchEvent(new window.Event('close')), 0);
+    };
+
+    ui.openViewer(track.mediaItems[0], () => closedA++);
+    assert.equal(body.querySelector('img')?.alt, 'one.jpg');
+
+    ui.openViewer(track.mediaItems[1], () => closedB++);
+    await new Promise((r) => setTimeout(r, 10));
+
+    assert.equal(closedA, 1, 'first viewer callback ran once');
+    assert.equal(
+      closedB,
+      0,
+      'second viewer was not closed by first close event',
+    );
+    assert.equal(body.querySelector('img')?.alt, 'two.jpg');
+  });
+
+  it('a badge sits at its place time and can be dragged and undone', async () => {
+    const { window, track, $, ui, App } = await bootWithWalk();
+    const { GSRMediaGraph, GSR_CONST } = window;
+    await ui.addFiles(two());
+    const item = track.mediaItems[0];
+    const left = GSR_CONST.MARGIN.left;
+    const plotW = window.width - left - GSR_CONST.MARGIN.right;
+    const xAt = (t) => left + (t / 100) * plotW;
+    const look = (view, delay) => {
+      App.graphView = view;
+      App.setResponseDelay(delay);
+      App.viewStartTime = 0;
+      App.viewDuration = 100;
+      window.draw();
+    };
+    const y = () => {
+      for (let i = 0; i < window.height; i++) {
+        if (GSRMediaGraph.isOver(xAt(item.time), i)) return i + 6;
+      }
+      return null;
+    };
+    for (const view of ['signal', 'phasic', 'motion']) {
+      for (const delay of [5, 0]) {
+        look(view, delay);
+        assert.ok(y(), `${view}: drawn at its place with a ${delay} s delay`);
+        assert.equal(GSRMediaGraph.isOver(xAt(item.time) + 14, y()), false);
+      }
+    }
+
+    const grabbedAt = xAt(30) + 4; // a little off its centre
+    const badgeY = y();
+    assert.equal(GSRMediaGraph.press(grabbedAt, badgeY), true);
+    assert.equal(GSRMediaGraph.drag(grabbedAt + 2), false, 'not a drag yet');
+    assert.equal(GSRMediaGraph.drag(grabbedAt + plotW * 0.1), true);
+    GSRMediaGraph.release();
+    assert.equal(GSRMediaGraph.dragging, false);
+    assert.ok(Math.abs(item.time - 40) < 1e-6, `${item.time}`);
+    assert.match($('mediaBanner').textContent, /10s later/);
+
+    const press = (label) =>
+      [...$('mediaBanner').querySelectorAll('button')]
+        .find((b) => b.textContent.startsWith(label))
+        .click();
+    press('Undo');
+    assert.equal(item.time, 30);
+    assert.equal($('mediaBanner').hidden, true);
+
+    ui.nudgeItem(item.id, 10);
+    press('Move the other one');
+    assert.deepEqual(
+      track.mediaItems.map((m) => Math.round(m.time)),
+      [40, 85],
+    );
+  });
+
+  it('asks before losing photos that are not in a saved project', async () => {
+    const { window, track, ui } = await bootWithWalk();
+    const { GSRNotices, GSRCollectiveProject, GSRFileSaver } = window;
+    await ui.addFiles(two());
+    const leave = () => {
+      const e = new window.Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    assert.equal(leave(), true);
+
+    const open = () =>
+      window.AppState.collectiveManager.getTrack(track.id) !== undefined &&
+      window.AppState.collectiveManager.getTrack(track.id) !== null;
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    const realDialog = GSRNotices.dialog;
+    const realSave = GSRFileSaver.saveFile;
+    const realZip = globalThis.JSZip;
+    globalThis.JSZip = require('jszip');
+    try {
+      for (const item of track.mediaItems) {
+        item.blob = {
+          type: item.mime,
+          arrayBuffer: async () => new ArrayBuffer(4),
+        };
+      }
+      GSRNotices.dialog = async () => null; // Cancel
+      window.GSRTrackManager.deleteTrack(track.id);
+      await settle();
+      assert.equal(open(), true);
+
+      GSRNotices.dialog = async () => 'save';
+      GSRFileSaver.saveFile = async () => false; // the save box was cancelled
+      window.GSRTrackManager.deleteTrack(track.id);
+      await settle();
+      assert.equal(open(), true, 'not closed when it was not saved');
+
+      GSRFileSaver.saveFile = async () => true;
+      assert.equal(await GSRCollectiveProject.exportProject(), true);
+      assert.equal(track.hasUnsavedMedia, false);
+      assert.equal(leave(), false);
+      window.GSRTrackManager.deleteTrack(track.id);
+      assert.equal(open(), false, 'saved, so no question');
+    } finally {
+      GSRNotices.dialog = realDialog;
+      GSRFileSaver.saveFile = realSave;
+      globalThis.JSZip = realZip;
+    }
+  });
+
+  it('a fault in the media code stops nothing else, and is told once', async () => {
+    const { window, track, ui, App } = await bootWithWalk();
+    await ui.addFiles(two());
+    const warnings = [];
+    const errors = [];
+    const { GSRNotices } = window;
+    const real = { warn: GSRNotices.warn, error: console.error };
+    GSRNotices.warn = (msg) => warnings.push(msg);
+    console.error = (...args) => errors.push(args);
+    // Anything that looks at this item fails.
+    track.mediaItems.unshift(
+      new Proxy(
+        {},
+        {
+          get() {
+            throw new Error('broken on purpose');
+          },
+        },
+      ),
+    );
+    try {
+      let scrubbers = 0;
+      const { GSRRenderer, GSRMediaGraph } = window;
+      const realScrubber = GSRRenderer.handleScrubber;
+      GSRRenderer.handleScrubber = () => scrubbers++;
+      window.draw();
+      window.draw();
+      GSRRenderer.handleScrubber = realScrubber;
+      assert.equal(scrubbers, 2, 'the graph is drawn to the end');
+
+      let rendered = 0;
+      App.on('map:rendered', () => rendered++);
+      App.mapManager.renderData(track.analyzer, track.gpsFilterParams);
+      assert.equal(rendered, 1, 'the map is drawn, and the 3D view told');
+
+      window.GSREvents.showView('collective');
+      window.GSREvents.showView('single');
+      assert.equal(App.viewMode, 'single');
+      GSRMediaGraph.press(1, 1);
+      GSRMediaGraph.drag(50);
+      GSRMediaGraph.release();
+      window.GSRGlobe3DMedia.onReplayProgress({}, track, 5);
+      window.GSRGlobe3DMedia.render({ viewer: {} }, track);
+
+      assert.ok(errors.length > 2, 'the faults are in the console');
+      assert.ok(
+        warnings.length >= 2,
+        'at least two distinct fault kinds warned',
+      );
+      assert.equal(
+        warnings.length,
+        new Set(warnings).size,
+        'each kind is told once',
+      );
+      assert.ok(warnings.every((w) => /not affected/.test(w)));
+    } finally {
+      Object.assign(GSRNotices, { warn: real.warn });
+      console.error = real.error;
+    }
+  });
+
+  it('photos dropped with a walk that will not open go nowhere', async () => {
+    const { window, track } = await bootWithWalk();
+    const { GSRNotices, GSRTrackManager } = window;
+    const real = { warn: GSRNotices.warn, report: GSRNotices.report };
+    const told = [];
+    GSRNotices.warn = (msg) => told.push(msg);
+    GSRNotices.report = () => {};
+    try {
+      GSRTrackManager.handleIncomingFiles([
+        new window.File(['not a walk'], 'broken.csv', { type: 'text/csv' }),
+        two()[0],
+      ]);
+      for (let i = 0; i < 50 && !told.length; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      assert.match(told.join(), /were not added/);
+      assert.equal(track.mediaItems.length, 0);
+    } finally {
+      Object.assign(GSRNotices, real);
+    }
+  });
+
+  it('files can be dropped anywhere, but not in Live view or from the page itself', async () => {
+    const { window, $, App } = await bootWithWalk();
+    const { GSRTrackManager } = window;
+    const real = GSRTrackManager.handleIncomingFiles;
+    const got = [];
+    GSRTrackManager.handleIncomingFiles = (list) => got.push(list[0].name);
+    const file = { name: 'p.jpg' };
+    const send = (type, el = window.document.body) => {
+      const e = new window.Event(type, { bubbles: true, cancelable: true });
+      const item = { kind: 'file', type: 'image/jpeg', getAsFile: () => file };
+      const dataTransfer = { types: ['Files'], items: [item], files: [file] };
+      Object.defineProperty(e, 'dataTransfer', { value: dataTransfer });
+      el.dispatchEvent(e);
+      return e;
+    };
+    const overlay = $('fileDropOverlay');
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    try {
+      send('dragenter');
+      send('dragenter', $('mapPanel'));
+      assert.equal(overlay.hidden, false);
+      assert.match(overlay.textContent, /Drop to add to “walk.csv”/);
+      send('dragleave');
+      assert.equal(overlay.hidden, false, 'still over the page');
+      send('drop', $('mapPanel'));
+      await settle();
+      assert.equal(overlay.hidden, true);
+      assert.deepEqual(got, ['p.jpg']);
+
+      send('dragstart');
+      send('dragenter');
+      assert.equal(overlay.hidden, true, 'one of the page’s own pictures');
+      send('drop');
+      send('dragend');
+
+      App.viewMode = 'live';
+      send('dragenter');
+      assert.equal(overlay.hidden, true);
+      const drop = send('drop');
+      assert.equal(drop.defaultPrevented, true, 'the browser must not open it');
+      await settle();
+      assert.deepEqual(got, ['p.jpg'], 'neither was opened');
+    } finally {
+      GSRTrackManager.handleIncomingFiles = real;
     }
   });
 });

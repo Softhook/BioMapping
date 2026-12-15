@@ -61,7 +61,9 @@ export const TimelineEvents = {
     // ── Page Unload & Keyboard Listener ──────────────────────────────────────
     window.addEventListener('beforeunload', (e) => {
       const hasDirty = AppState.collectiveManager?.tracks
-        ? AppState.collectiveManager.tracks.some((t) => t.hasUnsavedLabels)
+        ? AppState.collectiveManager.tracks.some(
+            (t) => t.hasUnsavedLabels || t.hasUnsavedMedia,
+          )
         : false;
       if (hasDirty) {
         e.preventDefault();

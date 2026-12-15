@@ -286,13 +286,39 @@ export const GSRUI = {
       let success = false;
       if (trackId === 'ALL') {
         if (Controllers.collectiveProject) {
-          await Controllers.collectiveProject.exportProject();
-          success = true;
+          success = await Controllers.collectiveProject.exportProject();
         }
       } else {
         success = await GSRUI.exportCSV(trackId);
       }
       if (success) onConfirmClose();
+    } else if (action === 'lose') {
+      onConfirmClose();
+    }
+  },
+
+  /**
+   * Ask before closing a walk whose photos or voice notes are not in a saved
+   * project. A CSV can't hold them, so the offer is the whole project.
+   * @param {any} track
+   * @param {() => void} onConfirmClose - runs once saved, or if the person
+   *   chooses to lose them
+   */
+  async showUnsavedMediaModal(track, onConfirmClose) {
+    const labels = track.hasUnsavedLabels ? ' and peak labels' : '';
+    const action = await GSRNotices.dialog({
+      title: 'Not Saved Yet',
+      message: `“${track.name}” has photos or voice notes${labels} that are not in a saved project. Save the project (.zip) before closing the walk?`,
+      buttons: [
+        { label: 'Save Project', value: 'save', style: 'primary' },
+        { label: 'Close Without Saving', value: 'lose', style: 'danger' },
+      ],
+      dismissLabel: 'Cancel',
+      tone: 'warn',
+    });
+    if (action === 'save') {
+      const saved = await Controllers.collectiveProject?.exportProject?.();
+      if (saved && !track.hasUnsavedMedia) onConfirmClose();
     } else if (action === 'lose') {
       onConfirmClose();
     }

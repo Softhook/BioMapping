@@ -66,6 +66,10 @@ export class GSRMapBase {
     // bug this slice fixes).
     this._renderedTrackGroups = new Map();
 
+    // Extra room to leave under a route when framing it, in pixels: set by
+    // whatever draws below the route's own points (the photo pins).
+    this.fitRoomBelow = () => 0;
+
     // Remember what the viewport was last auto-fit to, so renderData/renderCollectiveData
     // can tell "a genuinely new track/track-set just became active" (re-fit is wanted) apart
     // from "the same track is being redrawn because a filter slider moved" (re-fit would yank

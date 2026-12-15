@@ -95,6 +95,12 @@ export class GSRMapViewport extends GSRMapProcess {
       easeLinearity: 0.25,
       ...opts,
     };
+    const below = this.fitRoomBelow();
+    if (below > 0) {
+      const { x, y } = L.point(fitOpts.padding);
+      fitOpts.paddingTopLeft = [x, y];
+      fitOpts.paddingBottomRight = [x, y + below];
+    }
     if (typeof this.map.flyToBounds === 'function' && fitOpts.fly !== false) {
       this.map.flyToBounds(bounds, fitOpts);
     } else if (typeof this.map.fitBounds === 'function') {

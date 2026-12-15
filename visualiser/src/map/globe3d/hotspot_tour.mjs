@@ -650,16 +650,18 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
         const pauseMs =
           (wp.isPeak ? 2800 : 1500) / (this._autoCameraSpeed || 1.0);
         this._tourStepTimeout = setTimeout(() => {
-          if (!this._isTouring) return;
-          if (this._mediaHoldHotspot) {
-            this._mediaPendingAdvance = () => {
-              if (this._isTouring && !this._isPaused) {
-                this._executeTourStep(stepIdx + 1);
-              }
-            };
-            return;
-          }
-          this._executeTourStep(stepIdx + 1);
+          const advance = () => {
+            if (
+              this._isTouring &&
+              !this._isPaused &&
+              this._tourStepIndex === stepIdx
+            ) {
+              this._executeTourStep(stepIdx + 1);
+            }
+          };
+          // Let a voice note made here finish first.
+          if (this.tourVoice) this.tourVoice.whenDone(advance);
+          else advance();
         }, pauseMs);
       },
       cancel: () => {
@@ -689,6 +691,7 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
       clearTimeout(this._tourStepTimeout);
       this._tourStepTimeout = null;
     }
+    this.tourVoice?.stop();
     if (this._isTouring && !this._tourManualInterrupt) this._cancelTourFlight();
     const wasTouring = this._isTouring;
     this._isTouring = false;

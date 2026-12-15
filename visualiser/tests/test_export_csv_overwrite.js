@@ -750,7 +750,10 @@ test('drop handler: preserves handles and falls back per-file if one handle fail
     };
     const fileBFallback = { name: 'b_processed.csv' };
 
-    const dropEvent = new dom.window.Event('drop', { cancelable: true });
+    const dropEvent = new dom.window.Event('drop', {
+      bubbles: true,
+      cancelable: true,
+    });
     Object.defineProperty(dropEvent, 'dataTransfer', {
       value: {
         items: [
@@ -768,6 +771,7 @@ test('drop handler: preserves handles and falls back per-file if one handle fail
           },
         ],
         files: [fileAFromHandle, fileBFallback],
+        types: ['Files'],
       },
     });
 

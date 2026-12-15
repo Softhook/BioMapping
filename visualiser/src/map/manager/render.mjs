@@ -12,8 +12,6 @@
  * renderData() when there is no managed track.
  */
 import { AppState } from '../../core/app_state.mjs';
-import { renderTrackMediaOnMap } from '../../media/media_map_layer.mjs';
-import { recomputeTrackMedia } from '../../media/track_media.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { GSRMapToggles } from './toggles.mjs';
 
@@ -106,12 +104,6 @@ export class GSRMapRender extends GSRMapToggles {
 
     // Apply the active peak/label/hotspot toggle styles
     this.updateMarkerVisibility();
-
-    // Synchronized photos (spherical orbs) & voice notes attached to this track
-    if (activeTrack?.mediaItems?.length) {
-      recomputeTrackMedia(activeTrack, this._lastDrawPoints);
-      renderTrackMediaOnMap(this, activeTrack);
-    }
 
     // When the path was fully gated out but peaks/hotspots rendered, fit the
     // view to them so the user can actually see the track's events (otherwise

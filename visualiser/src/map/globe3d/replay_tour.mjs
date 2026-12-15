@@ -141,7 +141,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     this._tourMode = null;
     if (!wasRunning) return;
 
-    this._mediaAudioSync?.stop?.();
+    this.tourVoice?.stop();
     this._replay = null;
     this._replaySegs = [];
     if (this._replayRemoveTick) {
@@ -165,18 +165,10 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
   /** Freeze the replay clock; the camera stays free to look around. */
   _pauseReplayTour() {
     this._isPaused = true;
-    const audio = this._mediaAudioSync?.audio;
-    if (audio && !audio.paused && typeof audio.pause === 'function') {
-      audio.pause();
-    }
   }
 
   _resumeReplayTour() {
     this._isPaused = false;
-    const audio = this._mediaAudioSync?.audio;
-    if (audio?.paused && !audio.ended && typeof audio.play === 'function') {
-      audio.play().catch(() => {});
-    }
   }
 
   /**
@@ -198,7 +190,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
         : this.currentDrawPoints[0].time;
     }
     if (t === undefined) return;
-    this._mediaAudioSync?.stop?.();
+    this.tourVoice?.stop();
     r.time = t;
     r.jumped = true;
     this._isPaused = false;
@@ -237,24 +229,11 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
     const wallReady = !this.wallPrimitive || this.wallPrimitive.ready;
     if (!this._isPaused && wallReady) {
-      const sync = this._mediaAudioSync;
-      const syncStart =
-        typeof sync?.getStartTime === 'function'
-          ? sync.getStartTime()
-          : sync?.startTime;
-      if (
-        sync?.audio &&
-        Number.isFinite(syncStart) &&
-        !sync.audio.ended &&
-        !sync.audio.error
-      ) {
-        // Lock replay clock directly to the playing voice note so 20× trigger
-        // overshoot, audio startup latency, frame drops, or scrubbing never
-        // let the 3D tour drift out of sync with what the user hears.
-        const cur = Number.isFinite(sync.audio.currentTime)
-          ? sync.audio.currentTime
-          : 0;
-        r.time = syncStart + cur;
+      // While a voice note plays, the walk goes at its pace: the clock is
+      // wherever the note has got to, so the two can't drift apart.
+      const heard = this.tourVoice?.walkTime();
+      if (Number.isFinite(heard)) {
+        r.time = heard;
       } else {
         r.time += dt * this._replaySpeed();
         r.time = this._skipReplayGap(r.time);
@@ -285,9 +264,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
   /** Walk seconds replayed per real second right now. */
   _replaySpeed() {
-    // Elastic time: slow smoothly to 1× real walking speed while a voice note
-    // is playing during the 3D Replay Tour.
-    if (this._mediaSlowdown) return 1.0;
+    if (this.tourVoice) return 1.0; // a voice note is heard at real speed
     return REPLAY_BASE_SPEED * (this._autoCameraSpeed || 1.0);
   }
 

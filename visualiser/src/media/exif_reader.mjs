@@ -64,6 +64,27 @@ export function parseExifDateString(dateStr, subSecStr = null) {
 }
 
 /**
+ * The same clock digits as `wallEpoch`, read as this computer's local time
+ * instead of as UTC.
+ * @param {number} wallEpoch
+ * @returns {number} Unix seconds
+ */
+export function localFromWallEpoch(wallEpoch) {
+  const d = new Date(wallEpoch * 1000);
+  return (
+    new Date(
+      d.getUTCFullYear(),
+      d.getUTCMonth(),
+      d.getUTCDate(),
+      d.getUTCHours(),
+      d.getUTCMinutes(),
+      d.getUTCSeconds(),
+      d.getUTCMilliseconds(),
+    ).getTime() / 1000
+  );
+}
+
+/**
  * Parse an EXIF timezone offset string like "+01:00", "-05:30", or "Z" into
  * seconds east of UTC.
  * @param {string|null} offsetStr

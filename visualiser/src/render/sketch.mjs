@@ -3,6 +3,7 @@ import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRLayoutManager } from '../core/layout_manager.mjs';
 import { GSRMapManager } from '../map/map.mjs';
+import { GSRMediaGraph } from '../media/media_graph.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { GSRCollectiveManager } from '../spatial/collective_manager.mjs';
 import { GSRRenderer } from './renderer.mjs';
@@ -332,7 +333,7 @@ function _layoutFrame() {
 }
 
 /**
- * Shared frame footer: movement strip, grey pre-0 region, place-time media
+ * Shared frame footer: movement strip, grey pre-0 region, photo and voice-note
  * markers, exclude buttons, 3D tour playhead, and interactive scrubber. The
  * strip comes before the scrubber so its hover box covers the strip.
  */
@@ -344,12 +345,7 @@ function _finishPlotFrame(frame, yMin, yMax) {
     MOVE_STRIP_H,
   );
   GSRRenderer.drawNoPlaceShade(frame);
-  GSRRenderer.drawMediaMarkers(
-    frame.viewStartTime,
-    frame.viewEndTime,
-    frame.plotTop,
-    frame.plotBottom,
-  );
+  GSRMediaGraph.draw(frame);
   GSRRenderer.drawExcludeButtons();
   GSRRenderer.drawTourPlayhead(frame);
   GSRRenderer.handleScrubber(

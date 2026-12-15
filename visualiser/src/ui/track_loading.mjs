@@ -16,7 +16,7 @@ import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRFullscreen } from '../core/fullscreen.mjs';
 import { GSRNotices } from '../core/notices.mjs';
-import { isMediaFile, isUnsupportedHeicFile } from '../media/track_media.mjs';
+import { isMediaFile, isUnsupportedHeicFile } from '../media/media_files.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 
 export const TrackLoading = {
@@ -53,7 +53,7 @@ export const TrackLoading = {
         multiple: true,
         types: [
           {
-            description: 'BioMapping Tracks, Projects & Media',
+            description: 'Walks, projects, photos and voice notes',
             accept: {
               'text/csv': ['.csv'],
               'application/zip': ['.zip'],
@@ -107,15 +107,11 @@ export const TrackLoading = {
   },
 
   /**
-   * Single entry point for both the file-browser input and drag & drop —
-   * one selector handles everything, same as before the project-export
-   * feature existed. A .zip is treated as a previously-exported collective
-   * project (see collective_project.mjs) and replaces the whole track
-   * library; anything else is treated as one or more individual GSR CSVs
-   * and loaded exactly as always. Mixing a project zip with loose CSVs in
-   * one drop isn't a meaningful combination (importing a project already
-   * replaces the track list), so if a zip is present it wins and any other
-   * files dropped alongside it are ignored.
+   * Single entry point for both the file-browser input and drag & drop. A
+   * .zip is a saved project (see collective_project.mjs) and replaces the
+   * whole track library, so anything that came with it is left out. Photos
+   * and voice notes go on the open walk — or, when walks come with them, on
+   * the last of those — and everything else is loaded as a GSR CSV.
    * @param {File[]} files
    * @param {Map<File, FileSystemFileHandle>} [fileHandles]
    */
@@ -123,8 +119,8 @@ export const TrackLoading = {
     const zipFile = files.find((f) => /\.zip$/i.test(f.name));
     if (zipFile) {
       if (files.length > 1) {
-        console.warn(
-          `Project zip "${zipFile.name}" was selected alongside other files — importing only the project; ignoring the rest.`,
+        GSRNotices.warn(
+          `Opening only the project “${zipFile.name}”. Add the other files once it is open.`,
         );
       }
       if (Controllers.collectiveProject) {
@@ -137,8 +133,7 @@ export const TrackLoading = {
     const heicFiles = files.filter((f) => isUnsupportedHeicFile(f));
     if (heicFiles.length > 0) {
       GSRNotices.warn(
-        `Skipped ${heicFiles.length} .heic photo${heicFiles.length === 1 ? '' : 's'} — browsers can't display HEIC directly; please convert to JPEG first.`,
-        'media',
+        `${heicFiles.length === 1 ? 'One photo was' : `${heicFiles.length} photos were`} left out: browsers can’t show iPhone .heic photos. Save ${heicFiles.length === 1 ? 'it' : 'them'} as JPEG first.`,
       );
     }
 
@@ -152,7 +147,7 @@ export const TrackLoading = {
     if (trackFiles.length === 0) {
       if (AppState.fileInput) AppState.fileInput.value = '';
       if (mediaFiles.length > 0) {
-        Controllers.mediaUi?.addFilesToActiveTrack(mediaFiles);
+        Controllers.mediaUi?.addFiles(mediaFiles);
       }
       return;
     }
@@ -160,9 +155,16 @@ export const TrackLoading = {
     Controllers.trackManager.loadFilesSequentially(
       trackFiles,
       fileHandles,
-      mediaFiles.length > 0
-        ? () => Controllers.mediaUi?.addFilesToActiveTrack(mediaFiles)
-        : null,
+      (lastTrackId) => {
+        if (!mediaFiles.length) return;
+        // Not onto whichever walk was open before, if none of these loaded.
+        if (lastTrackId) Controllers.mediaUi?.addFiles(mediaFiles);
+        else {
+          GSRNotices.warn(
+            'The photos and voice notes were not added, because the walk with them could not be opened.',
+          );
+        }
+      },
     );
   },
 
@@ -174,7 +176,7 @@ export const TrackLoading = {
    * once per file).
    * @param {File[]} files
    * @param {Map<File, FileSystemFileHandle>} [fileHandles]
-   * @param {(() => void) | null} [onComplete]
+   * @param {((lastTrackId: string|null) => void) | null} [onComplete]
    */
   loadFilesSequentially(files, fileHandles, onComplete = null) {
     const TM = Controllers.trackManager;
@@ -198,7 +200,7 @@ export const TrackLoading = {
           if (AppState.fileInput) AppState.fileInput.value = '';
           releaseBusy();
         }
-        if (typeof onComplete === 'function') onComplete();
+        onComplete?.(lastTrackId);
         return;
       }
       if (total > 1) {

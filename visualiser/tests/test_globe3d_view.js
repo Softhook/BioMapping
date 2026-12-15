@@ -1287,6 +1287,7 @@ test('Space toggles tour pause/resume via keyboard, updating the tour button and
     toggleTourPause() {
       toggleCalls++;
       this._isPaused = !this._isPaused;
+      V._onTourPauseChange(this._isPaused); // as the real manager reports it
     },
   };
   V.isActive = true;

@@ -22,8 +22,9 @@ bigger changes.
 4. Environmental dashboard: each tab opens; the correlation and road tables
    have rows.
 5. Track list: add a walk (`tracks/biomap_001.csv`), rename it, delete it.
-6. 3D globe and back to the 2D map.
-7. Live tab and back.
+6. Add a photo to the open walk: it is in the list and on the map.
+7. 3D globe and back to the 2D map; then remove the photo again.
+8. Live tab and back.
 
 ## Options
 

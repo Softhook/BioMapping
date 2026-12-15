@@ -175,6 +175,7 @@ export const AppState = {
   dragStartViewStart: 0,
   hoveredIndex: -1,
   activePeakIndex: -1,
+  selectedMediaId: null, // the photo or voice note picked on the map, graph or card
   mouseOverCanvas: true,
   // Which surface currently owns the scrub cursor: 'graph' (hovering the GSR
   // graph), 'globe' (hovering the 3D track) or null (nobody). The ownership

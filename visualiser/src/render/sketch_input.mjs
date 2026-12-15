@@ -9,6 +9,7 @@
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { GSRMediaGraph } from '../media/media_graph.mjs';
 import { GSRRenderer } from './renderer.mjs';
 
 // Coalesced redraw functions for high-frequency input events (drag, hover, wheel).
@@ -56,15 +57,14 @@ export function installCanvasInputListeners(canvasEl) {
   });
 
   window.addEventListener('mouseup', () => {
-    if (AppState.isDraggingMedia) {
-      AppState.isDraggingMedia = false;
-      AppState.draggingMediaId = null;
-      updateCanvasCursor();
-      redraw();
-    }
-    if (AppState.isDragging || AppState.isDraggingTimeline) {
+    if (
+      AppState.isDragging ||
+      AppState.isDraggingTimeline ||
+      GSRMediaGraph.dragging
+    ) {
       AppState.isDragging = false;
       AppState.isDraggingTimeline = false;
+      GSRMediaGraph.release();
       updateCanvasCursor();
       redraw();
     }
@@ -77,7 +77,7 @@ function updateCanvasCursor() {
   if (
     AppState.isDragging ||
     AppState.isDraggingTimeline ||
-    AppState.isDraggingMedia
+    GSRMediaGraph.dragging
   ) {
     cur = 'grabbing';
   } else if (
@@ -85,12 +85,11 @@ function updateCanvasCursor() {
     AppState.analyzer?.raw &&
     AppState.analyzer.raw.length > 0
   ) {
-    if (GSRRenderer.hitTestMediaMarker?.(mouseX, mouseY)) {
-      cur = 'ew-resize';
-    } else if (
-      GSRRenderer.isOverExclude(mouseX, mouseY) ||
-      GSRRenderer.isOverPeak(mouseX, mouseY)
-    ) {
+    if (GSRRenderer.isOverExclude(mouseX, mouseY)) {
+      cur = 'pointer';
+    } else if (GSRMediaGraph.isOver(mouseX, mouseY)) {
+      cur = 'grab';
+    } else if (GSRRenderer.isOverPeak(mouseX, mouseY)) {
       cur = 'pointer';
     } else if (
       mouseX >= GSR_CONST.MARGIN.left &&
@@ -128,24 +127,14 @@ export function mousePressed(event) {
   if (!_eventOnCanvas(event)) return;
   if (AppState.analyzer.raw.length === 0) return;
 
-  // Check for click/drag on a photo or voice-note badge along the top of the plot
-  const mediaHit = GSRRenderer.hitTestMediaMarker?.(mouseX, mouseY);
-  if (mediaHit) {
-    AppState.isDraggingMedia = true;
-    AppState.draggingMediaId = mediaHit.id;
-    AppState._mediaDragMoved = false;
-    AppState._mediaDragStartX = mouseX;
-    Controllers.mediaUi?.selectItem?.(mediaHit.id, {
-      panMap: true,
-      openPopup: false,
-    });
+  // Check for click on an on-canvas exclude ✕ / ＋ button — abort drag if hit
+  if (GSRRenderer.checkExcludeHit(mouseX, mouseY)) {
     updateCanvasCursor();
-    redraw();
     return;
   }
 
-  // Check for click on an on-canvas exclude ✕ / ＋ button — abort drag if hit
-  if (GSRRenderer.checkExcludeHit(mouseX, mouseY)) {
+  // Take hold of a photo or voice-note badge at the top of the plot
+  if (GSRMediaGraph.press(mouseX, mouseY)) {
     updateCanvasCursor();
     return;
   }
@@ -190,22 +179,8 @@ export function mousePressed(event) {
 }
 
 export function mouseDragged() {
-  if (
-    AppState.isDraggingMedia &&
-    AppState.draggingMediaId &&
-    AppState.analyzer.raw.length > 0
-  ) {
-    const plotW = width - GSR_CONST.MARGIN.left - GSR_CONST.MARGIN.right;
-    if (plotW > 0 && Math.abs(mouseX - (AppState._mediaDragStartX || 0)) > 3) {
-      AppState._mediaDragMoved = true;
-      const frac = Math.max(
-        0,
-        Math.min(1, (mouseX - GSR_CONST.MARGIN.left) / plotW),
-      );
-      const newTime = AppState.viewStartTime + frac * AppState.viewDuration;
-      Controllers.mediaUi?.setItemTimeLive?.(AppState.draggingMediaId, newTime);
-      coalescedDragRedraw();
-    }
+  if (GSRMediaGraph.dragging) {
+    if (GSRMediaGraph.drag(mouseX)) coalescedDragRedraw();
     return;
   }
   if (AppState.isDraggingTimeline && AppState.analyzer.raw.length > 0) {
@@ -237,18 +212,7 @@ export function mouseDragged() {
 }
 
 export function mouseReleased() {
-  if (AppState.isDraggingMedia) {
-    const id = AppState.draggingMediaId;
-    const moved = AppState._mediaDragMoved;
-    AppState.isDraggingMedia = false;
-    AppState.draggingMediaId = null;
-    AppState._mediaDragMoved = false;
-    if (!moved && id) {
-      Controllers.mediaUi?.selectItem?.(id, { panMap: true, openPopup: true });
-    } else if (moved && id) {
-      Controllers.mediaUi?.finishTimelineDrag?.(id);
-    }
-  }
+  GSRMediaGraph.release();
   AppState.isDragging = false;
   AppState.isDraggingTimeline = false;
   updateCanvasCursor();
