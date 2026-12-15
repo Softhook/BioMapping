@@ -30,6 +30,8 @@ const BG = '#0b0d16';
 const PNG_MAX_PIXELS = 16_000_000;
 const PNG_MAX_SIDE = 16_000;
 const PNG_MAX_SCALE = 4;
+// Cells across the surface mesh layer (the grid itself is 240 across).
+const MESH_TARGET_CELLS = 120;
 const BLANK_IMAGE =
   'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -735,9 +737,9 @@ export const GSRMapExporter = {
     }
     const shade = hillshadeStrength > 0 ? surfaceData.cachedShade : null;
 
-    // Stride logic: if grid is high-resolution (upsampled), we subsample it to a target 40x40
-    // mesh. This scales the SVG file size down while keeping Vector_Surface_Mesh light.
-    const stride = Math.max(1, Math.round(rows / 40));
+    // Stride logic: a high-resolution (upsampled) grid is subsampled to about
+    // MESH_TARGET_CELLS across, which keeps the file size in check.
+    const stride = Math.max(1, Math.round(rows / MESH_TARGET_CELLS));
 
     // Cache the geographic cell bounds to avoid math on every pass
     if (!surfaceData.cachedMeshCells) {
@@ -1094,6 +1096,10 @@ export const GSRMapExporter = {
       ` stroke-dasharray="${esc(o.dashArray || 'none')}"` +
       ` fill="${esc(isPoly ? GSRMapExporter._toHex(o.fillColor || o.color || '#ff7b00') : 'none')}"` +
       ` fill-opacity="${esc(isPoly ? (o.fillOpacity ?? 0.2) : 0)}"` +
+      // Leaflet fills with even-odd, so a ring inside another is a hole (a
+      // courtyard, an island in a lake). SVG's default would fill it solid
+      // whenever the two rings happen to run the same way round.
+      (isPoly ? ` fill-rule="${esc(o.fillRule || 'evenodd')}"` : '') +
       (exact
         ? ` stroke-linecap="square" stroke-linejoin="miter" stroke-miterlimit="10" />`
         : ` stroke-linecap="round" stroke-linejoin="round" />`)
