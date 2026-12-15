@@ -22,6 +22,12 @@ const XLINK_NS = 'http://www.w3.org/1999/xlink';
 const AI_NS = 'http://ns.adobe.com/AdobeIllustrator/10.0/';
 const BG = '#0b0d16';
 const LABEL = '#000000';
+// Safari stops drawing canvases above about 16.7 million pixels in all.
+const PNG_MAX_PIXELS = 16_000_000;
+const PNG_MAX_SIDE = 16_000;
+const PNG_MAX_SCALE = 4;
+const BLANK_IMAGE =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
 export const GSRMapExporter = {
   // ═══════════════════════════════════════════════════════════════════
@@ -36,8 +42,17 @@ export const GSRMapExporter = {
     await GSRMapExporter._download(built.svg, AppState.viewMode || 'single');
   },
 
+  /**
+   * The PNG is a picture of the map exactly as it is drawn on screen (tiles,
+   * contours, text panels, photo pins and all), so it can never drift from
+   * what the person sees. The SVG export below is a separate, hand-built
+   * vector copy for Illustrator. If the picture can't be taken (the library
+   * failed to load), the PNG falls back to that SVG.
+   */
   async exportToPng(mgr) {
     const blob = await BusyOverlay.run('Exporting map…', async () => {
+      const shot = await GSRMapExporter._screenPng(mgr);
+      if (shot) return shot;
       const built = await GSRMapExporter._build(mgr);
       return built
         ? GSRMapExporter._rasterisePng(built.svg, built.ctx.w, built.ctx.h)
@@ -45,6 +60,51 @@ export const GSRMapExporter = {
     });
     if (!blob) return;
     await GSRMapExporter._downloadPng(blob, AppState.viewMode || 'single');
+  },
+
+  /**
+   * How many times the screen's size the PNG is drawn: as big as fits under a
+   * pixel count Safari and phones can still draw, and no bigger than 4×,
+   * beyond which the map tiles and photo thumbnails only go blurry.
+   * @private
+   */
+  _pngScale(width, height) {
+    const area = Math.max(1, width * height);
+    const side = Math.max(1, width, height);
+    return Math.max(
+      1,
+      Math.min(
+        PNG_MAX_SCALE,
+        Math.sqrt(PNG_MAX_PIXELS / area),
+        PNG_MAX_SIDE / side,
+      ),
+    );
+  },
+
+  /**
+   * A PNG of the map element as it looks now, as large as _pngScale() allows.
+   * Null when it can't be taken.
+   * @private
+   */
+  async _screenPng(mgr) {
+    const lib = globalThis.htmlToImage;
+    const el = mgr?.containerId && document.getElementById(mgr.containerId);
+    if (!lib?.toBlob || !el) return null;
+    try {
+      // Let a zoom or pan that is still settling finish first.
+      await new Promise((r) => requestAnimationFrame(() => r()));
+      return await lib.toBlob(el, {
+        pixelRatio: GSRMapExporter._pngScale(el.clientWidth, el.clientHeight),
+        cacheBust: false,
+        // A tile or photo that won't load is left blank, not a failed export.
+        imagePlaceholder: BLANK_IMAGE,
+        // The zoom buttons are controls, not part of the picture.
+        filter: (node) => !node.classList?.contains('leaflet-control-zoom'),
+      });
+    } catch (err) {
+      GSRNotices.report(err, 'map_exporter:screen png');
+      return null;
+    }
   },
 
   /**
