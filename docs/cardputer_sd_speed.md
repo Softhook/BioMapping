@@ -42,8 +42,11 @@ reserved as in a real recording. Every file was read back and was right.
 |---|---|---|
 | Arduino's driver | 12.5 ms | 9.9 ms |
 | ESP-IDF's driver (ours) | 20.8 ms | 12.9 ms |
-| ESP-IDF's driver, each block in one piece | 12.7 ms | not tested |
+| ESP-IDF's driver, each block in one piece | 12.7 ms | 10.2 ms |
 | SdFat 2.3.1 | 10.1 ms | 7.8 ms |
+
+The test is in [cardputer_sd_speed](../firmware/cardputer_sd_speed/README.md),
+a separate firmware that can be run again at any time.
 
 SdFat was set to send whole blocks (`USE_SPI_ARRAY_TRANSFER=1`) and to use
 checksums (`USE_SD_CRC=2`). As it comes, it sends one byte at a time here
@@ -53,10 +56,10 @@ Timers inside ESP-IDF's driver show where its 21 ms go:
 
 | Part of one 12 KB save | Time |
 |---|---|
-| About 190 tiny messages, at about 0.05 ms each | 9.3 ms |
-| Sending the data itself (5.3 ms of it is the wire's own speed) | 7.9 ms |
+| About 190 tiny messages, at about 0.05 ms each | 9.6 ms |
+| Sending the data itself (5.1 ms of it is the wire's own speed) | 7.7 ms |
 | Checksums | 2.3 ms |
-| The rest | about 1.5 ms |
+| The rest | about 1.3 ms |
 
 More than half of the tiny messages ask "are you still busy?", one byte at
 a time.
@@ -110,8 +113,10 @@ For each 512-byte block:
 2. The next block's checksum is worked out while this one is being sent.
 3. "Are you still busy?" is asked 16 bytes at a time.
 
-The trial version is [at the end](#the-trial-version). It only handled the
-case where all goes well. It still needs:
+The trial version is
+[block_writer.c](../firmware/cardputer_sd_speed/src/block_writer.c). It only
+handles the case where all goes well, and only writes of several blocks. It
+still needs:
 
 - **A refused block.** End the write properly (send the stop mark, wait
   until the card is free), then report the same error as ESP-IDF's driver.
@@ -155,16 +160,23 @@ separately from step 2.
 
 ## How to check it
 
-On a computer, with ESP-IDF's real driver code and a pretend card:
+On a computer, add the new function to
+[test_card_driver.cpp](../firmware/tests/test_card_driver.cpp). It runs
+ESP-IDF's real driver code with a pretend card, and already has:
 
-- refused blocks at the first, a middle and the last place
 - a card that is busy for 1.9 seconds, and for longer than 2
-- a card that goes silent in the middle of a write
-- errors that only show in the status after the write
+- a card that is stuck or dead after the driver gave up in the middle of a
+  write
+- a refused block, and a write command that arrives damaged
+- an error that only shows in the status after the write
+
+What's still missing there: refused blocks at the first and the last place,
+and a card that goes silent while a block is on its way.
 
 On a Cardputer:
 
-- The speed test above. The goal is 13 ms or less at 80 MHz.
+- The [speed test](../firmware/cardputer_sd_speed/README.md). The goal is
+  13 ms or less at 80 MHz.
 - The failure test of 16 December
   ([SD card pauses](cardputer_port.md#sd-card-pauses)): every file whole,
   with a matching checksum.
@@ -187,89 +199,3 @@ Keep it only if every file comes back whole and the goal is met.
 - **The licence.** The trial version has no SdFat code in it.
   [SdFat](https://github.com/greiman/SdFat) is under the MIT licence, so
   parts could be copied as long as its notice stays with them.
-
-## The trial version
-
-This is the code that was timed. It was only used for writes of several
-blocks, and leaves out everything listed in step 2.
-
-```c
-static spi_device_handle_t dev;  // a second user of the card's SPI bus, 20 MHz, no CS pin of its own
-static gpio_num_t cs_pin;
-static uint8_t *tx[2], *rx;      // LEN bytes each, from heap_caps_malloc(LEN, MALLOC_CAP_DMA)
-enum { PAD = 3, AT = PAD + 1, LEN = 528 };  // the data starts on a 4-byte boundary
-
-static esp_err_t xfer(const void* out, void* in, size_t n) {
-    spi_transaction_t t = {.length = n * 8, .tx_buffer = out, .rx_buffer = in};
-    return spi_device_polling_transmit(dev, &t);
-}
-
-// Waits until the card's line is at 1 again.
-static esp_err_t ready(int ms) {
-    static WORD_ALIGNED_ATTR DRAM_ATTR uint8_t ff[16] = {
-        255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
-    WORD_ALIGNED_ATTR uint8_t in[16];
-    int64_t end = esp_timer_get_time() + ms * 1000LL;
-    do {
-        esp_err_t e = xfer(ff, in, 16);
-        if(e) return e;
-        if(in[15] == 0xff) return ESP_OK;
-    } while(esp_timer_get_time() < end);
-    return ESP_ERR_TIMEOUT;
-}
-
-// One block as it goes out: start mark, data, checksum, room for the answer.
-static void fill(uint8_t* b, const uint8_t* d) {
-    memset(b, 0xff, AT);
-    b[PAD] = 0xfc;
-    memcpy(b + AT, d, 512);
-    uint16_t crc = esp_rom_crc16_be(UINT16_MAX, d, 512) ^ UINT16_MAX;
-    b[AT + 512] = crc >> 8;
-    b[AT + 513] = crc;
-    memset(b + AT + 514, 0xff, LEN - AT - 514);
-}
-
-esp_err_t fast_write(sdmmc_command_t* cmd) {
-    WORD_ALIGNED_ATTR uint8_t c[20];
-    memset(c, 0xff, sizeof c);
-    c[0] = 0x40 | cmd->opcode;
-    c[1] = cmd->arg >> 24;
-    c[2] = cmd->arg >> 16;
-    c[3] = cmd->arg >> 8;
-    c[4] = cmd->arg;
-    c[5] = (crc7(c, 5) << 1) | 1;  // the SD card's 7-bit checksum
-    spi_device_acquire_bus(dev, portMAX_DELAY);
-    gpio_set_level(cs_pin, 0);
-    esp_err_t e = ready(40);
-    if(!e) e = xfer(c, c, 16);
-    int r1 = 0xff;
-    for(int i = 7; i < 16 && r1 == 0xff; i++)
-        if(!(c[i] & 0x80)) r1 = c[i];
-    if(!e && r1 != 0) e = r1 == 0xff ? ESP_ERR_TIMEOUT : ESP_ERR_INVALID_RESPONSE;
-    const uint8_t* d = cmd->data;
-    size_t n = cmd->datalen / 512;
-    int now = 0;
-    if(!e) fill(tx[0], d);
-    for(size_t i = 0; i < n && !e; i++, now ^= 1) {
-        spi_transaction_t t = {.length = LEN * 8, .tx_buffer = tx[now], .rx_buffer = rx};
-        e = spi_device_polling_start(dev, &t, portMAX_DELAY);
-        if(e) break;
-        if(i + 1 < n) fill(tx[now ^ 1], d + (i + 1) * 512);
-        e = spi_device_polling_end(dev, portMAX_DELAY);
-        if(e) break;
-        if((rx[AT + 514] & 0x1f) != 0x05) e = ESP_ERR_INVALID_RESPONSE;  // refused
-        else if(rx[LEN - 1] != 0xff) e = ready(cmd->timeout_ms);
-    }
-    if(!e) {
-        WORD_ALIGNED_ATTR uint8_t stop[4] = {0xfd, 0xff, 0xff, 0xff};
-        e = xfer(stop, NULL, 2);
-        if(!e) e = ready(cmd->timeout_ms);
-    }
-    gpio_set_level(cs_pin, 1);
-    WORD_ALIGNED_ATTR uint8_t one[4] = {0xff};
-    xfer(one, NULL, 1);  // the card lets go of its line
-    spi_device_release_bus(dev);
-    cmd->response[0] = r1;
-    return e;
-}
-```
