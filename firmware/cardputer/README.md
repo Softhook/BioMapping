@@ -134,6 +134,7 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/tick_schedule.c` | The 10 Hz tick schedule, catch-up after a stall, and GPS byte slicing (plain C, host-tested) |
 | `src/wake_watch.c` | The wake-up wait's "first clean byte" check (plain C, host-tested) |
 | `src/sd_cardputer.cpp` | The SD card, written in whole 512-byte blocks from a task of its own (so a slow card never holds up the GSR) |
+| `src/card_file.c` | The recording file, and opening it again after a failed card write (plain C, host-tested) |
 | `src/write_queue.c` | The queue of bytes waiting for the card (plain C, host-tested) |
 | `src/cues_cardputer.cpp` | The Flipper's sounds |
 | `src/speaker_cardputer.cpp` | The sound chip (ES8311), driven directly: muted between menu sounds, and fully off during a recording and whenever Sound is off |

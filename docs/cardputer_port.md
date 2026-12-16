@@ -149,7 +149,7 @@ The shared code never starts a thread. It works step by step: "here is a new rea
 |---|---|---|---|---|
 | GSR | `gsr_sensor.c` | `GsrPlatform`: I2C read and write, a ms clock, a wait, a lock, a log line | `gsr_sensor_flipper.c` | `gsr_cardputer.cpp` |
 | GPS | `gps_uart.c` | `GpsPlatform`: serial speed, send, receive, a ms clock, a wait, a lock, a log line | `gps_uart_flipper.c` | `gps_cardputer.cpp`, `wake_watch.c` |
-| Recording file | `sd_logger.c` | `SdPlatform`: new file, write, save, move, cut off, close, clock | `sd_logger_flipper.c` | `sd_cardputer.cpp`, `write_queue.c` |
+| Recording file | `sd_logger.c` | `SdPlatform`: new file, write, save, move, cut off, close, clock | `sd_logger_flipper.c` | `sd_cardputer.cpp`, `card_file.c`, `write_queue.c` |
 | Session | `biomap_session.c` | `SessionPlatform`: lock, clock, wait, cues, log, date, the file, and optionally the radio, motion sensor and Live Stream | `biomap_session_flipper.c` | `session_cardputer.cpp`, `tick_schedule.c` |
 | Recording screen | `biomap_screen.c` | `ScreenDraw`: ten drawing calls, and an optional graph hook | `biomap_screen_flipper.c` | `screen_cardputer.cpp` |
 | Light and sound cues | `biomap_cues.h` | one function: "this happened" | `biomap_cues_flipper.c` | `cues_cardputer.cpp` |
@@ -242,7 +242,7 @@ The Cardputer has no clock chip, so it loses the time at every power-off. The ti
 
 ### Recording and the SD card
 
-The recording file is written by the same shared code as on the Flipper ([core/sd_logger.c](../firmware/core/sd_logger.c)): the row buffer, the `# Integrity` and `# End` lines with their checksum, the 8 MB reserved at the start (saved before the start sound), and `_2`, `_3` on a name clash. The card is built in and can't be taken out while the Cardputer runs, so it is mounted once, at 25 MHz. Files are written with the plain file calls, because Arduino's own file type can't cut a file short (needed to remove the unused reserve) and its buffering would split the blocks up again.
+The recording file is written by the same shared code as on the Flipper ([core/sd_logger.c](../firmware/core/sd_logger.c)): the row buffer, the `# Integrity` and `# End` lines with their checksum, the 8 MB reserved at the start (saved before the start sound), and `_2`, `_3` on a name clash. The card is built in and can't be taken out while the Cardputer runs, so it is mounted once, at 20 MHz, with ESP-IDF's own card driver (set up as in [M5Stack's firmware for this board](https://github.com/m5stack/M5Cardputer-UserDemo/tree/CardputerADV)). Files are written with the plain file calls.
 
 - **Whole 512-byte blocks.** Every 10 seconds the logger writes up to the last whole block of the file and keeps the rest for next time. The last write before a stop takes everything. The finished file is byte for byte what the Flipper would write.
 - **No lost rows after a pause.** The 10 Hz tick runs any missed ticks at once, up to 64 (6.4 s), so no row goes missing and the time column stays right.
@@ -253,6 +253,18 @@ The recording file is written by the same shared code as on the Flipper ([core/s
 Measured on the bench, writing about 12 KB every 10 seconds (one batch): plain writes took 34 ms typically and 87 ms at worst; with 8 MB reserved, 24 and 40 ms; reserved and in whole blocks, 15 and 57 ms. At 40 MHz instead of 25 MHz it was 14 and 16 ms, but that wasn't needed. SD writing didn't change the GSR noise.
 
 Now and then the card itself takes most of a second over the first write of a recording (877 ms was seen). So the logger's writes only copy into a 16 KB queue, and a task on core 0 writes the queue to the card and saves it ([sd_cardputer.cpp](../firmware/cardputer/src/sd_cardputer.cpp)). A slow card never holds up the rows. The task and queue exist only while a recording session is open, so `Wi-Fi Files` and `Live Stream` have that memory. If the memory can't be had, the logger writes directly and the log says so. `sd_peak` in the USB status line and `flush_peak` in the debug columns are the card's own times.
+
+**How long a write may take.** The card may stay busy for 2 seconds before a write counts as failed. Arduino's SD library gives up after half a second, which the first save of a recording comes close to: four recordings had a first save of about 870 ms, probably two waits of about 430 ms each. ESP-IDF's driver would wait 5 seconds, but nothing else can run on that core meanwhile, and after 5 seconds the Cardputer's watchdog restarts it. One write can end in two waits in a row, so 2 seconds each stays below that.
+
+**After a failed write.** The card's file system (FatFs) remembers a failed write on the open file and refuses every later write, move and cut on it, even when the card is fine again. One bad moment would end the recording and leave the 8 MB reserve in the file. So [card_file.c](../firmware/cardputer/src/card_file.c) saves what it can, closes the file, opens it again, goes back to where the good data ends and sends the failed bytes again. The log then says `opened the file again and carried on`. The writing task tries once a second. Stopping a recording waits for a card in trouble, 5 tries at each step, then cuts the file where the good data ends. With a card that has died completely, a stop takes about 16 seconds. The idea of closing and opening the file again comes from [can-logger-esp32](https://github.com/mhmmdbdrhmd/can-logger-esp32), which lost half a recording to the same fault.
+
+**A stuck card.** If the driver gives up in the middle of writing several blocks, the card goes on waiting for the rest and refuses everything else: opening the file again fails, and so does starting a new recording. So before each new try, the Cardputer asks the card for its status. A stuck card answers "illegal command" or doesn't answer at all, and is started again (`the card was stuck; started it again` in the log). A card that is only busy is left alone, because restarting it then could spoil what it is storing.
+
+**Two small changes to how the driver is used.** After a good write, ESP-IDF's driver asks the card for its status twice and only looks at the second answer. Asking clears the card's errors, so one could be missed. Here the second question gets the first answer again. And for each new file the queue goes back to the start of its memory, so the file's whole blocks begin on 4-byte boundaries and are sent as they are. Otherwise the driver borrows 8 KB for every save and copies them there first.
+
+**Speed.** This driver is slower than Arduino's: a 12 KB save takes 21 ms instead of 12.5 ms on average, with the processor at 80 MHz. Saves run in the background every 10 seconds, so it makes no difference to a recording. Why it is slower, and how to get the speed back if it is ever needed: [cardputer_sd_speed.md](cardputer_sd_speed.md).
+
+Checked on a Cardputer on 16 December 2026 with a test build that made card writes fail on request: single failures, several in a row, the driver giving up part-way, and two recordings of 5 and 6 minutes with 104 rounds of random failures between them. Every file came back whole, with a matching checksum. With the reopening switched off, one failed write left an 8 MB file with no ending. A 3.9-second busy card did no harm; 5.6 seconds restarted the Cardputer. The card also started cleanly after 30 plain restarts and 12 in the middle of a recording.
 
 ### Live Stream (Bluetooth)
 
@@ -280,7 +292,7 @@ The same as the Flipper's ([csv_schema.md](csv_schema.md)): `GPS+GSR` files have
 
 ### Host tests
 
-`./run_tests.sh` from `firmware/` runs everything on a computer: all of `core/` with pretend devices, the Flipper side through fake Flipper headers (`tests/shims/`), and the Cardputer's plain C files (the clock rule, wake check, tick schedule, write queue, ZIP streamer, Wi-Fi Files rules, hold to stop, GSR Audio and the start-up animation) in [tests/test_cardputer_rules.c](../firmware/tests/test_cardputer_rules.c). How the host tests work: [host_testing.md](host_testing.md).
+`./run_tests.sh` from `firmware/` runs everything on a computer: all of `core/` with pretend devices, the Flipper side through fake Flipper headers (`tests/shims/`), and the Cardputer's plain C files (the clock rule, wake check, tick schedule, write queue, ZIP streamer, Wi-Fi Files rules, hold to stop, GSR Audio and the start-up animation) in [tests/test_cardputer_rules.c](../firmware/tests/test_cardputer_rules.c) and [tests/test_card_file.c](../firmware/tests/test_card_file.c) (the recording file after a failed card write). How the host tests work: [host_testing.md](host_testing.md).
 
 ### On-device tests
 

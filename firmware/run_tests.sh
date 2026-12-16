@@ -160,6 +160,13 @@ gcc -Wall -Wextra -Werror -I . -I tests/shims -o build/test_sd_blocks \
 ./build/test_sd_blocks
 
 echo
+echo "== test_card_file (Cardputer recording file: carrying on after a failed card write) =="
+# card_file.c is built into the test, with its file calls going to a pretend card.
+gcc -Wall -Wextra -Werror -I . -I tests/shims -o build/test_card_file \
+    tests/test_card_file.c core/sd_logger.c core/biomap_format.c flipper/core_fatal.c -lm
+./build/test_card_file
+
+echo
 echo "== test_em_scan_cal (EM Scanner RF noise calibration & persistence) =="
 gcc -Wall -Wextra -Werror -I . -I flipper -I tests/shims -o build/test_em_scan_cal \
     tests/test_em_scan_cal.c flipper/em_scan_cal.c core/biomap_format.c \

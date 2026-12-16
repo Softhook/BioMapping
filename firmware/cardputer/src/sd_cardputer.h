@@ -28,6 +28,11 @@ size_t sd_write_all(int fd, const void* data, size_t len);
 SdLogger* sd_cardputer_alloc(void);
 void      sd_cardputer_free(SdLogger* logger);
 
+// Before the last save of a recording: waits until everything written so far
+// is on the card, giving a card in trouble a few seconds to recover. Until
+// it has, the logger's writes are refused.
+void sd_cardputer_wait_for_card(void);
+
 // The slowest card write and sync of the current recording, in ms, as
 // timed by that task (the logger's own flush peak only times the copy
 // into its queue).

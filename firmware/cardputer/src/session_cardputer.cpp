@@ -126,8 +126,9 @@ static bool plat_file_append(void* ctx, const char* row, size_t len) {
 
 static int plat_file_flush(void* ctx, bool all) {
     (void)ctx;
-    return all ? sd_logger_batch_flush_all(g_session.logger)
-               : sd_logger_batch_flush(g_session.logger);
+    if(!all) return sd_logger_batch_flush(g_session.logger);
+    sd_cardputer_wait_for_card();  // the recording is over, so nothing is held up
+    return sd_logger_batch_flush_all(g_session.logger);
 }
 
 // Lock held: only hands over the sums kept since the last row.

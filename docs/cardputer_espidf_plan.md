@@ -37,9 +37,9 @@ Second, an audit of `firmware/cardputer` and its compiled `firmware.elf` (`1.6 M
 ### Good news about our codebase
 Most of BioMapping's real logic is **already plain C** with zero Arduino dependency, and several `*_cardputer.cpp` files already bypass Arduino/M5 directly:
 - `firmware/core/*.c` (GSR pipeline, calibration, CSV formatting, GPS/NMEA, session logic, screen layout)
-- `firmware/cardputer/src/*.c` (`armed_start.c`, `battery_rules.c`, `button_debounce.c`, `clock_local.c`, `clock_rule.c`, `gsr_audio.c`, `hold_to_stop.c`, `motion_sums.c`, `orientation.c`, `speaker_dsp.c`, `splash_anim.c`, `tca8418_keys.c`, `tick_schedule.c`, `wake_watch.c`, `wifi_files_rules.c`, `write_queue.c`, `zip_stream.c`)
+- `firmware/cardputer/src/*.c` (`armed_start.c`, `battery_rules.c`, `button_debounce.c`, `card_file.c`, `clock_local.c`, `clock_rule.c`, `gsr_audio.c`, `hold_to_stop.c`, `motion_sums.c`, `orientation.c`, `speaker_dsp.c`, `splash_anim.c`, `tca8418_keys.c`, `tick_schedule.c`, `wake_watch.c`, `wifi_files_rules.c`, `write_queue.c`, `zip_stream.c`)
 - `firmware/cardputer_audio/src/*.c` (`audio_limiter.c`, `flip_recorder.c`, `wav_header.c`)
-- Direct native/register paths already in use: `sd_cardputer.cpp` (POSIX I/O + FreeRTOS writer), `motion_cardputer.cpp` (direct BMI270 registers over `M5.In_I2C`), `gps_cardputer.cpp` (`driver/uart.h` + `hal/uart_ll.h`), `keys.cpp` (direct TCA8418 over `M5.In_I2C` + direct GPIO 0 for G0), `speaker_cardputer.cpp` (direct ES8311 over `M5.In_I2C` + `driver/i2s_std.h`).
+- Direct native/register paths already in use: `sd_cardputer.cpp` (`esp_vfs_fat_sdspi_mount` + POSIX I/O + FreeRTOS writer), `motion_cardputer.cpp` (direct BMI270 registers over `M5.In_I2C`), `gps_cardputer.cpp` (`driver/uart.h` + `hal/uart_ll.h`), `keys.cpp` (direct TCA8418 over `M5.In_I2C` + direct GPIO 0 for G0), `speaker_cardputer.cpp` (direct ES8311 over `M5.In_I2C` + `driver/i2s_std.h`).
 
 ---
 
@@ -57,8 +57,9 @@ Because Arduino-ESP32 3.x sits on ESP-IDF 5.x, we can replace only the wrappers 
 
 1. **TCA8418 keyboard + G0 button (`tca8418_keys.c` + `keys.cpp`) — done:** Disabled `M5Cardputer.Keyboard` (`M5Cardputer.begin(cfg, false)`) and `M5Cardputer.BtnA` (`M5Cardputer.update()` removed); polls TCA8418 over `M5.In_I2C` when G11 is low and debounces G0 directly.
 2. **ES8311 + `driver/i2s_std.h` speaker (`speaker_cardputer.cpp` + `speaker_dsp.c`) — done (speaker-only; mic deferred):** Replaced `M5Cardputer.Speaker` (`cfg.internal_spk = false; cfg.internal_mic = false`), removing `spk_task`, shrinking `GSR Audio` buffering from 23 KB to 2 KB, muting `0x32` when idle on menus, and powering down ES8311 + deleting I2S completely during recordings and whenever Sound is off. Extend with RX/mic capture only if/when mic recording is merged.
-3. **Native NimBLE (`bt_cardputer.cpp`) — optional:** Fixes the ~1 KB/visit Arduino-BLE leak, but low urgency unless Live Stream is opened dozens of times between reboots.
-4. **Leave as-is:** `M5GFX`/`M5Canvas` (ST7789V2 sleep already solved; pure IDF keeps LovyanGFX anyway), `wifi_files_cardputer.cpp` (988 lines of tested code, idle-only), `gsr_cardputer.cpp`, `gps_cardputer.cpp`, `sd_cardputer.cpp`, and `Preferences`.
+3. **SD card (`sd_cardputer.cpp` + `card_file.c`) — done:** Replaced Arduino's `SD` library with `esp_vfs_fat_sdspi_mount`, so a card busy for more than 500 ms no longer fails a write. A write that does fail no longer ends the recording: the file is opened again (see "SD card pauses" in [cardputer_port.md](cardputer_port.md)). Costs about 21 KB of flash, 40 bytes of fixed RAM and about 3 KB of free memory while recording. Saves are slower, which doesn't matter for recordings; a way to speed them up is in [cardputer_sd_speed.md](cardputer_sd_speed.md).
+4. **Native NimBLE (`bt_cardputer.cpp`) — optional:** Fixes the ~1 KB/visit Arduino-BLE leak, but low urgency unless Live Stream is opened dozens of times between reboots.
+5. **Leave as-is:** `M5GFX`/`M5Canvas` (ST7789V2 sleep already solved; pure IDF keeps LovyanGFX anyway), `wifi_files_cardputer.cpp` (988 lines of tested code, idle-only), `gsr_cardputer.cpp`, `gps_cardputer.cpp`, and `Preferences`.
 
 ---
 
@@ -99,7 +100,7 @@ Skip Stage 1 altogether if your goal is **freeing RAM** or **24-bit audio** — 
 | `settings_cardputer.cpp` | `Preferences` | `nvs_flash` / `nvs_open` | Low |
 | `gps_cardputer.cpp` | `HardwareSerial` | `driver/uart.h` | Low |
 | `gsr_cardputer.cpp` | `M5.Ex_I2C` | `driver/i2c_master.h` | Low |
-| `sd_cardputer.cpp` | `SD` / `SPI` | `esp_vfs_fat_sdspi_mount` (already uses POSIX `open`/`write`/`fsync`) | Low |
+| `sd_cardputer.cpp` | `M5.getPin` only (the card already goes through `esp_vfs_fat_sdspi_mount`) | Fixed pin numbers | Low |
 | `bt_cardputer.cpp` | Arduino `<BLEDevice.h>` (NimBLE wrapper) | Native ESP-IDF NimBLE (`esp_nimble_hci` / `nimble/nimble_port.h`) | Low–Medium |
 | `wifi_files_cardputer.cpp` | `WiFi`, `WebServer`, `DNSServer` | `esp_wifi` + `esp_http_server` + tiny UDP DNS responder for captive portal | Medium |
 | `speaker_cardputer.cpp` | `M5.In_I2C` only (sound already goes through `driver/i2s_std.h`) | `driver/i2c_master.h`; add microphone capture if wanted (keep pin 46 input fix; enables 24-bit capture) | Low (Medium with the microphone) |
