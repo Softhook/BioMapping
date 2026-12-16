@@ -72,10 +72,19 @@ bool card_file_sync(CardFile* f) {
     if(fsync(f->fd) == 0) return true;
     // Not `broken`: the file still takes writes after this, and the save
     // that follows one puts the length right. Having to open it again first
-    // would make that write fail too while the card is in trouble. The trim
-    // does need to know (card_file_truncate()).
+    // would make that write fail too while the card is in trouble. The end
+    // of a recording does need to know (card_file_make_sure()).
     f->unsaved = true;
     return false;
+}
+
+bool card_file_make_sure(CardFile* f) {
+    // After a failed save the card's list of files may still have the old
+    // length, and a second fsync() would say "done" without writing it, as
+    // long as nothing was written or cut off in between. Opening the file
+    // again does write it.
+    if(f->unsaved) f->broken = true;
+    return ready(f);
 }
 
 bool card_file_seek(CardFile* f, uint32_t pos) {
@@ -89,12 +98,7 @@ bool card_file_seek(CardFile* f, uint32_t pos) {
 }
 
 bool card_file_truncate(CardFile* f) {
-    // After a failed save the card's list of files may still have the old
-    // length, and a second fsync() would say "done" without writing it, as
-    // long as nothing was written or cut off in between. Opening the file
-    // again does write it.
-    if(f->unsaved) f->broken = true;
-    if(!ready(f)) return false;
+    if(!card_file_make_sure(f)) return false;
     if(ftruncate(f->fd, (off_t)f->pos) == 0 && fsync(f->fd) == 0) return true;
     f->broken = true;  // also when only the save failed
     return false;

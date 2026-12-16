@@ -13,9 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "card_file.h"
-#include "core_check.h"
-#include "write_queue.h"
+#include "card_writer.h"
 
 // ESP-IDF's own SD card driver, not Arduino's SD library, mounts the card's
 // FAT file system at /sd. Files are then used through the plain calls (open,
@@ -176,24 +174,8 @@ size_t sd_write_all(int fd, const void* data, size_t len) {
 
 // ── Recording writes in the background ─────────────────────────────────
 //
-// A card write and sync usually takes about 15 ms, but now and then the
-// first one of a recording takes most of a second (877 ms measured). Done
-// on the main loop, that froze the GSR reading for as long. So the
-// logger's writes only copy into a queue, and a task of its own puts the
-// queue on the card and syncs it. The shared logger doesn't change: to it,
-// every write and sync just takes no time.
-//
-// A failure comes back one call late. When the task can't write, the
-// stuck bytes stay at the front of the queue, new writes are refused and
-// the next sync fails, so the logger keeps its rows and counts a failed
-// flush, as it would have when writing directly. The task tries the stuck
-// bytes again every second, opening the file again first (card_file.h); once
-// they're on the card, writes are taken again and the logger's own retry
-// lands after them, in order.
-//
-// Seek, truncate and close only happen at the start and end of a
-// recording. They wait for the queue to empty first, so they find the file
-// where the logger left it.
+// What is written when, and what happens after a failure, is decided in
+// card_writer.c. Here are the memory and the task it works with.
 //
 // The task and its queue exist only while a recording session is open,
 // like the GSR reader's task, so Wi-Fi Files and Live Stream find memory
@@ -207,297 +189,45 @@ size_t sd_write_all(int fd, const void* data, size_t len) {
 // without Debug Fields), more than one 10 s flush. No bigger: with it, a
 // recording leaves about 54 KB free.
 static const size_t   QUEUE_BYTES = 16 * 1024;
-static const uint32_t RETRY_MS = 1000;
-// Tries in a row, RETRY_MS apart and counted from the stop, before the end of
-// a recording gives up on the card. During a recording there is no limit
-// here: the session decides.
-static const uint32_t END_TRIES = 5;
 static const uint32_t WRITER_STACK = 4096;
 static const UBaseType_t WRITER_PRIORITY = 1;
 
-// All guarded by g_q_mutex, which is made once and never freed (its
-// memory is static).
-static StaticSemaphore_t g_q_mutex_mem;
-static SemaphoreHandle_t g_q_mutex = nullptr;
-static WriteQueue g_q;
-static CardFile* g_q_file = nullptr; // the recording file, nullptr when none
-static bool g_writer_busy = false;   // a write or sync is under way
-static uint32_t g_write_fails = 0;   // failed tries in a row; bytes are stuck at
-                                     // the front of the queue unless this is 0
-static bool g_sync_failed = false;   // a sync failed; the next plat_sync() says so
-static bool g_unstick_pending = false;  // a sync failed; check if the card is stuck before next use
-static bool g_start_sync_pending = false;  // next sync must confirm queued header
-static uint32_t g_write_peak_ms = 0; // slowest write + sync this recording
-static bool g_writer_stop = false;   // asks the task to end
+static CardWriter g_card_writer;
+static StaticSemaphore_t g_lock_mem;  // made once and never freed
+static SemaphoreHandle_t g_lock = nullptr;
+static uint8_t* g_queue_mem = nullptr;
+// Guarded by g_lock.
+static bool g_writer_stop = false;       // asks the task to end
 static TaskHandle_t g_writer = nullptr;  // nullptr once the task has ended
 
-static void q_lock(void) {
-    xSemaphoreTake(g_q_mutex, portMAX_DELAY);
-}
-
-static void q_unlock(void) {
-    xSemaphoreGive(g_q_mutex);
-}
-
-static void writer_task(void* arg) {
-    (void)arg;
-    for(;;) {
-        q_lock();
-        bool retry = g_write_fails > 0;
-        bool stop = g_writer_stop;
-        q_unlock();
-        if(stop) break;
-        ulTaskNotifyTake(pdTRUE, retry ? pdMS_TO_TICKS(RETRY_MS) : portMAX_DELAY);
-
-        q_lock();
-        CardFile* file = g_q_file;
-        if(!file || g_q.count == 0) {
-            q_unlock();
-            continue;
-        }
-        bool need_unstick = file->broken || g_unstick_pending;
-        g_unstick_pending = false;
-        g_writer_busy = true;
-        q_unlock();
-
-        // Everything waiting, including whatever is added meanwhile, then
-        // one sync.
-        uint32_t start = millis();
-        uint32_t reopens = file->reopens;
-        bool ok = true;
-        if(need_unstick) unstick_card();
-        for(;;) {
-            const uint8_t* p;
-            q_lock();
-            size_t n = write_queue_peek(&g_q, &p);
-            q_unlock();
-            if(n == 0) break;
-            size_t w = card_file_write(file, p, n);
-            q_lock();
-            write_queue_drop(&g_q, w);
-            q_unlock();
-            if(w < n) {
-                ok = false;
-                break;
-            }
-        }
-        bool synced = ok && card_file_sync(file);
-        uint32_t took = millis() - start;
-        if(ok && file->reopens != reopens) {
-            Serial.println("[SD] warning: a card write failed; opened the file again and carried on");
-        }
-
-        q_lock();
-        if(took > g_write_peak_ms) g_write_peak_ms = took;
-        g_write_fails = ok ? 0 : g_write_fails + 1;
-        if(ok && !synced) {
-            g_sync_failed = true;
-            g_unstick_pending = true;
-        }
-        g_writer_busy = false;
-        q_unlock();
-    }
-    q_lock();
-    g_writer = nullptr;
-    q_unlock();
-    vTaskDelete(nullptr);
-}
-
-// What drain() does with bytes stuck at the front of the queue after a
-// failed write.
-enum class StuckBytes {
-    Keep,   // keep them, so a caller can stop instead of seeking over bytes
-            // that never reached the card
-    Drop,   // drop them, so the end-of-recording trim still cuts where the
-            // card's data ends
-    Close,  // drop them and detach the file under the same lock, so the task
-            // can't start another write on the closing file
-};
-
-// Waits until the queue is on the card. Returns false if that has failed
-// `tries` times in a row (whatever `stuck` then did with the stuck bytes).
-// With 1, a failure from before this call is enough; with more, those count
-// as one.
-static bool drain(StuckBytes stuck = StuckBytes::Keep, uint32_t tries = 1) {
-    q_lock();
-    if(tries > 1 && g_write_fails > 1) g_write_fails = 1;
-    q_unlock();
-    for(;;) {
-        q_lock();
-        bool failed = !g_writer_busy && g_write_fails >= tries;
-        bool idle = !g_writer_busy && g_q.count == 0;
-        if(failed && stuck != StuckBytes::Keep) write_queue_clear(&g_q);
-        if((failed || idle) && stuck == StuckBytes::Close) g_q_file = nullptr;
-        q_unlock();
-        if(failed) return false;
-        if(idle) return true;
-        vTaskDelay(1);
-    }
-}
-
-void sd_cardputer_wait_for_card(void) {
-    drain(StuckBytes::Keep, END_TRIES);
-}
-
-uint32_t sd_cardputer_write_peak_ms(void) {
-    if(!g_q_mutex) return 0;  // no recording session yet
-    q_lock();
-    uint32_t peak = g_write_peak_ms;
-    q_unlock();
-    return peak;
-}
-
-struct SdCardputer {
-    CardFile file = CARD_FILE_CLOSED;
-    // No memory for the queue: writes go straight to the card, holding up
-    // the main loop as they used to.
-    bool direct = false;
-    uint32_t direct_write_ms = 0;  // time in write() since the last sync
-    // Pre-allocation seeks past EOF, writes one optional dummy byte, rewinds,
-    // and syncs. Doing that dummy write synchronously keeps a disk-full
-    // pre-allocation failure from poisoning the async queue and aborting start.
-    bool in_prealloc = false;
-    bool prealloc_sync_pending = false;
-};
-
-static SdOpenResult plat_open_new(void* ctx, const char* name) {
-    auto* c = static_cast<SdCardputer*>(ctx);
-    if(!sd_card_mount()) return SdOpenFailed;
-    char path[96];
-    snprintf(path, sizeof(path), "%s/%s", SD_BIOMAP_DIR, name);
-    if(card_file_open_new(&c->file, path)) {
-        c->direct_write_ms = 0;
-        c->in_prealloc = false;
-        c->prealloc_sync_pending = false;
-        q_lock();
-        // Empty already, but this also goes back to the start of the queue's
-        // memory. The file's whole blocks then begin on 4-byte boundaries in
-        // it, so the driver can send them as they are. Otherwise it borrows
-        // 8 KB and copies them there first.
-        write_queue_clear(&g_q);
-        g_q_file = &c->file;
-        g_write_fails = 0;
-        g_sync_failed = false;
-        g_unstick_pending = false;
-        g_start_sync_pending = true;
-        g_write_peak_ms = 0;
-        q_unlock();
-        return SdOpenOk;
-    }
-    return errno == EEXIST ? SdOpenNameTaken : SdOpenFailed;
-}
-
-// Queues the bytes for the writing task. Waits only if the queue is full,
-// and takes nothing while bytes are stuck (see above).
-static size_t plat_write(void* ctx, const void* data, size_t len) {
-    auto* c = static_cast<SdCardputer*>(ctx);
-    if(c->direct || c->in_prealloc) {
-        uint32_t start = millis();
-        if(c->file.broken) unstick_card();
-        size_t w = card_file_write(&c->file, data, len);
-        if(c->direct) c->direct_write_ms += millis() - start;
-        return w;
-    }
-    const uint8_t* p = static_cast<const uint8_t*>(data);
-    size_t done = 0;
-    while(done < len) {
-        q_lock();
-        bool failed = g_write_fails > 0;
-        size_t n = failed ? 0 : write_queue_put(&g_q, p + done, len - done);
-        q_unlock();
-        if(failed) break;
-        done += n;
-        xTaskNotifyGive(g_writer);
-        if(done < len) vTaskDelay(1);  // full: wait for the card
-    }
-    return done;
-}
-
-static bool plat_sync(void* ctx) {
-    auto* c = static_cast<SdCardputer*>(ctx);
-    bool start_sync = g_start_sync_pending;
-    if(start_sync) g_start_sync_pending = false;
-    bool prealloc_sync = c->prealloc_sync_pending;
-    c->prealloc_sync_pending = false;
-    if(c->direct) {
-        uint32_t start = millis();
-        bool ok = card_file_sync(&c->file);
-        uint32_t took = c->direct_write_ms + (millis() - start);
-        c->direct_write_ms = 0;
-        q_lock();
-        if(took > g_write_peak_ms) g_write_peak_ms = took;
-        q_unlock();
-        return ok;
-    }
-    if(start_sync) {
-        bool ok = drain();
-        q_lock();
-        bool failed = g_write_fails > 0 || g_sync_failed;
-        g_sync_failed = false;
-        q_unlock();
-        return ok && !failed;
-    }
-    if(prealloc_sync) {
-        return drain() && card_file_sync(&c->file);
-    }
-    q_lock();
-    bool ok = g_write_fails == 0 && !g_sync_failed;
-    g_sync_failed = false;
-    q_unlock();
-    return ok;
-}
-
-// FatFs grows the file when asked to move past its end.
-static bool plat_seek(void* ctx, uint32_t pos) {
-    auto* c = static_cast<SdCardputer*>(ctx);
-    if(!drain()) return false;
-    uint32_t cur = c->file.pos;
-    bool ok = card_file_seek(&c->file, pos);
-    if(c->in_prealloc) {
-        c->in_prealloc = false;
-        c->prealloc_sync_pending = ok;
-    } else if(ok && pos > cur) {
-        c->in_prealloc = true;
-    }
-    return ok;
-}
-
-// Only the trim at the end of a recording truncates, and nothing comes after
-// it to try again, so it waits here for a card in trouble. If writing still
-// fails, the stuck bytes are dropped and the cut lands where the card's data
-// ends: the space reserved past it isn't wiped, and can hold old, deleted
-// recordings.
-static bool plat_truncate(void* ctx) {
-    auto* c = static_cast<SdCardputer*>(ctx);
-    drain(StuckBytes::Drop, END_TRIES);
-    for(uint32_t tries = 0; tries < END_TRIES; tries++) {
-        if(tries > 0) delay(RETRY_MS);
-        q_lock();
-        bool need_unstick = c->file.broken || g_unstick_pending;
-        g_unstick_pending = false;
-        q_unlock();
-        if(need_unstick) unstick_card();
-        if(card_file_truncate(&c->file)) return true;
-    }
-    return false;
-}
-
-static void plat_close(void* ctx) {
-    auto* c = static_cast<SdCardputer*>(ctx);
-    drain(StuckBytes::Close);
-    card_file_close(&c->file);
-}
-
-static bool plat_remove(void* ctx, const char* name) {
+static void plat_lock(void* ctx) {
     (void)ctx;
-    char path[96];
-    snprintf(path, sizeof(path), "%s/%s", SD_BIOMAP_DIR, name);
-    return unlink(path) == 0 || errno == ENOENT;
+    xSemaphoreTake(g_lock, portMAX_DELAY);
+}
+
+static void plat_unlock(void* ctx) {
+    (void)ctx;
+    xSemaphoreGive(g_lock);
+}
+
+static void plat_wake(void* ctx) {
+    (void)ctx;
+    xTaskNotifyGive(g_writer);
+}
+
+static void plat_wait_ms(void* ctx, uint32_t ms) {
+    (void)ctx;
+    delay(ms);
 }
 
 static uint32_t plat_now_ms(void* ctx) {
     (void)ctx;
     return millis();
+}
+
+static void plat_unstick(void* ctx) {
+    (void)ctx;
+    unstick_card();
 }
 
 static void plat_log(void* ctx, SdLogLevel level, const char* line) {
@@ -506,72 +236,100 @@ static void plat_log(void* ctx, SdLogLevel level, const char* line) {
     Serial.printf("[SD]%s %s\n", LEVEL[level], line);
 }
 
-SdLogger* sd_cardputer_alloc(void) {
-    if(!g_q_mutex) g_q_mutex = xSemaphoreCreateMutexStatic(&g_q_mutex_mem);
-    auto* c = new SdCardputer();
-    SdPlatform platform = {};
-    platform.ctx = c;
-    platform.open_new = plat_open_new;
-    platform.write = plat_write;
-    platform.sync = plat_sync;
-    platform.seek = plat_seek;
-    platform.truncate = plat_truncate;
-    platform.close = plat_close;
-    platform.remove = plat_remove;
+static void writer_task(void* arg) {
+    (void)arg;
+    for(;;) {
+        plat_lock(nullptr);
+        bool stop = g_writer_stop;
+        plat_unlock(nullptr);
+        if(stop) break;
+        bool retry = card_writer_retrying(&g_card_writer);
+        ulTaskNotifyTake(pdTRUE, retry ? pdMS_TO_TICKS(CARD_WRITER_RETRY_MS) : portMAX_DELAY);
+        card_writer_work(&g_card_writer);
+    }
+    plat_lock(nullptr);
+    g_writer = nullptr;
+    plat_unlock(nullptr);
+    vTaskDelete(nullptr);
+}
+
+static SdOpenResult open_new_once_mounted(void* ctx, const char* name) {
+    if(!sd_card_mount()) return SdOpenFailed;
+    return card_writer_open_new(static_cast<CardWriter*>(ctx), name);
+}
+
+int sd_cardputer_last_save(SdLogger* logger) {
+    return card_writer_last_save(&g_card_writer, logger);
+}
+
+uint32_t sd_cardputer_write_peak_ms(void) {
+    return g_lock ? card_writer_peak_ms(&g_card_writer) : 0;  // 0: no recording session yet
+}
+
+static void set_up_once(void) {
+    if(g_lock) return;
+    g_lock = xSemaphoreCreateMutexStatic(&g_lock_mem);
+    CardWriterPlatform platform = {};
+    platform.lock = plat_lock;
+    platform.unlock = plat_unlock;
+    platform.wake = plat_wake;
+    platform.wait_ms = plat_wait_ms;
     platform.now_ms = plat_now_ms;
+    platform.unstick = plat_unstick;
     platform.log = plat_log;
+    card_writer_init(&g_card_writer, &platform, SD_BIOMAP_DIR);
+}
+
+SdLogger* sd_cardputer_alloc(void) {
+    set_up_once();
+    SdPlatform platform = card_writer_sd_platform(&g_card_writer);
+    platform.open_new = open_new_once_mounted;
     // The logger's own buffer first: it can't do without it. After Wi-Fi
     // the free memory can be in pieces too small for the queue.
     SdLogger* logger = sd_logger_create(&platform, BLOCK_BYTES);
-    auto* buf = static_cast<uint8_t*>(malloc(QUEUE_BYTES));
-    q_lock();
-    write_queue_init(&g_q, buf, buf ? QUEUE_BYTES : 0);
+    g_queue_mem = static_cast<uint8_t*>(malloc(QUEUE_BYTES));
+    card_writer_set_queue(&g_card_writer, g_queue_mem, QUEUE_BYTES);
+    plat_lock(nullptr);
     g_writer_stop = false;
-    q_unlock();
+    plat_unlock(nullptr);
     TaskHandle_t task = nullptr;
-    if(buf && xTaskCreatePinnedToCore(writer_task, "sd_write", WRITER_STACK, nullptr,
-                                      WRITER_PRIORITY, &task, 0) == pdPASS) {
-        q_lock();
+    if(g_queue_mem && xTaskCreatePinnedToCore(writer_task, "sd_write", WRITER_STACK, nullptr,
+                                              WRITER_PRIORITY, &task, 0) == pdPASS) {
+        plat_lock(nullptr);
         g_writer = task;
-        q_unlock();
+        plat_unlock(nullptr);
     } else {
         Serial.printf("[SD] warning: no memory for the card-writing task (largest free piece "
                       "%u bytes); writing directly\n",
                       (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
-        q_lock();
-        write_queue_init(&g_q, nullptr, 0);
-        q_unlock();
-        free(buf);
-        c->direct = true;
+        card_writer_set_queue(&g_card_writer, nullptr, 0);
+        free(g_queue_mem);
+        g_queue_mem = nullptr;
     }
     return logger;
 }
 
 void sd_cardputer_free(SdLogger* logger) {
-    auto* c = static_cast<SdCardputer*>(sd_logger_platform_ctx(logger));  // stops on NULL
     sd_logger_destroy(logger);  // closes the file: the queue is empty after
-    delete c;
     // End the task, and wait until it has.
-    q_lock();
+    plat_lock(nullptr);
     bool was_running = g_writer != nullptr;
     bool running = was_running;
     if(running) {
         g_writer_stop = true;
         xTaskNotifyGive(g_writer);
     }
-    q_unlock();
+    plat_unlock(nullptr);
     while(running) {
         vTaskDelay(1);
-        q_lock();
+        plat_lock(nullptr);
         running = g_writer != nullptr;
-        q_unlock();
+        plat_unlock(nullptr);
     }
     if(was_running) {
         delay(2);  // lets FreeRTOS IDLE0 free the self-deleted sd_write task's TCB & 4 KB stack
     }
-    q_lock();
-    uint8_t* buf = g_q.buf;
-    write_queue_init(&g_q, nullptr, 0);
-    q_unlock();
-    free(buf);  // nothing when writing directly
+    card_writer_set_queue(&g_card_writer, nullptr, 0);
+    free(g_queue_mem);
+    g_queue_mem = nullptr;
 }

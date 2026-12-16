@@ -49,8 +49,11 @@ tests/shims/storage_mock.c|-Iflipper -Itests/shims
 
 tests/test_sd_blocks.c|-Itests/shims
 
-tests/test_card_file.c|-Itests/shims
+tests/test_card_file.c|
 cardputer/src/card_file.c|
+
+tests/test_card_writer.c|-pthread -Icore -Itests/shims
+cardputer/src/card_writer.c|-Icore
 
 tests/test_card_driver.cpp|-Itests/shims/esp -Ivendor/esp_sd/include
 

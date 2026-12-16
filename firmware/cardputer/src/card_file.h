@@ -43,6 +43,10 @@ size_t card_file_write(CardFile* f, const void* data, size_t len);
 // Saves everything written so far to the card.
 bool card_file_sync(CardFile* f);
 
+// After a card_file_sync(): true once what it was to save is on the card.
+// Costs nothing if it worked; opens the file again if it didn't.
+bool card_file_make_sure(CardFile* f);
+
 bool card_file_seek(CardFile* f, uint32_t pos);
 
 // Cuts the file off at `pos` and saves it.

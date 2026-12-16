@@ -162,9 +162,16 @@ gcc -Wall -Wextra -Werror -I . -I tests/shims -o build/test_sd_blocks \
 echo
 echo "== test_card_file (Cardputer recording file: carrying on after a failed card write) =="
 # card_file.c is built into the test, with its file calls going to a pretend card.
-gcc -Wall -Wextra -Werror -I . -I tests/shims -o build/test_card_file \
-    tests/test_card_file.c core/sd_logger.c core/biomap_format.c flipper/core_fatal.c -lm
+gcc -Wall -Wextra -Werror -I . -o build/test_card_file tests/test_card_file.c
 ./build/test_card_file
+
+echo
+echo "== test_card_writer (Cardputer recordings: a slow, failing, stuck or dead card) =="
+# card_writer.c and card_file.c are built into the test, as above.
+gcc -Wall -Wextra -Werror -pthread -I . -I core -I tests/shims -o build/test_card_writer \
+    tests/test_card_writer.c cardputer/src/write_queue.c core/sd_logger.c \
+    core/biomap_format.c flipper/core_fatal.c -lm
+./build/test_card_writer
 
 echo
 echo "== test_card_driver (Cardputer SD card: ESP-IDF's driver with a pretend card) =="

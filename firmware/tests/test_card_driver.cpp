@@ -420,6 +420,20 @@ static void test_a_stuck_card_is_started_again(void) {
     printf("  -> Pass\n");
 }
 
+// A card is asked before every recording, so nearly always when all is well.
+static void test_a_healthy_card_is_left_alone(void) {
+    printf("Running test_a_healthy_card_is_left_alone...\n");
+    start_fresh();
+    for(int i = 0; i < 3; i++) {
+        unstick_card();
+        assert(was_asked("13") && card.starts == 0);
+        card.commands.clear();
+        assert(write_blocks(200 + 8 * i, 8) == ESP_OK && is_stored(200 + 8 * i, 8));
+        card.commands.clear();
+    }
+    printf("  -> Pass\n");
+}
+
 static void test_a_busy_card_is_left_alone(void) {
     printf("Running test_a_busy_card_is_left_alone...\n");
     start_fresh();
@@ -456,6 +470,7 @@ int main(void) {
     test_never_asks_how_many_blocks_arrived();
     test_a_slow_card_is_waited_for();
     test_a_stuck_card_is_started_again();
+    test_a_healthy_card_is_left_alone();
     test_a_busy_card_is_left_alone();
     test_a_dead_card_stays_a_failure();
     printf("\nAll card_driver host tests passed!\n");
