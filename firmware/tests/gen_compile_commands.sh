@@ -55,6 +55,12 @@ cardputer/src/card_file.c|
 tests/test_card_writer.c|-pthread -Icore -Itests/shims
 cardputer/src/card_writer.c|-Icore
 
+tests/test_settings_store.c|-Icore
+cardputer/src/settings_store.c|-Icore
+
+tests/test_recording_list.c|-Icore
+cardputer/src/recording_list.c|-Icore
+
 tests/test_card_driver.cpp|-Itests/shims/esp -Ivendor/esp_sd/include
 
 tests/test_em_scan_cal.c|-Iflipper -Itests/shims

@@ -4,7 +4,6 @@
 #include <DNSServer.h>
 #include <WebServer.h>
 #include <WiFi.h>
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -24,6 +23,7 @@
 #include "cues_cardputer.h"
 #include "device_cardputer.h"
 #include "keys.h"
+#include "recording_list.h"
 #include "sd_cardputer.h"
 #include "settings_cardputer.h"
 #include "ui_theme.h"
@@ -81,23 +81,10 @@ static struct {
     int        client_count = 0;
     int        file_count = 0;
     uint64_t   total_bytes = 0;
+    bool       card_read = true;  // the last look read the whole folder
 } g_wf;
 
-// ── File scanning & path helpers ─────────────────────────────────────────
-
-struct CsvFileList {
-    ZipStreamEntry* items = nullptr;
-    size_t          count = 0;
-    size_t          total_found = 0;
-    uint64_t        total_bytes = 0;
-    bool            truncated = false;
-    bool            alloc_ok = true;
-
-    ~CsvFileList() { delete[] items; }
-    CsvFileList() = default;
-    CsvFileList(const CsvFileList&) = delete;
-    CsvFileList& operator=(const CsvFileList&) = delete;
-};
+// ── The recordings on the card ───────────────────────────────────────────
 
 static bool build_csv_path(const char* name, char* out, size_t out_sz) {
     if(!wifi_files_name_valid(name)) return false;
@@ -105,112 +92,29 @@ static bool build_csv_path(const char* name, char* out, size_t out_sz) {
     return n > 0 && (size_t)n < out_sz;
 }
 
-static void fill_zip_entry(ZipStreamEntry* dst, const char* name, uint32_t size) {
-    memset(dst, 0, sizeof(*dst));
-    strncpy(dst->name, name, sizeof(dst->name) - 1);
-    dst->size = size;
-    wifi_files_dos_datetime_from_name(dst->name, &dst->dos_date, &dst->dos_time);
-}
-
-static int compare_entries_desc(const void* a, const void* b) {
-    return wifi_files_name_compare(static_cast<const ZipStreamEntry*>(b)->name,
-                                   static_cast<const ZipStreamEntry*>(a)->name);
-}
-
-static size_t find_oldest_index(const ZipStreamEntry* items, size_t count) {
-    size_t min_idx = 0;
-    for(size_t i = 1; i < count; i++) {
-        if(wifi_files_name_compare(items[i].name, items[min_idx].name) < 0) min_idx = i;
-    }
-    return min_idx;
-}
-
-// Scans /sd/biomapping for valid .csv files, refreshing g_wf.file_count and
-// g_wf.total_bytes. When `out` is non-null, also collects up to `max_items`
-// newest entries in a single nothrow allocation, sorted newest-first.
-static void scan_csv_dir(CsvFileList* out, size_t max_items) {
-    if(out) {
-        delete[] out->items;
-        out->items = nullptr;
-        out->count = 0;
-        out->total_found = 0;
-        out->total_bytes = 0;
-        out->truncated = false;
-        out->alloc_ok = true;
-    }
-    if(!sd_card_ready()) {
-        g_wf.file_count = 0;
-        g_wf.total_bytes = 0;
-        return;
-    }
-
-    size_t cap = 0;
-    if(out) {
-        DIR* dir = opendir(SD_BIOMAP_DIR);
-        if(!dir) return;
-        size_t est = 0;
-        for(struct dirent* ent; (ent = readdir(dir)) != nullptr;) {
-            if(wifi_files_name_valid(ent->d_name)) est++;
-        }
-        closedir(dir);
-        if(est == 0) {
-            g_wf.file_count = 0;
-            g_wf.total_bytes = 0;
-            return;
-        }
-        cap = est > max_items ? max_items : est;
-        out->items = new (std::nothrow) ZipStreamEntry[cap];
-        if(!out->items) {
-            out->alloc_ok = false;
-            return;
+// Read from the card (recording_list.h) when made, freed at the end of the
+// handler. Keeps the newest `max_items`; the screen's count always covers all
+// of them.
+struct Recordings : RecordingList {
+    explicit Recordings(size_t max_items) : RecordingList{} {
+        recording_list_read(this, SD_BIOMAP_DIR, max_items);
+        g_wf.dirty = true;
+        if(state == RecordingListNoMemory) return;
+        g_wf.file_count = (int)found;
+        g_wf.total_bytes = bytes;
+        g_wf.card_read = state == RecordingListWhole;
+        if(!g_wf.card_read) {
+            Serial.printf("[WiFi] warning: couldn't read the whole card (%u files found)\n",
+                          (unsigned)found);
         }
     }
+    ~Recordings() { recording_list_free(this); }
+    Recordings(const Recordings&) = delete;
+    Recordings& operator=(const Recordings&) = delete;
+};
 
-    DIR* dir = opendir(SD_BIOMAP_DIR);
-    if(!dir) return;
-
-    size_t found = 0;
-    uint64_t bytes = 0;
-    size_t min_idx = 0;
-    bool min_valid = false;
-
-    for(struct dirent* ent; (ent = readdir(dir)) != nullptr;) {
-        char full[128];
-        if(!build_csv_path(ent->d_name, full, sizeof(full))) continue;
-
-        struct stat st;
-        if(stat(full, &st) != 0 || !S_ISREG(st.st_mode)) continue;
-        if(st.st_size < 0 || (uint64_t)st.st_size > 0x7FFFFFFFULL) continue;
-
-        found++;
-        bytes += (uint64_t)st.st_size;
-        if(!out) continue;
-
-        if(out->count < cap) {
-            fill_zip_entry(&out->items[out->count++], ent->d_name, (uint32_t)st.st_size);
-        } else {
-            out->truncated = true;
-            if(!min_valid) {
-                min_idx = find_oldest_index(out->items, out->count);
-                min_valid = true;
-            }
-            if(wifi_files_name_compare(ent->d_name, out->items[min_idx].name) > 0) {
-                fill_zip_entry(&out->items[min_idx], ent->d_name, (uint32_t)st.st_size);
-                min_valid = false;
-            }
-        }
-    }
-    closedir(dir);
-
-    g_wf.file_count = (int)found;
-    g_wf.total_bytes = bytes;
-    if(out) {
-        out->total_found = found;
-        out->total_bytes = bytes;
-        if(out->count > 1) {
-            qsort(out->items, out->count, sizeof(ZipStreamEntry), compare_entries_desc);
-        }
-    }
+static void count_recordings(void) {
+    Recordings only_counted(0);
 }
 
 // ── Transfer responsiveness, status line, and streaming I/O ──────────────
@@ -243,6 +147,8 @@ static void draw_status_line(M5Canvas& canvas) {
     canvas.fillRect(PANEL_X, STATUS_Y, UI_SCREEN_W - PANEL_X, 18, TFT_BLACK);
     if(g_wf.status_line[0]) {
         draw_fit(canvas, g_wf.status_line, STATUS_Y, g_wf.status_col);
+    } else if(!g_wf.card_read) {
+        draw_fit(canvas, "Card read error", STATUS_Y, TFT_RED);
     } else if(g_wf.file_count == 0) {
         draw_fit(canvas, "No CSV files", STATUS_Y, TFT_LIGHTGREY);
     } else {
@@ -419,44 +325,15 @@ static void handle_no_content(void) {
     g_wf.server->send(204, "", "");
 }
 
-// Writes the file list JSON into `out` (when non-null) and returns its length,
-// so the caller can size the buffer with a first pass of out == nullptr.
-// `battery_pct` is -1 when the level can't be read.
-static size_t format_files_json(const CsvFileList& files, int battery_pct, char* out) {
-    char esc[WIFI_FILES_MAX_NAME * 2];
-    char chunk[256];
-    size_t len = 0;
-    auto put = [&](int n) {
-        if(n <= 0) return;
-        size_t k = (size_t)n < sizeof(chunk) ? (size_t)n : sizeof(chunk) - 1;
-        if(out) memcpy(out + len, chunk, k);
-        len += k;
-    };
-    wifi_files_json_escape(g_wf.ssid, esc, sizeof(esc));
-    put(snprintf(chunk, sizeof(chunk), "{\"ssid\":\"%s\",", esc));
-    wifi_files_json_escape(FIRMWARE, esc, sizeof(esc));
-    put(snprintf(chunk, sizeof(chunk),
-                 "\"firmware\":\"%s\",\"battery\":%d,\"truncated\":%s,\"total\":%u,\"files\":[",
-                 esc, battery_pct, files.truncated ? "true" : "false",
-                 (unsigned)files.total_found));
-    for(size_t i = 0; i < files.count; i++) {
-        wifi_files_json_escape(files.items[i].name, esc, sizeof(esc));
-        put(snprintf(chunk, sizeof(chunk), "%s{\"name\":\"%s\",\"size\":%lu}",
-                     i ? "," : "", esc, (unsigned long)files.items[i].size));
-    }
-    put(snprintf(chunk, sizeof(chunk), "]}"));
-    return len;
-}
-
 static void handle_api_files(void) {
-    CsvFileList files;
-    scan_csv_dir(&files, MAX_LIST_FILES);
-    if(!files.alloc_ok) {
+    // If the card couldn't be read to the end, the page still shows what
+    // there is, with a warning (its "incomplete").
+    Recordings files(MAX_LIST_FILES);
+    if(files.state == RecordingListNoMemory) {
         log_request("low memory");
         g_wf.server->send(503, "application/json", "{\"error\":\"Low memory\"}");
         return;
     }
-    g_wf.dirty = true;
 
     // The same number as the menu's battery (battery_cardputer_pct()), as
     // last seen on the menu: no tests run while Wi-Fi Files is open, and
@@ -465,17 +342,17 @@ static void handle_api_files(void) {
 
     // Built in one buffer (about 60 bytes a file, ~15 KB at the 256-file cap)
     // so it goes out through the Esc-aware writer in one go.
-    size_t len = format_files_json(files, battery_pct, nullptr);
-    char* body = new (std::nothrow) char[len + 1];
+    size_t len = recording_list_json(&files, g_wf.ssid, FIRMWARE, battery_pct, nullptr);
+    char* body = new (std::nothrow) char[len];
     if(!body) {
         log_request("low memory");
         g_wf.server->send(503, "application/json", "{\"error\":\"Low memory\"}");
         return;
     }
-    format_files_json(files, battery_pct, body);
-    char answer[32];
-    snprintf(answer, sizeof(answer), "list of %u, battery %d%%",
-             (unsigned)files.count, battery_pct);
+    recording_list_json(&files, g_wf.ssid, FIRMWARE, battery_pct, body);
+    char answer[48];
+    snprintf(answer, sizeof(answer), "list of %u%s, battery %d%%", (unsigned)files.count,
+             files.state == RecordingListWhole ? "" : " (incomplete)", battery_pct);
     log_request(answer);
     send_body_own_writer("application/json; charset=utf-8", body, len);
     delete[] body;
@@ -569,15 +446,20 @@ static void handle_download_all_zip(void) {
     // No cap here: "Download All" must really include every recording. Each
     // file costs sizeof(ZipStreamEntry) (~80 bytes) of RAM for the ZIP's
     // closing file index.
-    CsvFileList files;
-    scan_csv_dir(&files, SIZE_MAX);
-    if(!files.alloc_ok) {
+    Recordings files(SIZE_MAX);
+    if(files.state == RecordingListUnreadable) {
+        g_wf.server->send(503, "text/plain",
+                          "The Cardputer couldn't read its whole SD card, so recordings would be "
+                          "missing from the ZIP. Go back, press Refresh and try again.");
+        return;
+    }
+    if(files.state == RecordingListNoMemory) {
         g_wf.server->send(503, "text/plain",
                           "Not enough memory to ZIP this many files. "
                           "Download them one by one or delete some old recordings.");
         return;
     }
-    if(files.truncated) {
+    if(files.found > files.count) {
         g_wf.server->send(503, "text/plain", "File list changed, please try again.");
         return;
     }
@@ -669,7 +551,7 @@ static void handle_delete(void) {
         return;
     }
 
-    scan_csv_dir(nullptr, 0);
+    count_recordings();
     set_flash_status("Deleted 1 file", TFT_GREEN);
     Serial.printf("[WiFi] deleted %s\n", name_str.c_str());
     g_wf.server->sendHeader("Cache-Control", "no-store");
@@ -677,16 +559,24 @@ static void handle_delete(void) {
 }
 
 // Deletes every recording on the card. The names are collected first,
-// then removed, so the folder isn't changed while it is being read.
+// then removed, so the folder isn't changed while it is being read. Deletes
+// none if the card couldn't be read to the end: the list on the page was
+// probably short too, so nobody has seen all that would go.
 static void handle_delete_all(void) {
     if(!sd_card_ready()) {
         g_wf.server->send(503, "application/json", "{\"error\":\"SD card unavailable\"}");
         return;
     }
-    CsvFileList files;
-    scan_csv_dir(&files, SIZE_MAX);
-    if(!files.alloc_ok) {
-        g_wf.server->send(503, "application/json", "{\"error\":\"Low memory\"}");
+    Recordings files(SIZE_MAX);
+    if(files.state == RecordingListUnreadable) {
+        g_wf.server->send(503, "application/json",
+                          "{\"error\":\"Nothing was deleted: the Cardputer couldn't read its whole "
+                          "SD card. Try again.\"}");
+        return;
+    }
+    if(files.state == RecordingListNoMemory) {
+        g_wf.server->send(503, "application/json", "{\"error\":\"Nothing was deleted: the "
+                          "Cardputer is short of memory.\"}");
         return;
     }
 
@@ -701,7 +591,7 @@ static void handle_delete_all(void) {
         yield();
     }
 
-    scan_csv_dir(nullptr, 0);
+    count_recordings();
     char msg[32];
     snprintf(msg, sizeof(msg), "Deleted %u file%s", deleted, deleted == 1 ? "" : "s");
     set_flash_status(msg, failed ? TFT_RED : TFT_GREEN);
@@ -817,7 +707,7 @@ bool wifi_files_start(M5Canvas& canvas) {
     g_wf.status_line[0] = '\0';
     g_wf.status_timed = false;
     g_wf.client_count = 0;
-    scan_csv_dir(nullptr, 0);
+    count_recordings();
     g_wf.last_client_poll_ms = millis();
     g_wf.idle_since_ms = g_wf.last_client_poll_ms;
     g_wf.idle_mins_shown = IDLE_OFF_MS / 60000UL;

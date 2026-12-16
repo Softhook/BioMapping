@@ -59,6 +59,7 @@ class FakeCardputerFleet:
     def __init__(self, devices: dict[str, dict[str, bytes]], truncated: set[str] | None = None):
         self.devices = {ssid: dict(files) for ssid, files in devices.items()}
         self.truncated = set(truncated or set())
+        self.incomplete: set[str] = set()  # their card fails while they read the list
         self.active_ssid: str | None = None
         self.lag_ssids: list[str] = []  # optional queue of stale SSIDs returned before active_ssid
         self.deleted: list[tuple[str, str]] = []
@@ -87,6 +88,7 @@ class FakeCardputerFleet:
                     payload = {
                         "ssid": ssid,
                         "truncated": ssid in fleet.truncated,
+                        "incomplete": ssid in fleet.incomplete,
                         "total": len(files),
                         "files": [{"name": k, "size": len(v)} for k, v in files.items()],
                     }
@@ -409,6 +411,36 @@ class TestWorkshopCollect(unittest.TestCase):
                 self.assertEqual((out_dir / "Kit-01_b.csv").read_bytes(), csv_2)
         finally:
             fleet.stop()
+
+    def test_incomplete_list_is_not_ok(self) -> None:
+        """The Cardputer's card failed while it read its list of recordings."""
+        ssid = "BioMapping-3E5C"
+        csv_1 = make_valid_csv(["0.0,1.0"])
+        for listed, truncated in (({"a.csv": csv_1}, False), ({"a.csv": csv_1}, True), ({}, False)):
+            with self.subTest(listed=list(listed), truncated=truncated):
+                fleet = FakeCardputerFleet({ssid: listed}, truncated={ssid} if truncated else None)
+                fleet.incomplete = {ssid}
+                base_url = fleet.start()
+                lines: list[str] = []
+                try:
+                    with tempfile.TemporaryDirectory() as td:
+                        res = wc.collect_device(
+                            wc.DeviceSpec(ssid, "Kit-01"),
+                            Path(td),
+                            MockWifiBackend(fleet, online_ssids={ssid}),
+                            wc.CardputerClient(base_url=base_url),
+                            log=lines.append,
+                        )
+                        saved = sorted(p.name for p in Path(td).iterdir())
+                finally:
+                    fleet.stop()
+                self.assertIn("may be missing", " ".join(lines))
+                self.assertNotIn("no recordings on card", " ".join(lines))
+                self.assertIn("may be missing", wc.format_summary_table([res]))
+                self.assertEqual(res.status, "partial" if listed else "error")
+                self.assertEqual(saved, [f"Kit-01_{name}" for name in listed])
+                # Another pass of --watch doesn't turn it into "ok".
+                self.assertNotEqual(wc.merge_device_result(res, res).status, "ok")
 
     def test_delete_after_download_skips_corrupt_files(self) -> None:
         good_csv = make_valid_csv(["0.0,1.0"])

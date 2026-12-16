@@ -3,7 +3,8 @@
 // Cardputer settings and GSR calibration, kept in /sd/biomapping/ on the
 // built-in SD card (biomap.settings and biomap.cal). The record formats,
 // magic numbers, versions, checksums and bounds checks are shared with the
-// Flipper in core/biomap_format.h.
+// Flipper in core/biomap_format.h; how the files survive a card that fails is
+// in settings_store.h.
 //
 // Everything here runs on the main loop.
 
@@ -49,9 +50,13 @@ struct CardputerSettings {
 
 extern CardputerSettings g_settings;
 
-// Loads biomap.settings and biomap.cal from /sd/biomapping/ if present and
-// valid; otherwise keeps the defaults above.
+// At start-up: the defaults above, then whatever the card holds.
 void settings_cardputer_load(void);
+
+// Reads what the card couldn't give earlier (it was slow to start, or a read
+// failed); does nothing once everything has been read. Called wherever the
+// settings or the calibration are about to matter. Not during a recording.
+void settings_cardputer_load_missing(void);
 
 // Prints the settings in use as one "[Settings] In use:" line. Called once
 // the start-up animation is over: the lines printed while loading go out
@@ -59,12 +64,15 @@ void settings_cardputer_load(void);
 // (tools/hw_test.py) reads this one.
 void settings_cardputer_log_in_use(void);
 
-// Saves g_settings (Options items) atomically via a .tmp file + rename.
+// Saves g_settings (Options items). If the card's settings haven't been read
+// yet, reads them first, so g_settings can change.
 bool settings_cardputer_save(void);
 
-// Saves a new GSR calibration to g_settings and atomically writes biomap.cal.
+// Saves a new GSR calibration and starts using it. False, with the old one
+// still in use, if the card didn't take it.
 bool settings_cardputer_save_cal(float gain, float zero_counts, float r_squared,
                                  const float noise_std_dev[CAL_POINTS]);
 
-// Deletes biomap.cal and resets g_settings's calibration to the default (1.0 / 0.0).
-void settings_cardputer_reset_cal(void);
+// Deletes the calibration and goes back to the default (1.0 / 0.0). False,
+// with it still in use, if the card didn't let go of it.
+bool settings_cardputer_reset_cal(void);

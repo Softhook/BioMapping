@@ -251,17 +251,20 @@ async function deleteAll() {
   showErr('');
   delAllBtn.disabled = true;
   delAllBtn.textContent = 'Deleting...';
+  let problem = '';
   try {
     const r = await fetch('/api/delete-all', { method: 'POST' });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error('Delete failed (' + r.status + ')');
-    if (data.failed) showErr(data.failed + ' file(s) could not be deleted.');
+    if (!r.ok) problem = data.error || 'Could not delete files (' + r.status + ').';
+    else if (data.failed) problem = data.failed + ' file(s) could not be deleted.';
   } catch (e) {
-    showErr('Could not delete files. Check the Cardputer is still on Wi-Fi Files.');
+    problem = 'Could not delete files. Check the Cardputer is still on Wi-Fi Files.';
   }
   delAllBtn.disabled = false;
   delAllBtn.textContent = DEL_ALL_LABEL;
   await loadFiles();
+  // After the reload, which clears the last message.
+  if (problem) showErr(problem);
 }
 
 function fileRow(it) {
@@ -348,12 +351,13 @@ function placeFiles(files) {
   return items;
 }
 
-function showFiles(files) {
+function showFiles(files, incomplete) {
   listEl.textContent = '';
   if (!files.length) {
     const div = document.createElement('div');
     div.className = 'empty';
-    div.textContent = 'No recordings on this Cardputer yet.';
+    div.textContent = incomplete ? 'No recordings could be read.'
+                                 : 'No recordings on this Cardputer yet.';
     listEl.appendChild(div);
     return;
   }
@@ -392,17 +396,23 @@ async function loadFiles() {
     showDevice(data.ssid);
     showBattery(data.battery);
     fileTotal = data.truncated ? data.total : files.length;
-    summaryEl.className = '';
-    summaryEl.textContent = !fileTotal ? 'No recordings'
+    // The card failed while its list was read: there may be more than these.
+    // Nothing that is meant to cover all of them is offered.
+    const incomplete = !!data.incomplete;
+    summaryEl.className = incomplete ? 'bad' : '';
+    summaryEl.textContent = incomplete ? 'Card read error' : !fileTotal ? 'No recordings'
       : plural(fileTotal, 'recording') + (data.truncated ? '' : ' \u00b7 ' + fmtSize(totalBytes));
-    showWarn(data.truncated
+    showWarn(incomplete
+      ? 'The Cardputer couldn\u2019t read its whole SD card, so recordings may be missing ' +
+        'from this list. Press Refresh to try again.'
+      : data.truncated
       ? 'Showing the newest ' + files.length + ' of ' + data.total +
         ' recordings. Download all still includes every file.'
       : '');
-    zipBtn.classList.toggle('disabled', !files.length);
-    delAllBtn.hidden = !fileTotal;
+    zipBtn.classList.toggle('disabled', !files.length || incomplete);
+    delAllBtn.hidden = !fileTotal || incomplete;
     document.getElementById('fw').textContent = data.firmware ? 'Firmware ' + data.firmware : '';
-    showFiles(files);
+    showFiles(files, incomplete);
   } catch (e) {
     summaryEl.className = 'bad';
     summaryEl.textContent = 'Not connected';

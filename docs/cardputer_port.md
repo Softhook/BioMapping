@@ -154,7 +154,7 @@ The shared code never starts a thread. It works step by step: "here is a new rea
 | Recording screen | `biomap_screen.c` | `ScreenDraw`: ten drawing calls, and an optional graph hook | `biomap_screen_flipper.c` | `screen_cardputer.cpp` |
 | Light and sound cues | `biomap_cues.h` | one function: "this happened" | `biomap_cues_flipper.c` | `cues_cardputer.cpp` |
 | Calibration wizard | `cal_wizard.c`, `biomap_format.c` | — | `biomap_gui.c` | `cal_wizard_cardputer.cpp` |
-| Settings and calibration files | `biomap_format.c` (the record formats) | — | `biomap.c` | `settings_cardputer.cpp` |
+| Settings and calibration files | `biomap_format.c` (the record formats) | — | `biomap.c` | `settings_cardputer.cpp`, `settings_store.c` |
 | Live Stream packet | `biomap_format.c` (`bt_stream_pack_packet()`) | — | `bt_stream.c` | `bt_cardputer.cpp` |
 | Clock | — | — | the Flipper's own clock | `clock_cardputer.cpp`, `clock_rule.c`, `clock_local.c` |
 | Radio (EM) scan | — | — | `em_scan_*.c`, `biomap_rf_cal.c` | none |
@@ -246,7 +246,7 @@ The recording file is written by the same shared code as on the Flipper ([core/s
 
 - **Whole 512-byte blocks.** Every 10 seconds the logger writes up to the last whole block of the file and keeps the rest for next time. The last write before a stop takes everything. The finished file is byte for byte what the Flipper would write.
 - **No lost rows after a pause.** The 10 Hz tick runs any missed ticks at once, up to 64 (6.4 s), so no row goes missing and the time column stays right.
-- **Settings and calibration** are kept in `biomap.settings` and `biomap.cal` in `/sd/biomapping/`, in the same record formats as the Flipper's, written to a `.tmp` file first and then renamed, so a power cut can't leave half a file.
+- **Settings and calibration** are kept in `biomap.settings` and `biomap.cal` in `/sd/biomapping/`, in the same record formats as the Flipper's ([settings_store.c](../firmware/cardputer/src/settings_store.c)). A save writes a spare `.tmp` file first, then the file itself, then deletes the spare, so there is a good copy on the card at every moment, also when a write fails or the power goes. If the card can't be read at start-up, it is asked again when `Options`, `GSR Audio` or a session opens, and the defaults are never saved over settings that haven't been read yet. If a new calibration can't be saved, the wizard says so and Enter tries again.
 
 #### SD card pauses
 
@@ -278,7 +278,7 @@ The Cardputer advertises as `Cardputer` with the same service and characteristic
 
 ### Wi-Fi Files
 
-An open hotspot named from the Cardputer's address (two words, such as `scary-cozy`; [device_name.c](../firmware/core/device_name.c)) with a web page at `http://192.168.4.1`, for downloading one recording, all of them as a ZIP, or deleting old ones. The ZIP is streamed straight from the card ([zip_stream.c](../firmware/cardputer/src/zip_stream.c)), with no extra memory or card space. **Wi-Fi never runs during a recording**: its bursts of current sit right beside the GSR circuit, and it drains the battery. It switches off on Esc, or by itself after 10 minutes with no device connected. [scripts/workshop_collect.py](../scripts/workshop_collect.py) collects new recordings from several Cardputers in turn. How to use it: the firmware README.
+An open hotspot named from the Cardputer's address (two words, such as `scary-cozy`; [device_name.c](../firmware/core/device_name.c)) with a web page at `http://192.168.4.1`, for downloading one recording, all of them as a ZIP, or deleting old ones. The ZIP is streamed straight from the card ([zip_stream.c](../firmware/cardputer/src/zip_stream.c)), with no extra memory or card space. If the card can't be read to the end of its folder, the page shows what there is and says that recordings may be missing, and `Download all` and `Delete all` are refused ([recording_list.c](../firmware/cardputer/src/recording_list.c)). **Wi-Fi never runs during a recording**: its bursts of current sit right beside the GSR circuit, and it drains the battery. It switches off on Esc, or by itself after 10 minutes with no device connected. [scripts/workshop_collect.py](../scripts/workshop_collect.py) collects new recordings from several Cardputers in turn. How to use it: the firmware README.
 
 ### GSR Audio
 
@@ -294,7 +294,7 @@ The same as the Flipper's ([csv_schema.md](csv_schema.md)): `GPS+GSR` files have
 
 ### Host tests
 
-`./run_tests.sh` from `firmware/` runs everything on a computer: all of `core/` with pretend devices, the Flipper side through fake Flipper headers (`tests/shims/`), and the Cardputer's plain C files (the clock rule, wake check, tick schedule, write queue, ZIP streamer, Wi-Fi Files rules, hold to stop, GSR Audio and the start-up animation) in [tests/test_cardputer_rules.c](../firmware/tests/test_cardputer_rules.c), [tests/test_card_file.c](../firmware/tests/test_card_file.c) (the recording file after a failed card write), [tests/test_card_writer.c](../firmware/tests/test_card_writer.c) (about 3,000 whole recordings on a card that is slow, fails, gets stuck or dies, with the main loop and the writing task taking turns in a different order each time) and [tests/test_card_driver.cpp](../firmware/tests/test_card_driver.cpp) (ESP-IDF's own SD card driver with a pretend card that can be slow, stuck or dead). How the host tests work: [host_testing.md](host_testing.md).
+`./run_tests.sh` from `firmware/` runs everything on a computer: all of `core/` with pretend devices, the Flipper side through fake Flipper headers (`tests/shims/`), and the Cardputer's plain C files (the clock rule, wake check, tick schedule, write queue, ZIP streamer, Wi-Fi Files rules, hold to stop, GSR Audio and the start-up animation) in [tests/test_cardputer_rules.c](../firmware/tests/test_cardputer_rules.c), [tests/test_card_file.c](../firmware/tests/test_card_file.c) (the recording file after a failed card write), [tests/test_card_writer.c](../firmware/tests/test_card_writer.c) (about 3,000 whole recordings on a card that is slow, fails, gets stuck or dies, with the main loop and the writing task taking turns in a different order each time), [tests/test_settings_store.c](../firmware/tests/test_settings_store.c) (saving settings and calibration with the card failing, or the power going, at every moment), [tests/test_recording_list.c](../firmware/tests/test_recording_list.c) (the Wi-Fi Files list, with the same) and [tests/test_card_driver.cpp](../firmware/tests/test_card_driver.cpp) (ESP-IDF's own SD card driver with a pretend card that can be slow, stuck or dead). How the host tests work: [host_testing.md](host_testing.md).
 
 ### On-device tests
 

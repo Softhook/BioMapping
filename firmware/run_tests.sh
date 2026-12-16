@@ -174,6 +174,32 @@ gcc -Wall -Wextra -Werror -pthread -I . -I core -I tests/shims -o build/test_car
 ./build/test_card_writer
 
 echo
+echo "== test_settings_store (Cardputer settings and calibration: failing card, power cuts) =="
+# settings_store.c is built into the test, as above.
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_settings_store \
+    tests/test_settings_store.c core/biomap_format.c -lm
+./build/test_settings_store
+
+echo
+echo "== test_recording_list (Cardputer Wi-Fi Files list: a card that fails part-way) =="
+# recording_list.c is built into the test, as above.
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_recording_list \
+    tests/test_recording_list.c cardputer/src/wifi_files_rules.c -lm
+./build/test_recording_list
+python3 -c '
+import json
+whole, newest, short, empty = [json.loads(line) for line in open("build/test_recording_list.json")]
+assert whole["ssid"] == "scary-\"cozy\"" and whole["battery"] == -1
+assert (whole["total"], whole["truncated"], whole["incomplete"]) == (5, False, False)
+assert whole["files"][0] == {"name": "biomap_0011_nodate.csv", "size": 1100}
+assert len(whole["files"]) == 5
+assert (newest["total"], newest["truncated"], len(newest["files"])) == (5, True, 2)
+assert short["incomplete"] is True
+assert empty["files"] == [] and empty["incomplete"] is False
+print("  Python json verification: ok")
+'
+
+echo
 echo "== test_card_driver (Cardputer SD card: ESP-IDF's driver with a pretend card) =="
 # The two functions under test are cut out of sd_cardputer.cpp, which as a
 # whole only builds for the Cardputer. A missing one fails the build below.

@@ -220,6 +220,7 @@ void session_cardputer_unlock(void) { plat_unlock(nullptr); }
 
 void session_cardputer_begin(BioMapMode mode) {
     g_start = {};
+    settings_cardputer_load_missing();  // the calibration, above all
     SessionPlatform platform = session_platform();
     SessionSettings cfg = session_settings();
     session_cardputer_lock();

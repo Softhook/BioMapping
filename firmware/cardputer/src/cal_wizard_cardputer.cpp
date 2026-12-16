@@ -14,6 +14,7 @@
 
 static CalWizardCore g_wiz = {};
 static uint32_t      g_wiz_last_tick_ms = 0;
+static bool          g_wiz_save_failed = false;  // Enter tries again
 
 static void play_cue(BioMapCue cue) {
     cues_cardputer_play(g_settings.sound_enabled, cue);
@@ -29,6 +30,7 @@ void cal_wizard_cardputer_open(void) {
         gsr = nullptr;
     }
     cal_wizard_init(&g_wiz, gsr);
+    g_wiz_save_failed = false;
     g_wiz_last_tick_ms = millis();
 }
 
@@ -77,9 +79,13 @@ CalWizardKey cal_wizard_cardputer_key(SessionKey key) {
     if(out == CalKeyOutcomeNone) return CalWizardKey::Ignored;
     g_wiz_last_tick_ms = millis();
     if(out == CalKeyOutcomeSaveAndExit) {
-        bool saved = settings_cardputer_save_cal(g_wiz.gain, g_wiz.zero_counts,
-                                                 g_wiz.r_squared, g_wiz.noise_std_dev);
-        play_cue(saved ? cue : BioMapCueError);
+        g_wiz_save_failed = !settings_cardputer_save_cal(g_wiz.gain, g_wiz.zero_counts,
+                                                         g_wiz.r_squared, g_wiz.noise_std_dev);
+        if(g_wiz_save_failed) {
+            play_cue(BioMapCueError);
+            return CalWizardKey::Handled;
+        }
+        play_cue(cue);
         wizard_close();
         return CalWizardKey::Done;
     }
@@ -184,10 +190,12 @@ void cal_wizard_cardputer_draw(M5Canvas& canvas) {
     }
 
     case WizardStepSuccess: {
-        ui_draw_header(canvas, "GSR Calibration", "Passed", TFT_GREEN);
+        bool failed = g_wiz_save_failed;
+        ui_draw_header(canvas, "GSR Calibration", failed ? "Not saved" : "Passed",
+                       failed ? TFT_RED : TFT_GREEN);
         float worst_std = biomap_cal_worst_noise_std_dev(g_wiz.noise_std_dev);
-        canvas.setTextColor(TFT_GREEN);
-        canvas.drawString("Calibration Success!", 8, 28);
+        canvas.setTextColor(failed ? TFT_RED : TFT_GREEN);
+        canvas.drawString(failed ? "Couldn't save to the SD card" : "Calibration Success!", 8, 28);
         canvas.setTextColor(TFT_WHITE);
         snprintf(buf, sizeof(buf), "Gain: %.4fx   R2: %.4f",
                  (double)g_wiz.gain, (double)g_wiz.r_squared);
@@ -195,7 +203,9 @@ void cal_wizard_cardputer_draw(M5Canvas& canvas) {
         snprintf(buf, sizeof(buf), "Zero: %.1f cts   Noise: %.2f nS",
                  (double)g_wiz.zero_counts, (double)worst_std);
         canvas.drawString(buf, 8, 70);
-        ui_draw_footer(canvas, "Enter: Save   Esc: Discard", TFT_GREEN);
+        ui_draw_footer(canvas, failed ? "Enter: Try again   Esc: Discard"
+                                      : "Enter: Save   Esc: Discard",
+                       TFT_GREEN);
         break;
     }
 

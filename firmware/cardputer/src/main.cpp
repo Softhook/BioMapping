@@ -260,6 +260,7 @@ void setup() {
     cpu_cardputer_apply();
     motion_cardputer_begin();
 
+    settings_cardputer_load_missing();  // the card has had a few more seconds
     settings_cardputer_log_in_use();
     draw_screen();
     // Stray bytes sent in the first second after boot standby sat unpolled

@@ -170,6 +170,7 @@ static void close_wifi_files(void) {
 
 static void open_gsr_audio(M5Canvas& canvas) {
     show_busy_banner(canvas, "GSR Audio", "Starting sensor...", TFT_CYAN);
+    settings_cardputer_load_missing();
     gps_cardputer_sleep();
     cpu_cardputer_set_fast();
     if(gsr_audio_cardputer_start()) {
@@ -218,6 +219,7 @@ static bool main_menu_key(SessionKey key, M5Canvas& canvas) {
         open_gsr_audio(canvas);
         break;
     case MainOptions:
+        settings_cardputer_load_missing();
         play_cue(BioMapCueConfirm);
         g_screen = ScreenId::Options;
         break;
@@ -317,8 +319,11 @@ static bool cal_menu_key(SessionKey key) {
         g_screen = ScreenId::CalWizard;
         break;
     case CalSubReset:
+        if(!settings_cardputer_reset_cal()) {
+            play_cue(BioMapCueError);  // the header still says "Custom"
+            break;
+        }
         play_cue(BioMapCueReset);
-        settings_cardputer_reset_cal();
         g_screen = ScreenId::Options;
         break;
     case CalSubShowCurrent:

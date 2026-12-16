@@ -122,9 +122,11 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/bt_cardputer.cpp` | Bluetooth Low Energy Live Stream server and 49-byte packet notifications for the visualiser's Live tab |
 | `src/wifi_files_cardputer.cpp` | Open Wi-Fi hotspot (no password), web server, QR code screen, and single/ZIP CSV downloads |
 | `src/recording_number.cpp` | The recording number at the front of every file name (kept in the Cardputer's flash) |
+| `src/recording_list.c` | The list of recordings for Wi-Fi Files, newest first, and whether the whole card could be read (plain C, host-tested) |
 | `src/wifi_files_rules.c` | CSV filename checks, newest-first name order, hotspot name/QR formatting, JSON escaping, DOS timestamps, and the Apple sign-in pop-up rules (plain C, host-tested) |
 | `src/zip_stream.c` | Single-pass uncompressed ZIP streamer with exact upfront size and CRC-32 (plain C, host-tested) |
-| `src/settings_cardputer.cpp` | Loading and atomic saving of `biomap.settings` and `biomap.cal` in `/sd/biomapping/` |
+| `src/settings_cardputer.cpp` | The settings and GSR calibration in use |
+| `src/settings_store.c` | Keeping `biomap.settings` and `biomap.cal` in `/sd/biomapping/`, whatever the card does (plain C, host-tested) |
 | `src/session_cardputer.cpp` | The device functions for the shared session, and its 10 Hz tick |
 | `src/gsr_cardputer.cpp` | The GSR thread, reading the ADS1115 through M5's I2C driver |
 | `src/gps_cardputer.cpp` | The serial port to the M10Q, held from start-up to power-off; start-up and backup-clock read, sleep for non-GPS modes, the wake-up check, and Cold Reset GPS |

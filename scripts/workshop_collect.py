@@ -856,6 +856,18 @@ def collect_device(
     files = listing.get("files", [])
     truncated = bool(listing.get("truncated", False))
     total_reported = int(listing.get("total", len(files)))
+    # The Cardputer's card failed while it read its list: there may be more.
+    incomplete = bool(listing.get("incomplete", False))
+    if incomplete:
+        missing_note = "the Cardputer couldn't read its whole SD card, so recordings may be missing; try again"
+        log(f"  WARNING: {missing_note}")
+        if not files:
+            res.status = "error"
+            res.error = missing_note
+            res.duration_s = time.monotonic() - t0
+            return res
+        res.warnings.append(missing_note)
+        truncated = False  # it would refuse the ZIP: fetch the ones it listed
     if on_listing is not None:
         on_listing(files, total_reported, truncated)
 
@@ -1000,6 +1012,8 @@ def collect_device(
             res.status = "error"
         else:
             res.status = "partial"
+    elif incomplete:
+        res.status = "partial"
     res.duration_s = time.monotonic() - t0
     return res
 
@@ -1042,7 +1056,7 @@ def merge_device_result(prev: Optional[DeviceResult], curr: DeviceResult) -> Dev
 
     if curr.status == "error":
         status = "partial" if new_count > 0 else "error"
-    elif failed_count > 0:
+    elif failed_count > 0 or curr.status == "partial":
         status = "partial"
     elif curr.status == "dry_run":
         status = "dry_run"
