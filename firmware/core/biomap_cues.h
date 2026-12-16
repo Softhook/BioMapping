@@ -76,7 +76,7 @@ typedef enum {
     // ── GPS ─────────────────────────────────────────────────────────────
     BioMapCueGpsColdStartDone,    // (light + sound) Options > Cold Reset GPS sent
     BioMapCueGpsColdStartFailed,  // (light + sound) no GPS port, nothing sent
-    // A GPS recording screen is ready to record: position found and clock
+    // A GPS recording screen is ready to record: position settled and clock
     // set. A short rising fanfare, heard with the screen face down: an armed
     // recording is about to start, or, with none armed, the walker can turn
     // the device over and start one. The Cardputer's armed_start.h says when

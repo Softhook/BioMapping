@@ -13,7 +13,7 @@
 //   cardputer/src/write_queue.c       the bytes waiting for the SD card
 //   cardputer/src/gsr_audio.c         48 kHz GSR audification & soundscapes
 //   cardputer/src/hold_to_stop.c      the long press that stops a recording
-//   cardputer/src/armed_start.c       Enter arms a recording, GPS lock starts it
+//   cardputer/src/armed_start.c       Enter arms a recording, the GPS being ready starts it
 //   cardputer/src/orientation.c       face up, face down or tilted
 //   cardputer/src/motion_sums.c       the motion sensor's bytes into row averages
 //   cardputer/src/cpu_speed.h         when the processor runs at 80 or 240 MHz
@@ -1549,7 +1549,38 @@ static void test_gsr_audio_rain_drops_and_bowl_note(void) {
 
 // ── Armed start ─────────────────────────────────────────────────────────
 
-// Enter before the GPS is ready: nothing starts until the lock, then the
+// A lock with a good accuracy figure is ready at once; a poor or unknown one
+// is ready when the figure comes down to the limit.
+static void test_armed_start_ready_when_accurate(void) {
+    ArmedStart a = {0};
+    assert(!armed_start_gps_ready(&a, false, 2.0f, 1000));   // no lock
+    assert(armed_start_gps_ready(&a, true, 2.0f, 1100));
+    // biomap_0005_2026-12-14: 26 m at the lock, under 10 m 2.2 s later.
+    a = (ArmedStart){0};
+    assert(!armed_start_gps_ready(&a, true, GPS_UNKNOWN_DOP, 5000));
+    assert(!armed_start_gps_ready(&a, true, 26.0f, 5250));
+    assert(!armed_start_gps_ready(&a, true, 10.1f, 7000));
+    assert(armed_start_gps_ready(&a, true, ARMED_START_HACC_M, 7200));
+    printf("  GPS ready once its accuracy is good enough: ok\n");
+}
+
+// A position that never gets accurate is taken after the settling time,
+// counted from the start of the lock it has now.
+static void test_armed_start_ready_after_settling(void) {
+    ArmedStart a = {0};
+    const uint32_t t0 = UINT32_MAX - 4000;  // the clock wraps round meanwhile
+    assert(!armed_start_gps_ready(&a, true, 60.0f, t0));
+    assert(!armed_start_gps_ready(&a, true, 60.0f, t0 + ARMED_START_SETTLE_MS - 1));
+    assert(armed_start_gps_ready(&a, true, 60.0f, t0 + ARMED_START_SETTLE_MS));
+    // Lost and found again: the count starts over.
+    assert(!armed_start_gps_ready(&a, false, 60.0f, t0 + 20000));
+    assert(!armed_start_gps_ready(&a, true, 60.0f, t0 + 21000));
+    assert(!armed_start_gps_ready(&a, true, 60.0f, t0 + 21000 + ARMED_START_SETTLE_MS - 1));
+    assert(armed_start_gps_ready(&a, true, 60.0f, t0 + 21000 + ARMED_START_SETTLE_MS));
+    printf("  GPS ready after settling, however poor: ok\n");
+}
+
+// Enter before the GPS is ready: nothing starts until it is, then the
 // fanfare and the recording come together, once.
 static void test_armed_start_records_at_lock(void) {
     ArmedStart a = {0};
@@ -2085,6 +2116,8 @@ int main(void) {
     test_hold_to_stop_waits_for_keys_up();
     test_hold_to_stop_face_down();
     printf("Armed start:\n");
+    test_armed_start_ready_when_accurate();
+    test_armed_start_ready_after_settling();
     test_armed_start_records_at_lock();
     test_armed_start_enter_again_cancels();
     test_armed_start_gps_already_ready();

@@ -376,7 +376,7 @@ def test_record_60s(dev):
 
 def test_gps_gsr(dev):
     """GPS + GSR: GPS streams with no lost bytes, Enter arms a recording until the
-    GPS has a position and the time (or starts it, with both), and GSR Only
+    GPS has a settled position and the time (or starts it, with both), and GSR Only
     puts the GPS to sleep (checked when re-entering GPS + GSR)."""
     dev.restart()
     m = dev.mark()
@@ -396,8 +396,9 @@ def test_gps_gsr(dev):
     armed = any("[Session] armed:" in l for l in dev.since(m2))
     ready = dev.statuses(m2)[-1]
     if armed and ready["rec"] == 0:
-        check(not (ready["gps_fix"] == 1 and "time" in ready),
-              "GPS has a position and the time but the recording is still armed")
+        # A lock counts once hacc is 10 m or better (armed_start.h).
+        check(not (ready["gps_fix"] == 1 and "time" in ready and ready["hacc"] <= 10),
+              "GPS has a settled position and the time but the recording is still armed")
         check(not any("Recording to" in l for l in dev.since(m2)),
               "file opened while only armed")
         dev.press(OK)                   # cancels

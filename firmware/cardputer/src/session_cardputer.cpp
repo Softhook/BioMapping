@@ -40,7 +40,8 @@ static const char* hardware_address(void) {
     return text;
 }
 
-// Enter arms a GPS recording, and the GPS lock starts it (armed_start.h).
+// Enter arms a GPS recording, and the GPS being ready starts it
+// (armed_start.h).
 static ArmedStart g_start = {};
 
 // The tick schedule, with its catch-up after a stall, is in
@@ -257,7 +258,7 @@ void session_cardputer_begin(BioMapMode mode) {
     tick_schedule_restart(&g_ticks, millis());
 }
 
-// One of the six buttons, or the GPS lock on an armed recording, to the
+// One of the six buttons, or the GPS being ready on an armed recording, to the
 // shared session.
 static bool core_key(SessionKey key) {
     bool was_recording = g_session.core.recording.active;
@@ -273,12 +274,17 @@ static bool core_key(SessionKey key) {
     return redraw;
 }
 
-// A GPS recording can start: there is a position, and the clock is set, so
-// the file name and start time are right.
+// A GPS recording can start: the clock is set, so the file name and start
+// time are right, and there is a position that has settled (armed_start.h).
 static bool gps_ready(const GpsUart* gps) {
-    if(!gps || !clock_cardputer_is_set()) return false;
-    GpsStatus st = gps_uart_get_status(gps);
-    return gps_status_has_fix(&st) && !isnan(st.latitude) && !isnan(st.longitude);
+    bool locked = false;
+    float hacc_m = GPS_UNKNOWN_DOP;
+    if(gps && clock_cardputer_is_set()) {
+        GpsStatus st = gps_uart_get_status(gps);
+        locked = gps_status_has_fix(&st) && !isnan(st.latitude) && !isnan(st.longitude);
+        hacc_m = st.hacc;
+    }
+    return armed_start_gps_ready(&g_start, locked, hacc_m, millis());
 }
 
 // Plays the GPS ready fanfare when it is due, and starts an armed recording
@@ -287,8 +293,8 @@ static bool gps_ready(const GpsUart* gps) {
 // core_key(), once recording) covers.
 static bool start_poll(const GpsUart* gps) {
     if(!has_gps(g_session.core.mode)) return false;
-    // The GPS is only asked while the answer matters: this runs every pass.
-    bool ready = (g_start.armed || !g_start.fanfare_done) && gps_ready(gps);
+    // Asked every pass, to time how long the GPS has been locked on.
+    bool ready = gps_ready(gps);
     ArmedStartEvent event = armed_start_poll(&g_start, ready, g_session.core.recording.active);
     if(event == ArmedStartNothing) return false;
     Serial.println("[Session] GPS ready");

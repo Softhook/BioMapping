@@ -294,7 +294,7 @@ void screen_cardputer_draw_session(M5Canvas& canvas) {
     if(session_cardputer_armed()) {
         const int y = UI_SCREEN_H - STRIP_H;
         canvas.fillRect(0, y, UI_SCREEN_W, STRIP_H, TFT_YELLOW);
-        draw_strip_text(canvas, "ARMED: will record at GPS lock", TFT_BLACK);
+        draw_strip_text(canvas, "ARMED: records when GPS ready", TFT_BLACK);
     }
 }
 
