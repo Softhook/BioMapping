@@ -42,7 +42,7 @@ The same keys also work typed into a serial monitor on the computer (`pio device
 
 ## Using it
 
-At power-up it loads saved settings and calibration from the SD card, then plays a short animation (about 9 s: space, the Earth, London, a body, then the Bio Mapping 2 logo), opening with a short, quiet chime when Options > Sound is on. Meanwhile it wakes the GPS, reads the time from the GPS module's backup clock, and puts the GPS straight back to sleep so it doesn't burn power on the menu or while charging. Once the animation finishes, a big battery picture runs the first battery checks on a quiet screen and shows what it found for a few seconds: `Ready` with the percentage on battery, `Charging`, `Full`, or `Not charging` when the switch needs turning on (`Checking battery` until the first answer). Any key skips the animation, and another the battery picture. It then shows the **Bio Mapping** main menu.
+At power-up it loads saved settings and calibration from the SD card, then plays a short animation (about 9 s: space, the Earth, London, a body, then the Bio Mapping 2 logo), opening with a short, quiet chime when Options > Sound is on. Meanwhile it wakes the GPS, reads the time from the GPS module's backup clock, and puts the GPS straight back to sleep so it doesn't burn power on the menu or while charging. Once the animation finishes, a big battery picture runs the first battery checks on a quiet screen and shows what it found for a few seconds: `Ready` with the percentage on battery, `Charging`, `Full`, or `Not charging` when the switch needs turning on (`Checking battery` until the first answer). Any key skips the animation, and another the battery picture. It then shows the main menu, headed with this Cardputer's own name (such as `scary-cozy`, the same as its Wi-Fi Files hotspot). The line near the bottom gives the number of the last recording (`Last file: 0046`), which goes up by one after each recording and matches the front of the file's name; it only mentions the SD card, in red, if the card can't be used.
 
 The GPS stays asleep on the menu and after every session so it draws no power while idle or charging; opening `GPS + GSR` or `Live Stream` wakes it when needed.
 
@@ -151,6 +151,6 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/tca8418_keys.c` | Which keys are down, from the keyboard chip's press and release events (plain C, host-tested) |
 | `src/button_debounce.c` | The G0 button's debounce (plain C, host-tested) |
 | `src/status_log_cardputer.cpp` | The once-a-second status line on USB, which `tools/hw_test.py` reads |
-| `src/device_cardputer.h` | The device name and firmware text used in recordings, Bluetooth and the Wi-Fi Files page |
+| `src/device_cardputer.cpp` | This Cardputer's own name (`scary-cozy`) for the menu and the hotspot; its header has the device type and firmware text used in recordings, Bluetooth and the Wi-Fi Files page |
 | `src/core_fatal.cpp` | What happens when the shared code stops on a broken rule |
 | `tools/hw_test.py` | Automated tests on the real Cardputer over USB (see "Testing on the device") |

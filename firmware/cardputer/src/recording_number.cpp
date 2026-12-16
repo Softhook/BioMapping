@@ -9,6 +9,10 @@
 static const char* const NVS_SPACE = "biomap";
 static const char* const NVS_KEY = "rec_no";
 
+// What recording_number_last() answers, once looked up.
+static bool     g_last_known = false;
+static uint32_t g_last = 0;
+
 static uint32_t stored_last(void) {
     Preferences prefs;
     if(!prefs.begin(NVS_SPACE, true)) return 0;  // nothing saved yet
@@ -30,13 +34,27 @@ static uint32_t highest_on_card(void) {
     return best;
 }
 
-uint32_t recording_number_next(void) {
+static uint32_t look_up_last(void) {
     uint32_t a = stored_last();
     uint32_t b = highest_on_card();
-    return (a > b ? a : b) + 1;
+    return a > b ? a : b;
+}
+
+uint32_t recording_number_last(void) {
+    if(!g_last_known) {
+        g_last = look_up_last();
+        g_last_known = true;
+    }
+    return g_last;
+}
+
+uint32_t recording_number_next(void) {
+    return look_up_last() + 1;
 }
 
 void recording_number_used(uint32_t n) {
+    g_last = n;
+    g_last_known = true;
     Preferences prefs;
     if(!prefs.begin(NVS_SPACE, false)) {
         Serial.println("[Session] warning: could not save recording number");

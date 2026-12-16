@@ -12,6 +12,11 @@
 
 #include <stdint.h>
 
+// The number of the last recording made, or 0 if there are none. Looked up
+// once and then remembered, so the menu can ask on every redraw. Call it
+// with the card mounted.
+uint32_t recording_number_last(void);
+
 // The number the next recording should use.
 uint32_t recording_number_next(void);
 

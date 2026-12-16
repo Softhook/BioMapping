@@ -10,8 +10,10 @@
 #include "clock_cardputer.h"
 #include "cpu_cardputer.h"
 #include "cues_cardputer.h"
+#include "device_cardputer.h"
 #include "gps_cardputer.h"
 #include "gsr_audio_cardputer.h"
+#include "recording_number.h"
 #include "sd_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
@@ -438,9 +440,9 @@ static void draw_list_row(M5Canvas& canvas, int row_vis, bool selected,
 }
 
 static void draw_main_menu(M5Canvas& canvas) {
-    // The header: the battery at the top right, and the time to its left
-    // once the GPS has given it.
-    ui_draw_header(canvas, "Bio Mapping");
+    // The header: this Cardputer's own name, the battery at the top right,
+    // and the time to its left once the GPS has given it.
+    ui_draw_header(canvas, device_cardputer_own_name());
     int battery_x = battery_cardputer_draw_header(canvas, 11);
     if(clock_cardputer_is_set()) {
         SessionDateTime now;
@@ -475,15 +477,20 @@ static void draw_main_menu(M5Canvas& canvas) {
         draw_list_row(canvas, i - top, i == g_main_sel, MAIN_LABELS[i], badge, badge_col);
     }
 
-    // Status card above the footer: SD card and GPS/clock state.
+    // Status line above the footer: the last recording's number, as at the
+    // front of its file name, and the GPS/clock state. The card is only
+    // mentioned when it can't be used.
     int sy = 100;
     canvas.drawFastHLine(6, sy - 2, UI_SCREEN_W - 12, TFT_DARKGREY);
     if(!sd_card_ready()) {
         canvas.setTextColor(TFT_RED);
         canvas.drawString("No SD card", 6, sy);
     } else {
-        canvas.setTextColor(TFT_GREEN);
-        canvas.drawString("SD card ready", 6, sy);
+        char last[24] = "No recordings yet";
+        uint32_t n = recording_number_last();
+        if(n > 0) snprintf(last, sizeof(last), "Last file: %04lu", (unsigned long)n);
+        canvas.setTextColor(TFT_LIGHTGREY);
+        canvas.drawString(last, 6, sy);
     }
     const char* gps_text = gps_cardputer_is_asleep() ? "GPS asleep"
                          : clock_cardputer_is_set()  ? "GPS clock set"

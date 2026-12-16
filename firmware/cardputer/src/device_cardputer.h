@@ -12,3 +12,9 @@
 // custom_firmware_version in platformio.ini, passed in by build_info.py.
 #define CARDPUTER_FIRMWARE_TEXT \
     BIOMAP_FIRMWARE_TEXT(CARDPUTER_DEVICE_NAME, CARDPUTER_FIRMWARE_VERSION)
+
+// This one Cardputer's own name, such as "scary-cozy" (core/device_name.h):
+// the main menu's heading and the Wi-Fi Files hotspot's name. Made from the
+// factory address, the one in each recording's "# HardwareAddress" line, so
+// a recording tells which Cardputer made it.
+const char* device_cardputer_own_name(void);
