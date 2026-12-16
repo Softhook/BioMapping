@@ -470,7 +470,7 @@ test('peaksOnly and updateHotspotRatio scope single-track map refreshes without 
   );
 });
 
-test('peaks table updates exclusion in place, defers when collapsed, and defers while holding slider key', async () => {
+test('peaks table updates exclusion in place, defers when collapsed, and defers while holding slider key', async (t) => {
   const { window } = await bootApp();
   window.Element.prototype.scrollIntoView = () => {};
   window.setup();
@@ -553,44 +553,68 @@ test('peaks table updates exclusion in place, defers when collapsed, and defers 
   assert.strictEqual(updateTableCalls, 2);
   assert.ok(doc.getElementById('peakRow-0').classList.contains('active-row'));
 
-  // Holding ArrowRight on a GSR slider defers full table rebuild until keyup.
-  const callsBeforeKey = updateTableCalls;
+  // From here the test moves the clock and draws the frames itself: with real
+  // waits, a slow computer reaches the table's 200 ms pause too early.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let frames = [];
+  window.requestAnimationFrame = (callback) => frames.push(callback);
+  const drawFrame = () => {
+    const due = frames;
+    frames = [];
+    for (const callback of due) callback();
+  };
   const peakSlider = doc.getElementById('peakThreshold');
-  peakSlider.dispatchEvent(
-    new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
-  );
-  peakSlider.value = String(parseFloat(peakSlider.value) + 0.01);
-  peakSlider.dispatchEvent(new window.Event('input', { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 30)); // allow rAF analysis to schedule table timer
-  peakSlider.dispatchEvent(new window.Event('change', { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 30));
+  const key = (type, name) =>
+    peakSlider.dispatchEvent(
+      new window.KeyboardEvent(type, { key: name, bubbles: true }),
+    );
+  const step = () => {
+    peakSlider.value = String(parseFloat(peakSlider.value) + 0.01);
+    peakSlider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    drawFrame(); // the analysis, which leaves the table waiting
+    peakSlider.dispatchEvent(new window.Event('change', { bubbles: true }));
+    drawFrame(); // the table, if the slider was let go
+  };
+
+  // Holding ArrowRight on a GSR slider defers full table rebuild until keyup.
+  updateTableCalls = 0;
+  key('keydown', 'ArrowRight');
+  for (let i = 0; i < 3; i++) {
+    step();
+    t.mock.timers.tick(199);
+  }
   assert.strictEqual(
     updateTableCalls,
-    callsBeforeKey,
+    0,
     'change fired during held arrow key does not immediately rebuild table',
   );
-  peakSlider.dispatchEvent(
-    new window.KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }),
-  );
-  await new Promise((r) => setTimeout(r, 30)); // flushNextFrame runs on next animation frame
+  key('keyup', 'ArrowRight');
+  drawFrame();
   assert.strictEqual(
     updateTableCalls,
-    callsBeforeKey + 1,
+    1,
     'releasing the held arrow key flushes the table rebuild',
   );
+  t.mock.timers.tick(1000);
+  assert.strictEqual(updateTableCalls, 1, 'and it is not rebuilt again later');
+
+  // A pause with the key still down: the table catches up after 200 ms.
+  key('keydown', 'ArrowRight');
+  step();
+  t.mock.timers.tick(199);
+  assert.strictEqual(updateTableCalls, 1, 'still waiting');
+  t.mock.timers.tick(1);
+  assert.strictEqual(updateTableCalls, 2, 'rebuilt once the steps pause');
+  key('keyup', 'ArrowRight');
+  drawFrame();
+  assert.strictEqual(updateTableCalls, 2, 'nothing left to flush');
 
   // Non-stepping modifier keydown without keyup must not block subsequent mouse change flush.
-  peakSlider.dispatchEvent(
-    new window.KeyboardEvent('keydown', { key: 'Meta', bubbles: true }),
-  );
-  peakSlider.value = String(parseFloat(peakSlider.value) + 0.01);
-  peakSlider.dispatchEvent(new window.Event('input', { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 30));
-  peakSlider.dispatchEvent(new window.Event('change', { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 30));
+  key('keydown', 'Meta');
+  step();
   assert.strictEqual(
     updateTableCalls,
-    callsBeforeKey + 2,
+    3,
     'non-stepping Meta keydown does not block change flush',
   );
 });
