@@ -29,9 +29,11 @@
 #include "cardputer/src/clock_rule.h"
 #include "cardputer/src/wake_watch.h"
 #include "cardputer/src/tick_schedule.h"
+#include "cardputer/src/button_debounce.h"
 #include "cardputer/src/clock_local.h"
 #include "cardputer/src/key_map.h"
 #include "cardputer/src/tca8418_keys.h"
+#include "cardputer/src/speaker_dsp.h"
 #include "cardputer/src/wifi_files_rules.h"
 #include "core/device_name.h"
 #include "core/eff_short_wordlist.h"
@@ -1167,15 +1169,13 @@ static void test_splash_anim(void) {
     }
     assert(peak > 18000 && peak < 32767);
 
-    // The chime is ordered, uses valid speaker channels, and every note has
-    // rung out within 2 s: the start-up battery checks wait for the bells,
+    // The chime is ordered, and every note has rung out within 2 s: the start-up battery checks wait for the bells,
     // so a longer chime would hold them up (battery_cardputer.h).
     size_t mcount = 0;
     const SplashMelodyNote* mnotes = splash_melody_notes(&mcount);
     assert(mnotes && mcount >= 1);
     for(size_t i = 0; i < mcount; i++) {
         assert(mnotes[i].freq_hz >= 200.0f && mnotes[i].freq_hz <= 2000.0f);
-        assert(mnotes[i].channel < 8);
         uint32_t note_dur_ms = (uint32_t)(
             ((float)SPLASH_BELL_SAMPLES / (float)SPLASH_BELL_BASE_RATE) *
             (SPLASH_BELL_BASE_HZ / mnotes[i].freq_hz) * 1000.0f);
@@ -1183,28 +1183,6 @@ static void test_splash_anim(void) {
         if(i > 0) assert(mnotes[i].t_ms >= mnotes[i - 1].t_ms);
     }
 
-    // The chime's notes mixed as the speaker mixes them never clip. M5Unified
-    // on the Cardputer ADV: mono (a sample counts twice), magnification 16,
-    // 48 kHz out with straight-line steps between samples, and output =
-    // mix * 2 * 16 * master^2 * channel^2 / 2^36, with the firmware's master
-    // volume 128 (cues_cardputer.cpp) and channel volume 255.
-    const double out_scale = 2.0 * 16.0 * 128.0 * 128.0 * 255.0 * 255.0 / 268435456.0 / 256.0;
-    double mix_peak = 0.0;
-    for(uint32_t k = 0; k < 48000u * 3u; k++) {
-        double t = (double)k / 48000.0, sum = 0.0;
-        for(size_t j = 0; j < mcount; j++) {
-            double rate = (double)SPLASH_BELL_BASE_RATE * (mnotes[j].freq_hz / SPLASH_BELL_BASE_HZ);
-            double pos = (t - (double)mnotes[j].t_ms / 1000.0) * rate;
-            if(pos < 0.0 || pos >= (double)(SPLASH_BELL_SAMPLES - 1)) continue;
-            size_t i = (size_t)pos;
-            double f = pos - (double)i;
-            sum += (double)bell[i] * (1.0 - f) + (double)bell[i + 1] * f;
-        }
-        double out = fabs(sum * out_scale);
-        if(out > mix_peak) mix_peak = out;
-    }
-    printf("  chime: bell peak %d, mixed chime peak %.0f of 32767\n", (int)peak, mix_peak);
-    assert(mix_peak < 30000.0);
     printf("  splash globe -> body -> square-wave logo & bell chime: ok\n");
 }
 
@@ -2077,9 +2055,10 @@ static void test_tca8418_keys(void) {
     // Enter (row 2, col 13), Del (row 0, col 13), Tab (row 1, col 0), Esc '`' (row 0, col 0).
     assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, true)));
     assert(st.just_pressed && st.pressed_enter && st.enter && st.held_count == 1);
-    // Duplicate press while already held does not double-add or re-fire edge.
+    // The chip never repeats a held key: a second press means the release in
+    // between was lost, so it counts as a press, and the key is held once.
     assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, true)));
-    assert(!st.just_pressed && st.enter && st.held_count == 1);
+    assert(st.just_pressed && st.pressed_enter && st.enter && st.held_count == 1);
     assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, false)));
     assert(!st.just_pressed && !st.enter && st.held_count == 0);
 
@@ -2123,6 +2102,255 @@ static void test_tca8418_keys(void) {
         assert(tca8418_keys_apply_event(&st, tca_raw(checks[i].r, checks[i].c, false)));
     }
     printf("  TCA8418 matrix remap, modifiers & edge state: ok\n");
+}
+
+// The chip's queue of waiting events: holds TCA8418_FIFO_EVENTS, and loses
+// any that come after that.
+typedef struct {
+    uint8_t ev[TCA8418_FIFO_EVENTS];
+    uint8_t n;
+    int     lost;
+} TcaQueue;
+
+static void tca_push(TcaQueue* q, uint8_t row, uint8_t col, bool press) {
+    if(q->n < TCA8418_FIFO_EVENTS) q->ev[q->n++] = tca_raw(row, col, press);
+    else q->lost++;
+}
+
+// Reads the whole queue as keys_update() does, one event a pass. Returns how
+// many presses were seen.
+static int tca_drain(Tca8418Keys* st, TcaQueue* q) {
+    int presses = 0;
+    for(uint8_t i = 0; i < q->n; i++) {
+        tca8418_keys_clear_edge(st);
+        tca8418_keys_apply_event(st, q->ev[i]);
+        tca8418_keys_events_left(st, (uint8_t)(q->n - 1u - i));
+        if(st->just_pressed) presses++;
+    }
+    q->n = 0;
+    return presses;
+}
+
+static void test_tca8418_lost_events(void) {
+    Tca8418Keys st;
+    tca8418_keys_init(&st);
+    TcaQueue q = {0};
+
+    // Enter starts something slow, and Down is tapped five times meanwhile:
+    // eleven events, so the last release is lost. No key may stay held.
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, true)));
+    tca_push(&q, 2, 13, false);
+    for(int i = 0; i < 5; i++) {
+        tca_push(&q, 3, 11, true);
+        tca_push(&q, 3, 11, false);
+    }
+    assert(q.lost == 1);
+    assert(tca_drain(&st, &q) == 5);  // every press still counts, the last too
+    assert(st.held_count == 0 && st.word_len == 0);
+
+    // So turning face down and back up doesn't leave the keyboard ignored.
+    HoldToStop h = {0};
+    hold_to_stop_keys(&h, st.held_count > 0, true);
+    hold_to_stop_keys(&h, st.held_count > 0, false);
+    assert(!hold_to_stop_blocks_keys(&h));
+
+    // The next tap works as usual.
+    tca_push(&q, 3, 11, true);
+    assert(tca_drain(&st, &q) == 1 && st.held_count == 1);
+    tca_push(&q, 3, 11, false);
+    assert(tca_drain(&st, &q) == 0 && st.held_count == 0);
+
+    // A queue that never filled up loses nothing: a key still down stays down.
+    for(int i = 0; i < 4; i++) {
+        tca_push(&q, 3, 11, true);
+        tca_push(&q, 3, 11, false);
+    }
+    tca_push(&q, 2, 13, true);
+    assert(q.n == TCA8418_FIFO_EVENTS - 1 && tca_drain(&st, &q) == 5);
+    assert(st.enter && st.held_count == 1);
+    printf("  TCA8418 full queue: a lost release leaves no key stuck down: ok\n");
+}
+
+// Polls a tap of `tap_ms` starting at `start_ms` every `pass_ms`. Returns how
+// many presses were seen, and whether it ended let go.
+static int tap_g0(uint32_t start_ms, uint32_t tap_ms, uint32_t pass_ms, bool* let_go) {
+    ButtonDebounce b;
+    button_debounce_init(&b, false, 1000);
+    int presses = 0;
+    for(uint32_t t = 1000 + pass_ms; t < 2000; t += pass_ms) {
+        button_debounce_poll(&b, t >= start_ms && t < start_ms + tap_ms, t);
+        if(b.just_pressed) presses++;
+    }
+    *let_go = !b.pressed;
+    return presses;
+}
+
+static void test_button_debounce(void) {
+    // A tap is seen once, however slow the main loop's passes are, as long as
+    // one pass falls inside it.
+    static const uint32_t PASS_MS[] = {1, 5, 11, 25, 45, 70};
+    for(size_t p = 0; p < sizeof(PASS_MS) / sizeof(PASS_MS[0]); p++) {
+        for(uint32_t start = 1300; start < 1300 + PASS_MS[p]; start++) {
+            bool let_go = false;
+            assert(tap_g0(start, 80, PASS_MS[p], &let_go) == 1 && let_go);
+        }
+    }
+
+    // Contact bounce at 1 ms passes: one press and one release.
+    ButtonDebounce b;
+    button_debounce_init(&b, false, 1000);
+    int presses = 0;
+    for(uint32_t t = 1001; t < 1200; t++) {
+        bool down = t >= 1050 && t < 1150;
+        if((t >= 1050 && t < 1058) || (t >= 1150 && t < 1158)) down = (t & 1u) != 0;
+        button_debounce_poll(&b, down, t);
+        if(b.just_pressed) presses++;
+        if(t < 1058) assert(!b.pressed);
+        if(t > 1080 && t < 1150) assert(b.pressed);
+    }
+    assert(presses == 1 && !b.pressed);
+
+    // Held down at start-up isn't a press.
+    button_debounce_init(&b, true, 1000);
+    for(uint32_t t = 1001; t < 1100; t++) {
+        button_debounce_poll(&b, true, t);
+        assert(b.pressed && !b.just_pressed);
+    }
+
+    // A tap let go during a long pause in the main loop never counts as a
+    // 2 s hold (hold_to_stop.h).
+    HoldToStop h = {0};
+    button_debounce_init(&b, false, 1000);
+    for(uint32_t t = 1001; t < 1040; t++) {
+        button_debounce_poll(&b, t >= 1010, t);
+        if(b.just_pressed) hold_to_stop_press(&h, SessionKeyOk, t);
+    }
+    assert(h.holding);
+    button_debounce_poll(&b, false, 1040 + HOLD_TO_STOP_MS + 100);
+    assert(hold_to_stop_poll(&h, b.pressed, 1040 + HOLD_TO_STOP_MS + 100) == HoldLetGo);
+    printf("  G0 button: quick taps, slow passes, bounce and long pauses: ok\n");
+}
+
+// How often a wave goes from below zero to zero or above: its cycles.
+static int rises(const int16_t* s, size_t n) {
+    int count = 0;
+    for(size_t i = 1; i < n; i++) {
+        if(s[i - 1] < 0 && s[i] >= 0) count++;
+    }
+    return count;
+}
+
+// Renders a beep into `out` in blocks, as cues_cardputer.cpp does, checks its
+// length and returns its loudest sample.
+static int32_t tone_peak(int16_t* out, float hz, uint32_t dur_ms, uint8_t vol) {
+    SpeakerTone tone;
+    speaker_tone_init(&tone, hz, dur_ms, vol);
+    size_t total = 0, n = 0;
+    while((n = speaker_tone_render(&tone, out + total, 256)) > 0) total += n;
+    assert(total == (size_t)(dur_ms * SPEAKER_SAMPLE_RATE / 1000u));
+    int32_t peak = 0;
+    for(size_t i = 0; i < total; i++) {
+        if(abs(out[i]) > peak) peak = abs(out[i]);
+    }
+    return peak;
+}
+
+static void test_speaker_dsp(void) {
+    // Volume scaling: 0 -> silence, 128 -> ~half scale, 255 -> exact copy (in-place).
+    int16_t s[4] = {0, 10000, -10000, 32767};
+    int16_t out[4] = {};
+    speaker_dsp_scale_mono(out, s, 4, 0);
+    for(int i = 0; i < 4; i++) assert(out[i] == 0);
+    speaker_dsp_scale_mono(out, s, 4, SPEAKER_MASTER_VOL);
+    assert(out[0] == 0 && out[1] == 5019 && out[2] == -5019 && out[3] == 16447);
+    speaker_dsp_scale_mono(s, s, 4, 255);
+    assert(s[1] == 10000 && s[2] == -10000 && s[3] == 32767);
+
+    // A beep: exact length, right pitch and loudness, and it swells in and
+    // dies away over 2 ms (96 samples) instead of clicking.
+    static int16_t tbuf[3000];
+    assert(tone_peak(tbuf, 1000.0f, 50, SPEAKER_MASTER_VOL) == 16448);
+    size_t total = 50u * SPEAKER_SAMPLE_RATE / 1000u;
+    assert(rises(tbuf, total) == 50);  // 1000 Hz for 50 ms
+    for(size_t i = 0; i < 96; i++) {
+        double u = (double)i / 96.0;
+        double limit = 16449.0 * 0.5 * (1.0 - cos(M_PI * u)) + 1.0;
+        assert(abs(tbuf[i]) <= limit && abs(tbuf[total - 1 - i]) <= limit);
+    }
+    assert(tone_peak(tbuf, 2400.0f, 50, SPEAKER_MASTER_VOL) > 16400);
+    assert(rises(tbuf, total) == 120);
+    // Menu clicks are about 24 dB (16 times) quieter than alerts.
+    assert(tone_peak(tbuf, 1000.0f, 50, SPEAKER_MENU_VOL) == 1028);
+
+    // The start-up bell, with loud rubbish after it in memory: a note that
+    // ran past the bell's end would be heard.
+    static int16_t bell[SPLASH_BELL_SAMPLES + 12000];
+    splash_audio_make_bell(bell, SPLASH_BELL_SAMPLES);
+    for(size_t i = SPLASH_BELL_SAMPLES; i < sizeof(bell) / sizeof(bell[0]); i++) {
+        bell[i] = (i & 8u) ? 32767 : -32767;
+    }
+
+    // One note, at the pitch asked for.
+    static int16_t out_s[SPEAKER_SAMPLE_RATE / 2];
+    SpeakerBellMixer mix;
+    speaker_bell_mixer_init(&mix, bell, SPLASH_BELL_SAMPLES, SPEAKER_MASTER_VOL);
+    assert(!speaker_bell_mixer_active(&mix));
+    speaker_bell_mixer_trigger(&mix, 784.0f, SPLASH_BELL_BASE_HZ, SPLASH_BELL_BASE_RATE);
+    assert(speaker_bell_mixer_active(&mix));
+    speaker_bell_mixer_render(&mix, out_s, SPEAKER_SAMPLE_RATE / 2);
+    int half_s = rises(out_s, SPEAKER_SAMPLE_RATE / 2);
+    assert(half_s >= 390 && half_s <= 393);
+
+    // The whole chime as the animation plays it: loud enough to hear (the
+    // user asked for a louder chime), well short of clipping, and over within
+    // 2 s, ending in silence.
+    size_t mcount = 0;
+    const SplashMelodyNote* mnotes = splash_melody_notes(&mcount);
+    speaker_bell_mixer_init(&mix, bell, SPLASH_BELL_SAMPLES, SPEAKER_MASTER_VOL);
+    size_t next = 0;
+    int32_t mpeak = 0;
+    uint32_t last_ms = 0;
+    const size_t per_ms = SPEAKER_SAMPLE_RATE / 1000u;
+    for(uint32_t ms = 0; ms < 2500; ms++) {
+        while(next < mcount && ms >= mnotes[next].t_ms) {
+            speaker_bell_mixer_trigger(&mix, mnotes[next].freq_hz, SPLASH_BELL_BASE_HZ,
+                                       SPLASH_BELL_BASE_RATE);
+            next++;
+        }
+        speaker_bell_mixer_render(&mix, out_s, per_ms);
+        for(size_t i = 0; i < per_ms; i++) {
+            if(abs(out_s[i]) > mpeak) mpeak = abs(out_s[i]);
+            if(out_s[i] != 0) last_ms = ms;
+        }
+    }
+    printf("  chime: peak %d of 32767, silent after %u ms\n", (int)mpeak, (unsigned)last_ms);
+    assert(next == mcount && mpeak > 20000 && mpeak < 30000);
+    assert(last_ms > 1800 && last_ms < 2000);
+    assert(!speaker_bell_mixer_active(&mix));
+
+    // Skipping the animation: everything still ringing fades to silence
+    // within 2 blocks of 512 (~21 ms), with no sudden step.
+    for(size_t i = 0; i < mcount; i++) {
+        speaker_bell_mixer_trigger(&mix, mnotes[i].freq_hz, SPLASH_BELL_BASE_HZ,
+                                   SPLASH_BELL_BASE_RATE);
+    }
+    speaker_bell_mixer_render(&mix, out_s, 4800);
+    int32_t last = out_s[4799];
+    int32_t step_ringing = 0, step_fading = 0;
+    for(size_t i = 1; i < 4800; i++) {
+        if(abs(out_s[i] - out_s[i - 1]) > step_ringing) step_ringing = abs(out_s[i] - out_s[i - 1]);
+    }
+    speaker_bell_mixer_fade_out(&mix);
+    speaker_bell_mixer_render(&mix, out_s, 1024);
+    for(size_t i = 0; i < 1024; i++) {
+        if(abs(out_s[i] - last) > step_fading) step_fading = abs(out_s[i] - last);
+        last = out_s[i];
+    }
+    assert(step_fading <= step_ringing);
+    assert(!speaker_bell_mixer_active(&mix));
+    speaker_bell_mixer_render(&mix, out_s, 64);
+    for(size_t i = 0; i < 64; i++) assert(out_s[i] == 0);
+    printf("  speaker: loudness, click-free beeps, bell pitch, chime and fade-out: ok\n");
 }
 
 int main(void) {
@@ -2170,6 +2398,8 @@ int main(void) {
     printf("Keys:\n");
     test_key_map();
     test_tca8418_keys();
+    test_tca8418_lost_events();
+    test_button_debounce();
     printf("Splash animation:\n");
     test_splash_anim();
     printf("Write queue:\n");
@@ -2208,6 +2438,8 @@ int main(void) {
     test_motion_gyr_cas();
     printf("Processor speed:\n");
     test_cpu_speed_rule();
+    printf("Speaker DSP:\n");
+    test_speaker_dsp();
     printf("All Cardputer rule tests passed.\n");
     return 0;
 }

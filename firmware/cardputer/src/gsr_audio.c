@@ -47,8 +47,8 @@ static const float MODE_XFADE_OUT = 0.00130124f;
 static const float PARAM_SLEW     = 0.00032046f;
 static const float VOL_SLEW       = 0.00083299f;
 
-// Clean full-range 16-bit PCM peak under M5Cardputer.Speaker's bench-tested
-// master VOLUME = 128 (never clips the internal speaker amplifier).
+// Clean full-range 16-bit PCM peak under the bench-tested SPEAKER_MASTER_VOL
+// (speaker_dsp.h), which never clips the internal speaker amplifier.
 static const float PCM_PEAK = 25000.0f;
 
 // Warm D-major pentatonic bowl notes (D3, E3, F#3, A3, B3, D4, E4) — steady,

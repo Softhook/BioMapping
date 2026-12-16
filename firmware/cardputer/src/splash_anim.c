@@ -340,17 +340,18 @@ const SplashSymPt* splash_symbol_path(size_t* out_vert_count, float* out_total_l
 
 // ── Bell chime ───────────────────────────────────────────────────────────
 // Pitches match the app's existing G/D/E/A/B cue palette (biomap_cues.h).
-// Each note plays as one whole buffer on its own speaker channel, so a slow
-// frame can never starve the sound and make it click.
+// Each note plays as one whole sample, mixed by a task of its own
+// (splash_cardputer.cpp), so a slow frame can never starve the sound and make
+// it click.
 
 // Short opening chime: the lowest note rings longest, so it comes first and
 // the chime is over at about 1.92 s, no later than G4 alone would be.
 static const SplashMelodyNote MELODY_NOTES[] = {
     // Rising G-major arpeggio as the Earth enters space:
-    {350, 392.00f, 0},  // G4 (rings ~1.57 s, to ~1.92 s)
-    {460, 493.88f, 1},  // B4 (rings ~1.25 s)
-    {570, 587.33f, 2},  // D5 (rings ~1.05 s)
-    {680, 783.99f, 3},  // G5 (rings ~0.79 s cleanly to 0)
+    {350, 392.00f},  // G4 (rings ~1.57 s, to ~1.92 s)
+    {460, 493.88f},  // B4 (rings ~1.25 s)
+    {570, 587.33f},  // D5 (rings ~1.05 s)
+    {680, 783.99f},  // G5 (rings ~0.79 s cleanly to 0)
 };
 
 const SplashMelodyNote* splash_melody_notes(size_t* out_count) {
@@ -381,10 +382,10 @@ void splash_audio_make_bell(int16_t* out, size_t count) {
         // Pure sine wave with a gentle 2nd-harmonic shimmer on the initial strike.
         float w = TWO_PI * SPLASH_BELL_BASE_HZ * t;
         float s = sinf(w) + 0.07f * sinf(2.0f * w) * dec;
-        // Peak ~22,400. Through the Cardputer's speaker settings (master
-        // volume 128) the four notes of the chime mix to a peak of about
-        // 25,000 of 32,767, so they never clip (host-tested); one note alone
-        // is a little quieter than a menu alert's beep.
+        // Peak ~22,400. At SPEAKER_MASTER_VOL the four notes of the chime mix
+        // to a peak of about 25,700 of 32,767, so they never clip
+        // (host-tested); one note alone is a little quieter than a menu
+        // alert's beep.
         out[i] = (int16_t)clampi((int32_t)(s * env * SPLASH_BELL_LEVEL), -32767, 32767);
     }
     out[0] = 0;

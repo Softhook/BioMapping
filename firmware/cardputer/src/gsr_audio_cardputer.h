@@ -9,8 +9,8 @@
 //     only while GSR Audio is open.
 //   - The menu puts the GPS to sleep first (as for GSR Only). Starting opens
 //     the GSR sensor with the saved calibration (read only) and a Core 0
-//     audio task that streams 80 ms blocks of 48 kHz 16-bit sound on its own
-//     speaker channel.
+//     audio task that streams 21 ms blocks of 48 kHz 16-bit sound to the
+//     speaker (speaker_cardputer.h), with Sound on or off.
 //   - Esc fades the sound out (the mute fade), lets it play out, stops the
 //     audio task, powers down the GSR sensor and frees all the memory.
 

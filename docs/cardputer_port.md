@@ -268,7 +268,7 @@ An open hotspot named from the Cardputer's address (two words, such as `scary-co
 
 ### GSR Audio
 
-Turns the skin signal into sound through the speaker or headphones, with five soundscapes. It records nothing, uses no Bluetooth or Wi-Fi, and puts the GPS to sleep. The sound rules are plain C and host-tested ([gsr_audio.c](../firmware/cardputer/src/gsr_audio.c)); the screen and speaker driver are in [gsr_audio_cardputer.cpp](../firmware/cardputer/src/gsr_audio_cardputer.cpp). How to use it: the firmware README.
+Turns the skin signal into sound through the speaker or headphones, with five soundscapes. It records nothing, uses no Bluetooth or Wi-Fi, and puts the GPS to sleep. The sound rules are plain C and host-tested ([gsr_audio.c](../firmware/cardputer/src/gsr_audio.c)); the screen and sound task are in [gsr_audio_cardputer.cpp](../firmware/cardputer/src/gsr_audio_cardputer.cpp), and the speaker driver that every sound uses is in [speaker_cardputer.cpp](../firmware/cardputer/src/speaker_cardputer.cpp). How to use it: the firmware README.
 
 ### CSV format
 
@@ -315,7 +315,7 @@ These changes haven't been recorded as checked on the device:
 7. `Live Stream` with the visualiser's Live tab, over several visits.
 8. The G0 button as Enter: in the menus, waking the menu screen, arming, starting, and the 2-second hold to stop; nothing while face down.
 9. Hold to stop: a quick press doesn't stop a recording, a 2-second hold does, in `Live Stream` too.
-10. By ear, with Sound on: the start-up click and menu volume, the louder alert and recording tones, the GSR Audio soundscapes, and Esc in GSR Audio fading out cleanly. Also whether the speaker in GSR Audio adds noise to the GSR.
+10. By ear, with Sound on: the start-up click and menu volume, the louder alert and recording tones, the GSR Audio soundscapes, and Esc in GSR Audio fading out cleanly. No crackle in GSR Audio, and no clicks when a recording starts or stops or when Sound is switched off: the sound chip now powers down and up at those moments. Also whether the speaker in GSR Audio adds noise to the GSR.
 11. Start-up: holding Enter through the animation doesn't start a session; the menu's GPS line shows its three states (asleep, clock set, no GPS time).
 12. On battery with no computer attached, the once-a-second USB status line doesn't hold anything up.
 13. Battery life, now that the GPS runs on the menu.

@@ -39,7 +39,7 @@
 extern "C" {
 #endif
 
-// Matches the Cardputer ADV ES8311 DAC and M5Unified I2S clock 1:1 (48 kHz).
+// Matches SPEAKER_SAMPLE_RATE (speaker_dsp.h), the sound chip's rate, 1:1.
 #define GSR_AUDIO_SAMPLE_RATE   48000
 // 2.0 s at 10 Hz: clears both ADS1115 startup PGA autoranging (1.5 s) and
 // initial finger-press settling before anchoring the personal baseline.

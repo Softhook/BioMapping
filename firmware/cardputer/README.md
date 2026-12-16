@@ -135,8 +135,10 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/sd_cardputer.cpp` | The SD card, written in whole 512-byte blocks from a task of its own (so a slow card never holds up the GSR) |
 | `src/write_queue.c` | The queue of bytes waiting for the card (plain C, host-tested) |
 | `src/cues_cardputer.cpp` | The Flipper's sounds |
+| `src/speaker_cardputer.cpp` | The sound chip (ES8311), driven directly: muted between menu sounds, and fully off during a recording and whenever Sound is off |
+| `src/speaker_dsp.c` | Making the beeps, mixing the start-up chime, and loudness (plain C, host-tested) |
 | `src/gsr_audio.c` | Standalone 48 kHz GSR audification: footstep filter, baseline centering, sensitivity scaling, and the `DRONE`, `BREATH`, `CHORD`, `BOWLS`, and `RAIN` soundscapes (plain C, host-tested) |
-| `src/gsr_audio_cardputer.cpp` | Standalone `GSR Audio` screen, dedicated Core 0 48 kHz speaker driver, sensitivity (`10%`–`150%`) and logarithmic `10%` volume controls |
+| `src/gsr_audio_cardputer.cpp` | Standalone `GSR Audio` screen, its 48 kHz sound task on core 0, sensitivity (`10%`–`150%`) and logarithmic `10%` volume controls |
 | `src/motion_cardputer.cpp` | The BMI270 motion sensor: set up at 200 readings a second, emptied every 20 ms from the main loop |
 | `src/motion_sums.c` | The running sums behind each row's six motion averages (plain C, host-tested) |
 | `src/orientation.c` | Face up, face down or tilted, with the 0.3 s hold (plain C, host-tested) |
@@ -144,7 +146,9 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/cpu_cardputer.cpp` | Switches the processor between 80 MHz (menus, walks, Live Stream) and 240 MHz (start-up, Wi-Fi Files, GSR Audio, battery checks) at quiet mode boundaries (`cpu_speed.h` has the host-tested rule) |
 | `src/hold_to_stop.c` | The 2-second hold that stops a recording from the keyboard, and ignoring keyboard presses while face down (plain C, host-tested) |
 | `src/armed_start.c` | When the GPS is ready, Enter arming a GPS recording that starts then, and when the fanfare plays (plain C, host-tested) |
-| `src/keys.cpp` | The Cardputer's keys as the Flipper's six buttons, plus the TCA8418 keyboard unstick check |
+| `src/keys.cpp` | The Cardputer's keys and G0 as the Flipper's six buttons, reading the keyboard chip (TCA8418) directly |
+| `src/tca8418_keys.c` | Which keys are down, from the keyboard chip's press and release events (plain C, host-tested) |
+| `src/button_debounce.c` | The G0 button's debounce (plain C, host-tested) |
 | `src/status_log_cardputer.cpp` | The once-a-second status line on USB, which `tools/hw_test.py` reads |
 | `src/device_cardputer.h` | The device name and firmware text used in recordings, Bluetooth and the Wi-Fi Files page |
 | `src/core_fatal.cpp` | What happens when the shared code stops on a broken rule |

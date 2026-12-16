@@ -42,6 +42,7 @@
 #include "screen_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
+#include "speaker_cardputer.h"
 #include "splash_cardputer.h"
 #include "status_log_cardputer.h"
 #include "ui_theme.h"
@@ -210,6 +211,8 @@ static bool gps_boot_done(void) {
 
 void setup() {
     auto cfg = M5.config();
+    cfg.internal_spk = false;
+    cfg.internal_mic = false;
     M5Cardputer.begin(cfg, false);
     // M5Unified drives pin 46 high as an output at start-up (it keeps the
     // power on for some other M5 boards) and doesn't give it back on the
@@ -233,6 +236,8 @@ void setup() {
 
     clock_cardputer_begin();
     settings_cardputer_load();
+    // A restart without a power-off can leave the sound chip on.
+    if(!g_settings.sound_enabled) speaker_cardputer_power_down();
     backlight_cardputer_apply();
     menu_cardputer_begin();
     battery_cardputer_begin();

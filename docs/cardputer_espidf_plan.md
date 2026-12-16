@@ -37,9 +37,9 @@ Second, an audit of `firmware/cardputer` and its compiled `firmware.elf` (`1.6 M
 ### Good news about our codebase
 Most of BioMapping's real logic is **already plain C** with zero Arduino dependency, and several `*_cardputer.cpp` files already bypass Arduino/M5 directly:
 - `firmware/core/*.c` (GSR pipeline, calibration, CSV formatting, GPS/NMEA, session logic, screen layout)
-- `firmware/cardputer/src/*.c` (`armed_start.c`, `battery_rules.c`, `clock_local.c`, `clock_rule.c`, `gsr_audio.c`, `hold_to_stop.c`, `motion_sums.c`, `orientation.c`, `splash_anim.c`, `tca8418_keys.c`, `tick_schedule.c`, `wake_watch.c`, `wifi_files_rules.c`, `write_queue.c`, `zip_stream.c`)
+- `firmware/cardputer/src/*.c` (`armed_start.c`, `battery_rules.c`, `button_debounce.c`, `clock_local.c`, `clock_rule.c`, `gsr_audio.c`, `hold_to_stop.c`, `motion_sums.c`, `orientation.c`, `speaker_dsp.c`, `splash_anim.c`, `tca8418_keys.c`, `tick_schedule.c`, `wake_watch.c`, `wifi_files_rules.c`, `write_queue.c`, `zip_stream.c`)
 - `firmware/cardputer_audio/src/*.c` (`audio_limiter.c`, `flip_recorder.c`, `wav_header.c`)
-- Direct native/register paths already in use: `sd_cardputer.cpp` (POSIX I/O + FreeRTOS writer), `motion_cardputer.cpp` (direct BMI270 registers over `M5.In_I2C`), `gps_cardputer.cpp` (`driver/uart.h` + `hal/uart_ll.h`), `keys.cpp` (direct TCA8418 over `M5.In_I2C`).
+- Direct native/register paths already in use: `sd_cardputer.cpp` (POSIX I/O + FreeRTOS writer), `motion_cardputer.cpp` (direct BMI270 registers over `M5.In_I2C`), `gps_cardputer.cpp` (`driver/uart.h` + `hal/uart_ll.h`), `keys.cpp` (direct TCA8418 over `M5.In_I2C` + direct GPIO 0 for G0), `speaker_cardputer.cpp` (direct ES8311 over `M5.In_I2C` + `driver/i2s_std.h`).
 
 ---
 
@@ -55,8 +55,8 @@ Before committing to any ESP-IDF migration:
 
 Because Arduino-ESP32 3.x sits on ESP-IDF 5.x, we can replace only the wrappers that cause real friction without touching the build system or rewriting working subsystems:
 
-1. **TCA8418 keyboard (`tca8418_keys.c` + `keys.cpp`) — do first:** Disable `M5Cardputer.Keyboard` (`M5Cardputer.begin(cfg, false)`) and poll the TCA8418 directly over `M5.In_I2C` whenever G11 is low (level-checked, no ISR). Eliminates the G11 lockup race and `keys_unstick_poll()` workaround cleanly before typed notes ship.
-2. **ES8311 + `driver/i2s_std.h` audio — do when merging mic recording into main firmware:** Replaces `M5Cardputer.Speaker`/`Mic` with one direct driver that handles speaker↔mic switching, GPIO 46, true codec power-down when silent, and optional 24-bit capture.
+1. **TCA8418 keyboard + G0 button (`tca8418_keys.c` + `keys.cpp`) — done:** Disabled `M5Cardputer.Keyboard` (`M5Cardputer.begin(cfg, false)`) and `M5Cardputer.BtnA` (`M5Cardputer.update()` removed); polls TCA8418 over `M5.In_I2C` when G11 is low and debounces G0 directly.
+2. **ES8311 + `driver/i2s_std.h` speaker (`speaker_cardputer.cpp` + `speaker_dsp.c`) — done (speaker-only; mic deferred):** Replaced `M5Cardputer.Speaker` (`cfg.internal_spk = false; cfg.internal_mic = false`), removing `spk_task`, shrinking `GSR Audio` buffering from 23 KB to 2 KB, muting `0x32` when idle on menus, and powering down ES8311 + deleting I2S completely during recordings and whenever Sound is off. Extend with RX/mic capture only if/when mic recording is merged.
 3. **Native NimBLE (`bt_cardputer.cpp`) — optional:** Fixes the ~1 KB/visit Arduino-BLE leak, but low urgency unless Live Stream is opened dozens of times between reboots.
 4. **Leave as-is:** `M5GFX`/`M5Canvas` (ST7789V2 sleep already solved; pure IDF keeps LovyanGFX anyway), `wifi_files_cardputer.cpp` (988 lines of tested code, idle-only), `gsr_cardputer.cpp`, `gps_cardputer.cpp`, `sd_cardputer.cpp`, and `Preferences`.
 
@@ -102,16 +102,16 @@ Skip Stage 1 altogether if your goal is **freeing RAM** or **24-bit audio** — 
 | `sd_cardputer.cpp` | `SD` / `SPI` | `esp_vfs_fat_sdspi_mount` (already uses POSIX `open`/`write`/`fsync`) | Low |
 | `bt_cardputer.cpp` | Arduino `<BLEDevice.h>` (NimBLE wrapper) | Native ESP-IDF NimBLE (`esp_nimble_hci` / `nimble/nimble_port.h`) | Low–Medium |
 | `wifi_files_cardputer.cpp` | `WiFi`, `WebServer`, `DNSServer` | `esp_wifi` + `esp_http_server` + tiny UDP DNS responder for captive portal | Medium |
-| `gsr_audio_cardputer.cpp`, `cues_cardputer.cpp`, audio mic | `M5Cardputer.Speaker` / `Mic` | `driver/i2s_std.h` + direct ES8311 I2C init (keep pin 46 input fix; enables 24-bit capture) | Medium |
-| `keys.cpp`, `clock_cardputer.cpp`, IMU | `M5Cardputer.Keyboard`, `M5.Imu`, `M5.Power` | Direct I2C drivers for TCA8418 keyboard (keep interrupt-unstick logic), BMI270 accelerometer, and battery ADC | Medium |
+| `speaker_cardputer.cpp` | `M5.In_I2C` only (sound already goes through `driver/i2s_std.h`) | `driver/i2c_master.h`; add microphone capture if wanted (keep pin 46 input fix; enables 24-bit capture) | Low (Medium with the microphone) |
+| `keys.cpp`, `clock_cardputer.cpp`, IMU | `M5.In_I2C`, `M5.Imu`, `M5.Power` | `driver/i2c_master.h` for the TCA8418 keyboard (already read directly) and BMI270 accelerometer, plus the battery ADC | Medium |
 | `screen_cardputer.cpp`, `menu_cardputer.cpp`, `splash_cardputer.cpp` | `M5GFX` / `M5Cardputer.Display` | **Recommended:** Standalone **LovyanGFX** in pure ESP-IDF mode so existing drawing, fonts, and sprites stay intact. *(Alternative: `esp_lcd` + LVGL — much higher effort.)* | Low (LovyanGFX) / High (LVGL) |
 
 ### Phased migration order
 1. **Project scaffold:** Create a parallel native `idf.py` project (leaving the working Arduino build untouched) with `LovyanGFX` and `firmware/core/*.c` compiling cleanly.
 2. **Low-risk bus swaps:** Port `settings` (NVS), `gps` (UART), `gsr` (I2C), and `sd` (VFS FAT over SDSPI).
-3. **Input & sensors:** Implement small direct I2C/ADC drivers for TCA8418 keyboard (with unstick logic), BMI270 IMU, and battery voltage.
+3. **Input & sensors:** Move the direct TCA8418 keyboard and BMI270 IMU drivers to `driver/i2c_master.h`, and read the battery voltage with the ADC driver.
 4. **BLE & Wi-Fi Files:** Port `bt_cardputer.cpp` to native NimBLE and `wifi_files_cardputer.cpp` to `esp_wifi` + `esp_http_server` + minimal DNS captive-portal task.
-5. **Audio & I2S:** Replace `M5Cardputer.Mic` / `Speaker` with a shared ES8311 + `i2s_std` driver (unlocking 24-bit mic capture if desired).
+5. **Audio & I2S:** Extend `speaker_cardputer.cpp` (already ES8311 + `i2s_std`) with microphone capture if desired (24-bit possible).
 6. **Full verification:** Run `firmware/run_tests.sh` plus a full on-device check of GSR calibration accuracy, GPS fix, SD write peak latency, audio recording quality, Wi-Fi Files download, BLE Live Stream, free RAM, and walk battery life.
 
 ---

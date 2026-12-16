@@ -3,6 +3,7 @@
 #include <driver/gpio.h>
 
 #include "backlight_cardputer.h"
+#include "button_debounce.h"
 #include "key_map.h"
 #include "motion_cardputer.h"
 
@@ -48,21 +49,21 @@ static const uint8_t    TCA8418_ADDR     = 0x34;
 static const uint32_t   TCA8418_I2C_HZ   = 400000;
 static const gpio_num_t KEY_INT_PIN      = GPIO_NUM_11;
 static const gpio_num_t G0_PIN           = GPIO_NUM_0;
-static const uint32_t   G0_DEBOUNCE_MS   = 10;
 static const uint8_t    CFG_KE_IEN       = 0x01;  // key-event interrupt only
 static const uint8_t    INT_STAT_ALL     = 0x1F;  // clear all 5 interrupt flags
+static const uint8_t    EVENT_COUNT_MASK = 0x0F;  // events waiting, in KEY_LCK_EC
+static const int        SETUP_TRIES      = 3;
 static const uint8_t    MATRIX_ROWS_MASK = 0x7F;  // 7 rows (ROW0..ROW6)
 static const uint8_t    MATRIX_COLS_MASK = 0xFF;  // 8 cols (COL0..COL7)
 
-static Tca8418Keys g_kb = {};
-static bool        g_kb_ok = false;
+static Tca8418Keys    g_kb = {};
+static bool           g_kb_ok = false;
+static ButtonDebounce g_g0 = {};
 
-static struct {
-    bool     raw;          // last raw pin level (true = pressed / low)
-    bool     pressed;      // debounced state
-    bool     just_pressed; // rising edge of debounced state on this poll
-    uint32_t changed_ms;   // millis() when raw last changed
-} g_g0 = {};
+// The button pulls its pin low.
+static bool g0_down(void) {
+    return gpio_get_level(G0_PIN) == 0;
+}
 
 static bool reg_write(uint8_t reg, uint8_t val) {
     return M5.In_I2C.writeRegister8(TCA8418_ADDR, reg, val, TCA8418_I2C_HZ);
@@ -72,19 +73,8 @@ static bool reg_read(uint8_t reg, uint8_t* out) {
     return M5.In_I2C.readRegister(TCA8418_ADDR, reg, out, 1, TCA8418_I2C_HZ);
 }
 
-bool keys_begin(void) {
-    tca8418_keys_init(&g_kb);
-    g_kb_ok = false;
-
-    gpio_set_direction(KEY_INT_PIN, GPIO_MODE_INPUT);
-    gpio_set_direction(G0_PIN, GPIO_MODE_INPUT);
-    gpio_pullup_en(G0_PIN);
-    bool g0_raw = gpio_get_level(G0_PIN) == 0;
-    g_g0.raw = g0_raw;
-    g_g0.pressed = g0_raw;
-    g_g0.just_pressed = false;
-    g_g0.changed_ms = millis();
-
+// Sets the chip up from scratch. False if it missed a message.
+static bool kb_setup(void) {
     // Configure all non-matrix pins as plain inputs with no GPIO events or
     // GPIO interrupts, enable the 7x8 keypad matrix and hardware debounce.
     const uint8_t setup[][2] = {
@@ -106,10 +96,7 @@ bool keys_begin(void) {
         {REG_DEBOUNCE_DIS_3, 0x00},
     };
     for(const auto& s : setup) {
-        if(!reg_write(s[0], s[1])) {
-            Serial.println("[Keys] warning: TCA8418 not found at 0x34");
-            return false;
-        }
+        if(!reg_write(s[0], s[1])) return false;
     }
 
     // Drain any stale boot-time key or GPIO events and clear INT_STAT.
@@ -123,27 +110,31 @@ bool keys_begin(void) {
     (void)reg_read(REG_GPIO_INT_STAT_3, &dummy);
     (void)reg_write(REG_INT_STAT, INT_STAT_ALL);
 
-    if(!reg_write(REG_CFG, CFG_KE_IEN)) {
-        Serial.println("[Keys] warning: TCA8418 failed to enable key interrupt");
-        return false;
+    return reg_write(REG_CFG, CFG_KE_IEN);
+}
+
+bool keys_begin(void) {
+    tca8418_keys_init(&g_kb);
+    g_kb_ok = false;
+
+    gpio_set_direction(KEY_INT_PIN, GPIO_MODE_INPUT);
+    gpio_set_direction(G0_PIN, GPIO_MODE_INPUT);
+    gpio_pullup_en(G0_PIN);
+    button_debounce_init(&g_g0, g0_down(), millis());
+
+    // Without the keyboard only G0 and USB keys are left until a restart, so
+    // one missed message mustn't be the end of it.
+    for(int i = 0; i < SETUP_TRIES && !g_kb_ok; i++) {
+        if(i > 0) delay(5);
+        g_kb_ok = kb_setup();
     }
-    g_kb_ok = true;
-    Serial.println("[Keys] TCA8418 ready (direct I2C, level-polled G11)");
-    return true;
+    Serial.println(g_kb_ok ? "[Keys] TCA8418 ready (direct I2C, level-polled G11)"
+                           : "[Keys] warning: no answer from the keyboard chip (TCA8418)");
+    return g_kb_ok;
 }
 
 void keys_update(void) {
-    // Poll the top-edge G0 button directly (active low) with 10 ms debounce.
-    g_g0.just_pressed = false;
-    bool g0_raw = gpio_get_level(G0_PIN) == 0;
-    uint32_t now = millis();
-    if(g0_raw != g_g0.raw) {
-        g_g0.raw = g0_raw;
-        g_g0.changed_ms = now;
-    } else if(g0_raw != g_g0.pressed && now - g_g0.changed_ms >= G0_DEBOUNCE_MS) {
-        g_g0.pressed = g0_raw;
-        if(g_g0.pressed) g_g0.just_pressed = true;
-    }
+    button_debounce_poll(&g_g0, g0_down(), millis());
 
     tca8418_keys_clear_edge(&g_kb);
     if(!g_kb_ok) return;
@@ -157,7 +148,9 @@ void keys_update(void) {
 
     uint8_t ec = 0;
     if(!reg_read(REG_KEY_LCK_EC, &ec)) return;
-    if((ec & 0x0Fu) == 0 || raw == 0) {
+    uint8_t left = raw != 0 ? (uint8_t)(ec & EVENT_COUNT_MASK) : 0;
+    tca8418_keys_events_left(&g_kb, left);
+    if(left == 0) {
         (void)reg_write(REG_INT_STAT, INT_STAT_ALL);
     }
 }
@@ -184,9 +177,9 @@ bool keys_g0_just_pressed(void) {
 
 bool keys_waiting(void) {
     if(Serial.available() > 0) return true;
-    // G0 pulls its pin low. Only a press the main loop hasn't seen yet: a
-    // button held down mustn't stop every battery test.
-    if(!g_g0.pressed && gpio_get_level(G0_PIN) == 0) return true;
+    // Only a G0 press the main loop hasn't seen yet: a button held down
+    // mustn't stop every battery test.
+    if(!g_g0.pressed && g0_down()) return true;
     return g_kb_ok && gpio_get_level(KEY_INT_PIN) == 0;
 }
 

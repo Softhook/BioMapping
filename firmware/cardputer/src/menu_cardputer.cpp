@@ -15,6 +15,7 @@
 #include "sd_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
+#include "speaker_cardputer.h"
 #include "ui_theme.h"
 #include "wifi_files_cardputer.h"
 
@@ -273,6 +274,7 @@ static bool options_key(SessionKey key, M5Canvas& canvas) {
     }
     case OptSound:
         toggle_option_bool(&g_settings.sound_enabled, true);
+        if(!g_settings.sound_enabled) speaker_cardputer_power_down();
         return true;
     case OptDiagnostics:
         if(!ok) return false;

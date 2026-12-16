@@ -138,7 +138,9 @@ bool tca8418_keys_apply_event(Tca8418Keys* st, uint8_t raw_event) {
     }
 
     if(is_press) {
-        if(found < 0 && st->held_count < TCA8418_MAX_HELD) {
+        if(found >= 0) {
+            st->just_pressed = true;  // its release was lost: a new press
+        } else if(st->held_count < TCA8418_MAX_HELD) {
             st->held[st->held_count++] = packed;
             st->just_pressed = true;
         }
@@ -165,4 +167,14 @@ bool tca8418_keys_apply_event(Tca8418Keys* st, uint8_t raw_event) {
     }
 
     return true;
+}
+
+void tca8418_keys_events_left(Tca8418Keys* st, uint8_t left) {
+    if(!st) return;
+    // One event has just been read, so one fewer than full means it was full.
+    if(left >= TCA8418_FIFO_EVENTS - 1) st->maybe_lost = true;
+    if(left > 0 || !st->maybe_lost) return;
+    st->maybe_lost = false;
+    st->held_count = 0;
+    rebuild_state(st);
 }

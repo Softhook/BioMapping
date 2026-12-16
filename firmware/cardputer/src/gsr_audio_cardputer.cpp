@@ -5,25 +5,21 @@
 #include <new>
 #include <stdio.h>
 
-#include "cues_cardputer.h"
 #include "gsr_audio.h"
 #include "gsr_cardputer.h"
 #include "settings_cardputer.h"
+#include "speaker_cardputer.h"
+#include "speaker_dsp.h"
 #include "ui_theme.h"
 
-// Three 80 ms buffers used in turn at 48 kHz (3,840 mono 16-bit samples =
-// 7,680 bytes each), the speaker library's safe pattern for one producer
-// that refills only when isPlaying() < 2. Bundled with the synth state and
-// screen history in one heap block that exists only while GSR Audio is open.
-static const size_t      RING_BUFFERS     = 3;
-static const size_t      BLOCK_SAMPLES    = 3840;
+// One 1024-sample (21.3 ms at 48 kHz) render buffer: speaker_cardputer_write()
+// blocks directly on I2S DMA, so no multi-buffer ring or polling loop is needed.
+static const size_t      BLOCK_SAMPLES    = 1024;
 static const UBaseType_t AUDIO_TASK_PRIO  = 3;
 static const uint32_t    AUDIO_TASK_STACK = 4096;
 
-// On Esc: how long to wait for the mute fade (~110 ms of sound, rendered up
-// to two blocks ahead) and then for the queued blocks to play out.
+// On Esc: how long to wait for the mute fade (~110 ms of sound) to finish.
 static const uint32_t FADE_WAIT_MS  = 400;
-static const uint32_t DRAIN_WAIT_MS = 250;
 
 static const int VOL_STEP_PCT = 10;
 static const int VOL_MIN_PCT  = 0;
@@ -51,7 +47,6 @@ struct AudioRuntime {
     TaskHandle_t      task               = nullptr;
     std::atomic<bool> task_running{false};
     std::atomic<bool> task_finished{false};
-    size_t            next_buf           = 0;
     uint32_t          last_tick_ms       = 0;
     uint32_t          last_anim_ms       = 0;
     uint32_t          sens_flash_until   = 0;
@@ -60,7 +55,7 @@ struct AudioRuntime {
     int               hist_count         = 0;
     float             hist_u[HIST_LEN]   = {};
     GsrAudio          synth              = {};
-    int16_t           bufs[RING_BUFFERS * BLOCK_SAMPLES] = {};
+    int16_t           buf[BLOCK_SAMPLES] = {};
 };
 
 // Choices kept between visits until power-off (never saved to the SD card).
@@ -78,25 +73,19 @@ static void refresh_snapshot_locked(AudioRuntime* rt) {
     rt->snap.breath_inhale = rt->synth.breath_inhale;
 }
 
-// Core 0 feeder task: keeps M5Unified's 2-slot queue on SPEAKER_CH_GSR_AUDIO fed
-// with 80 ms blocks so the sound never runs dry.
+// Core 0 feeder task: renders 21.3 ms blocks at 48 kHz and writes them directly
+// to the native ES8311 + I2S DMA stream (blocking on DMA back-pressure).
 static void audio_feeder_task(void* arg) {
     auto* rt = static_cast<AudioRuntime*>(arg);
     while(rt->task_running.load(std::memory_order_acquire)) {
-        while(rt->task_running.load(std::memory_order_acquire) &&
-              M5Cardputer.Speaker.isPlaying(SPEAKER_CH_GSR_AUDIO) < 2) {
-            int16_t* block = rt->bufs + rt->next_buf * BLOCK_SAMPLES;
-            xSemaphoreTake(rt->mutex, portMAX_DELAY);
-            gsr_audio_render(&rt->synth, block, BLOCK_SAMPLES);
-            xSemaphoreGive(rt->mutex);
+        xSemaphoreTake(rt->mutex, portMAX_DELAY);
+        gsr_audio_render(&rt->synth, rt->buf, BLOCK_SAMPLES);
+        xSemaphoreGive(rt->mutex);
 
-            if(!M5Cardputer.Speaker.playRaw(block, BLOCK_SAMPLES, GSR_AUDIO_SAMPLE_RATE,
-                                            false, 1, SPEAKER_CH_GSR_AUDIO, false)) {
-                break;
-            }
-            rt->next_buf = (rt->next_buf + 1) % RING_BUFFERS;
+        speaker_dsp_scale_mono(rt->buf, rt->buf, BLOCK_SAMPLES, SPEAKER_MASTER_VOL);
+        if(!speaker_cardputer_write(rt->buf, BLOCK_SAMPLES)) {
+            vTaskDelay(5);
         }
-        vTaskDelay(5);
     }
     rt->task_finished.store(true, std::memory_order_release);
     vTaskDelete(nullptr);
@@ -143,9 +132,15 @@ bool gsr_audio_cardputer_start(void) {
     gsr_audio_set_sensitivity_pct(&rt->synth, g_sens_pct);
     refresh_snapshot_locked(rt);
 
-    // The master volume stays at cues_cardputer's 128; this channel at its
-    // default 255.
-    M5Cardputer.Speaker.setChannelVolume(SPEAKER_CH_GSR_AUDIO, 255);
+    if(!speaker_cardputer_open()) {
+        if(rt->gsr) {
+            gsr_cardputer_stop(rt->gsr);
+        }
+        vSemaphoreDelete(rt->mutex);
+        delete rt;
+        Serial.println("[Audio] error: speaker open failed");
+        return false;
+    }
 
     // Step 4: Core 0 audio feeder task
     rt->task_finished.store(false, std::memory_order_release);
@@ -153,6 +148,7 @@ bool gsr_audio_cardputer_start(void) {
     if(xTaskCreatePinnedToCore(audio_feeder_task, "gsr_aud", AUDIO_TASK_STACK,
                                rt, AUDIO_TASK_PRIO, &rt->task, 0) != pdPASS) {
         rt->task_running.store(false, std::memory_order_release);
+        speaker_cardputer_drain();
         if(rt->gsr) {
             gsr_cardputer_stop(rt->gsr);
         }
@@ -203,18 +199,8 @@ void gsr_audio_cardputer_stop(void) {
         }
         delay(3);  // lets FreeRTOS IDLE0 free the self-deleted task's TCB & 4 KB stack
         rt->task = nullptr;
-
-        uint32_t drain_start = millis();
-        while(M5Cardputer.Speaker.isPlaying(SPEAKER_CH_GSR_AUDIO) > 0 &&
-              millis() - drain_start < DRAIN_WAIT_MS) {
-            delay(1);
-        }
     }
-    M5Cardputer.Speaker.stop(SPEAKER_CH_GSR_AUDIO);  // only if the drain timed out
-    uint32_t wait_start = millis();
-    while(M5Cardputer.Speaker.isPlaying(SPEAKER_CH_GSR_AUDIO) > 0 && millis() - wait_start < 60) {
-        delay(1);
-    }
+    speaker_cardputer_drain();
 
     // Step 3 in reverse: stop and power down the ADS1115.
     if(rt->gsr) {
