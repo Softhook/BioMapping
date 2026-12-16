@@ -41,32 +41,6 @@ void   speaker_tone_init(SpeakerTone* t, float freq_hz, uint32_t dur_ms, uint8_t
 // Renders up to max_samples remaining samples into out; returns samples written (0 when done).
 size_t speaker_tone_render(SpeakerTone* t, int16_t* out, size_t max_samples);
 
-// ── Polyphonic pitch-shifted bell mixer (for the start-up chime) ─────────
-#define SPEAKER_BELL_MAX_VOICES 8
-
-typedef struct {
-    float pos;
-    float step;
-    bool  active;
-} SpeakerBellVoice;
-
-typedef struct {
-    const int16_t*   bell;
-    size_t           bell_len;
-    float            gain;
-    bool             fading_out;
-    float            fade_gain;
-    SpeakerBellVoice voices[SPEAKER_BELL_MAX_VOICES];
-} SpeakerBellMixer;
-
-void speaker_bell_mixer_init(SpeakerBellMixer* m, const int16_t* bell, size_t bell_len,
-                             uint8_t vol_0_255);
-void speaker_bell_mixer_trigger(SpeakerBellMixer* m, float freq_hz, float base_hz,
-                                uint32_t base_rate);
-void speaker_bell_mixer_fade_out(SpeakerBellMixer* m);
-bool speaker_bell_mixer_active(const SpeakerBellMixer* m);
-void speaker_bell_mixer_render(SpeakerBellMixer* m, int16_t* out, size_t count);
-
 #ifdef __cplusplus
 }
 #endif

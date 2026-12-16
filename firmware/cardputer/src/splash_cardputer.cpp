@@ -4,12 +4,11 @@
 #include <math.h>
 #include <new>
 #include <stdint.h>
-#include <stdlib.h>
 
 #include "keys.h"
 #include "speaker_cardputer.h"
-#include "speaker_dsp.h"
 #include "splash_anim.h"
+#include "splash_chime.h"
 #include "ui_theme.h"
 
 static_assert(SPLASH_W == UI_SCREEN_W && SPLASH_H == UI_SCREEN_H,
@@ -619,8 +618,9 @@ static void render_frame(M5Canvas& canvas, const Star* stars, uint32_t t_ms,
 // ── Playing ─────────────────────────────────────────────────────────────
 
 struct SplashAudio {
-    SpeakerBellMixer  mixer = {};
-    SemaphoreHandle_t mutex = nullptr;
+    SplashChime       chime = {};      // only the task touches it once it runs
+    std::atomic<bool> fade{false};     // asks the task to fade the chime out
+    std::atomic<bool> silent{false};   // the chime is over, or has faded out
     std::atomic<bool> running{false};
     std::atomic<bool> finished{false};
     uint32_t          ended_ms = 0;  // when splash_audio_finish_poll() ended the task
@@ -634,9 +634,9 @@ static const uint32_t RING_OUT_MS = 50;
 static void splash_audio_task(void* arg) {
     auto* aud = static_cast<SplashAudio*>(arg);
     while(aud->running.load(std::memory_order_acquire)) {
-        xSemaphoreTake(aud->mutex, portMAX_DELAY);
-        speaker_bell_mixer_render(&aud->mixer, aud->buf, sizeof(aud->buf) / sizeof(aud->buf[0]));
-        xSemaphoreGive(aud->mutex);
+        if(aud->fade.load(std::memory_order_acquire)) splash_chime_fade_out(&aud->chime);
+        splash_chime_render(&aud->chime, aud->buf, sizeof(aud->buf) / sizeof(aud->buf[0]));
+        if(!splash_chime_active(&aud->chime)) aud->silent.store(true, std::memory_order_release);
         if(!speaker_cardputer_write(aud->buf, sizeof(aud->buf) / sizeof(aud->buf[0]))) {
             vTaskDelay(5);
         }
@@ -646,30 +646,18 @@ static void splash_audio_task(void* arg) {
 }
 
 // Once the task has finished.
-static void splash_audio_free(SplashAudio** aud_ptr, int16_t** bell_ptr) {
-    if(*aud_ptr) {
-        vSemaphoreDelete((*aud_ptr)->mutex);
-        delete *aud_ptr;
-        *aud_ptr = nullptr;
-    }
-    free(*bell_ptr);
-    *bell_ptr = nullptr;
+static void splash_audio_free(SplashAudio** aud_ptr) {
+    delete *aud_ptr;
+    *aud_ptr = nullptr;
 }
 
-static bool splash_audio_ringing(SplashAudio* aud) {
-    xSemaphoreTake(aud->mutex, portMAX_DELAY);
-    bool active = speaker_bell_mixer_active(&aud->mixer);
-    xSemaphoreGive(aud->mutex);
-    return active;
-}
-
-// Once a frame after the last note has been struck: when the bells have rung
-// out, ends the task, and a few frames later mutes the speaker and frees the
-// memory. It never waits, so the animation doesn't stutter.
-static void splash_audio_finish_poll(SplashAudio** aud_ptr, int16_t** bell_ptr) {
+// Once a frame: when the chime is over, ends the task, and a few frames later
+// mutes the speaker and frees the memory. It never waits, so the animation
+// doesn't stutter.
+static void splash_audio_finish_poll(SplashAudio** aud_ptr) {
     SplashAudio* aud = *aud_ptr;
     if(aud->running.load(std::memory_order_acquire)) {
-        if(splash_audio_ringing(aud)) return;
+        if(!aud->silent.load(std::memory_order_acquire)) return;
         aud->ended_ms = millis();
         aud->running.store(false, std::memory_order_release);
         return;
@@ -677,19 +665,17 @@ static void splash_audio_finish_poll(SplashAudio** aud_ptr, int16_t** bell_ptr) 
     if(!aud->finished.load(std::memory_order_acquire)) return;
     if(millis() - aud->ended_ms < RING_OUT_MS) return;
     speaker_cardputer_mute();
-    splash_audio_free(aud_ptr, bell_ptr);
+    splash_audio_free(aud_ptr);
 }
 
 // At the end of the animation: fades out whatever still sounds, waits for it
 // (about 60 ms) and frees the memory.
-static void splash_audio_stop(SplashAudio** aud_ptr, int16_t** bell_ptr) {
+static void splash_audio_stop(SplashAudio** aud_ptr) {
     SplashAudio* aud = *aud_ptr;
     if(aud) {
-        xSemaphoreTake(aud->mutex, portMAX_DELAY);
-        speaker_bell_mixer_fade_out(&aud->mixer);
-        xSemaphoreGive(aud->mutex);
+        aud->fade.store(true, std::memory_order_release);
         uint32_t fade_t0 = millis();
-        while(millis() - fade_t0 < 30 && splash_audio_ringing(aud)) {
+        while(millis() - fade_t0 < 30 && !aud->silent.load(std::memory_order_acquire)) {
             delay(2);
         }
         aud->running.store(false, std::memory_order_release);
@@ -699,7 +685,7 @@ static void splash_audio_stop(SplashAudio** aud_ptr, int16_t** bell_ptr) {
         delay(2);
         speaker_cardputer_drain();
     }
-    splash_audio_free(aud_ptr, bell_ptr);
+    splash_audio_free(aud_ptr);
 }
 
 void splash_cardputer_play(M5Canvas& canvas,
@@ -708,39 +694,21 @@ void splash_cardputer_play(M5Canvas& canvas,
     Star stars[STAR_COUNT];
     init_stars(stars);
 
-    // One-shot bell sample mixed at 48 kHz on a short-lived Core 0 task, freed
-    // as soon as the chime has rung out.
-    size_t melody_count = 0;
-    const SplashMelodyNote* melody = splash_melody_notes(&melody_count);
-    size_t next_note = 0;
-    int16_t* bell_buf = nullptr;
+    // The chime plays from a short-lived Core 0 task, so a slow frame can't
+    // make it click or stumble. It is freed as soon as the chime is over.
     SplashAudio* aud = nullptr;
-    if(sound_enabled) {
-        bell_buf = static_cast<int16_t*>(malloc(SPLASH_BELL_SAMPLES * sizeof(int16_t)));
-        if(bell_buf) {
-            splash_audio_make_bell(bell_buf, SPLASH_BELL_SAMPLES);
-            if(speaker_cardputer_open()) {
-                aud = new (std::nothrow) SplashAudio();
-                if(aud) aud->mutex = xSemaphoreCreateMutex();
-                if(aud && aud->mutex) {
-                    speaker_bell_mixer_init(&aud->mixer, bell_buf, SPLASH_BELL_SAMPLES,
-                                            SPEAKER_MASTER_VOL);
-                    aud->running.store(true, std::memory_order_release);
-                    if(xTaskCreatePinnedToCore(splash_audio_task, "splash_aud", 3072, aud, 3,
-                                               nullptr, 0) != pdPASS) {
-                        aud->running.store(false, std::memory_order_release);
-                        speaker_cardputer_drain();
-                        vSemaphoreDelete(aud->mutex);
-                        delete aud;
-                        aud = nullptr;
-                    }
-                } else {
-                    speaker_cardputer_drain();
-                    delete aud;
-                    aud = nullptr;
-                }
+    if(sound_enabled && speaker_cardputer_open()) {
+        aud = new (std::nothrow) SplashAudio();
+        if(aud) {
+            splash_chime_init(&aud->chime);
+            aud->running.store(true, std::memory_order_release);
+            if(xTaskCreatePinnedToCore(splash_audio_task, "splash_aud", 3072, aud, 3, nullptr,
+                                       0) != pdPASS) {
+                delete aud;
+                aud = nullptr;
             }
         }
+        if(!aud) speaker_cardputer_drain();
     }
 
     const uint32_t FRAME_MS = 16;  // ~60 FPS target
@@ -761,18 +729,8 @@ void splash_cardputer_play(M5Canvas& canvas,
         uint32_t elapsed = frame_start - start_ms;
         bool bg_done = is_background_done ? is_background_done() : true;
 
-        // Fire any due chime note into the polyphonic bell mixer, and release
-        // the task and the 33.6 KB bell buffer once all notes have rung out.
-        if(aud && !skipping) {
-            while(next_note < melody_count && elapsed >= melody[next_note].t_ms) {
-                xSemaphoreTake(aud->mutex, portMAX_DELAY);
-                speaker_bell_mixer_trigger(&aud->mixer, melody[next_note].freq_hz,
-                                           SPLASH_BELL_BASE_HZ, SPLASH_BELL_BASE_RATE);
-                xSemaphoreGive(aud->mutex);
-                next_note++;
-            }
-            if(next_note >= melody_count) splash_audio_finish_poll(&aud, &bell_buf);
-        }
+        // Release the sound task once the chime is over.
+        if(aud && !skipping) splash_audio_finish_poll(&aud);
 
         // Pressing any keyboard key or the G0 button skips the animation.
         keys_update();
@@ -786,11 +744,7 @@ void splash_cardputer_play(M5Canvas& canvas,
         if(skip_requested && bg_done && !skipping && !finish_fading) {
             skipping = true;
             skip_start_ms = frame_start;
-            if(aud) {
-                xSemaphoreTake(aud->mutex, portMAX_DELAY);
-                speaker_bell_mixer_fade_out(&aud->mixer);
-                xSemaphoreGive(aud->mutex);
-            }
+            if(aud) aud->fade.store(true, std::memory_order_release);
         }
 
         uint32_t anim_t_ms = elapsed;
@@ -825,8 +779,8 @@ void splash_cardputer_play(M5Canvas& canvas,
         delay(spent < FRAME_MS ? FRAME_MS - spent : 1);
     }
 
-    // Skipped or cut short: stop the chime task and release its memory.
-    splash_audio_stop(&aud, &bell_buf);
+    // Skipped or cut short: stop the sound task and release its memory.
+    splash_audio_stop(&aud);
 
     keys_drain_skip(skipping);
 

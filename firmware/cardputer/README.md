@@ -42,7 +42,7 @@ The same keys also work typed into a serial monitor on the computer (`pio device
 
 ## Using it
 
-At power-up it loads saved settings and calibration from the SD card, then plays a short animation (about 9 s: space, the Earth, London, a body, then the Bio Mapping 2 logo), opening with a short bell chime when Options > Sound is on. Meanwhile it wakes the GPS, reads the time from the GPS module's backup clock, and puts the GPS straight back to sleep so it doesn't burn power on the menu or while charging. Once the animation finishes, a big battery picture runs the first battery checks on a quiet screen and shows what it found for a few seconds: `Ready` with the percentage on battery, `Charging`, `Full`, or `Not charging` when the switch needs turning on (`Checking battery` until the first answer). Any key skips the animation, and another the battery picture. It then shows the **Bio Mapping** main menu.
+At power-up it loads saved settings and calibration from the SD card, then plays a short animation (about 9 s: space, the Earth, London, a body, then the Bio Mapping 2 logo), opening with a short, quiet chime when Options > Sound is on. Meanwhile it wakes the GPS, reads the time from the GPS module's backup clock, and puts the GPS straight back to sleep so it doesn't burn power on the menu or while charging. Once the animation finishes, a big battery picture runs the first battery checks on a quiet screen and shows what it found for a few seconds: `Ready` with the percentage on battery, `Charging`, `Full`, or `Not charging` when the switch needs turning on (`Checking battery` until the first answer). Any key skips the animation, and another the battery picture. It then shows the **Bio Mapping** main menu.
 
 The GPS stays asleep on the menu and after every session so it draws no power while idle or charging; opening `GPS + GSR` or `Live Stream` wakes it when needed.
 
@@ -113,8 +113,9 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/battery_rules.c` | How each battery check becomes an answer: on battery, charging, full, or the switch off (plain C, host-tested) |
 | `src/load_test.cpp` | The battery check itself: the extra load switched on and off, and the readings |
 | `src/battery_icon.cpp` | The battery pictures: the small one in the header and the big start-up one |
-| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) opening with a bell chime, shown while the GPS starts and its backup clock is read |
-| `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, favicon waveform path, and the start-up bell chime (plain C, host-tested) |
+| `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) opening with a chime, shown while the GPS starts and its backup clock is read |
+| `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, and favicon waveform path (plain C, host-tested) |
+| `src/splash_chime.c` | The start-up chime (plain C, host-tested) |
 | `src/menu_cardputer.cpp` | The colour main menu, Options and GSR Calibration menus; opens and closes Wi-Fi Files and GSR Audio |
 | `src/cal_wizard_cardputer.cpp` | The 4-step GSR Calibration wizard screen, run without blocking the main loop (the steps are shared, in `core/cal_wizard.c`) |
 | `src/screen_cardputer.cpp` | The shared recording screen (`core/biomap_screen.c`) stretched to 240 × 135 with colour accents and a native 30 FPS smooth GSR spline graph |
@@ -136,7 +137,7 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 | `src/write_queue.c` | The queue of bytes waiting for the card (plain C, host-tested) |
 | `src/cues_cardputer.cpp` | The Flipper's sounds |
 | `src/speaker_cardputer.cpp` | The sound chip (ES8311), driven directly: muted between menu sounds, and fully off during a recording and whenever Sound is off |
-| `src/speaker_dsp.c` | Making the beeps, mixing the start-up chime, and loudness (plain C, host-tested) |
+| `src/speaker_dsp.c` | Making the beeps, and loudness (plain C, host-tested) |
 | `src/gsr_audio.c` | Standalone 48 kHz GSR audification: footstep filter, baseline centering, sensitivity scaling, and the `DRONE`, `BREATH`, `CHORD`, `BOWLS`, and `RAIN` soundscapes (plain C, host-tested) |
 | `src/gsr_audio_cardputer.cpp` | Standalone `GSR Audio` screen, its 48 kHz sound task on core 0, sensitivity (`10%`–`150%`) and logarithmic `10%` volume controls |
 | `src/motion_cardputer.cpp` | The BMI270 motion sensor: set up at 200 readings a second, emptied every 20 ms from the main loop |

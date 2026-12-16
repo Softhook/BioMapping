@@ -7,7 +7,6 @@
 //     square-wave symbol inside it, growing into the Bio Mapping 2 logo
 //   - projecting the globe and clipping continents to its visible half
 //   - the 10x10 Bio Mapping 2 favicon waveform
-//   - the bell note and the chime's timing
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -30,16 +29,6 @@ extern "C" {
 #define SPLASH_HOLD_MS     9100U
 #define SPLASH_FADE_OUT_MS  250U
 #define SPLASH_TOTAL_MS    (SPLASH_HOLD_MS + SPLASH_FADE_OUT_MS)
-
-// One bell sample, pitched for each note by how fast the mixer steps through
-// it (speaker_dsp.h), so each note plays whole. 1.40 s at 12 kHz (a 33.6 KB
-// buffer, freed once the chime is over), so even the highest notes ring out
-// fully.
-#define SPLASH_BELL_BASE_RATE  12000U
-#define SPLASH_BELL_BASE_HZ    440.0f
-#define SPLASH_BELL_SAMPLES    16800U
-// How loud the bell sample is: its sine's full height, of 32,767.
-#define SPLASH_BELL_LEVEL      23400.0f
 
 typedef enum {
     SplashEaseLinear = 0,
@@ -131,20 +120,6 @@ typedef struct {
 } SplashSymPt;
 
 const SplashSymPt* splash_symbol_path(size_t* out_vert_count, float* out_total_len);
-
-// ── Bell chime (each note one whole sample, mixed by speaker_dsp.c) ──────
-typedef struct {
-    uint32_t t_ms;     // when to trigger this note
-    float    freq_hz;  // target pitch (in the app's existing G/D/E/A/B cue palette)
-} SplashMelodyNote;
-
-// Returns the start-up chime's notes, in time order: a rising G-major
-// arpeggio in the first second, over by about 1.92 s.
-const SplashMelodyNote* splash_melody_notes(size_t* out_count);
-
-// Fills `count` samples (SPLASH_BELL_SAMPLES) with a 440 Hz sine bell: a
-// smooth cosine attack and a decay that ends at exactly 0, so it never clicks.
-void splash_audio_make_bell(int16_t* out, size_t count);
 
 #ifdef __cplusplus
 }

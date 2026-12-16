@@ -8,8 +8,6 @@
 
 // 2 ms edge ramp at 48 kHz eliminates start/end clicks on cue notes.
 #define TONE_FADE_SAMPLES 96U
-// ~15 ms fade-out when skipping the boot splash chime.
-#define BELL_FADE_STEP    (1.0f / 720.0f)
 
 static int16_t clamp_i16(float x) {
     if(x > 32767.0f) return 32767;
@@ -69,91 +67,4 @@ size_t speaker_tone_render(SpeakerTone* t, int16_t* out, size_t max_samples) {
         if(t->phase >= TWO_PI_F) t->phase -= TWO_PI_F;
     }
     return n;
-}
-
-void speaker_bell_mixer_init(SpeakerBellMixer* m, const int16_t* bell, size_t bell_len,
-                             uint8_t vol_0_255) {
-    if(!m) return;
-    memset(m, 0, sizeof(*m));
-    m->bell = bell;
-    m->bell_len = bell_len;
-    m->gain = (float)vol_0_255 / 255.0f;
-    m->fade_gain = 1.0f;
-}
-
-void speaker_bell_mixer_trigger(SpeakerBellMixer* m, float freq_hz, float base_hz,
-                                uint32_t base_rate) {
-    if(!m || !m->bell || m->bell_len < 2 || freq_hz <= 0.0f || base_hz <= 0.0f || base_rate == 0) {
-        return;
-    }
-    int slot = -1;
-    int oldest = 0;
-    float max_pos = -1.0f;
-    for(int i = 0; i < SPEAKER_BELL_MAX_VOICES; i++) {
-        if(!m->voices[i].active) {
-            slot = i;
-            break;
-        }
-        if(m->voices[i].pos > max_pos) {
-            max_pos = m->voices[i].pos;
-            oldest = i;
-        }
-    }
-    if(slot < 0) slot = oldest;
-    m->voices[slot].pos = 0.0f;
-    m->voices[slot].step = (freq_hz / base_hz) * ((float)base_rate / (float)SPEAKER_SAMPLE_RATE);
-    m->voices[slot].active = true;
-}
-
-void speaker_bell_mixer_fade_out(SpeakerBellMixer* m) {
-    if(!m) return;
-    m->fading_out = true;
-}
-
-bool speaker_bell_mixer_active(const SpeakerBellMixer* m) {
-    if(!m) return false;
-    if(m->fading_out && m->fade_gain <= 0.0f) return false;
-    for(int i = 0; i < SPEAKER_BELL_MAX_VOICES; i++) {
-        if(m->voices[i].active) return true;
-    }
-    return false;
-}
-
-void speaker_bell_mixer_render(SpeakerBellMixer* m, int16_t* out, size_t count) {
-    if(!out || count == 0) return;
-    if(!m || !m->bell || m->bell_len < 2) {
-        memset(out, 0, count * sizeof(int16_t));
-        return;
-    }
-
-    size_t last_idx = m->bell_len - 1U;
-    for(size_t i = 0; i < count; i++) {
-        float sum = 0.0f;
-        for(int v = 0; v < SPEAKER_BELL_MAX_VOICES; v++) {
-            if(!m->voices[v].active) continue;
-            float p = m->voices[v].pos;
-            size_t idx = (size_t)p;
-            if(idx >= last_idx) {
-                m->voices[v].active = false;
-                continue;
-            }
-            float frac = p - (float)idx;
-            float s0 = (float)m->bell[idx];
-            float s1 = (float)m->bell[idx + 1U];
-            sum += s0 + frac * (s1 - s0);
-            m->voices[v].pos = p + m->voices[v].step;
-        }
-        float g = m->gain;
-        if(m->fading_out) {
-            g *= m->fade_gain;
-            m->fade_gain -= BELL_FADE_STEP;
-            if(m->fade_gain <= 0.0f) {
-                m->fade_gain = 0.0f;
-                for(int v = 0; v < SPEAKER_BELL_MAX_VOICES; v++) {
-                    m->voices[v].active = false;
-                }
-            }
-        }
-        out[i] = clamp_i16(sum * g);
-    }
 }
