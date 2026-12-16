@@ -31,6 +31,7 @@
 #include "cardputer/src/tick_schedule.h"
 #include "cardputer/src/clock_local.h"
 #include "cardputer/src/key_map.h"
+#include "cardputer/src/tca8418_keys.h"
 #include "cardputer/src/wifi_files_rules.h"
 #include "core/device_name.h"
 #include "core/eff_short_wordlist.h"
@@ -2053,6 +2054,77 @@ static void test_cpu_speed_rule(void) {
     printf("  processor speed: 240 MHz for start-up, Wi-Fi Files, GSR Audio and battery tests, 80 MHz otherwise: ok\n");
 }
 
+static uint8_t tca_raw(uint8_t row, uint8_t col, bool press) {
+    uint8_t raw_row = (uint8_t)(col / 2u);
+    uint8_t raw_col = (uint8_t)(row + ((col & 1u) ? 4u : 0u));
+    uint8_t code = (uint8_t)(raw_row * 10u + raw_col + 1u);
+    return (uint8_t)(press ? (0x80u | code) : code);
+}
+
+static void test_tca8418_keys(void) {
+    Tca8418Keys st;
+    tca8418_keys_init(&st);
+
+    // Invalid / empty / GPIO / out-of-matrix codes are ignored cleanly.
+    assert(!tca8418_keys_apply_event(&st, 0x00));
+    assert(!tca8418_keys_apply_event(&st, 0x80));  // code 0 with press bit
+    assert(!tca8418_keys_apply_event(&st, 0xE1));  // GPIO press (code 97)
+    assert(!tca8418_keys_apply_event(&st, 0x61));  // GPIO release (code 97)
+    assert(!tca8418_keys_apply_event(&st, 0x89));  // raw_col == 8 (out of 7x8)
+    assert(!tca8418_keys_apply_event(&st, 0xC7));  // raw_row == 7 (code 71)
+    assert(st.held_count == 0 && !st.just_pressed);
+
+    // Enter (row 2, col 13), Del (row 0, col 13), Tab (row 1, col 0), Esc '`' (row 0, col 0).
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, true)));
+    assert(st.just_pressed && st.pressed_enter && st.enter && st.held_count == 1);
+    // Duplicate press while already held does not double-add or re-fire edge.
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, true)));
+    assert(!st.just_pressed && st.enter && st.held_count == 1);
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, false)));
+    assert(!st.just_pressed && !st.enter && st.held_count == 0);
+
+    assert(tca8418_keys_apply_event(&st, tca_raw(0, 13, true)));
+    assert(st.just_pressed && st.pressed_del && st.del);
+    assert(tca8418_keys_apply_event(&st, tca_raw(0, 13, false)));
+    assert(!st.del && st.held_count == 0);
+
+    assert(tca8418_keys_apply_event(&st, tca_raw(1, 0, true)));
+    assert(st.just_pressed && st.pressed_tab && st.tab);
+    assert(tca8418_keys_apply_event(&st, tca_raw(1, 0, false)));
+    assert(!st.tab && st.held_count == 0);
+
+    // Shift (row 2, col 1) + 'a' (row 2, col 2) -> 'A'; releasing 'a' does not re-trigger.
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 1, true)));
+    assert(st.just_pressed && st.shift && st.pressed_char == '\0');
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 2, true)));
+    assert(st.just_pressed && st.pressed_char == 'A' && st.word_len == 1 && st.word[0] == 'A');
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 2, false)));
+    assert(!st.just_pressed && st.shift && st.word_len == 0 && st.held_count == 1);
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 1, false)));
+    assert(!st.shift && st.held_count == 0);
+
+    // Holding 'a' while pressing Enter reports Enter as the edge, not 'a'.
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 2, true)));
+    assert(st.pressed_char == 'a');
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, true)));
+    assert(st.just_pressed && st.pressed_enter && st.pressed_char == '\0');
+    assert(st.enter && st.word_len == 1 && st.word[0] == 'a');
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 2, false)));
+    assert(tca8418_keys_apply_event(&st, tca_raw(2, 13, false)));
+    assert(st.held_count == 0);
+
+    // Arrow keys ';' (2,11), '.' (3,11), ',' (3,10), '/' (3,12) and Space (3,13).
+    const struct { uint8_t r, c; char ch; } checks[] = {
+        {2, 11, ';'}, {3, 11, '.'}, {3, 10, ','}, {3, 12, '/'}, {0, 0, '`'}, {3, 13, ' '},
+    };
+    for(size_t i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
+        assert(tca8418_keys_apply_event(&st, tca_raw(checks[i].r, checks[i].c, true)));
+        assert(st.just_pressed && st.pressed_char == checks[i].ch);
+        assert(tca8418_keys_apply_event(&st, tca_raw(checks[i].r, checks[i].c, false)));
+    }
+    printf("  TCA8418 matrix remap, modifiers & edge state: ok\n");
+}
+
 int main(void) {
     setenv("TZ", CLOCK_UK_TZ, 1);
     tzset();
@@ -2097,6 +2169,7 @@ int main(void) {
     test_zip_stream_empty_and_multi();
     printf("Keys:\n");
     test_key_map();
+    test_tca8418_keys();
     printf("Splash animation:\n");
     test_splash_anim();
     printf("Write queue:\n");

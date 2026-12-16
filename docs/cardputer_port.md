@@ -93,7 +93,7 @@ Why a bus of its own:
 The keyboard controller (TCA8418), the audio chip (ES8311) and the motion sensor (BMI270) share G8/G9, with 3.3 kΩ pull-ups on the Cardputer. Two things to know for any code that uses it:
 
 - **One driver for the bus: M5Stack's (`M5.In_I2C`).** It locks the bus for each read or write, so threads take turns. Opening the same pins with a second driver (such as Arduino's `Wire`) makes the two fight, and the keyboard or the readings fail at random. This is what broke an RFID reader on G8/G9 in the Bruce firmware ([issue #2143](https://github.com/BruceDevices/firmware/issues/2143)).
-- **The keyboard can lock up.** M5Cardputer 1.1.1's keyboard reader has a race that can leave G11 (the keyboard chip's "key pressed" line) stuck low after 10–20 minutes ([issue #12](https://github.com/Mr-PauI/Gameboy-Enhanced-Firmware-m5stack-cardputer-/issues/12)). [keys.cpp](../firmware/cardputer/src/keys.cpp) restarts the keyboard if G11 stays low for 20 loop passes and 100 ms, and logs "[Keys] warning: keyboard had stopped".
+- **Direct TCA8418 keyboard driver.** M5Cardputer 1.1.1's keyboard reader has an interrupt race that can leave G11 stuck low after 10–20 minutes ([issue #12](https://github.com/Mr-PauI/Gameboy-Enhanced-Firmware-m5stack-cardputer-/issues/12)). The firmware disables M5Cardputer's keyboard (`M5Cardputer.begin(cfg, false)`) and reads the TCA8418 directly over `M5.In_I2C` in [keys.cpp](../firmware/cardputer/src/keys.cpp) + [tca8418_keys.c](../firmware/cardputer/src/tca8418_keys.c) whenever G11 is low (level-checked on the main loop, with no interrupt race).
 
 ### Making the bias voltage stop mattering
 

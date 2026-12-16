@@ -102,7 +102,7 @@ static bool hold_poll(void) {
             hold_to_stop_cancel(&g_hold);
             return true;
         }
-        down = keys_session_key_down(M5Cardputer.Keyboard.keysState(), g_hold.key);
+        down = keys_session_key_down(g_hold.key);
     }
     switch(hold_to_stop_poll(&g_hold, down, millis())) {
     case HoldDone:
@@ -119,13 +119,13 @@ static bool hold_poll(void) {
 }
 
 static bool keys_poll(void) {
-    bool change = M5Cardputer.Keyboard.isChange();
-    bool pressed = M5Cardputer.Keyboard.isPressed() > 0;
+    bool just_pressed = keys_just_pressed();
+    bool pressed = keys_is_pressed();
     // G0 is a second Enter: from here on it is just another key.
     bool g0_pressed = M5Cardputer.BtnA.wasPressed();
     hold_to_stop_keys(&g_hold, pressed || M5Cardputer.BtnA.isPressed(),
                       motion_cardputer_side() == OrientationFaceDown);
-    if(!g0_pressed && (!change || !pressed)) return false;
+    if(!g0_pressed && !just_pressed) return false;
     // Ignored face down, while a stop key is held, and after either until
     // every key is up (hold_to_stop.h).
     if(hold_to_stop_blocks_keys(&g_hold)) return false;
@@ -134,9 +134,9 @@ static bool keys_poll(void) {
     if(battery_cardputer_key()) return true;
     SessionKey key = SessionKeyOk;
     if(!g0_pressed) {
-        const auto& st = M5Cardputer.Keyboard.keysState();
-        if(st.tab && on_char('\t')) return true;
-        if(!st.word.empty() && on_char(st.word.back())) return true;
+        const Tca8418Keys* st = keys_state();
+        if(st->pressed_tab && on_char('\t')) return true;
+        if(st->pressed_char != '\0' && on_char((unsigned char)st->pressed_char)) return true;
         if(!keys_to_session(st, &key)) return false;  // count only
     }
     if(stop_needs_hold(key)) {
@@ -210,7 +210,7 @@ static bool gps_boot_done(void) {
 
 void setup() {
     auto cfg = M5.config();
-    M5Cardputer.begin(cfg, true);
+    M5Cardputer.begin(cfg, false);
     // M5Unified drives pin 46 high as an output at start-up (it keeps the
     // power on for some other M5 boards) and doesn't give it back on the
     // Cardputer. On the ADV, pin 46 is the sound chip's microphone output,
@@ -229,6 +229,7 @@ void setup() {
     Serial.begin(115200);
     Serial.setTxTimeoutMs(0);  // don't stall when no computer is listening
     Serial.println("BioMapping Cardputer start");
+    keys_begin();
 
     clock_cardputer_begin();
     settings_cardputer_load();
@@ -267,7 +268,7 @@ void setup() {
 
 void loop() {
     M5Cardputer.update();
-    keys_unstick_poll();
+    keys_update();
     bool redraw = false;
     if(keys_poll() || serial_keys_poll()) redraw = true;
     if(hold_poll()) redraw = true;

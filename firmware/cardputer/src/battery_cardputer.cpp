@@ -207,7 +207,8 @@ void battery_cardputer_begin(void) {
 // down when it starts doesn't: it needs a fresh press.
 static void poll_start_keys(void) {
     M5Cardputer.update();
-    bool pressed = M5Cardputer.Keyboard.isPressed();
+    keys_update();
+    bool pressed = keys_is_pressed();
     if((pressed && !g_prev_pressed) || M5Cardputer.BtnA.wasPressed()) g_skip = true;
     g_prev_pressed = pressed;
 }
@@ -231,7 +232,8 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
     uint32_t last_frame_ms = t0;
     g_skip = false;
     M5Cardputer.update();
-    g_prev_pressed = M5Cardputer.Keyboard.isPressed();
+    keys_update();
+    g_prev_pressed = keys_is_pressed();
     draw_start_view(canvas, t0);
     // Tests go on while checking; once an answer is in, just hold and
     // animate the view without blocking it for another 1.2 s test.

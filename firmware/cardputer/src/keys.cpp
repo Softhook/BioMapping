@@ -1,45 +1,149 @@
 #include "keys.h"
 
+#include <driver/gpio.h>
+
 #include "backlight_cardputer.h"
 #include "key_map.h"
 #include "motion_cardputer.h"
 
-// ── A keyboard that stops ──────────────────────────────────────────────
-// The ADV's keyboard chip (TCA8418) holds G11 low while it has key events
-// waiting. M5Cardputer 1.1.1 reads only after G11 changes (an interrupt
-// sets a flag), then clears its flag if the chip's status reads "nothing
-// waiting". A key event that lands between that status read and the flag
-// being cleared, or a failed status read (which reads as 0), leaves the
-// flag clear while G11 stays low. G11 then never changes again, so no key
-// is ever read until a restart. The window is short, but the GSR thread
-// (higher priority) can pause the main loop inside it, and so can a wait
-// for the bus if GSR_OWN_BUS is switched off (gsr_cardputer.cpp).
+// Direct TCA8418 keypad controller driver (Cardputer ADV, I2C 0x34 on
+// M5.In_I2C, active-low interrupt output on G11).
 //
-// The chip holds at most 10 events and a working reader takes one a loop
-// pass, so G11 low for 20 passes and 100 ms means it is stuck. A restart of
-// the reader empties the chip and sets the interrupt up again. Its old
-// interrupt is taken off first: the library frees the old reader before it
-// sets up the new one, and the interrupt would write into freed memory.
-static const int KEY_INT_PIN = 11;
-static const uint32_t STUCK_PASSES = 20;
-static const uint32_t STUCK_MS = 100;
+// Why not M5Cardputer.Keyboard: M5Cardputer 1.1.1 uses an edge-triggered ISR
+// on G11 with a race between reading INT_STAT and clearing its software flag,
+// which can leave G11 stuck low until a restart. Checking the physical G11
+// level directly on the main loop has zero I2C overhead when idle, no ISR,
+// and no race: if an event arrives right after INT_STAT is cleared, G11 stays
+// (or goes) low and the next loop pass reads it.
+//
+// Popping at most one FIFO event per keys_update() preserves fast tap
+// (press + release) pairs queued during a brief stall (e.g. screen draw):
+// pass N sees the press, pass N+1 sees the release.
+enum : uint8_t {
+    REG_CFG             = 0x01,
+    REG_INT_STAT        = 0x02,
+    REG_KEY_LCK_EC      = 0x03,
+    REG_KEY_EVENT_A     = 0x04,
+    REG_GPIO_INT_STAT_1 = 0x11,
+    REG_GPIO_INT_STAT_2 = 0x12,
+    REG_GPIO_INT_STAT_3 = 0x13,
+    REG_GPIO_INT_EN_1   = 0x1A,
+    REG_GPIO_INT_EN_2   = 0x1B,
+    REG_GPIO_INT_EN_3   = 0x1C,
+    REG_KP_GPIO_1       = 0x1D,
+    REG_KP_GPIO_2       = 0x1E,
+    REG_KP_GPIO_3       = 0x1F,
+    REG_GPI_EM_1        = 0x20,
+    REG_GPI_EM_2        = 0x21,
+    REG_GPI_EM_3        = 0x22,
+    REG_GPIO_DIR_1      = 0x23,
+    REG_GPIO_DIR_2      = 0x24,
+    REG_GPIO_DIR_3      = 0x25,
+    REG_DEBOUNCE_DIS_1  = 0x29,
+    REG_DEBOUNCE_DIS_2  = 0x2A,
+    REG_DEBOUNCE_DIS_3  = 0x2B,
+};
 
-void keys_unstick_poll(void) {
-    static uint32_t low_passes = 0;
-    static uint32_t low_since_ms = 0;
-    if(M5.getBoard() != m5::board_t::board_M5CardputerADV) return;
-    if(digitalRead(KEY_INT_PIN) != LOW) {
-        low_passes = 0;
-        return;
+static const uint8_t    TCA8418_ADDR     = 0x34;
+static const uint32_t   TCA8418_I2C_HZ   = 400000;
+static const gpio_num_t KEY_INT_PIN      = GPIO_NUM_11;
+static const uint8_t    CFG_KE_IEN       = 0x01;  // key-event interrupt only
+static const uint8_t    INT_STAT_ALL     = 0x1F;  // clear all 5 interrupt flags
+static const uint8_t    MATRIX_ROWS_MASK = 0x7F;  // 7 rows (ROW0..ROW6)
+static const uint8_t    MATRIX_COLS_MASK = 0xFF;  // 8 cols (COL0..COL7)
+
+static Tca8418Keys g_kb = {};
+static bool        g_kb_ok = false;
+
+static bool reg_write(uint8_t reg, uint8_t val) {
+    return M5.In_I2C.writeRegister8(TCA8418_ADDR, reg, val, TCA8418_I2C_HZ);
+}
+
+static bool reg_read(uint8_t reg, uint8_t* out) {
+    return M5.In_I2C.readRegister(TCA8418_ADDR, reg, out, 1, TCA8418_I2C_HZ);
+}
+
+bool keys_begin(void) {
+    tca8418_keys_init(&g_kb);
+    g_kb_ok = false;
+
+    gpio_set_direction(KEY_INT_PIN, GPIO_MODE_INPUT);
+
+    // Configure all non-matrix pins as plain inputs with no GPIO events or
+    // GPIO interrupts, enable the 7x8 keypad matrix and hardware debounce.
+    const uint8_t setup[][2] = {
+        {REG_CFG,            0x00},
+        {REG_GPIO_DIR_1,     0x00},
+        {REG_GPIO_DIR_2,     0x00},
+        {REG_GPIO_DIR_3,     0x00},
+        {REG_GPI_EM_1,       0x00},
+        {REG_GPI_EM_2,       0x00},
+        {REG_GPI_EM_3,       0x00},
+        {REG_GPIO_INT_EN_1,  0x00},
+        {REG_GPIO_INT_EN_2,  0x00},
+        {REG_GPIO_INT_EN_3,  0x00},
+        {REG_KP_GPIO_1,      MATRIX_ROWS_MASK},
+        {REG_KP_GPIO_2,      MATRIX_COLS_MASK},
+        {REG_KP_GPIO_3,      0x00},
+        {REG_DEBOUNCE_DIS_1, 0x00},
+        {REG_DEBOUNCE_DIS_2, 0x00},
+        {REG_DEBOUNCE_DIS_3, 0x00},
+    };
+    for(const auto& s : setup) {
+        if(!reg_write(s[0], s[1])) {
+            Serial.println("[Keys] warning: TCA8418 not found at 0x34");
+            return false;
+        }
     }
-    if(low_passes++ == 0) low_since_ms = millis();
-    if(low_passes < STUCK_PASSES || millis() - low_since_ms < STUCK_MS) return;
-    low_passes = 0;
-    detachInterrupt(digitalPinToInterrupt(KEY_INT_PIN));
-    M5Cardputer.Keyboard.begin();
-    M5Cardputer.Keyboard.updateKeyList();
-    M5Cardputer.Keyboard.updateKeysState();
-    Serial.println("[Keys] warning: keyboard had stopped (G11 held low); restarted it");
+
+    // Drain any stale boot-time key or GPIO events and clear INT_STAT.
+    for(int i = 0; i < 16; i++) {
+        uint8_t ev = 0;
+        if(!reg_read(REG_KEY_EVENT_A, &ev) || ev == 0) break;
+    }
+    uint8_t dummy = 0;
+    (void)reg_read(REG_GPIO_INT_STAT_1, &dummy);
+    (void)reg_read(REG_GPIO_INT_STAT_2, &dummy);
+    (void)reg_read(REG_GPIO_INT_STAT_3, &dummy);
+    (void)reg_write(REG_INT_STAT, INT_STAT_ALL);
+
+    if(!reg_write(REG_CFG, CFG_KE_IEN)) {
+        Serial.println("[Keys] warning: TCA8418 failed to enable key interrupt");
+        return false;
+    }
+    g_kb_ok = true;
+    Serial.println("[Keys] TCA8418 ready (direct I2C, level-polled G11)");
+    return true;
+}
+
+void keys_update(void) {
+    tca8418_keys_clear_edge(&g_kb);
+    if(!g_kb_ok) return;
+    if(gpio_get_level(KEY_INT_PIN) != 0) return;
+
+    uint8_t raw = 0;
+    if(!reg_read(REG_KEY_EVENT_A, &raw)) return;  // bus busy/failed; retry next pass
+    if(raw != 0) {
+        tca8418_keys_apply_event(&g_kb, raw);
+    }
+
+    uint8_t ec = 0;
+    if(!reg_read(REG_KEY_LCK_EC, &ec)) return;
+    if((ec & 0x0Fu) == 0 || raw == 0) {
+        (void)reg_write(REG_INT_STAT, INT_STAT_ALL);
+    }
+}
+
+const Tca8418Keys* keys_state(void) {
+    return &g_kb;
+}
+
+bool keys_is_pressed(void) {
+    return g_kb.held_count > 0;
+}
+
+bool keys_just_pressed(void) {
+    return g_kb.just_pressed;
 }
 
 bool keys_waiting(void) {
@@ -47,28 +151,29 @@ bool keys_waiting(void) {
     // G0 pulls its pin low. Only a press the main loop hasn't seen yet: a
     // button held down mustn't stop every battery test.
     if(!M5Cardputer.BtnA.isPressed() && !m5gfx::gpio_in(GPIO_NUM_0)) return true;
-    return M5.getBoard() == m5::board_t::board_M5CardputerADV && digitalRead(KEY_INT_PIN) == LOW;
+    return g_kb_ok && gpio_get_level(KEY_INT_PIN) == 0;
 }
 
-bool keys_to_session(const Keyboard_Class::KeysState& st, SessionKey* out) {
-    if(st.enter) {
+bool keys_to_session(const Tca8418Keys* st, SessionKey* out) {
+    if(!st || !out) return false;
+    if(st->pressed_enter) {
         *out = SessionKeyOk;
         return true;
     }
-    if(st.del) {
+    if(st->pressed_del) {
         *out = SessionKeyBack;
         return true;
     }
-    if(st.word.empty()) return false;
-    return key_map_char(st.word.back(), out);
+    if(st->pressed_char == '\0') return false;
+    return key_map_char((unsigned char)st->pressed_char, out);
 }
 
-bool keys_session_key_down(const Keyboard_Class::KeysState& st, SessionKey key) {
-    if(key == SessionKeyOk && (st.enter || M5Cardputer.BtnA.isPressed())) return true;
-    if(key == SessionKeyBack && st.del) return true;
-    for(char c : st.word) {
+bool keys_session_key_down(SessionKey key) {
+    if(key == SessionKeyOk && (g_kb.enter || M5Cardputer.BtnA.isPressed())) return true;
+    if(key == SessionKeyBack && g_kb.del) return true;
+    for(uint8_t i = 0; i < g_kb.word_len; i++) {
         SessionKey k;
-        if(key_map_char(c, &k) && k == key) return true;
+        if(key_map_char((unsigned char)g_kb.word[i], &k) && k == key) return true;
     }
     return false;
 }
@@ -89,20 +194,20 @@ bool keys_serial_read_char(int* out_ch) {
 bool keys_poll_back_escape(void) {
     static bool wait_release = false;
     M5Cardputer.update();
-    keys_unstick_poll();
+    keys_update();
     motion_cardputer_poll();
     backlight_cardputer_poll();
-    bool change = M5Cardputer.Keyboard.isChange();
-    bool pressed = M5Cardputer.Keyboard.isPressed() > 0;
+    bool just_pressed = keys_just_pressed();
+    bool pressed = keys_is_pressed();
     bool face_down = motion_cardputer_side() == OrientationFaceDown;
     if(!pressed) {
         wait_release = false;
     } else if(face_down) {
         wait_release = true;
     }
-    if(change && pressed && !face_down && !wait_release) {
+    if(just_pressed && !face_down && !wait_release) {
         SessionKey key;
-        if(keys_to_session(M5Cardputer.Keyboard.keysState(), &key) && key == SessionKeyBack) {
+        if(keys_to_session(keys_state(), &key) && key == SessionKeyBack) {
             return true;
         }
     }
@@ -121,12 +226,13 @@ void keys_drain_skip(bool skipped) {
         uint32_t drain_t0 = millis();
         while(millis() - drain_t0 < 120) {
             M5Cardputer.update();
-            if(!M5Cardputer.Keyboard.isPressed() && !M5Cardputer.BtnA.isPressed()) break;
+            keys_update();
+            if(!keys_is_pressed() && !M5Cardputer.BtnA.isPressed()) break;
             delay(5);
         }
         M5Cardputer.update();
+        keys_update();
     }
-    // Sync Keyboard's internal _last_key_size with whatever is held right now so
-    // a still-held skip key does not fire a fresh isChange() in loop().
-    (void)M5Cardputer.Keyboard.isChange();
+    // Clear any edge flag so a still-held skip key does not fire in loop().
+    tca8418_keys_clear_edge(&g_kb);
 }

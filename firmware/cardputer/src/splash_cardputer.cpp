@@ -645,7 +645,8 @@ void splash_cardputer_play(M5Canvas& canvas,
 
     // Ignore any key already held down at power-on; require a fresh press.
     M5Cardputer.update();
-    bool prev_kb_pressed = M5Cardputer.Keyboard.isPressed();
+    keys_update();
+    bool prev_kb_pressed = keys_is_pressed();
 
     for(;;) {
         uint32_t frame_start = millis();
@@ -665,7 +666,8 @@ void splash_cardputer_play(M5Canvas& canvas,
 
         // Pressing any keyboard key or the G0 button skips the animation.
         M5Cardputer.update();
-        bool kb_pressed = M5Cardputer.Keyboard.isPressed();
+        keys_update();
+        bool kb_pressed = keys_is_pressed();
         bool new_key = (kb_pressed && !prev_kb_pressed) || M5Cardputer.BtnA.wasPressed();
         prev_kb_pressed = kb_pressed;
 

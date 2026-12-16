@@ -1,53 +1,64 @@
-# Cardputer Firmware: Partial & Full ESP-IDF Port Plan
+# Cardputer Firmware: Native Migration & ESP-IDF Analysis
 
-This document evaluates moving the Cardputer firmware (`firmware/cardputer` and `firmware/cardputer_audio`) from standard Arduino-ESP32 toward native **ESP-IDF**, based on an audit of the current codebase and real-world ESP32-S3 / Cardputer migration reports:
+This document evaluates moving parts or all of the Cardputer firmware (`firmware/cardputer` and `firmware/cardputer_audio`) from Arduino-ESP32 / M5Stack wrappers toward native ESP-IDF code, based on an audit of the codebase and the compiled `firmware.elf`:
 
-- **Stage 0 (Existing Arduino build — do this first):** Capture most of the battery savings (`setCpuFrequencyMhz(80)` + face-down auto screen-off) and measure real on-device RAM before taking on any framework migration.
-- **Stage 1 (Partial port — Hybrid ESP-IDF + Arduino):** Only worth considering if you specifically need an `sdkconfig` feature (such as `CONFIG_PM_ENABLE` *after* redesigning GSR polling) while keeping `M5Unified`. **It does not meaningfully free RAM.**
-- **Stage 2 (Complete port — Pure Native ESP-IDF):** The only path that actually reclaims the ~30–60 KB Arduino/M5 baseline RAM overhead and gives full direct control over peripherals (including 24-bit ES8311 audio).
+- **Stage 0 (Existing Arduino build — do this first):** Capture the main battery savings (`setCpuFrequencyMhz(80)` + face-down auto screen-off, both built) and measure real on-device RAM before taking on any framework migration.
+- **Stage 0.5 (Surgical native drivers inside PlatformIO — recommended path):** Arduino-ESP32 3.x already exposes ESP-IDF 5.x C APIs directly, so individual buggy M5/Arduino wrappers (starting with the TCA8418 keyboard, and later ES8311 + `driver/i2s_std.h` when merging mic recording) can be replaced with native code while keeping the fast ~10-second PlatformIO build.
+- **Stage 1 (Hybrid PlatformIO `espidf + arduino`):** Not recommended. Slow, brittle build glue with negligible RAM gain.
+- **Stage 2 (Complete port — Pure Native ESP-IDF):** Only worth doing if real on-device measurements hit a heap wall or a battery-life wall that requires `sdkconfig` tuning or tickless light sleep (after redesigning GSR polling).
 
 ---
 
-## Reality check against the current codebase
+## Reality check against the current codebase and `firmware.elf`
 
 First: **Arduino on the ESP32-S3 is already compiled native C/C++ running on top of ESP-IDF and FreeRTOS.** Our own code compiles with the same compiler and runs at the same CPU speed. Porting away from Arduino will **not** make GSR filtering, audio limiting, or math noticeably faster.
 
-Second, an audit of the current `firmware/cardputer` codebase invalidates three common theoretical assumptions about porting to ESP-IDF:
+Second, an audit of `firmware/cardputer` and its compiled `firmware.elf` (`1.6 MB` `.bin`, `59.1 KB` static DRAM, `88.2 KB` IRAM) invalidates four common theoretical assumptions about porting to ESP-IDF:
 
-1. **NimBLE is already active.** `firmware/cardputer/platformio.ini` uses `espressif32@8.0.0` (Arduino-ESP32 3.x), where `<BLEDevice.h>` **already runs on NimBLE**, not Bluedroid, and `bt_cardputer.cpp` already calls `BLEDevice::deinit(false)` to tear Bluetooth down completely outside Live Stream. There is **no** remaining +40–60 KB Bluedroid-to-NimBLE win to claim.
-2. **Automatic light sleep cannot fire during a walk today.** ESP-IDF's FreeRTOS tickless idle (`CONFIG_FREERTOS_USE_TICKLESS_IDLE`) requires both cores to be idle for at least `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP` ticks (default **3 ms**), and wake-up takes ~0.5–1 ms. Today:
-   - `gsr_cardputer.cpp` polls the ADS1115 over I2C with a **1 ms** sleep (~700 reads/s).
+1. **Static Arduino/M5 RAM overhead is tiny (~3.6 KB).** Breaking down `.dram0.data` + `.dram0.bss` in `firmware.elf` shows Arduino-ESP32 Core takes only **~0.5 KB** and M5Unified/M5GFX takes **~3.1 KB** (`M5` global = `2.1 KB`). Almost all static DRAM (~43 KB), IRAM (`88 KB`), and Flash (>1 MB) belong to **ESP-IDF, FreeRTOS, NimBLE, and Wi-Fi/LwIP**, which stay in a pure ESP-IDF port. Keeping LovyanGFX also keeps the 32.4 KB `M5Canvas` sprite and most of M5GFX's ~118 KB Flash footprint. Realistic runtime heap reclaimed by a full pure-IDF port is closer to **~15–30 KB** (mostly M5Unified's always-on Speaker task/DMA and object overhead), not 30–60 KB—and Flash shrinks far less than 30–40% if LovyanGFX, BLE, and Wi-Fi stay.
+2. **Measured on-device free heap (16 Dec 2026, `hw_test.py`):** Earlier estimates cited ~180–220 KB free while `sd_cardputer.cpp` had an older 54 KB note. Real on-device measurements with the 8-bit `M5Canvas` and direct TCA8418 driver show **~173 KB free** on the menu (`177,148 B`, 0 B/visit leak in `GSR Audio`), **~152 KB** after `Wi-Fi Files` (`155,648 B`, 0 B/visit leak), **~164 KB** after `Live Stream` (`168,104 B`, −1,014 B/visit), and **~120 KB free during active recording** (`122,916 B` flat across 15 sessions; lowest ever `120,956 B`, stack spare `main=4620`, `gsr=2904`). Even a 2 s audio pre-roll (16 KB ADPCM or 64 KB raw 16-bit PCM) fits with comfortable headroom in the current build.
+3. **NimBLE is already active.** `firmware/cardputer/platformio.ini` uses `espressif32@8.0.0` (Arduino-ESP32 3.x), where `<BLEDevice.h>` **already runs on NimBLE**, not Bluedroid, and `bt_cardputer.cpp` already calls `BLEDevice::deinit(false)` to tear Bluetooth down completely outside Live Stream. There is **no** remaining +40–60 KB Bluedroid-to-NimBLE win to claim.
+4. **Automatic light sleep cannot fire during a walk today.** ESP-IDF's FreeRTOS tickless idle (`CONFIG_FREERTOS_USE_TICKLESS_IDLE`) requires both cores to be idle for at least `CONFIG_FREERTOS_IDLE_TIME_BEFORE_SLEEP` ticks (default **3 ms**), and wake-up takes ~0.5–1 ms. Today:
+   - `gsr_cardputer.cpp` polls the ADS1115 over I2C with a **1 ms** sleep (~700–1,000 reads/s).
    - `main.cpp` ends `loop()` with `delay(1)`.
    - Any continuous microphone pre-roll over I2S DMA holds `ESP_PM_NO_LIGHT_SLEEP` permanently.
    
    Without redesigning GSR sampling to a slower or DRDY-interrupt cadence (and disabling continuous mic DMA), **automatic light sleep would trigger 0% of the time during a walk**, even in pure ESP-IDF.
-3. **Hybrid mode frees almost no RAM during a walk.** Because a hybrid build still links and initializes `arduino-esp32`, `M5Cardputer`, `M5Unified`, and `M5GFX`, you still pay their ~30–50 KB baseline RAM cost (`loopTask` stack, global C++ objects, wiring tables). Trimming Wi-Fi/LwIP buffers in `sdkconfig` only affects `Wi-Fi Files` mode, and Wi-Fi is already off during walks.
 
-### What ESP-IDF *actually* unlocks
+### What native code *actually* unlocks (and what does vs. doesn't need pure ESP-IDF)
 
-| Area | What we gain (and caveat) |
-|---|---|
-| **Free RAM (Pure ESP-IDF only)** | Removing `arduino-esp32`, `M5Cardputer`, and `M5Unified` reclaims **~30–60 KB** of internal RAM (consistent with ESPHome and Espressif ESP32-S3 benchmarks) and shrinks flash by ~30–40%. Hybrid mode reclaims very little (~0–15 KB at most from minor `sdkconfig` trims). |
-| **Battery life** | Standard Arduino already supports `setCpuFrequencyMhz(80)` (~10–12 mA active CPU vs ~30–40 mA at 240 MHz) and face-down screen-off (~30–60 mA). ESP-IDF adds `esp_pm` dynamic frequency scaling and automatic light sleep, **but** light sleep only helps during a walk if GSR polling is redesigned away from 1 ms / 860 SPS and continuous mic DMA is off. |
-| **Direct audio control** | Talking directly to ESP-IDF's `driver/i2s_std.h` and the ES8311 codec opens up **24-bit audio** (higher dynamic range, less sensitive to gain mistakes) and tighter DMA buffer control. *(Mic and speaker still share hardware and cannot run simultaneously.)* |
-| **Diagnostics & stability** | Built-in crash core dumps to flash, heap corruption checks, and cleaner control over task stacks and interrupt priorities. |
+| Area | Needs pure ESP-IDF? | What we gain (and caveat) |
+|---|---|---|
+| **Eliminating M5/Arduino driver bugs** | **No** (works inside PlatformIO) | Replacing `M5Cardputer.Keyboard` with a direct TCA8418 I2C driver removes the G11 interrupt-lockup race permanently (no `keys_unstick_poll()` workaround). Replacing `M5Cardputer.Speaker`/`Mic` with `driver/i2s_std.h` + direct ES8311 I2C control (when integrating mic recording) removes the GPIO 46 fight, allows powering down ES8311 when silent, and unlocks **24-bit audio**. |
+| **Free RAM** | **Pure ESP-IDF only** (for the last ~15–30 KB) | Removing `arduino-esp32` and `M5Unified` (keeping LovyanGFX) reclaims roughly **~15–30 KB** of runtime heap. Hybrid mode reclaims ~0–15 KB at most. |
+| **Battery life** | **No** (for 80 MHz + screen-off) / **Pure ESP-IDF** (for `esp_pm` light sleep) | Standard Arduino already supports `setCpuFrequencyMhz(80)` (~15–20 mA saved) and face-down screen-off (~30–60 mA). ESP-IDF `esp_pm` automatic light sleep only helps during a walk if GSR polling is redesigned away from 1 ms and continuous mic DMA is off. |
+| **Diagnostics & `sdkconfig` control** | **Pure ESP-IDF** (or custom lib-builder) | Custom flash core dumps, heap corruption checks, and custom LwIP/NimBLE/FreeRTOS config. |
 
 ### Good news about our codebase
-Most of BioMapping's real logic is **already plain C** with zero Arduino dependency:
+Most of BioMapping's real logic is **already plain C** with zero Arduino dependency, and several `*_cardputer.cpp` files already bypass Arduino/M5 directly:
 - `firmware/core/*.c` (GSR pipeline, calibration, CSV formatting, GPS/NMEA, session logic, screen layout)
-- `firmware/cardputer/src/*.c` (`clock_local.c`, `clock_rule.c`, `gsr_audio.c`, `hold_to_stop.c`, `splash_anim.c`, `tick_schedule.c`, `wake_watch.c`, `wifi_files_rules.c`, `write_queue.c`, `zip_stream.c`)
+- `firmware/cardputer/src/*.c` (`armed_start.c`, `battery_rules.c`, `clock_local.c`, `clock_rule.c`, `gsr_audio.c`, `hold_to_stop.c`, `motion_sums.c`, `orientation.c`, `splash_anim.c`, `tca8418_keys.c`, `tick_schedule.c`, `wake_watch.c`, `wifi_files_rules.c`, `write_queue.c`, `zip_stream.c`)
 - `firmware/cardputer_audio/src/*.c` (`audio_limiter.c`, `flip_recorder.c`, `wav_header.c`)
-
-Only the thin hardware glue files (`*_cardputer.cpp`) touch Arduino or M5 libraries.
+- Direct native/register paths already in use: `sd_cardputer.cpp` (POSIX I/O + FreeRTOS writer), `motion_cardputer.cpp` (direct BMI270 registers over `M5.In_I2C`), `gps_cardputer.cpp` (`driver/uart.h` + `hal/uart_ll.h`), `keys.cpp` (direct TCA8418 over `M5.In_I2C`).
 
 ---
 
 ## Stage 0: Optimize & Measure in the Current Arduino Build First
 
 Before committing to any ESP-IDF migration:
-1. **Battery:** Face-down auto screen-off (`backlight_cardputer.cpp`, ~30–60 mA) and `setCpuFrequencyMhz(80)` (`cpu_cardputer.cpp`, ~15–20 mA saved; keeping 240 MHz only for boot splash, `Wi-Fi Files`, and `GSR Audio`) are now built in the Arduino firmware — see `docs/todo.md`. Measure real walk current draw (mA) on battery.
-2. **RAM:** Measure actual free heap and largest contiguous block across all modes (`GPS + GSR`, `Live Stream`, `Wi-Fi Files`, `GSR Audio`) using the existing USB serial logs (`heartbeat heap:free=... min=...` in `session_cardputer.cpp`, plus `[BLE]` / `[WiFi]` / `[Audio]` lines) and `heap_caps_get_largest_free_block(MALLOC_CAP_8BIT)`.
-   - Note: `main.cpp` already uses an 8-bit `M5Canvas` sprite (~32 KB saved), leaving ~180–220 KB free during a normal walk. A 2-second audio pre-roll as 4-bit IMA ADPCM (~16 KB) or raw 16-bit PCM (64 KB) may already fit comfortably without leaving Arduino.
+1. **Battery:** Face-down auto screen-off (`backlight_cardputer.cpp`, ~30–60 mA) and `setCpuFrequencyMhz(80)` (`cpu_cardputer.cpp`, ~15–20 mA saved; keeping 240 MHz only for boot splash, `Wi-Fi Files`, `GSR Audio`, and 1.2 s battery checks) are built in the Arduino firmware — see `docs/todo.md`. Measure real walk current draw (mA) on battery on rev G.
+2. **RAM (measured 16 Dec 2026):** Active recording holds **~120 KB free** (`122,916 B`, min `120,956 B`), menu holds **~173 KB** (`177,148 B`), and post-Wi-Fi holds **~152 KB** (`155,648 B`). Only `largest_free_block` under simultaneous audio pre-roll + BLE would need checking later.
+
+---
+
+## Stage 0.5: Surgical Native Drivers Inside PlatformIO (Recommended)
+
+Because Arduino-ESP32 3.x sits on ESP-IDF 5.x, we can replace only the wrappers that cause real friction without touching the build system or rewriting working subsystems:
+
+1. **TCA8418 keyboard (`tca8418_keys.c` + `keys.cpp`) — do first:** Disable `M5Cardputer.Keyboard` (`M5Cardputer.begin(cfg, false)`) and poll the TCA8418 directly over `M5.In_I2C` whenever G11 is low (level-checked, no ISR). Eliminates the G11 lockup race and `keys_unstick_poll()` workaround cleanly before typed notes ship.
+2. **ES8311 + `driver/i2s_std.h` audio — do when merging mic recording into main firmware:** Replaces `M5Cardputer.Speaker`/`Mic` with one direct driver that handles speaker↔mic switching, GPIO 46, true codec power-down when silent, and optional 24-bit capture.
+3. **Native NimBLE (`bt_cardputer.cpp`) — optional:** Fixes the ~1 KB/visit Arduino-BLE leak, but low urgency unless Live Stream is opened dozens of times between reboots.
+4. **Leave as-is:** `M5GFX`/`M5Canvas` (ST7789V2 sleep already solved; pure IDF keeps LovyanGFX anyway), `wifi_files_cardputer.cpp` (988 lines of tested code, idle-only), `gsr_cardputer.cpp`, `gps_cardputer.cpp`, `sd_cardputer.cpp`, and `Preferences`.
 
 ---
 
@@ -107,11 +118,12 @@ Skip Stage 1 altogether if your goal is **freeing RAM** or **24-bit audio** — 
 
 ## Summary comparison
 
-| | Stage 0 (Arduino + 80 MHz + screen-off) | Stage 1 (Hybrid `espidf` + `arduino`) | Stage 2 (Pure Native ESP-IDF) |
+| | Stage 0 / 0.5 (Arduino + 80 MHz + surgical native drivers) | Stage 1 (Hybrid `espidf` + `arduino`) | Stage 2 (Pure Native ESP-IDF) |
 |---|---|---|---|
-| **Engineering effort** | Small (hours) | Medium (days + build-glue friction) | Large (weeks) |
-| **RAM freed during a walk** | Baseline (~180–220 KB free; NimBLE & 8-bit canvas already active) | ~0–15 KB (Arduino/M5 overhead remains) | **+30–60 KB** (drops Arduino/M5; ~30–40% smaller flash) |
-| **Battery saving** | **Large** (~30–60 mA screen-off + ~15–20 mA at 80 MHz) | Same as Stage 0 unless GSR 1 ms polling is redesigned for light sleep | Same as Stage 0, plus light sleep if GSR polling is redesigned |
-| **24-bit I2S mic option** | No (via M5Unified) | Optional (direct I2S) | **Yes** |
-| **Keeps M5 screen/keyboard code** | Yes | Yes | LovyanGFX only; keyboard/IMU/audio rewritten |
+| **Engineering effort** | Small (hours per driver) | Medium (days + build-glue friction) | Large (weeks) |
+| **RAM freed during a walk** | Baseline (**~120 KB free** recording, **~173 KB** menu; NimBLE & 8-bit canvas active) | ~0–15 KB (Arduino/M5 overhead remains) | **~15–30 KB** (drops Arduino/M5Unified; keeps LovyanGFX) |
+| **Battery saving** | **Large** (~30–60 mA screen-off + ~15–20 mA at 80 MHz; ES8311 power-down when audio driver moves native) | Same as Stage 0 unless GSR 1 ms polling is redesigned for light sleep | Same as Stage 0, plus light sleep if GSR polling is redesigned |
+| **24-bit I2S mic option** | **Yes** (via direct `driver/i2s_std.h` + ES8311) | Yes (direct I2S) | **Yes** |
+| **Fixes keyboard G11 lockup** | **Yes** (direct TCA8418 over `M5.In_I2C`) | Only if keyboard rewritten | **Yes** |
+| **Keeps M5 screen/Wi-Fi code** | Yes | Yes | LovyanGFX only; Wi-Fi/BLE/IMU/audio rewritten |
 | **Risk of regressions / build pain** | Very low | Medium (brittle CMake/PIO glue) | Medium–High (must re-verify every peripheral) |

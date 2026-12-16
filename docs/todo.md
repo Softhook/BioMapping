@@ -81,11 +81,13 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     on the menu, switching only at clean mode boundaries when no
     SD/UART/I2C/speaker transfer is in flight.
 
-- **Cardputer ESP-IDF port (Stage 0 Arduino tuning → pure ESP-IDF if needed)** — see
-  [cardputer_espidf_plan.md](cardputer_espidf_plan.md). NimBLE is already active in
-  the current build and 1 ms GSR polling prevents automatic light sleep, so hybrid
-  `espidf, arduino` has little payoff; only port to pure native ESP-IDF (`idf.py` +
-  LovyanGFX) if we actually hit a RAM wall (+30–60 KB) or want 24-bit ES8311 audio.
+- **Cardputer ESP-IDF port (Stage 0.5 surgical native drivers → pure ESP-IDF only if needed)** — see
+  [cardputer_espidf_plan.md](cardputer_espidf_plan.md). `firmware.elf` shows static Arduino/M5
+  DRAM overhead is only ~3.6 KB, NimBLE is already active, and 1 ms GSR polling prevents
+  automatic light sleep. Prefer surgical native drivers inside PlatformIO (TCA8418 keyboard
+  first; `driver/i2s_std.h` + ES8311 when merging mic recording), and only port to pure native
+  ESP-IDF (`idf.py` + LovyanGFX) if on-device heap measurements (reconciling `sd_cardputer.cpp`'s
+  54 KB vs. 180–220 KB) or battery tests hit a real wall.
 
 - **Airport / acoustic context** — would a microphone make sense there? The
   old proposal is `research/acoustic_aircraft_detection_proposal.md` (local
