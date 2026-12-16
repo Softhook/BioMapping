@@ -5,7 +5,7 @@
 // eliminate M5Unified's always-on `spk_task` and 8-channel mixer (~10 KB RAM
 // saved, plus 21 KB saved in GSR Audio).
 //
-// When the sound chip is fully powered down:
+// When the sound chip is off (in standby, with no clock running):
 //   - during a recording, Sound on or off;
 //   - whenever Options > Sound is off. Only GSR Audio and the beep of the
 //     Sound switch itself still use it then, and it goes off again after them.
@@ -41,9 +41,9 @@ void speaker_cardputer_drain(void);
 // between menu sounds). For when the last sound has already played out.
 void speaker_cardputer_mute(void);
 
-// Flushes DMA, powers down the ES8311 completely (CSM, clocks, DAC, analog
-// bias), and deletes the I2S channel + DMA. Also turns off a chip that was
-// left on by a restart and never opened since. Takes about 80 ms if the
-// speaker is open, and does nothing if it is off already; the next cue wakes
-// it cleanly.
+// Flushes DMA, puts the ES8311 in standby (CSM, clocks, DAC and analog bias
+// off; only VMID stays up, so there is no click), and deletes the I2S channel
+// + DMA. Also turns off a chip that was left on by a restart and never opened
+// since. Takes about 80 ms if the speaker is open, and does nothing if it is
+// off already; the next cue wakes it cleanly.
 void speaker_cardputer_power_down(void);

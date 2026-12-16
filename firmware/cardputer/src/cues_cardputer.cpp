@@ -39,7 +39,7 @@ void cues_cardputer_play(bool sound_enabled, BioMapCue cue) {
     }
     // Drain one full DMA queue (21.3 ms) so the sound has truly finished
     // before returning (keeps GSR_TONE_SETTLE_MS counting from the real end).
-    // On recording start, power down the ES8311 + I2S completely for the walk.
+    // On recording start, turn off the ES8311 and I2S for the walk.
     if(cue == BioMapCueRecordingStarted) {
         speaker_cardputer_power_down();
     } else {

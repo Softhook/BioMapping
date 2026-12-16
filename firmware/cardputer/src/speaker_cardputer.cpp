@@ -105,14 +105,14 @@ static void i2s_stop(void) {
     g_tx = nullptr;
 }
 
-// Powers down the DAC, bleeds VMID gently, disconnects the output driver and
-// stops the chip's clocks/CSM.
+// Puts the chip in standby: DAC, bias, references, clocks and CSM off. VMID
+// (the half-supply level the output rests at) stays up, as in Espressif's own
+// ES8311 driver. Cutting it, with 0xFC or 0xFE here, drops the output at once
+// and makes a click far louder than a menu sound.
 static void codec_off(void) {
     (void)es8311_write(REG_SYSTEM_DAC, 0x02);
-    (void)es8311_write(REG_SYSTEM_PDN, 0xFE);  // analog off + 50 kOhm VMID bleed
+    (void)es8311_write(REG_SYSTEM_PDN, 0xFA);
     vTaskDelay(pdMS_TO_TICKS(50));
-    (void)es8311_write(REG_SYSTEM_HP, 0x00);
-    (void)es8311_write(REG_SYSTEM_PDN, 0xFC);  // fully powered down
     (void)es8311_write(REG_CLK_MANAGER1, 0x00);
     (void)es8311_write(REG_RESET, 0x00);
     g_chip_on = false;
