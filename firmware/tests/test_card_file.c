@@ -13,7 +13,8 @@
 //   - closing the file forgets them, saved or not;
 //   - the file's length is in the card's list of files. If writing that list
 //     fails, saving again says "done" without writing it; only opening a file
-//     or saving something new does.
+//     or saving something new does. Cutting the file off where it already
+//     ends is nothing new.
 // card_file.c is built into this file, with its file calls pointed here.
 
 #include <assert.h>
@@ -186,6 +187,7 @@ static off_t fs_lseek(int fd, off_t pos, int whence) {
 static int fs_ftruncate(int fd, off_t len) {
     assert(fd == THE_FD && fs.is_open && len == (off_t)fs.at);
     if(fs.remembers_error) return refuse();
+    if(fs.at == fs.size) return 0;  // nothing to cut off
     fs.size = (uint32_t)len;
     fs.modified = true;
     if(!write_part()) return refuse();
@@ -314,6 +316,33 @@ static void test_not_closed_until_saved(void) {
     assert(f.reopens == 1 && f.pos == 1000);
     card_file_close(&f);
     assert(fs.saved_size == 1000 && memcmp(fs.data, sent, 1000) == 0);
+    printf("  -> Pass\n");
+}
+
+// A save can fail at the card's list of files, after the bytes are on the
+// card. When no reserved space is left to cut off, the trim must still get
+// the new length onto the card.
+static void test_trim_makes_a_failed_save_good(void) {
+    printf("Running test_trim_makes_a_failed_save_good...\n");
+    for(int again = 0; again < 2; again++) {        // a second save, which says "done"
+        for(long trouble = 1; trouble <= 3; trouble++) {
+            fs_reset();
+            CardFile f;
+            assert(card_file_open_new(&f, "/sd/x.csv"));
+            assert(card_file_write(&f, sent, 1000) == 1000 && card_file_sync(&f));
+            assert(card_file_write(&f, sent + 1000, 700) == 700);
+            fs.bad_from = fs.block_writes + 1;  // the last part-block, then the list
+            fs.bad_count = trouble;
+            assert(!card_file_sync(&f) && fs.saved_size == 1000);
+            if(again) assert(card_file_sync(&f) && fs.saved_size == 1000);
+            int tries = 1;
+            while(!card_file_truncate(&f)) assert(++tries < 5);
+            assert(tries == trouble);
+            assert(fs.saved_size == 1700);
+            card_file_close(&f);
+            assert(fs.saved_size == 1700 && memcmp(fs.data, sent, 1700) == 0);
+        }
+    }
     printf("  -> Pass\n");
 }
 
@@ -467,6 +496,7 @@ int main(void) {
     test_a_failed_write_is_remembered();
     test_any_failed_write_is_made_good();
     test_not_closed_until_saved();
+    test_trim_makes_a_failed_save_good();
     test_opening_again_can_fail();
     test_card_full();
     test_never_opens_over_a_file();

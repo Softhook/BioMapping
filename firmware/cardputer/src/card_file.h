@@ -23,6 +23,7 @@ extern "C" {
 typedef struct {
     int      fd;       // -1 when closed, or while a reopen hasn't worked yet
     bool     broken;   // a call failed: reopen before using the file again
+    bool     unsaved;  // a save failed since the file was last opened
     uint32_t pos;      // where the next byte goes
     uint32_t reopens;  // how often the file has been opened again
     char     path[96];

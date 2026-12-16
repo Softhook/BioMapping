@@ -5,6 +5,7 @@
 #include <driver/spi_common.h>
 #include <errno.h>
 #include <esp_heap_caps.h>
+#include <esp_idf_version.h>
 #include <esp_vfs_fat.h>
 #include <sd_protocol_defs.h>
 #include <sdmmc_cmd.h>
@@ -25,7 +26,9 @@ static const char* const MOUNT = "/sd";
 // How long the card may stay busy before a write counts as failed. The
 // driver's own limit for writes is 5 s, but it waits without letting anything
 // else run on its core, and after 5 s of that the watchdog restarts the
-// Cardputer. A write can end in two waits back to back, so 2 s each.
+// Cardputer. A write can end in two waits back to back, so 2 s each. Waits
+// earlier in the write don't add to that: the driver sleeps while each block
+// is sent, which lets the watchdog see that all is well.
 static const int CARD_BUSY_MS = 2000;
 static const uint32_t BLOCK_BYTES = 512;
 
@@ -44,6 +47,12 @@ static sdmmc_card_t* g_card = nullptr;  // set once the card has started
 //   writes far past its memory and the Cardputer restarts. (ESP-IDF's later
 //   versions check for this.) The question takes two commands. The first one
 //   is refused here, so it is never asked.
+//
+// Both depend on the exact order of commands in ESP-IDF 5.5.5, so another
+// version stops the build until they have been checked against it.
+#if ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(5, 5, 5)
+#error "card_command() was written for ESP-IDF 5.5.5: check it against this version's sdmmc_write_sectors_dma(), and update vendor/esp_sd"
+#endif
 static esp_err_t card_command(int slot, sdmmc_command_t* cmd) {
     enum Last { Other, Write, WriteStatus, FailedWrite };
     static Last last = Other;
@@ -216,6 +225,7 @@ static bool g_writer_busy = false;   // a write or sync is under way
 static uint32_t g_write_fails = 0;   // failed tries in a row; bytes are stuck at
                                      // the front of the queue unless this is 0
 static bool g_sync_failed = false;   // a sync failed; the next plat_sync() says so
+static bool g_unstick_pending = false;  // a sync failed; check if the card is stuck before next use
 static bool g_start_sync_pending = false;  // next sync must confirm queued header
 static uint32_t g_write_peak_ms = 0; // slowest write + sync this recording
 static bool g_writer_stop = false;   // asks the task to end
@@ -245,6 +255,8 @@ static void writer_task(void* arg) {
             q_unlock();
             continue;
         }
+        bool need_unstick = file->broken || g_unstick_pending;
+        g_unstick_pending = false;
         g_writer_busy = true;
         q_unlock();
 
@@ -253,7 +265,7 @@ static void writer_task(void* arg) {
         uint32_t start = millis();
         uint32_t reopens = file->reopens;
         bool ok = true;
-        if(file->broken) unstick_card();
+        if(need_unstick) unstick_card();
         for(;;) {
             const uint8_t* p;
             q_lock();
@@ -278,7 +290,10 @@ static void writer_task(void* arg) {
         q_lock();
         if(took > g_write_peak_ms) g_write_peak_ms = took;
         g_write_fails = ok ? 0 : g_write_fails + 1;
-        if(ok && !synced) g_sync_failed = true;
+        if(ok && !synced) {
+            g_sync_failed = true;
+            g_unstick_pending = true;
+        }
         g_writer_busy = false;
         q_unlock();
     }
@@ -363,6 +378,7 @@ static SdOpenResult plat_open_new(void* ctx, const char* name) {
         g_q_file = &c->file;
         g_write_fails = 0;
         g_sync_failed = false;
+        g_unstick_pending = false;
         g_start_sync_pending = true;
         g_write_peak_ms = 0;
         q_unlock();
@@ -456,7 +472,11 @@ static bool plat_truncate(void* ctx) {
     drain(StuckBytes::Drop, END_TRIES);
     for(uint32_t tries = 0; tries < END_TRIES; tries++) {
         if(tries > 0) delay(RETRY_MS);
-        if(c->file.broken) unstick_card();
+        q_lock();
+        bool need_unstick = c->file.broken || g_unstick_pending;
+        g_unstick_pending = false;
+        q_unlock();
+        if(need_unstick) unstick_card();
         if(card_file_truncate(&c->file)) return true;
     }
     return false;
