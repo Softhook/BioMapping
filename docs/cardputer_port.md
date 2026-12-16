@@ -203,9 +203,10 @@ Each of these causes a confusing fault if it is missed.
 - **Colour menus** ([menu_cardputer.cpp](../firmware/cardputer/src/menu_cardputer.cpp)) **and the calibration wizard** ([cal_wizard_cardputer.cpp](../firmware/cardputer/src/cal_wizard_cardputer.cpp)) are laid out directly for the 240 × 135 screen. Shared colours and header and footer styles are in `ui_theme.h`.
 - **The recording screen** ([screen_cardputer.cpp](../firmware/cardputer/src/screen_cardputer.cpp)) reuses the Flipper's: the top bar and Diagnostics come from [core/biomap_screen.c](../firmware/core/biomap_screen.c), laid out in the Flipper's 128 × 64 units and stretched by about 1.9. The rule (written in `biomap_screen.h`): every number going in or out of the drawing calls is in those layout units, including the text width the device reports, which it divides by the stretch. Otherwise right-aligned and centred text would land in the wrong place.
 - **The live GSR graph** is drawn natively at 240 × 135, as a smooth curve at 30 frames a second, through the optional `draw_graph` hook.
-- **Keys.** The Flipper's six buttons are `;` `.` `,` `/` for the arrows (the keys with arrows printed on them, with or without Fn), Enter for OK, and Esc (the `` ` `` key) or Del for Back. The same keys work typed into a serial monitor over USB, which is how `hw_test.py` drives the device.
+- **Keys.** The Flipper's six buttons are `;` `.` `,` `/` for the arrows (the keys with arrows printed on them, with or without Fn), Enter or the G0 button on the top edge for OK, and Esc (the `` ` `` key) or Del for Back. The same keys work typed into a serial monitor over USB, which is how `hw_test.py` drives the device.
 - **Face down, the screen goes off** ([backlight_cardputer.cpp](../firmware/cardputer/src/backlight_cardputer.cpp)). The motion sensor tells which way up the Cardputer is ([orientation.c](../firmware/cardputer/src/orientation.c)): within about 50° of face down for 0.3 s, the screen goes dark and isn't drawn, and keyboard presses are ignored; turned back over, it comes on at once. Brightness is set only there, from the Backlight setting, Wi-Fi Files and the face-down rule.
-- **Hold to stop.** The device is carried face down, with the keyboard against a hand or the body, so a single tap must not end a walk. During a recording, stopping needs Enter, Del or Esc held for 2 seconds, with a bar filling on screen, and leaving `Live Stream` needs Esc held the same way ([hold_to_stop.c](../firmware/cardputer/src/hold_to_stop.c)). Turning face down drops any hold in progress and blocks the keyboard until turned back over (and until any held key is let go). Keys sent over USB act at once, face down or not.
+- **Enter arms a GPS recording.** In `GPS + GSR`, Enter pressed before the GPS has a position and the time doesn't start a recording but arms one, with a beep and a yellow strip along the bottom of the screen. When the GPS is ready, the fanfare plays and the recording starts by itself, so the device can be put face down straight after pressing Enter. Enter again cancels ([armed_start.c](../firmware/cardputer/src/armed_start.c)).
+- **Hold to stop.** The device is carried face down, with the keyboard against a hand or the body, so a single tap must not end a walk. During a recording, stopping needs Enter (or G0), Del or Esc held for 2 seconds, with a bar filling on screen, and leaving `Live Stream` needs Esc held the same way ([hold_to_stop.c](../firmware/cardputer/src/hold_to_stop.c)). Turning face down drops any hold in progress and blocks the keyboard until turned back over (and until any held key is let go). Keys sent over USB act at once, face down or not.
 
 ### GSR
 
@@ -235,7 +236,7 @@ The Cardputer has no clock chip, so it loses the time at every power-off. The ti
 
 - **At power-up**, from the GPS module's backup clock, if its backup cell still has charge. The log says `[Clock] set from GPS backup RTC`, and the menu and `GSR Only` have the date and time at once, even indoors.
 - **After that**, from the GPS time as soon as the module sends one, fix or not. (The M10Q leaves the time and date out until it believes them.) The clock is set again if it drifts 2 s or more, but only when the GPS time has moved forward since the last look, no GPS bytes are waiting, and two looks in a row agree. So a loose GPS cable, or a long pause, can't pull the clock back.
-- **`GPS + GSR` won't start a recording until the clock is set.** Enter gives the error sound and the screen says "Waiting for GPS time". `GSR Only` records anyway: the file name says `nodate` and the header's start time is 0.
+- **`GPS + GSR` won't start a recording until the clock is set and the GPS has a position.** Enter before then arms the recording (see [Screen and keys](#screen-and-keys)). `GSR Only` records anyway: the file name says `nodate` and the header's start time is 0.
 - **File names** start with a recording number kept in the Cardputer's flash memory, for example `0042_2026-11-21_14-32-05` or `0043_nodate`.
 - **Across a clock change**, a recording's end time keeps the UTC offset of its start, so a recording over the October change doesn't seem to end before it started.
 
@@ -308,15 +309,16 @@ These changes haven't been recorded as checked on the device:
 1. A full `hw_test.py` run since the GPS changes of 24 November, including the start-up backup-clock read (`[Clock] set from GPS backup RTC`) and a second GPS session starting without a wake.
 2. The calibration wizard on the Cardputer, then the 47 kΩ recording and the full resistor sweep, to compare accuracy with the Flipper.
 3. One minute of typing during a recording: the GSR shouldn't move.
-4. The clock: set before the fix, and Enter starting a `GPS + GSR` recording before the fix; unplugging the GPS mid-session doesn't print `[Clock] reset from GPS`.
+4. The clock set before the fix. Enter before the fix: the strip and beep, then the fanfare and the recording starting by itself, face down; Enter again cancelling. Unplugging the GPS mid-session doesn't print `[Clock] reset from GPS`.
 5. Recording start, with Debug Fields on: row 0 has `tick_dt_ms` 0 and later rows about 100 ms; the first card write takes well under 100 ms.
 6. Outdoors: a cold start (time to first fix), and a long recording, watching `gps_rx_drops` and the slowest card writes.
 7. `Live Stream` with the visualiser's Live tab, over several visits.
-8. Hold to stop: a quick press doesn't stop a recording, a 2-second hold does, in `Live Stream` too.
-9. By ear, with Sound on: the start-up click and menu volume, the louder alert and recording tones, the GSR Audio soundscapes, and Esc in GSR Audio fading out cleanly. Also whether the speaker in GSR Audio adds noise to the GSR.
-10. Start-up: holding Enter through the animation doesn't start a session; the menu's GPS line shows its three states (asleep, clock set, no GPS time).
-11. On battery with no computer attached, the once-a-second USB status line doesn't hold anything up.
-12. Battery life, now that the GPS runs on the menu.
+8. The G0 button as Enter: in the menus, waking the menu screen, arming, starting, and the 2-second hold to stop; nothing while face down.
+9. Hold to stop: a quick press doesn't stop a recording, a 2-second hold does, in `Live Stream` too.
+10. By ear, with Sound on: the start-up click and menu volume, the louder alert and recording tones, the GSR Audio soundscapes, and Esc in GSR Audio fading out cleanly. Also whether the speaker in GSR Audio adds noise to the GSR.
+11. Start-up: holding Enter through the animation doesn't start a session; the menu's GPS line shows its three states (asleep, clock set, no GPS time).
+12. On battery with no computer attached, the once-a-second USB status line doesn't hold anything up.
+13. Battery life, now that the GPS runs on the menu.
 
 ### Checks on the Flipper
 

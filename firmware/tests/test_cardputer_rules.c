@@ -13,6 +13,7 @@
 //   cardputer/src/write_queue.c       the bytes waiting for the SD card
 //   cardputer/src/gsr_audio.c         48 kHz GSR audification & soundscapes
 //   cardputer/src/hold_to_stop.c      the long press that stops a recording
+//   cardputer/src/armed_start.c       Enter arms a recording, GPS lock starts it
 //   cardputer/src/orientation.c       face up, face down or tilted
 //   cardputer/src/motion_sums.c       the motion sensor's bytes into row averages
 //   cardputer/src/cpu_speed.h         when the processor runs at 80 or 240 MHz
@@ -38,6 +39,7 @@
 #include "cardputer/src/write_queue.h"
 #include "cardputer/src/gsr_audio.h"
 #include "cardputer/src/hold_to_stop.h"
+#include "cardputer/src/armed_start.h"
 #include "cardputer/src/orientation.h"
 #include "cardputer/src/motion_sums.h"
 #include "cardputer/src/cpu_speed.h"
@@ -1545,6 +1547,82 @@ static void test_gsr_audio_rain_drops_and_bowl_note(void) {
     printf("  RAIN drop rate and pitch spread, BOWLS shows the struck note: ok\n");
 }
 
+// ── Armed start ─────────────────────────────────────────────────────────
+
+// Enter before the GPS is ready: nothing starts until the lock, then the
+// fanfare and the recording come together, once.
+static void test_armed_start_records_at_lock(void) {
+    ArmedStart a = {0};
+    assert(armed_start_poll(&a, false, false) == ArmedStartNothing);
+    assert(armed_start_enter(&a, false) == ArmedStartArmed);
+    assert(a.armed);
+    for(int i = 0; i < 1000; i++) assert(armed_start_poll(&a, false, false) == ArmedStartNothing);
+    assert(a.armed);
+    assert(armed_start_poll(&a, true, false) == ArmedStartFanfareAndRecord);
+    assert(!a.armed);
+    // Also when the file couldn't be started: not tried again by itself.
+    assert(armed_start_poll(&a, true, false) == ArmedStartNothing);
+    printf("  armed, then fanfare and recording at the lock, once: ok\n");
+}
+
+// Enter again cancels: the lock then only plays the fanfare.
+static void test_armed_start_enter_again_cancels(void) {
+    ArmedStart a = {0};
+    assert(armed_start_enter(&a, false) == ArmedStartArmed);
+    assert(armed_start_enter(&a, false) == ArmedStartCancelled);
+    assert(!a.armed);
+    assert(armed_start_poll(&a, true, false) == ArmedStartFanfare);
+    // And a third press arms again.
+    assert(armed_start_enter(&a, false) == ArmedStartArmed);
+    printf("  Enter again cancels: ok\n");
+}
+
+static void test_armed_start_gps_already_ready(void) {
+    ArmedStart a = {0};
+    assert(armed_start_enter(&a, true) == ArmedStartNow);
+    assert(!a.armed);
+    // Armed, and the GPS ready just as Enter is pressed again: starts.
+    assert(armed_start_enter(&a, false) == ArmedStartArmed);
+    assert(armed_start_enter(&a, true) == ArmedStartNow);
+    assert(!a.armed);
+    printf("  GPS already ready, Enter starts at once: ok\n");
+}
+
+// Nothing armed: the fanfare plays once per visit and starts nothing.
+static void test_armed_start_fanfare_alone(void) {
+    ArmedStart a = {0};
+    assert(armed_start_poll(&a, true, false) == ArmedStartFanfare);
+    assert(armed_start_poll(&a, true, false) == ArmedStartNothing);
+    assert(armed_start_poll(&a, false, false) == ArmedStartNothing);  // fix lost
+    assert(armed_start_poll(&a, true, false) == ArmedStartNothing);   // and back
+    printf("  nothing armed, one fanfare: ok\n");
+}
+
+// The fanfare was heard earlier, then the fix was lost: an armed recording
+// still gets its own.
+static void test_armed_start_after_earlier_fanfare(void) {
+    ArmedStart a = {0};
+    assert(armed_start_poll(&a, true, false) == ArmedStartFanfare);
+    assert(armed_start_enter(&a, false) == ArmedStartArmed);
+    assert(armed_start_poll(&a, false, false) == ArmedStartNothing);
+    assert(armed_start_poll(&a, true, false) == ArmedStartFanfareAndRecord);
+    printf("  armed after an earlier fanfare, it plays again: ok\n");
+}
+
+// No sound during a recording, nor on its own after one.
+static void test_armed_start_quiet_while_recording(void) {
+    ArmedStart a = {0};
+    assert(armed_start_enter(&a, true) == ArmedStartNow);
+    assert(armed_start_poll(&a, true, true) == ArmedStartNothing);
+    assert(armed_start_poll(&a, false, true) == ArmedStartNothing);
+    assert(armed_start_poll(&a, true, true) == ArmedStartNothing);
+    assert(armed_start_poll(&a, true, false) == ArmedStartNothing);  // stopped
+    // The next recording can still be armed.
+    assert(armed_start_enter(&a, false) == ArmedStartArmed);
+    assert(armed_start_poll(&a, true, false) == ArmedStartFanfareAndRecord);
+    printf("  no fanfare during or after a recording: ok\n");
+}
+
 // ── Hold to stop ────────────────────────────────────────────────────────
 
 // Held for the whole time: stops, once, with the key that was pressed.
@@ -2006,6 +2084,13 @@ int main(void) {
     test_hold_to_stop_tap_then_pause();
     test_hold_to_stop_waits_for_keys_up();
     test_hold_to_stop_face_down();
+    printf("Armed start:\n");
+    test_armed_start_records_at_lock();
+    test_armed_start_enter_again_cancels();
+    test_armed_start_gps_already_ready();
+    test_armed_start_fanfare_alone();
+    test_armed_start_after_earlier_fanfare();
+    test_armed_start_quiet_while_recording();
     printf("Orientation:\n");
     test_orientation_hold();
     test_orientation_walk_never_flips();

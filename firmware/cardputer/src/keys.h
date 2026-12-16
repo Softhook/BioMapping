@@ -2,7 +2,8 @@
 
 // The Cardputer's keys as the Flipper's six buttons: the characters in
 // key_map.h, plus Enter for OK and Del for Back (the bigger key, easier to
-// find by feel than `).
+// find by feel than `). The G0 button on the top edge is OK as well
+// (main.cpp).
 
 #include <M5Cardputer.h>
 
@@ -12,9 +13,9 @@
 // the six. `st` is M5Cardputer.Keyboard.keysState() after a change.
 bool keys_to_session(const Keyboard_Class::KeysState& st, SessionKey* out);
 
-// Whether a key for button `key` is down in `st` right now (Enter for OK;
-// Del, ` or ~ for Back; the arrow characters for the arrows). For timing
-// a long press (hold_to_stop.h).
+// Whether a key for button `key` is down right now: in `st` (Enter for OK;
+// Del, ` or ~ for Back; the arrow characters for the arrows), or the
+// G0 button for OK. For timing a long press (hold_to_stop.h).
 bool keys_session_key_down(const Keyboard_Class::KeysState& st, SessionKey key);
 
 // Call once a loop pass, after M5Cardputer.update(). Restarts the keyboard
@@ -22,10 +23,10 @@ bool keys_session_key_down(const Keyboard_Class::KeysState& st, SessionKey key);
 void keys_unstick_poll(void);
 
 // True while a key is waiting to be read, from the keyboard (the ADV's
-// keyboard chip holds G11 low while it has events) or over USB, without
-// reading it: the main loop still gets it. Something that blocks the main
-// loop for a while (a battery test, battery_cardputer.cpp) can stop early
-// and leave the key to the menu.
+// keyboard chip holds G11 low while it has events), the G0 button or over
+// USB, without reading it: the main loop still gets it. Something that
+// blocks the main loop for a while (a battery test, battery_cardputer.cpp)
+// can stop early and leave the key to the menu.
 bool keys_waiting(void);
 
 // Reads the next character from USB Serial, folding "\r\n" into a single '\r'

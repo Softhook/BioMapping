@@ -8,7 +8,10 @@
 //
 // Keys:
 //   ; . , /  → Up, Down, Left, Right
-//   Enter    → OK (select menu item, toggle option, start/stop recording)
+//   Enter    → OK (select menu item, toggle option, start/stop recording;
+//              before the GPS is ready, arm a recording: armed_start.h)
+//   G0       → OK too, everywhere and under the same rules: the button on
+//              the top edge, easier to find by feel
 //   Esc/Del  → Back (leave submenu or end recording session)
 //
 // While a recording runs, Enter and Esc/Del only stop it when held for
@@ -118,19 +121,24 @@ static bool hold_poll(void) {
 static bool keys_poll(void) {
     bool change = M5Cardputer.Keyboard.isChange();
     bool pressed = M5Cardputer.Keyboard.isPressed() > 0;
-    hold_to_stop_keys(&g_hold, pressed, motion_cardputer_side() == OrientationFaceDown);
-    if(!change || !pressed) return false;
+    // G0 is a second Enter: from here on it is just another key.
+    bool g0_pressed = M5Cardputer.BtnA.wasPressed();
+    hold_to_stop_keys(&g_hold, pressed || M5Cardputer.BtnA.isPressed(),
+                      motion_cardputer_side() == OrientationFaceDown);
+    if(!g0_pressed && (!change || !pressed)) return false;
     // Ignored face down, while a stop key is held, and after either until
     // every key is up (hold_to_stop.h).
     if(hold_to_stop_blocks_keys(&g_hold)) return false;
     key_count++;
     // The menu's screen had gone off: this key only turns it back on.
     if(battery_cardputer_key()) return true;
-    const auto& st = M5Cardputer.Keyboard.keysState();
-    if(st.tab && on_char('\t')) return true;
-    if(!st.word.empty() && on_char(st.word.back())) return true;
-    SessionKey key;
-    if(!keys_to_session(st, &key)) return false;  // count only
+    SessionKey key = SessionKeyOk;
+    if(!g0_pressed) {
+        const auto& st = M5Cardputer.Keyboard.keysState();
+        if(st.tab && on_char('\t')) return true;
+        if(!st.word.empty() && on_char(st.word.back())) return true;
+        if(!keys_to_session(st, &key)) return false;  // count only
+    }
     if(stop_needs_hold(key)) {
         hold_to_stop_press(&g_hold, key, millis());
         session_core_cue(&g_session.core, BioMapCueClick);

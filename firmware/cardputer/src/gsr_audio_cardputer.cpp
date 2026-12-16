@@ -352,13 +352,6 @@ bool gsr_audio_cardputer_poll(void) {
     if(!rt || !rt->mutex) return false;
 
     bool redraw = false;
-
-    // The G0 button on top steps to the next soundscape (easy to find by feel).
-    if(M5Cardputer.BtnA.wasPressed()) {
-        cycle_voice(true);
-        redraw = true;
-    }
-
     uint32_t now = millis();
     const uint32_t tick_ms = 1000 / TICK_HZ;
     uint32_t guard = 0;

@@ -39,12 +39,12 @@ bool session_cardputer_poll(void);
 bool session_cardputer_running(void);
 
 // One of the six buttons. Returns true when the screen should be redrawn.
-// In a GPS mode, OK doesn't start a recording until the clock has GPS
-// time: it plays the error sound and sets the notice below instead.
+// In a GPS mode, OK before the GPS is ready arms a recording, which then
+// starts by itself, or cancels an armed one (armed_start.h).
 bool session_cardputer_key(SessionKey key);
 
-// True for a few seconds after OK was refused for want of GPS time.
-bool session_cardputer_no_time_notice(void);
+// True while an armed recording waits for the GPS.
+bool session_cardputer_armed(void);
 
 // The session lock, for the screen (see core/biomap_session.h).
 void session_cardputer_lock(void);

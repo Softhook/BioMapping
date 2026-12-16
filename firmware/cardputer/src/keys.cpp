@@ -44,6 +44,9 @@ void keys_unstick_poll(void) {
 
 bool keys_waiting(void) {
     if(Serial.available() > 0) return true;
+    // G0 pulls its pin low. Only a press the main loop hasn't seen yet: a
+    // button held down mustn't stop every battery test.
+    if(!M5Cardputer.BtnA.isPressed() && !m5gfx::gpio_in(GPIO_NUM_0)) return true;
     return M5.getBoard() == m5::board_t::board_M5CardputerADV && digitalRead(KEY_INT_PIN) == LOW;
 }
 
@@ -61,7 +64,7 @@ bool keys_to_session(const Keyboard_Class::KeysState& st, SessionKey* out) {
 }
 
 bool keys_session_key_down(const Keyboard_Class::KeysState& st, SessionKey key) {
-    if(key == SessionKeyOk && st.enter) return true;
+    if(key == SessionKeyOk && (st.enter || M5Cardputer.BtnA.isPressed())) return true;
     if(key == SessionKeyBack && st.del) return true;
     for(char c : st.word) {
         SessionKey k;

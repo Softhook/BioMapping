@@ -247,6 +247,16 @@ static void cp_draw_graph(void* ctx, const SessionCore* s, int layout_gx, int la
     }
 }
 
+// The strip along the bottom, over the session screen: armed, or hold to
+// stop.
+static const int STRIP_H = 22;
+
+static void draw_strip_text(M5Canvas& canvas, const char* text, uint16_t col) {
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextColor(col);
+    canvas.drawString(text, (UI_SCREEN_W - canvas.textWidth(text)) / 2, UI_SCREEN_H - STRIP_H + 3);
+}
+
 void screen_cardputer_draw_session(M5Canvas& canvas) {
     session_cardputer_lock();
     const SessionCore& s = g_session.core;
@@ -279,31 +289,27 @@ void screen_cardputer_draw_session(M5Canvas& canvas) {
     screen_draw_session(&draw, &s, &extras, &g_session.screen);
     session_cardputer_unlock();
 
-    // Cardputer-specific overlay: if Enter was pressed in GPS+GSR mode before
-    // the GPS clock was set, show a brief banner at the top.
-    if(session_cardputer_no_time_notice()) {
-        canvas.fillRect(0, 0, UI_SCREEN_W, 20, TFT_YELLOW);
-        canvas.setFont(&fonts::Font2);
-        canvas.setTextColor(TFT_BLACK);
-        canvas.drawString("Waiting for GPS time...", 6, 2);
+    // Enter was pressed and a recording waits for the GPS (armed_start.h).
+    // Along the bottom, so the top bar still shows the GPS and the reading.
+    if(session_cardputer_armed()) {
+        const int y = UI_SCREEN_H - STRIP_H;
+        canvas.fillRect(0, y, UI_SCREEN_W, STRIP_H, TFT_YELLOW);
+        draw_strip_text(canvas, "ARMED: will record at GPS lock", TFT_BLACK);
     }
 }
 
 void screen_cardputer_draw_hold(M5Canvas& canvas, bool holding, float progress, bool hint,
                                 bool live_stream) {
     if(!holding && !hint) return;
-    const int h = 22;
-    const int y = UI_SCREEN_H - h;
-    canvas.fillRect(0, y, UI_SCREEN_W, h, UI_COL_FOOTER_BG);
+    const int y = UI_SCREEN_H - STRIP_H;
+    canvas.fillRect(0, y, UI_SCREEN_W, STRIP_H, UI_COL_FOOTER_BG);
     if(holding) {
         int w = clampi((int)lroundf(progress * (float)UI_SCREEN_W), 0, UI_SCREEN_W);
-        canvas.fillRect(0, y, w, h, TFT_RED);
+        canvas.fillRect(0, y, w, STRIP_H, TFT_RED);
     }
     canvas.drawFastHLine(0, y, UI_SCREEN_W, holding ? TFT_RED : TFT_YELLOW);
     const char* text = holding       ? "Keep holding to stop"
                        : live_stream ? "Hold Esc to stop"
                                      : "Hold Enter or Esc to stop";
-    canvas.setFont(&fonts::Font2);
-    canvas.setTextColor(holding ? TFT_WHITE : TFT_YELLOW);
-    canvas.drawString(text, (UI_SCREEN_W - canvas.textWidth(text)) / 2, y + 3);
+    draw_strip_text(canvas, text, holding ? TFT_WHITE : TFT_YELLOW);
 }

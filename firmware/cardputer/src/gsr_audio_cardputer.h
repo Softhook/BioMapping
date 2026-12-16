@@ -33,8 +33,7 @@ bool gsr_audio_cardputer_active(void);
 // once-a-second USB status line.
 const GsrSensor* gsr_audio_cardputer_sensor(void);
 
-// Drives the 10 Hz GSR conditioning tick, top G0 button, and 30 FPS screen
-// animation while GSR Audio is open.
+// Drives the 10 Hz GSR conditioning tick and 30 FPS screen animation while GSR Audio is open.
 bool gsr_audio_cardputer_poll(void);
 
 // Handles Left/Right (soundscape), Up/Down (GSR sensitivity), and Enter (mute).

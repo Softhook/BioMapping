@@ -69,6 +69,7 @@ cardputer/src/wifi_files_rules.c|
 core/device_name.c|
 cardputer/src/zip_stream.c|-Icore
 cardputer/src/splash_anim.c|
+cardputer/src/armed_start.c|
 cardputer/src/orientation.c|
 cardputer/src/motion_sums.c|-Icore
 

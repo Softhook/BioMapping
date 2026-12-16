@@ -375,8 +375,9 @@ def test_record_60s(dev):
 
 
 def test_gps_gsr(dev):
-    """GPS + GSR: GPS streams with no lost bytes, Enter waits for GPS time,
-    and GSR Only puts the GPS to sleep (checked when re-entering GPS + GSR)."""
+    """GPS + GSR: GPS streams with no lost bytes, Enter arms a recording until the
+    GPS has a position and the time (or starts it, with both), and GSR Only
+    puts the GPS to sleep (checked when re-entering GPS + GSR)."""
     dev.restart()
     m = dev.mark()
     open_main(dev, "GPS + GSR")
@@ -392,15 +393,20 @@ def test_gps_gsr(dev):
     m2 = dev.mark()
     dev.press(OK)
     dev.pump(2.5)
-    rec = dev.statuses(m2)[-1]["rec"]
-    if clock_set:
-        check(rec == 1, "clock is set but Enter didn't start recording")
+    armed = any("[Session] armed:" in l for l in dev.since(m2))
+    ready = dev.statuses(m2)[-1]
+    if armed and ready["rec"] == 0:
+        check(not (ready["gps_fix"] == 1 and "time" in ready),
+              "GPS has a position and the time but the recording is still armed")
+        check(not any("Recording to" in l for l in dev.since(m2)),
+              "file opened while only armed")
+        dev.press(OK)                   # cancels
+        dev.wait_for(r"\[Session\] armed recording cancelled", 3)
+    else:
+        # The GPS was ready, or got ready while armed.
+        check(ready["rec"] == 1, "GPS is ready but Enter didn't start recording")
         dev.press(OK)
         dev.wait_for(r"\[SD\] Stopped ", 3)
-    else:
-        check(rec == 0, "recording started without GPS time")
-        check(not any("Recording to" in l for l in dev.since(m2)),
-              "file opened without GPS time")
     # Enter GSR Only to put the GPS to sleep, then wake it back in GPS + GSR
     # and verify the idle watch confirmed it stayed silent.
     dev.press(BACK)

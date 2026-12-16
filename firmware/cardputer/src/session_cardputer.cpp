@@ -3,6 +3,7 @@
 #include <M5Cardputer.h>
 #include <esp_mac.h>
 
+#include "armed_start.h"
 #include "battery_cardputer.h"
 #include "biomap_format.h"
 #include "bt_cardputer.h"
@@ -39,15 +40,8 @@ static const char* hardware_address(void) {
     return text;
 }
 
-// How long the screen says "Waiting for GPS time" after Enter was pressed
-// too early.
-static const uint32_t NO_TIME_NOTICE_MS = 3000;
-static uint32_t g_no_time_since_ms = 0;
-static bool     g_no_time_notice = false;
-
-// The GPS ready fanfare (BioMapCueGpsReady) has played on this visit to the
-// screen, or a recording has started here, so it mustn't play.
-static bool g_gps_ready_done = false;
+// Enter arms a GPS recording, and the GPS lock starts it (armed_start.h).
+static ArmedStart g_start = {};
 
 // The tick schedule, with its catch-up after a stall, is in
 // tick_schedule.c. tick_dt_ms in the debug columns records the real gap
@@ -90,8 +84,8 @@ static void plat_log(void* ctx, SessionLogLevel level, const char* line) {
 
 // UK time, set from GPS (clock_cardputer.cpp). Before GPS time it is 1970,
 // and the session treats the time as not set (year before 2020): the
-// header's start time is 0 and the file name says "nodate". In GPS+GSR mode a recording can't start until then
-// (session_cardputer_key()).
+// header's start time is 0 and the file name says "nodate". In GPS+GSR mode
+// a recording can't start until then (gps_ready()).
 //
 // The UTC offset at a recording's start is kept for its end time
 // (clock_local.h says why).
@@ -225,8 +219,7 @@ void session_cardputer_lock(void) { plat_lock(nullptr); }
 void session_cardputer_unlock(void) { plat_unlock(nullptr); }
 
 void session_cardputer_begin(BioMapMode mode) {
-    g_no_time_notice = false;
-    g_gps_ready_done = false;
+    g_start = {};
     SessionPlatform platform = session_platform();
     SessionSettings cfg = session_settings();
     session_cardputer_lock();
@@ -264,27 +257,49 @@ void session_cardputer_begin(BioMapMode mode) {
     tick_schedule_restart(&g_ticks, millis());
 }
 
-// Plays the GPS ready fanfare the first time this screen could start a
-// recording with a position: a fix with a latitude and longitude, and the
-// clock set (Enter is refused until then, session_cardputer_key()). Only
-// before the first recording here: no sound may play during one (rule 3 in
-// core/biomap_cues.h), and once a walk has started the fanfare means
-// nothing. Lock not held: the cue blocks for about half a second, which the
-// tick catch-up covers.
-static void play_gps_ready_once(GpsUart* gps) {
-    if(g_gps_ready_done || !gps) return;
-    BioMapMode mode = g_session.core.mode;
-    if(!has_gps(mode) || !session_mode_records(mode)) return;
-    if(g_session.core.recording.active) {
-        g_gps_ready_done = true;
-        return;
+// One of the six buttons, or the GPS lock on an armed recording, to the
+// shared session.
+static bool core_key(SessionKey key) {
+    bool was_recording = g_session.core.recording.active;
+    bool redraw = session_core_key(&g_session.core, key);
+    if(!was_recording && g_session.core.recording.active) {
+        // Starting took about half a second or more (bias check, file,
+        // sound, settle). That wait isn't a stall: clear the motion FIFO
+        // readings from that wait, and schedule row 0 one tick from now
+        // rather than as a catch-up burst.
+        motion_cardputer_reset_row();
+        tick_schedule_restart(&g_ticks, millis());
     }
-    if(!clock_cardputer_is_set()) return;
+    return redraw;
+}
+
+// A GPS recording can start: there is a position, and the clock is set, so
+// the file name and start time are right.
+static bool gps_ready(const GpsUart* gps) {
+    if(!gps || !clock_cardputer_is_set()) return false;
     GpsStatus st = gps_uart_get_status(gps);
-    if(!gps_status_has_fix(&st) || isnan(st.latitude) || isnan(st.longitude)) return;
-    g_gps_ready_done = true;
+    return gps_status_has_fix(&st) && !isnan(st.latitude) && !isnan(st.longitude);
+}
+
+// Plays the GPS ready fanfare when it is due, and starts an armed recording
+// after it. Returns true when the screen should be redrawn. Lock not held:
+// the fanfare blocks for about half a second, which the tick catch-up (or
+// core_key(), once recording) covers.
+static bool start_poll(const GpsUart* gps) {
+    if(!has_gps(g_session.core.mode)) return false;
+    // The GPS is only asked while the answer matters: this runs every pass.
+    bool ready = (g_start.armed || !g_start.fanfare_done) && gps_ready(gps);
+    ArmedStartEvent event = armed_start_poll(&g_start, ready, g_session.core.recording.active);
+    if(event == ArmedStartNothing) return false;
     Serial.println("[Session] GPS ready");
     session_core_cue(&g_session.core, BioMapCueGpsReady);
+    if(event == ArmedStartFanfareAndRecord) {
+        // A recording opens with a bias check: let the speaker go quiet
+        // first. It also keeps the fanfare and the start sound apart.
+        if(g_session.core.settings.sound_enabled) delay(GSR_TONE_SETTLE_MS);
+        core_key(SessionKeyOk);
+    }
+    return true;
 }
 
 bool session_cardputer_poll(void) {
@@ -292,11 +307,6 @@ bool session_cardputer_poll(void) {
     // waits for seconds.
     GpsUart* gps = g_session.open ? g_session.core.gps : nullptr;
     bool redraw = false;
-    if(g_no_time_notice &&
-       (clock_cardputer_is_set() || millis() - g_no_time_since_ms >= NO_TIME_NOTICE_MS)) {
-        g_no_time_notice = false;
-        redraw = true;
-    }
     if(!g_session.open || !g_session.core.running) {
         gps_cardputer_poll(gps);
         clock_cardputer_poll(gps);
@@ -332,38 +342,32 @@ bool session_cardputer_poll(void) {
         redraw = true;
     }
     clock_cardputer_poll(gps);
-    play_gps_ready_once(gps);
+    if(start_poll(gps)) redraw = true;
     return redraw;
 }
 
 bool session_cardputer_key(SessionKey key) {
     if(!g_session.open || !g_session.core.running) return false;
-    // The decided clock rule: in a GPS mode, wait for GPS time before
-    // recording, so the file name and start time are always right. The
-    // core reads `recording` only on this thread, so no lock is needed.
-    if(key == SessionKeyOk && has_gps(g_session.core.mode) && !g_session.core.recording.active &&
-       !clock_cardputer_is_set()) {
-        session_core_cue(&g_session.core, BioMapCueError);
-        g_no_time_notice = true;
-        g_no_time_since_ms = millis();
-        return true;
+    // The core reads `recording` only on this thread, so no lock is needed.
+    if(key == SessionKeyOk && has_gps(g_session.core.mode) && !g_session.core.recording.active) {
+        switch(armed_start_enter(&g_start, gps_ready(g_session.core.gps))) {
+        case ArmedStartArmed:
+            Serial.println("[Session] armed: recording starts when the GPS is ready");
+            session_core_cue(&g_session.core, BioMapCueToggleOn);
+            return true;
+        case ArmedStartCancelled:
+            Serial.println("[Session] armed recording cancelled");
+            session_core_cue(&g_session.core, BioMapCueToggleOff);
+            return true;
+        case ArmedStartNow:
+            break;
+        }
     }
-    bool was_recording = g_session.core.recording.active;
-    bool redraw = session_core_key(&g_session.core, key);
-    if(!was_recording && g_session.core.recording.active) {
-        g_no_time_notice = false;
-        // Starting took about half a second or more (bias check, file,
-        // sound, settle). That wait isn't a stall: clear the motion FIFO
-        // readings from that wait, and schedule row 0 one tick from now
-        // rather than as a catch-up burst.
-        motion_cardputer_reset_row();
-        tick_schedule_restart(&g_ticks, millis());
-    }
-    return redraw;
+    return core_key(key);
 }
 
-bool session_cardputer_no_time_notice(void) {
-    return g_no_time_notice;
+bool session_cardputer_armed(void) {
+    return g_start.armed;
 }
 
 bool session_cardputer_running(void) {
@@ -372,7 +376,7 @@ bool session_cardputer_running(void) {
 
 // After Back: closes a recording that is still open and frees the modules.
 static void end_session(void) {
-    g_no_time_notice = false;
+    g_start = {};
     // Last resort: in normal use Back has already closed the file.
     session_core_end(&g_session.core);
 

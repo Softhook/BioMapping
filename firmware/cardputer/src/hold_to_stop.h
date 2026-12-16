@@ -7,9 +7,9 @@
 //
 // The device is carried face down, so the keyboard is against a hand or a
 // body, and a single tap must not end a walk. While a recording runs,
-// Enter, Del and ` have to be held for HOLD_TO_STOP_MS to stop it; a bar
-// fills on the screen meanwhile. Letting go early stops nothing and shows
-// a "Hold to stop" hint for HOLD_TO_STOP_HINT_MS.
+// Enter (or the G0 button), Del and ` have to be held for HOLD_TO_STOP_MS
+// to stop it; a bar fills on the screen meanwhile. Letting go early stops
+// nothing and shows a "Hold to stop" hint for HOLD_TO_STOP_HINT_MS.
 //
 // The key has to be seen still down once the time is up. After a long
 // pause in the main loop, the let-go that happened during it is read
