@@ -114,9 +114,11 @@ static inline size_t biomap_cue_notes(BioMapCue cue, const BioMapCueNote** out_n
     static const BioMapCueNote k_success[]   = {{880.0f, 60}, {1174.66f, 60}, {1567.98f, 130}};
     static const BioMapCueNote k_error[]     = {{600.0f, 90}, {450.0f, 130}};
     static const BioMapCueNote k_warning[]   = {{550.0f, 110}, {550.0f, 110}};
-    // G5 C6 E6 G6, the top note held: longer and brighter than k_success.
-    static const BioMapCueNote k_gps_ready[] = {{783.99f, 90}, {1046.50f, 90}, {1318.51f, 90},
-                                                {1567.98f, 260}};
+    // E6 A6 C#7 E7, the top note held: longer and brighter than k_success.
+    // Pitched where the Cardputer's small speaker is loudest (measured: about
+    // 2.1-3 kHz), because it has to be heard outdoors with the screen face down.
+    static const BioMapCueNote k_gps_ready[] = {{1318.51f, 90}, {1760.00f, 90}, {2217.46f, 90},
+                                                {2637.02f, 260}};
 
     const BioMapCueNote* notes = NULL;
     bool alert = true;

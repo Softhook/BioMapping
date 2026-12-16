@@ -16,6 +16,10 @@ extern "C" {
 // Master loudness matching M5Cardputer.Speaker.setVolume(128) (half scale,
 // bench-tested to avoid coupling into the GSR reading).
 #define SPEAKER_MASTER_VOL     128U
+// As loud as the speaker goes, for the GPS ready fanfare only. It may go above
+// the master level because it never plays during a recording, and an armed
+// recording waits GSR_TONE_SETTLE_MS after it (session_cardputer.cpp).
+#define SPEAKER_FULL_VOL       255U
 // Menu click loudness (matches M5Unified's quadratic MENU_CHANNEL_VOLUME = 64:
 // (64/255)^2 * 128 ≈ 8, -24 dB below alert tones).
 #define SPEAKER_MENU_VOL       8U

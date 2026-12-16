@@ -2281,6 +2281,10 @@ static void test_speaker_dsp(void) {
     assert(rises(tbuf, total) == 120);
     // Menu clicks are about 24 dB (16 times) quieter than alerts.
     assert(tone_peak(tbuf, 1000.0f, 50, SPEAKER_MENU_VOL) == 1028);
+    // The GPS fanfare's top note uses the full range and keeps its pitch.
+    int32_t full = tone_peak(tbuf, 2637.02f, 50, SPEAKER_FULL_VOL);
+    assert(full > 32700 && full <= 32767);
+    assert(rises(tbuf, total) == 132);
 
     // The start-up bell, with loud rubbish after it in memory: a note that
     // ran past the bell's end would be heard.
