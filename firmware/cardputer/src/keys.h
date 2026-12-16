@@ -14,12 +14,12 @@
 #include "biomap_session.h"
 #include "tca8418_keys.h"
 
-// Initialises the TCA8418 over M5.In_I2C (0x34) and configures G11 as an
-// input. Call once at start-up after M5Cardputer.begin(cfg, false).
+// Initialises the TCA8418 over M5.In_I2C (0x34) and configures G11 and G0 as
+// inputs. Call once at start-up after M5Cardputer.begin(cfg, false).
 bool keys_begin(void);
 
-// Polls at most one pending TCA8418 FIFO event when G11 is low (zero I2C
-// traffic when idle). Call once per loop pass after M5Cardputer.update().
+// Polls the debounced G0 button and at most one pending TCA8418 FIFO event
+// when G11 is low (zero I2C traffic when idle). Call once per loop pass.
 void keys_update(void);
 
 // Current decoded keyboard state (valid until the next keys_update()).
@@ -30,6 +30,12 @@ bool keys_is_pressed(void);
 
 // True if the most recent keys_update() popped a fresh key-press event.
 bool keys_just_pressed(void);
+
+// True while the top-edge G0 button is held down (debounced).
+bool keys_g0_pressed(void);
+
+// True if the most recent keys_update() saw a fresh debounced G0 press.
+bool keys_g0_just_pressed(void);
 
 // The button for the key just pressed in `st`, or false if it isn't one of
 // the six.
@@ -50,8 +56,8 @@ bool keys_waiting(void);
 // so Enter from any serial terminal counts once across all callers.
 bool keys_serial_read_char(int* out_ch);
 
-// Polls M5Cardputer.update() + keys_update() + USB Serial during a blocking
-// transfer (Wi-Fi Files streaming) and returns true if Back / Esc was pressed.
+// Polls keys_update() + USB Serial during a blocking transfer (Wi-Fi Files
+// streaming) and returns true if Back / Esc was pressed.
 bool keys_poll_back_escape(void);
 
 // After a start-up screen (animation or battery view) finishes: if it was

@@ -47,6 +47,8 @@ enum : uint8_t {
 static const uint8_t    TCA8418_ADDR     = 0x34;
 static const uint32_t   TCA8418_I2C_HZ   = 400000;
 static const gpio_num_t KEY_INT_PIN      = GPIO_NUM_11;
+static const gpio_num_t G0_PIN           = GPIO_NUM_0;
+static const uint32_t   G0_DEBOUNCE_MS   = 10;
 static const uint8_t    CFG_KE_IEN       = 0x01;  // key-event interrupt only
 static const uint8_t    INT_STAT_ALL     = 0x1F;  // clear all 5 interrupt flags
 static const uint8_t    MATRIX_ROWS_MASK = 0x7F;  // 7 rows (ROW0..ROW6)
@@ -54,6 +56,13 @@ static const uint8_t    MATRIX_COLS_MASK = 0xFF;  // 8 cols (COL0..COL7)
 
 static Tca8418Keys g_kb = {};
 static bool        g_kb_ok = false;
+
+static struct {
+    bool     raw;          // last raw pin level (true = pressed / low)
+    bool     pressed;      // debounced state
+    bool     just_pressed; // rising edge of debounced state on this poll
+    uint32_t changed_ms;   // millis() when raw last changed
+} g_g0 = {};
 
 static bool reg_write(uint8_t reg, uint8_t val) {
     return M5.In_I2C.writeRegister8(TCA8418_ADDR, reg, val, TCA8418_I2C_HZ);
@@ -68,6 +77,13 @@ bool keys_begin(void) {
     g_kb_ok = false;
 
     gpio_set_direction(KEY_INT_PIN, GPIO_MODE_INPUT);
+    gpio_set_direction(G0_PIN, GPIO_MODE_INPUT);
+    gpio_pullup_en(G0_PIN);
+    bool g0_raw = gpio_get_level(G0_PIN) == 0;
+    g_g0.raw = g0_raw;
+    g_g0.pressed = g0_raw;
+    g_g0.just_pressed = false;
+    g_g0.changed_ms = millis();
 
     // Configure all non-matrix pins as plain inputs with no GPIO events or
     // GPIO interrupts, enable the 7x8 keypad matrix and hardware debounce.
@@ -117,6 +133,18 @@ bool keys_begin(void) {
 }
 
 void keys_update(void) {
+    // Poll the top-edge G0 button directly (active low) with 10 ms debounce.
+    g_g0.just_pressed = false;
+    bool g0_raw = gpio_get_level(G0_PIN) == 0;
+    uint32_t now = millis();
+    if(g0_raw != g_g0.raw) {
+        g_g0.raw = g0_raw;
+        g_g0.changed_ms = now;
+    } else if(g0_raw != g_g0.pressed && now - g_g0.changed_ms >= G0_DEBOUNCE_MS) {
+        g_g0.pressed = g0_raw;
+        if(g_g0.pressed) g_g0.just_pressed = true;
+    }
+
     tca8418_keys_clear_edge(&g_kb);
     if(!g_kb_ok) return;
     if(gpio_get_level(KEY_INT_PIN) != 0) return;
@@ -146,11 +174,19 @@ bool keys_just_pressed(void) {
     return g_kb.just_pressed;
 }
 
+bool keys_g0_pressed(void) {
+    return g_g0.pressed;
+}
+
+bool keys_g0_just_pressed(void) {
+    return g_g0.just_pressed;
+}
+
 bool keys_waiting(void) {
     if(Serial.available() > 0) return true;
     // G0 pulls its pin low. Only a press the main loop hasn't seen yet: a
     // button held down mustn't stop every battery test.
-    if(!M5Cardputer.BtnA.isPressed() && !m5gfx::gpio_in(GPIO_NUM_0)) return true;
+    if(!g_g0.pressed && gpio_get_level(G0_PIN) == 0) return true;
     return g_kb_ok && gpio_get_level(KEY_INT_PIN) == 0;
 }
 
@@ -169,7 +205,7 @@ bool keys_to_session(const Tca8418Keys* st, SessionKey* out) {
 }
 
 bool keys_session_key_down(SessionKey key) {
-    if(key == SessionKeyOk && (g_kb.enter || M5Cardputer.BtnA.isPressed())) return true;
+    if(key == SessionKeyOk && (g_kb.enter || g_g0.pressed)) return true;
     if(key == SessionKeyBack && g_kb.del) return true;
     for(uint8_t i = 0; i < g_kb.word_len; i++) {
         SessionKey k;
@@ -193,7 +229,6 @@ bool keys_serial_read_char(int* out_ch) {
 
 bool keys_poll_back_escape(void) {
     static bool wait_release = false;
-    M5Cardputer.update();
     keys_update();
     motion_cardputer_poll();
     backlight_cardputer_poll();
@@ -225,14 +260,13 @@ void keys_drain_skip(bool skipped) {
     if(skipped) {
         uint32_t drain_t0 = millis();
         while(millis() - drain_t0 < 120) {
-            M5Cardputer.update();
             keys_update();
-            if(!keys_is_pressed() && !M5Cardputer.BtnA.isPressed()) break;
+            if(!keys_is_pressed() && !keys_g0_pressed()) break;
             delay(5);
         }
-        M5Cardputer.update();
         keys_update();
     }
     // Clear any edge flag so a still-held skip key does not fire in loop().
     tca8418_keys_clear_edge(&g_kb);
+    g_g0.just_pressed = false;
 }

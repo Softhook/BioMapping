@@ -206,10 +206,9 @@ void battery_cardputer_begin(void) {
 // Any key on the keyboard, or G0, ends the start-up view. A key already
 // down when it starts doesn't: it needs a fresh press.
 static void poll_start_keys(void) {
-    M5Cardputer.update();
     keys_update();
     bool pressed = keys_is_pressed();
-    if((pressed && !g_prev_pressed) || M5Cardputer.BtnA.wasPressed()) g_skip = true;
+    if((pressed && !g_prev_pressed) || keys_g0_just_pressed()) g_skip = true;
     g_prev_pressed = pressed;
 }
 
@@ -231,7 +230,6 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
     uint32_t first_answer_ms = 0;
     uint32_t last_frame_ms = t0;
     g_skip = false;
-    M5Cardputer.update();
     keys_update();
     g_prev_pressed = keys_is_pressed();
     draw_start_view(canvas, t0);

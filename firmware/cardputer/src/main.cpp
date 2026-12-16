@@ -122,8 +122,8 @@ static bool keys_poll(void) {
     bool just_pressed = keys_just_pressed();
     bool pressed = keys_is_pressed();
     // G0 is a second Enter: from here on it is just another key.
-    bool g0_pressed = M5Cardputer.BtnA.wasPressed();
-    hold_to_stop_keys(&g_hold, pressed || M5Cardputer.BtnA.isPressed(),
+    bool g0_pressed = keys_g0_just_pressed();
+    hold_to_stop_keys(&g_hold, pressed || keys_g0_pressed(),
                       motion_cardputer_side() == OrientationFaceDown);
     if(!g0_pressed && !just_pressed) return false;
     // Ignored face down, while a stop key is held, and after either until
@@ -267,7 +267,6 @@ void setup() {
 // ── The main loop ───────────────────────────────────────────────────────
 
 void loop() {
-    M5Cardputer.update();
     keys_update();
     bool redraw = false;
     if(keys_poll() || serial_keys_poll()) redraw = true;
