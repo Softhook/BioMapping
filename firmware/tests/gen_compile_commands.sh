@@ -52,6 +52,8 @@ tests/test_sd_blocks.c|-Itests/shims
 tests/test_card_file.c|-Itests/shims
 cardputer/src/card_file.c|
 
+tests/test_card_driver.cpp|-Itests/shims/esp -Ivendor/esp_sd/include
+
 tests/test_em_scan_cal.c|-Iflipper -Itests/shims
 flipper/em_scan_cal.c|-Iflipper -Itests/shims
 

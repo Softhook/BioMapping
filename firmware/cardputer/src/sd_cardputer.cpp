@@ -32,24 +32,41 @@ static const uint32_t BLOCK_BYTES = 512;
 static bool mounted = false;
 static sdmmc_card_t* g_card = nullptr;  // set once the card has started
 
-// Every command to the card goes through here. After a good write, ESP-IDF's
-// driver asks the card for its status twice and only looks at the second
-// answer. Reading the status clears its errors, so an error could be missed.
-// Here the second question gets the first answer again, without asking.
+// Every command to the card goes through here, to change two things ESP-IDF's
+// driver (5.5.5) does around a write:
+//
+// - After a good write it asks the card for its status twice and only looks
+//   at the second answer. Reading the status clears its errors, so an error
+//   could be missed. Here the second question gets the first answer again,
+//   without asking.
+// - After a failed write of several blocks it asks how many arrived, only for
+//   its log. If that short answer comes at the wrong moment, the driver
+//   writes far past its memory and the Cardputer restarts. (ESP-IDF's later
+//   versions check for this.) The question takes two commands. The first one
+//   is refused here, so it is never asked.
 static esp_err_t card_command(int slot, sdmmc_command_t* cmd) {
-    enum Last { Other, Write, WriteStatus };
+    enum Last { Other, Write, WriteStatus, FailedWrite };
     static Last last = Other;
     static uint32_t status = 0;
-    if(cmd->opcode == MMC_SEND_STATUS && last == WriteStatus) {
+    bool asks_status = cmd->opcode == MMC_SEND_STATUS;
+    if(asks_status && last == WriteStatus) {
         last = Other;
         cmd->response[0] = status;
         return ESP_OK;
     }
+    if(cmd->opcode == MMC_APP_CMD && last == FailedWrite) {
+        last = Other;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     esp_err_t err = sdspi_host_do_transaction(slot, cmd);
-    bool write = cmd->opcode == MMC_WRITE_BLOCK_SINGLE || cmd->opcode == MMC_WRITE_BLOCK_MULTIPLE;
-    if(err == ESP_OK && write) {
+    bool several = cmd->opcode == MMC_WRITE_BLOCK_MULTIPLE;
+    if(err == ESP_OK && (several || cmd->opcode == MMC_WRITE_BLOCK_SINGLE)) {
         last = Write;
-    } else if(err == ESP_OK && cmd->opcode == MMC_SEND_STATUS && last == Write) {
+    } else if(several) {
+        last = FailedWrite;
+    } else if(asks_status && last == FailedWrite) {
+        // Comes between the failed write and the question.
+    } else if(err == ESP_OK && asks_status && last == Write) {
         last = WriteStatus;
         status = cmd->response[0];
     } else {

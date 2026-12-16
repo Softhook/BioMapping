@@ -167,6 +167,22 @@ gcc -Wall -Wextra -Werror -I . -I tests/shims -o build/test_card_file \
 ./build/test_card_file
 
 echo
+echo "== test_card_driver (Cardputer SD card: ESP-IDF's driver with a pretend card) =="
+# The two functions under test are cut out of sd_cardputer.cpp, which as a
+# whole only builds for the Cardputer. A missing one fails the build below.
+awk '/^static const int CARD_BUSY_MS = / { print }
+     /^static esp_err_t card_command\(/ || /^static void unstick_card\(/ { inside = 1 }
+     inside { print }
+     /^}/ { inside = 0 }' cardputer/src/sd_cardputer.cpp > build/card_driver_cut.inc
+# ESP-IDF's own files are unchanged, so their warnings (-w) aren't ours to fix.
+for f in vendor/esp_sd/*.c; do
+    gcc -w -I tests/shims/esp -I vendor/esp_sd/include -c -o "build/esp_sd_$(basename "$f" .c).o" "$f"
+done
+g++ -std=c++17 -Wall -Wextra -Werror -I . -isystem tests/shims/esp -isystem vendor/esp_sd/include \
+    -o build/test_card_driver tests/test_card_driver.cpp build/esp_sd_*.o
+./build/test_card_driver
+
+echo
 echo "== test_em_scan_cal (EM Scanner RF noise calibration & persistence) =="
 gcc -Wall -Wextra -Werror -I . -I flipper -I tests/shims -o build/test_em_scan_cal \
     tests/test_em_scan_cal.c flipper/em_scan_cal.c core/biomap_format.c \
