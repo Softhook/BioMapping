@@ -214,6 +214,10 @@ bool speaker_cardputer_open(void) {
     return true;
 }
 
+bool speaker_cardputer_audible(void) {
+    return g_open && !g_muted;
+}
+
 bool speaker_cardputer_write(const int16_t* samples, size_t count) {
     if(!g_open || !g_tx || !samples || count == 0) return false;
     const uint8_t* p = reinterpret_cast<const uint8_t*>(samples);

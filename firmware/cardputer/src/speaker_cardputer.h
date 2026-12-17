@@ -27,6 +27,9 @@ void speaker_cardputer_begin(void);
 // locks. Idempotent once open.
 bool speaker_cardputer_open(void);
 
+// Whether what is written now can be heard: the speaker is open and not muted.
+bool speaker_cardputer_audible(void);
+
 // Writes 16-bit mono PCM samples at 48 kHz to the I2S TX DMA (blocks until
 // accepted). Caller must have opened the speaker first.
 bool speaker_cardputer_write(const int16_t* samples, size_t count);

@@ -647,6 +647,7 @@ def test_gsr_audio(dev, cycles=4):
         rows = dev.statuses(m)[1:]
         check_gsr_healthy(rows, "GSR Audio")
         check(all(r.get("audio") == 1 for r in rows), "missing audio=1 in GSR Audio mode")
+        check(all(r.get("speaker") == 1 for r in rows), "the speaker is off or muted in GSR Audio mode")
         check(all("gps_fix" not in r for r in rows), "GPS session active inside GSR Audio")
         if i == 0:
             for expected in ["BREATH", "CHORD", "BOWLS", "RAIN", "DRONE"]:

@@ -11,6 +11,7 @@
 #include "motion_cardputer.h"
 #include "sd_cardputer.h"
 #include "session_cardputer.h"
+#include "speaker_cardputer.h"
 #include "wifi_files_cardputer.h"
 
 void status_log_cardputer_print(uint32_t key_count) {
@@ -69,7 +70,7 @@ void status_log_cardputer_print(uint32_t key_count) {
         Serial.printf(" wifi=1 wifi_clients=%d", wifi_files_client_count());
     }
     if(gsr_audio_cardputer_active()) {
-        Serial.printf(" audio=1");
+        Serial.printf(" audio=1 speaker=%d", speaker_cardputer_audible());
     }
     if(clock_cardputer_is_set()) {
         SessionDateTime now;

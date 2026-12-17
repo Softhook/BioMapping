@@ -175,10 +175,12 @@ static void close_wifi_files(void) {
 static void open_gsr_audio(M5Canvas& canvas) {
     show_busy_banner(canvas, "GSR Audio", "Starting sensor...", TFT_CYAN);
     settings_cardputer_load_missing();
+    // Before GSR Audio starts, never while it plays: each menu sound ends by
+    // muting the speaker, or turning it off when Sound is off.
+    play_cue(BioMapCueConfirm);
     gps_cardputer_sleep();
     cpu_cardputer_set_fast();
     if(gsr_audio_cardputer_start()) {
-        play_cue(BioMapCueConfirm);
         g_screen = ScreenId::GsrAudio;
     } else {
         cpu_cardputer_apply();
