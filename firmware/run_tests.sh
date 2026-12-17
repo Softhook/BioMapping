@@ -200,6 +200,29 @@ print("  Python json verification: ok")
 '
 
 echo
+echo "== test_resistor_test (Cardputer GSR Resistor Test: the steps, the file, and the graph drawn from it) =="
+# resistor_test.c and card_file.c are built into the test, as above.
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_resistor_test \
+    tests/test_resistor_test.c core/biomap_format.c -lm
+./build/test_resistor_test
+python3 -B ../scripts/make_error_svg.py build/gsr_test_scary-cozy_0001.csv
+python3 -c '
+import subprocess, sys
+import xml.etree.ElementTree as ET
+svg = open("build/gsr_test_scary-cozy_0001.svg", encoding="utf-8").read()
+ET.fromstring(svg)
+assert svg.count("<circle") == 20 and "scary-cozy, 17 December 2026, 14:32" in svg
+# Cut short, between two rows and part-way through the last one: refused.
+whole = open("build/gsr_test_scary-cozy_0001.csv", encoding="utf-8").read()
+for cut in (whole[:whole.rindex("9M,")], whole[:-12]):
+    open("build/gsr_test_cut.csv", "w", encoding="utf-8").write(cut)
+    r = subprocess.run([sys.executable, "-B", "../scripts/make_error_svg.py", "build/gsr_test_cut.csv"],
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "cut short" in r.stderr, r
+print("  graph: ok")
+'
+
+echo
 echo "== test_card_driver (Cardputer SD card: ESP-IDF's driver with a pretend card) =="
 # The two functions under test are cut out of sd_cardputer.cpp, which as a
 # whole only builds for the Cardputer. A missing one fails the build below.

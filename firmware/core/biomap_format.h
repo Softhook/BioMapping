@@ -251,6 +251,13 @@ BioMapCalibration biomap_calibration_make(float gain, float zero_counts, uint32_
                                           float r_squared,
                                           const float noise_std_dev[CAL_POINTS]);
 
+// "# GSR Calibration: gain:<x>,...\n" — the CSV header line for the calibration
+// in use. r2 and noise_ns are the wizard's fit and per-resistor noise
+// (470k/100k/47k, nS) as numbers, so a file's quality can be judged from the
+// file alone. cal_time is when the calibration was saved (Unix seconds; 0 if
+// the clock was unset). Returns the length written, or -1 if it didn't fit.
+int biomap_format_gsr_cal_line(char* out, size_t cap, const BioMapCalibration* cal);
+
 // Why a loaded record was ignored, for the log ("checksum mismatch").
 const char* biomap_calibration_status_text(CalRecordStatus status);
 

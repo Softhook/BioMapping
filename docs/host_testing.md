@@ -174,6 +174,8 @@ firmware/tests/
   test_session.c                — core/biomap_session.c and core/biomap_screen.c against a
                                    pretend device and screen (no Flipper headers), plus the
                                    real GSR and GPS code on a pretend ADS1115 and GPS module
+  test_resistor_test.c          — cardputer/src/resistor_test.c: the steps, which readings are
+                                   questioned, the file, and saving it on a failing card
   benchmarks/
     analyze_gsr_filtering.c      — investigative tool, not pass/fail: measures
                                    the real IIR+EMA frequency response and the

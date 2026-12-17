@@ -18,3 +18,7 @@
 // factory address, the one in each recording's "# HardwareAddress" line, so
 // a recording tells which Cardputer made it.
 const char* device_cardputer_own_name(void);
+
+// The chip's own MAC address, burned in at the factory (the one the flashing
+// tool prints as "MAC:"), or NULL if it can't be read.
+const char* device_cardputer_hardware_address(void);

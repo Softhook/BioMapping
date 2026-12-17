@@ -349,7 +349,9 @@ the resistors it is measured against.
    over time or at different battery levels.
 5. **The new PCB.** The OPA2333 should make the zero almost nothing, and
    the 0.5 V guard blocks board leakage. Repeat the sweep on it; the zero
-   step should then read close to 0.
+   step should then read close to 0. The Cardputer now has a Resistor Test
+   for this, which saves the sweep by itself with finer readings than the
+   diagnostic screen shows (see `firmware/cardputer/README.md`).
 
 ## Earlier investigation notes
 

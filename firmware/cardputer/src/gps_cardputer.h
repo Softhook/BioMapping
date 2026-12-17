@@ -49,6 +49,13 @@ void gps_cardputer_stop(GpsUart* gps);
 // reset sequence was sent.
 bool gps_cardputer_cold_reset(GpsNavModel nav_model, bool super_s);
 
+// The GPS module's own ID as five words (the "# GPSChipID" line of a GPS
+// recording), or "" if it didn't answer. The module is soldered to the sensor
+// board, so this says which board is fitted. Asked for once per power-on:
+// that wakes the module and takes a few seconds. Always leaves it asleep.
+// Not during a session.
+const char* gps_cardputer_chip_id(GpsNavModel nav_model, bool super_s);
+
 // Call every pass of the main loop, with or without a session (`gps` may
 // be NULL). With a session it parses the bytes that have arrived; the
 // session lock must NOT be held (a reconfigure inside waits for seconds).

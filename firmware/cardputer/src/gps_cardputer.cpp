@@ -419,6 +419,17 @@ bool gps_cardputer_cold_reset(GpsNavModel nav_model, bool super_s) {
     return ok;
 }
 
+const char* gps_cardputer_chip_id(GpsNavModel nav_model, bool super_s) {
+    static char id[40];
+    if(id[0] == '\0' && g_port_open) {
+        GpsUart* gps = gps_cardputer_start(nav_model, super_s);
+        snprintf(id, sizeof(id), "%s", gps_uart_get_chip_id(gps));
+        gps_cardputer_stop(gps);
+    }
+    gps_cardputer_sleep();
+    return id;
+}
+
 void gps_cardputer_poll(GpsUart* gps) {
     if(!gps) {
         if(g_idle_watching) {

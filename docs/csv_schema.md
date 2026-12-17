@@ -389,6 +389,37 @@ Defined in `core/gsr_sensor.h` as `GSR_VALID_MIN_NS` and `GSR_VALID_MAX_NS`. The
 
 ---
 
+## Resistor Test Files (Cardputer)
+
+`gsr_test_<own name>_NNNN.csv`, from `Options > GSR Calibration > Resistor Test`, isn't a recording: it holds one row for each known resistor (`firmware/cardputer/src/resistor_test.c`). `scripts/make_error_svg.py` draws the error graph from it.
+
+The header lines `DeviceName`, `HardwareAddress`, `Firmware`, `GPSChipID` and `GSR Calibration` are the same as a recording's. Every line is always there: what isn't known is written as `unknown`, and no calibration as `none`. The others:
+
+| Line | Meaning |
+|---|---|
+| `# GSR Resistor Test:v1` | What the file is. Always the first line |
+| `# TestStarted:` | Local date and time, `2026-12-17 14:32:05` |
+| `# OwnName:` | This Cardputer's name, such as `scary-cozy` |
+| `# Processor:` | The chip, its version and its flash memory size |
+| `# GSR Sensor:` | The chip, how many times a second it was read, and the percentage of reads that worked, in the last second of the test |
+| `# Battery at start:` | On battery, charging and so on, its level, and whether a computer was connected over USB |
+| `# Measured:20 of 20` | How many rows follow: fewer in the file means it was cut short |
+
+| Column | Unit | Meaning |
+|---|---|---|
+| `resistor`, `ohms` | Ω | The resistor the screen asked for |
+| `expected_ns` | nS | 1 000 000 000 / `ohms` |
+| `reading_ns` | nS | Mean of 100 readings over 10 s, with the calibration in use |
+| `error_ns`, `error_pct` | nS, % | `reading_ns` − `expected_ns`. Negative means it reads low |
+| `noise_ns` | nS | Standard deviation of the 100 readings |
+| `counts` | count | The sensor's mean count before the zero and gain are applied, so a different calibration can be tried on the same test later |
+| `bias_mv` | mV | The 0.5 V bias, measured just before this resistor and used for it (unless it was out of range: then the last good one is used, and the row says `sensor fault`). Empty if it couldn't be read |
+| `pga` | — | The sensor's range, 0–5 |
+| `at_s` | s | When the measurement finished, counted from the start of the test |
+| `note` | — | Empty, or why the reading was doubted but kept: `far out` (over 10 %), `unsteady` or `sensor fault` |
+
+---
+
 ## Schema Version History
 
 | Version | Date | Change |

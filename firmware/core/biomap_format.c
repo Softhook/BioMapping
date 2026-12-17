@@ -424,6 +424,15 @@ BioMapCalibration biomap_calibration_make(float gain, float zero_counts, uint32_
     return cal;
 }
 
+int biomap_format_gsr_cal_line(char* out, size_t cap, const BioMapCalibration* cal) {
+    int n = snprintf(out, cap,
+        "# GSR Calibration: gain:%.4f,zero_counts:%.1f,r2:%.4f,noise_ns:%.2f,%.2f,%.2f,cal_time:%lu\n",
+        (double)cal->gain, (double)cal->zero_counts, (double)cal->r_squared,
+        (double)cal->noise_std_dev[0], (double)cal->noise_std_dev[1],
+        (double)cal->noise_std_dev[2], (unsigned long)cal->timestamp);
+    return (n <= 0 || (size_t)n >= cap) ? -1 : n;
+}
+
 const char* biomap_calibration_status_text(CalRecordStatus status) {
     switch(status) {
     case CalRecordOk: return "ok";

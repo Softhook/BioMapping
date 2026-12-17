@@ -104,13 +104,6 @@ CalWizardKey cal_wizard_cardputer_key(SessionKey key) {
 
 // ── Drawing ─────────────────────────────────────────────────────────────
 
-static void draw_wizard_progress_bar(M5Canvas& canvas, int y, uint32_t seconds_left) {
-    int elapsed = clampi((int)CAL_DWELL_SECONDS - (int)seconds_left, 0, CAL_DWELL_SECONDS);
-    int w = (elapsed * 224) / CAL_DWELL_SECONDS;
-    canvas.drawRect(8, y, 224, 10, TFT_DARKGREY);
-    if(w > 2) canvas.fillRect(9, y + 1, w - 2, 8, TFT_CYAN);
-}
-
 static void draw_wizard_measuring(M5Canvas& canvas, const char* step_badge,
                                   const char* heading, const char* hint,
                                   const char* unit) {
@@ -124,7 +117,7 @@ static void draw_wizard_measuring(M5Canvas& canvas, const char* step_badge,
              (unsigned long)g_wiz.seconds_left, (double)g_wiz.live_reading, unit);
     canvas.setTextColor(TFT_WHITE);
     canvas.drawString(buf, 8, 68);
-    draw_wizard_progress_bar(canvas, 92, g_wiz.seconds_left);
+    ui_draw_progress_bar(canvas, 92, CAL_DWELL_SECONDS - (int)g_wiz.seconds_left, CAL_DWELL_SECONDS);
     ui_draw_footer(canvas, "Esc: Cancel");
 }
 

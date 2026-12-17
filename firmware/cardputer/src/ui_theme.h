@@ -124,6 +124,13 @@ inline void ui_draw_glow_span(M5Canvas& canvas, int x, int y_prev, int y_cur,
     canvas.drawFastVLine(x, y_lo, y_hi - y_lo + 1, col);
 }
 
+// A bar across the screen, `done` of `total` full.
+inline void ui_draw_progress_bar(M5Canvas& canvas, int y, int done, int total) {
+    int w = (clampi(done, 0, total) * 224) / total;
+    canvas.drawRect(8, y, 224, 10, TFT_DARKGREY);
+    if(w > 2) canvas.fillRect(9, y + 1, w - 2, 8, TFT_CYAN);
+}
+
 inline void ui_draw_footer(M5Canvas& canvas, const char* text,
                            uint16_t col = TFT_LIGHTGREY) {
     canvas.fillRect(0, 117, UI_SCREEN_W, 18, UI_COL_FOOTER_BG);

@@ -355,16 +355,13 @@ static int build_header(SessionCore* s, char* header, size_t cap, uint32_t epoch
     }
     // GSR Calibration: the GSR sensor applies zero_counts and gain before
     // any reading is logged, so this line is the only record of what
-    // produced the logged values. r2 and noise_ns are the wizard's fit and
-    // per-resistor noise (470k/100k/47k, nS) as numbers, so a recording's
-    // quality can be judged from the file alone. cal_time is when the
-    // calibration was saved (Unix seconds; 0 if the clock was unset).
-    if(cfg->cal_active) {
-        hdr_appendf(header, cap, &n,
-                    "# GSR Calibration: gain:%.4f,zero_counts:%.1f,r2:%.4f,noise_ns:%.2f,%.2f,%.2f,cal_time:%lu\n",
-                    (double)cfg->cal_gain, (double)cfg->cal_zero_counts, (double)cfg->cal_r_squared,
-                    (double)cfg->cal_noise_std_dev[0], (double)cfg->cal_noise_std_dev[1],
-                    (double)cfg->cal_noise_std_dev[2], (unsigned long)cfg->cal_timestamp);
+    // produced the logged values.
+    if(cfg->cal_active && n >= 0 && (size_t)n < cap) {
+        BioMapCalibration cal = biomap_calibration_make(cfg->cal_gain, cfg->cal_zero_counts,
+                                                        cfg->cal_timestamp, cfg->cal_r_squared,
+                                                        cfg->cal_noise_std_dev);
+        int m = biomap_format_gsr_cal_line(header + n, cap - (size_t)n, &cal);
+        n = (m < 0) ? -1 : n + m;
     }
     if(bias_line && n >= 0 && (size_t)n < cap) {
         int m = biomap_format_gsr_bias_line(header + n, cap - (size_t)n, bias_measured, bias_used);

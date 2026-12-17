@@ -61,6 +61,9 @@ cardputer/src/settings_store.c|-Icore
 tests/test_recording_list.c|-Icore
 cardputer/src/recording_list.c|-Icore
 
+tests/test_resistor_test.c|-Icore
+cardputer/src/resistor_test.c|-Icore
+
 tests/test_card_driver.cpp|-Itests/shims/esp -Ivendor/esp_sd/include
 
 tests/test_em_scan_cal.c|-Iflipper -Itests/shims

@@ -14,6 +14,7 @@
 #include "gps_cardputer.h"
 #include "gsr_audio_cardputer.h"
 #include "recording_number.h"
+#include "resistor_test_cardputer.h"
 #include "sd_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
@@ -27,6 +28,7 @@ enum class ScreenId {
     CalSubmenu,
     CalShowCurrent,
     CalWizard,
+    ResistorTest,
     WifiFiles,
     GsrAudio,
 };
@@ -86,6 +88,7 @@ enum {
     CalSubStartWizard = 0,
     CalSubReset,
     CalSubShowCurrent,
+    CalSubResistorTest,
     CAL_SUB_COUNT,
 };
 
@@ -93,6 +96,7 @@ static const char* const CAL_SUB_LABELS[CAL_SUB_COUNT] = {
     "Start Wizard",
     "Reset to Default",
     "Show Current",
+    "Resistor Test",
 };
 
 static ScreenId g_screen = ScreenId::MainMenu;
@@ -187,6 +191,13 @@ static void close_gsr_audio(void) {
     cpu_cardputer_apply();
     play_cue(BioMapCueBack);
     g_screen = ScreenId::MainMenu;
+}
+
+static void open_resistor_test(M5Canvas& canvas) {
+    play_cue(BioMapCueConfirm);
+    show_busy_banner(canvas, "Resistor Test", "Reading board details...", TFT_YELLOW);
+    resistor_test_cardputer_open();
+    g_screen = ScreenId::ResistorTest;
 }
 
 // ── Keys, one screen at a time ───────────────────────────────────────────
@@ -297,7 +308,7 @@ static bool options_key(SessionKey key, M5Canvas& canvas) {
     return false;
 }
 
-static bool cal_menu_key(SessionKey key) {
+static bool cal_menu_key(SessionKey key, M5Canvas& canvas) {
     switch(key) {
     case SessionKeyBack:
         play_cue(BioMapCueBack);
@@ -330,6 +341,9 @@ static bool cal_menu_key(SessionKey key) {
         play_cue(BioMapCueConfirm);
         g_screen = ScreenId::CalShowCurrent;
         break;
+    case CalSubResistorTest:
+        open_resistor_test(canvas);
+        break;
     }
     return true;
 }
@@ -348,6 +362,8 @@ bool menu_cardputer_poll(M5Canvas& canvas) {
     switch(g_screen) {
     case ScreenId::CalWizard:
         return cal_wizard_cardputer_poll();
+    case ScreenId::ResistorTest:
+        return resistor_test_cardputer_poll();
     case ScreenId::WifiFiles: {
         bool redraw = wifi_files_poll(canvas);
         if(wifi_files_wants_exit()) {
@@ -370,7 +386,7 @@ bool menu_cardputer_key(SessionKey key, M5Canvas& canvas) {
     case ScreenId::Options:
         return options_key(key, canvas);
     case ScreenId::CalSubmenu:
-        return cal_menu_key(key);
+        return cal_menu_key(key, canvas);
     case ScreenId::CalShowCurrent:
         if(key != SessionKeyBack && key != SessionKeyOk) return false;
         play_cue(BioMapCueBack);
@@ -386,6 +402,17 @@ bool menu_cardputer_key(SessionKey key, M5Canvas& canvas) {
             g_screen = ScreenId::Options;
             return true;
         case CalWizardKey::Cancelled:
+            g_screen = ScreenId::CalSubmenu;
+            return true;
+        }
+        return false;
+    case ScreenId::ResistorTest:
+        switch(resistor_test_cardputer_key(key)) {
+        case ResistorTestScreenKey::Ignored:
+            return false;
+        case ResistorTestScreenKey::Handled:
+            return true;
+        case ResistorTestScreenKey::Closed:
             g_screen = ScreenId::CalSubmenu;
             return true;
         }
@@ -410,6 +437,7 @@ bool menu_cardputer_quiet(void) {
     case ScreenId::CalShowCurrent:
         return true;
     case ScreenId::CalWizard:
+    case ScreenId::ResistorTest:
     case ScreenId::WifiFiles:
     case ScreenId::GsrAudio:
         break;
@@ -647,6 +675,9 @@ void menu_cardputer_draw(M5Canvas& canvas) {
         break;
     case ScreenId::CalWizard:
         cal_wizard_cardputer_draw(canvas);
+        break;
+    case ScreenId::ResistorTest:
+        resistor_test_cardputer_draw(canvas);
         break;
     case ScreenId::WifiFiles:
         wifi_files_draw(canvas);

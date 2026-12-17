@@ -1,7 +1,6 @@
 #include "session_cardputer.h"
 
 #include <M5Cardputer.h>
-#include <esp_mac.h>
 
 #include "armed_start.h"
 #include "battery_cardputer.h"
@@ -23,22 +22,6 @@ CardputerSession g_session;
 static StaticSemaphore_t g_mutex_mem;
 static SemaphoreHandle_t g_mutex = nullptr;
 static TickSchedule      g_ticks = {};
-
-// DeviceName is the same on every Cardputer, so the header also carries the
-// chip's own MAC address, burned in at the factory (the one the flashing
-// tool prints as "MAC:"). The Wi-Fi Files hotspot's name is made from this
-// address (core/device_name.c), so a recording tells which Cardputer made it.
-static const char* hardware_address(void) {
-    static char text[18];
-    if(text[0] == '\0') {
-        uint8_t mac[6] = {};
-        if(esp_efuse_mac_get_default(mac) != ESP_OK ||
-           biomap_format_mac(text, sizeof(text), mac) < 0) {
-            return nullptr;
-        }
-    }
-    return text;
-}
 
 // Enter arms a GPS recording, and the GPS being ready starts it
 // (armed_start.h).
@@ -201,7 +184,8 @@ static SessionSettings session_settings(void) {
     cfg.debug_fields_enabled = g_settings.debug_fields_enabled;
     cfg.device_name = CARDPUTER_DEVICE_NAME;
     cfg.firmware = CARDPUTER_FIRMWARE_TEXT;
-    cfg.hardware_address = hardware_address();
+    // DeviceName is the same on every Cardputer; this tells them apart.
+    cfg.hardware_address = device_cardputer_hardware_address();
     cfg.cal_active = g_settings.cal_active;
     cfg.cal_gain = g_settings.cal_gain;
     cfg.cal_zero_counts = g_settings.cal_zero_counts;

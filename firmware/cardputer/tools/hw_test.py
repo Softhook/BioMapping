@@ -31,6 +31,7 @@ ESPTOOL = os.path.expanduser("~/.platformio/packages/tool-esptool/esptool")
 
 UP, DOWN, LEFT, RIGHT, OK, BACK = ";", ".", ",", "/", "\r", "\x1b"
 MAIN_MENU = ["GPS + GSR", "GSR Only", "Live Stream", "Wi-Fi Files", "GSR Audio", "Options"]
+CAL_MENU = ["Start Wizard", "Reset to Default", "Show Current", "Resistor Test"]
 OPTIONS = ["GPS Profile", "Super-S", "Cold Reset GPS", "Auto-zoom GSR", "GSR Calibration",
            "Backlight", "Screen Timeout", "Sound", "Diagnostics", "Debug Fields", "Battery Log"]
 
@@ -614,6 +615,25 @@ def test_diagnostics(dev):
     dev.no_faults()
 
 
+def test_resistor_test(dev):
+    """Resistor Test: measures with nothing connected, questions it, keeps it when told to, saves a file."""
+    dev.restart()
+    open_options_item(dev, "GSR Calibration")
+    dev.press(OK + DOWN * CAL_MENU.index("Resistor Test"))
+    dev.press(OK)
+    dev.wait_for(r"\[GSR\] I2C Probe OK", 15)  # after reading the GPS module's ID
+    dev.pump(1)
+    dev.press(OK)
+    dev.wait_for(r"\[Resistor test\] 10k: .*looks wrong", 20)
+    dev.press(RIGHT)                    # keep it
+    dev.press(BACK)                     # end the test
+    dev.press(OK)
+    dev.wait_for(r"\[Resistor test\] saved gsr_test_[a-z]+-[a-z]+_\d+\.csv", 5)
+    dev.press(OK)
+    dev.pump(1)
+    dev.no_faults()
+
+
 def test_gsr_audio(dev, cycles=4):
     """Standalone GSR Audio mode: sleeps GPS, 5 soundscapes, 10-150% sens, log volume, zero leak."""
     dev.restart()
@@ -762,6 +782,7 @@ TESTS = [
     ("gsr_only", test_gsr_only),
     ("record_crlf", test_record_crlf),
     ("diagnostics", test_diagnostics),
+    ("resistor_test", test_resistor_test),
     ("gsr_audio", test_gsr_audio),
     ("gps_gsr", test_gps_gsr),
     ("gps_reset_in_session", test_gps_reset_in_session),
