@@ -12,7 +12,6 @@ export const LINE_HEIGHT_PX = 14;
 export const BOX_PAD_X = 14; // .peak-map-label-block padding (6px×2) + border (1px×2)
 export const BOX_PAD_Y = 8; // .peak-map-label-block padding (3px×2) + border (1px×2)
 export const DEFAULT_MAX_WIDTH = 176;
-export const NARROW_MAX_WIDTH = 128;
 export const MAX_LINES = 4;
 
 // Short function words that should not be left stranded at the end of a line.

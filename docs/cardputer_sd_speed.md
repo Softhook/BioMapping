@@ -99,8 +99,8 @@ such as sound during a walk.
 ### 2. Send each block in one piece
 
 A new file, `card_blocks.c`, with one function that writes blocks.
-`card_command()` in
-[sd_cardputer.cpp](../firmware/cardputer/src/sd_cardputer.cpp) already sees
+`card_driver_command()` in
+[card_driver.c](../firmware/cardputer/src/card_driver.c) already sees
 every command to the card, so it hands the two write commands to the new
 function and everything else to ESP-IDF's driver as now. The status check
 after each write, the reopening and the restart of a stuck card need no
@@ -125,7 +125,7 @@ still needs:
   the card alone. Waiting keeps the core busy, so a longer limit would set
   off the watchdog.
 - **A card that doesn't answer.** Report a timeout, so that
-  `unstick_card()` recognises it.
+  `card_driver_unstick()` recognises it.
 - **No memory.** It needs about 1.6 KB of memory that the chip can send
   straight from. If that can't be had, use ESP-IDF's own write.
 - **Single blocks.** The same function with a different start mark and no

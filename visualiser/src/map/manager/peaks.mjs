@@ -23,7 +23,10 @@ import {
   refreshCollectiveMediaOnZoom,
 } from '../../media/collective_media_layer.mjs';
 import { getSingleMediaObstacleBoxes } from '../../media/media_map_layer.mjs';
-import { GSRLabelManager } from '../../render/label_placement.mjs';
+import {
+  GSRLabelManager,
+  MEDIA_PIN_OBSTACLE_PAD_PX,
+} from '../../render/label_placement.mjs';
 import { ResponseDelay } from '../../signal/response_delay.mjs';
 import { GSRUI } from '../../ui/ui.mjs';
 import { GSRMapMarkers } from '../map_markers.mjs';
@@ -98,8 +101,12 @@ function collectLabelObstacles(
   { collective = false } = {},
 ) {
   const boxes = collective
-    ? getCollectiveMediaObstacleBoxes(mgr, tracksOrTrack, { pad: 8 })
-    : getSingleMediaObstacleBoxes(mgr, tracksOrTrack, { pad: 8 });
+    ? getCollectiveMediaObstacleBoxes(mgr, tracksOrTrack, {
+        pad: MEDIA_PIN_OBSTACLE_PAD_PX,
+      })
+    : getSingleMediaObstacleBoxes(mgr, tracksOrTrack, {
+        pad: MEDIA_PIN_OBSTACLE_PAD_PX,
+      });
   if (!mgr?.map || mgr.showHotspots === false) return boxes;
   // Hotspot stars matter most, so text steers clear of them. The box is the
   // star's glyph, small enough that a peak's own label can still sit beside

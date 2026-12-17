@@ -436,8 +436,15 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       // Even if a walk had media hidden in Single view, Collective view shows it.
       t2.mediaHidden = true;
 
+      const { GSRMapArousalPlaces } = await import(
+        '../src/map/manager/arousal_places.mjs'
+      );
+      const { getCollectivePlaceGeoms, _arousalPlaceParams } =
+        GSRMapArousalPlaces.prototype; // the map's own, not a copy
       const mapManager = {
         map: fakeMap,
+        getCollectivePlaceGeoms,
+        _arousalPlaceParams,
         showClusters: true,
         _lastArousalInput: { view: { collective: true } },
         _renderedPlaceGeoms: [{ label: 'P1', lat: 51.5, lon: -0.1, rings: [] }],
@@ -732,7 +739,7 @@ describe('collective media: label obstacles include the line from a pin to its p
       ],
     };
     const boxes = getCollectiveMediaObstacleBoxes(
-      { map, showMedia: true },
+      { map, showMedia: true, getCollectivePlaceGeoms: () => [] },
       [track],
       { pad: 8 },
     );

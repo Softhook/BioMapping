@@ -22,6 +22,8 @@ extern "C" {
 // ── Errors and log lines ───────────────────────────────────────────────
 
 typedef int esp_err_t;
+#define ESP_IDF_VERSION_VAL(major, minor, patch) (((major) << 16) | ((minor) << 8) | (patch))
+#define ESP_IDF_VERSION ESP_IDF_VERSION_VAL(5, 5, 5)
 #define ESP_OK 0
 #define ESP_FAIL -1
 #define ESP_ERR_NO_MEM 0x101

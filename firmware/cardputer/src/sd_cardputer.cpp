@@ -5,14 +5,11 @@
 #include <driver/spi_common.h>
 #include <errno.h>
 #include <esp_heap_caps.h>
-#include <esp_idf_version.h>
 #include <esp_vfs_fat.h>
-#include <sd_protocol_defs.h>
-#include <sdmmc_cmd.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <unistd.h>
 
+#include "card_driver.h"
 #include "card_writer.h"
 
 // ESP-IDF's own SD card driver, not Arduino's SD library, mounts the card's
@@ -21,73 +18,18 @@
 // when the card is busy for more than 500 ms, and the first save of a
 // recording has come close to that (docs/cardputer_port.md, "SD card pauses").
 static const char* const MOUNT = "/sd";
-// How long the card may stay busy before a write counts as failed. The
-// driver's own limit for writes is 5 s, but it waits without letting anything
-// else run on its core, and after 5 s of that the watchdog restarts the
-// Cardputer. A write can end in two waits back to back, so 2 s each. Waits
-// earlier in the write don't add to that: the driver sleeps while each block
-// is sent, which lets the watchdog see that all is well.
-static const int CARD_BUSY_MS = 2000;
 static const uint32_t BLOCK_BYTES = 512;
 
 static bool mounted = false;
 static sdmmc_card_t* g_card = nullptr;  // set once the card has started
 
-// Every command to the card goes through here, to change two things ESP-IDF's
-// driver (5.5.5) does around a write:
-//
-// - After a good write it asks the card for its status twice and only looks
-//   at the second answer. Reading the status clears its errors, so an error
-//   could be missed. Here the second question gets the first answer again,
-//   without asking.
-// - After a failed write of several blocks it asks how many arrived, only for
-//   its log. If that short answer comes at the wrong moment, the driver
-//   writes far past its memory and the Cardputer restarts. (ESP-IDF's later
-//   versions check for this.) The question takes two commands. The first one
-//   is refused here, so it is never asked.
-//
-// Both depend on the exact order of commands in ESP-IDF 5.5.5, so another
-// version stops the build until they have been checked against it.
-#if ESP_IDF_VERSION != ESP_IDF_VERSION_VAL(5, 5, 5)
-#error "card_command() was written for ESP-IDF 5.5.5: check it against this version's sdmmc_write_sectors_dma(), and update vendor/esp_sd"
-#endif
-static esp_err_t card_command(int slot, sdmmc_command_t* cmd) {
-    enum Last { Other, Write, WriteStatus, FailedWrite };
-    static Last last = Other;
-    static uint32_t status = 0;
-    bool asks_status = cmd->opcode == MMC_SEND_STATUS;
-    if(asks_status && last == WriteStatus) {
-        last = Other;
-        cmd->response[0] = status;
-        return ESP_OK;
-    }
-    if(cmd->opcode == MMC_APP_CMD && last == FailedWrite) {
-        last = Other;
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    esp_err_t err = sdspi_host_do_transaction(slot, cmd);
-    bool several = cmd->opcode == MMC_WRITE_BLOCK_MULTIPLE;
-    if(err == ESP_OK && (several || cmd->opcode == MMC_WRITE_BLOCK_SINGLE)) {
-        last = Write;
-    } else if(several) {
-        last = FailedWrite;
-    } else if(asks_status && last == FailedWrite) {
-        // Comes between the failed write and the question.
-    } else if(err == ESP_OK && asks_status && last == Write) {
-        last = WriteStatus;
-        status = cmd->response[0];
-    } else {
-        last = Other;
-    }
-    return err;
-}
-
 // Set up as in M5Stack's own firmware for this board (M5Cardputer-UserDemo,
 // hal.cpp). The bus stays open if the card doesn't start, for the next try.
 static esp_err_t start_card(void) {
+    card_driver_reset();
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();  // SPI2 (the screen is on SPI3), 20 MHz
-    host.command_timeout_ms = CARD_BUSY_MS;
-    host.do_transaction = card_command;
+    host.command_timeout_ms = CARD_DRIVER_BUSY_MS;
+    host.do_transaction = card_driver_command;
     auto bus_id = (spi_host_device_t)host.slot;
     static bool bus_open = false;
     if(!bus_open) {
@@ -110,33 +52,18 @@ static esp_err_t start_card(void) {
     return esp_vfs_fat_sdspi_mount(MOUNT, &host, &slot, &mount, &g_card);
 }
 
-// Call before using the card again after a failed write. If the driver gave
-// up part-way through several blocks, the card still waits for the rest of
-// them. It then refuses every other command as "illegal", or doesn't answer
-// at all, until it is started again. Starting it again changes neither what
-// is on the card nor what the file system holds in memory.
-//
-// Nothing is done to a card that is still busy: starting it again then could
-// spoil what it is storing. It can't be mistaken for a stuck one, because a
-// busy card holds its answer line at 0, and one that doesn't answer leaves
-// it at 1.
 static void unstick_card(void) {
-    sdmmc_command_t ask = {};
-    ask.opcode = MMC_SEND_STATUS;
-    ask.flags = SCF_CMD_AC | SCF_RSP_R1;
-    ask.timeout_ms = CARD_BUSY_MS;
-    esp_err_t err = g_card->host.do_transaction(g_card->host.slot, &ask);
-    bool refused = err == ESP_OK && (ask.response[0] & SD_SPI_R1_ILLEGAL_CMD);
-    bool silent = err == ESP_ERR_TIMEOUT;
-    if(!refused && !silent) return;
-    sdmmc_card_t fresh;
-    err = sdmmc_card_init(&g_card->host, &fresh);
-    if(err != ESP_OK) {
+    esp_err_t err = ESP_OK;
+    switch(card_driver_unstick(g_card, &err)) {
+    case CardUnstickNotStuck:
+        break;
+    case CardUnstickRestarted:
+        Serial.println("[SD] warning: the card was stuck; started it again");
+        break;
+    case CardUnstickFailed:
         Serial.printf("[SD] warning: the card is stuck and didn't start again: %s\n", esp_err_to_name(err));
-        return;
+        break;
     }
-    *g_card = fresh;
-    Serial.println("[SD] warning: the card was stuck; started it again");
 }
 
 // The card sits inside the Cardputer and can't come out while it runs, so
@@ -158,18 +85,6 @@ bool sd_card_mount(void) {
 
 bool sd_card_ready(void) {
     return mounted;
-}
-
-size_t sd_write_all(int fd, const void* data, size_t len) {
-    const uint8_t* p = static_cast<const uint8_t*>(data);
-    size_t done = 0;
-    // write() may take less than asked; carry on until it stops taking any.
-    while(done < len) {
-        ssize_t n = write(fd, p + done, len - done);
-        if(n <= 0) break;
-        done += (size_t)n;
-    }
-    return done;
 }
 
 // ── Recording writes in the background ─────────────────────────────────

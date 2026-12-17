@@ -114,3 +114,53 @@ export function buildMediaPreview(item, pin, onPhotoClick) {
   pin.audio = audio;
   return audio;
 }
+
+/** Shared title + subtitle DOM nodes for Single & Collective media popups. */
+export function buildPopupHeader(item, subText = '') {
+  const title = document.createElement('div');
+  title.className = 'media-popup-title';
+  title.textContent = item.name;
+  title.title = item.name;
+  const sub = document.createElement('div');
+  sub.className = 'media-popup-sub';
+  if (subText) sub.textContent = subText;
+  return { title, sub };
+}
+
+/** Create a Leaflet media pin marker with shared z-index and hover-rise behaviour. */
+export function createMediaMarker(item, icon, { draggable = false, title }) {
+  return L.marker([item.lat, item.lon], {
+    icon,
+    draggable,
+    title,
+    zIndexOffset: item.type === 'photo' ? 750 : 720,
+    // Stars and labels of other places lie on top, until the mouse is on it.
+    riseOnHover: true,
+    riseOffset: 2000,
+  });
+}
+
+/** Bind a media popup with standard dimensions and pause audio when closed. */
+export function bindMediaPopup(marker, pin, buildContent) {
+  marker.bindPopup(buildContent, {
+    minWidth: 240,
+    maxWidth: 300,
+    className: 'media-leaflet-popup',
+  });
+  marker.on('popupclose', () => {
+    pin.audio?.pause?.();
+  });
+}
+
+/** Remove pins whose keys are no longer in `wanted`; returns true if any were removed. */
+export function pruneRemovedPins(state, wanted) {
+  let removed = false;
+  for (const [key, pin] of state.pins) {
+    if (wanted.has(key)) continue;
+    pin.audio?.pause?.();
+    state.group.removeLayer(pin.marker);
+    state.pins.delete(key);
+    removed = true;
+  }
+  return removed;
+}

@@ -3,7 +3,6 @@
 #include <M5Cardputer.h>
 #include <dirent.h>
 #include <errno.h>
-#include <esp_mac.h>
 #include <esp_system.h>
 #include <fcntl.h>
 #include <math.h>
@@ -53,8 +52,15 @@ static const char* reset_text(esp_reset_reason_t r) {
 // nothing that was written.
 static void log_text(const char* text) {
     if(g_fd < 0) return;
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(text);
     size_t len = strlen(text);
-    if(sd_write_all(g_fd, text, len) == len && fsync(g_fd) == 0) return;
+    size_t done = 0;
+    while(done < len) {
+        ssize_t n = write(g_fd, p + done, len - done);
+        if(n <= 0) break;
+        done += (size_t)n;
+    }
+    if(done == len && fsync(g_fd) == 0) return;
     if(g_write_errors++ == 0) Serial.printf("[Battery] Battery Log: writing to %s failed\n", g_log_name);
 }
 
@@ -80,8 +86,8 @@ static void write_log_header(void) {
         log_text(LOG_COLUMNS);
         return;
     }
-    uint8_t m[6] = {0};
-    esp_efuse_mac_get_default(m);
+    const char* hw_addr = device_cardputer_hardware_address();
+    if(!hw_addr) hw_addr = "00:00:00:00:00:00";
     char last[16];
     if(g_boot_last_mv > 0) snprintf(last, sizeof(last), "%d", g_boot_last_mv);
     else snprintf(last, sizeof(last), "none");
@@ -98,7 +104,7 @@ static void write_log_header(void) {
     int len = snprintf(text->head, sizeof(text->head),
              "# Battery test log\n"
              "# Firmware:%s (Battery Log)\n"
-             "# HardwareAddress:%02X:%02X:%02X:%02X:%02X:%02X\n"
+             "# HardwareAddress:%s\n"
              "# Start:reset=%s,last_battery_mv=%s,forgotten=%d\n"
              "# forgotten = 1: started by USB (a flash), so last_battery_mv isn't used: another firmware may "
              "have run since\n"
@@ -128,7 +134,7 @@ static void write_log_header(void) {
              "# readings = the fewest readings any half of the test got: about 80 when nothing else runs, fewer "
              "when work done between readings takes the time\n"
              "%s",
-             CARDPUTER_FIRMWARE_TEXT, m[0], m[1], m[2], m[3], m[4], m[5], reset_text(esp_reset_reason()),
+             CARDPUTER_FIRMWARE_TEXT, hw_addr, reset_text(esp_reset_reason()),
              last, g_boot_forgot ? 1 : 0, clock, (unsigned long)LOAD_TEST_HALF_MS,
              (unsigned long)LOAD_TEST_HALF_MS, LOAD_TEST_REPS, (unsigned long)LOAD_TEST_SKIP_MS,
              (unsigned long)g_timing.cycle_ms, (unsigned long)g_timing.fast_cycle_ms, (double)BATTERY_STEP_MV,

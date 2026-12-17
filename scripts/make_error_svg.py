@@ -107,8 +107,8 @@ def draw(points, subtitle):
 
     # Where each point's label goes. They take turns above and below the line
     # up to 1 MΩ, clear of the green zone's edges; past it they go outside the
-    # curve. 4.7 MΩ and 7 MΩ go the other way, as they have no room next to
-    # 3.3 MΩ's and 9 MΩ's.
+    # curve. 4.7 MΩ / 5 MΩ and 7 MΩ go the other way, as they have no room next
+    # to 3 MΩ / 3.3 MΩ's and 9 MΩ's.
     label_ys = []
     for i, (name, ohms, e) in enumerate(points):
         if ohms <= ZONE_TOP_OHMS:
@@ -118,7 +118,7 @@ def draw(points, subtitle):
             else:
                 label_ys.append(max(y(-ZONE_PCT) + 13, y(e) + 20 if outside else 0))
         else:
-            label_ys.append(y(e) - 10 if (e >= 0) == (name not in ("4.7M", "7M")) else y(e) + 20)
+            label_ys.append(y(e) - 10 if (e >= 0) == (name not in ("4.7M", "5M", "7M")) else y(e) + 20)
 
     # Lines and their labels: every one that is on the scale and at least 12
     # units from the ones before it, the more useful ones first.
@@ -164,9 +164,9 @@ def draw(points, subtitle):
         # A label with its error needs more room if the next one is level with it.
         room = i + 1 == len(points) or x(points[i + 1][1]) - x(ohms) >= (
             48 if abs(label_ys[i + 1] - label_ys[i]) < 12 else 36)
-        label = f"{name} ({e:+.2f}%)" if name in ("10k", "47k", "1M", "3.3M", "9M") and room else name
+        label = f"{name} ({e:+.2f}%)" if name in ("10k", "47k", "50k", "1M", "3M", "3.3M", "9M") and room else name
         if name == "9M": label = f"9MΩ ({e:+.1f}%)"
-        bold = ' font-weight="700"' if name in ("47k", "9M") else ""
+        bold = ' font-weight="700"' if name in ("47k", "50k", "9M") else ""
         o.append(f'      <!-- {name} ({e:+.2f}%) -->')
         o.append(f'      <circle cx="{x(ohms)}" cy="{y(e):.1f}" r="4.5" fill="{fill}" /><text x="{x(ohms)}" y="{label_ys[i]:.1f}" text-anchor="middle" fill="{text}"{bold}>{label}</text>')
     o.append('    </g>')

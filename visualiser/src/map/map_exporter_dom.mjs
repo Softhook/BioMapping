@@ -4,9 +4,8 @@
  * the credit line. Each is read back from the live page (position, size,
  * colours) and written as plain SVG shapes and text, so the export follows
  * whatever the screen shows without a second copy of the layout rules.
- *
- * Every function takes the exporter (`ex`) first, for its small helpers.
  */
+import { esc, fontAttrs, imgTag, inlineImg } from './map_exporter_svg.mjs';
 
 let uid = 0;
 const nextId = (prefix) => `${prefix}${++uid}`;
@@ -111,14 +110,14 @@ function textStart({ rect }, at, align) {
 }
 
 /** One line of text drawn where the page draws it. */
-function textSvg(ex, run, at, align = 'start') {
+function textSvg(run, at, align = 'start') {
   const s = window.getComputedStyle(run.el);
   const fill = cssColour(s.color) || { hex: '#000000', opacity: 1 };
   return (
     `<text ${textStart(run, at, align)}` +
     ` font-size="${parseFloat(s.fontSize) || 11}px"` +
-    ex._fontAttrs(s.fontWeight) +
-    ` ${attrs(fill)} text-anchor="${align}">${ex._esc(run.text)}</text>`
+    fontAttrs(s.fontWeight) +
+    ` ${attrs(fill)} text-anchor="${align}">${esc(run.text)}</text>`
   );
 }
 
@@ -128,15 +127,15 @@ function textSvg(ex, run, at, align = 'start') {
  * so it comes back in as one editable block with its line breaks, not a
  * separate text object for every line.
  */
-function textBlockSvg(ex, runs, at, align, id) {
+function textBlockSvg(runs, at, align, id) {
   const s = window.getComputedStyle(runs[0].el);
   const fill = cssColour(s.color) || { hex: '#000000', opacity: 1 };
   const lines = runs.map(
-    (run) => `<tspan ${textStart(run, at, align)}>${ex._esc(run.text)}</tspan>`,
+    (run) => `<tspan ${textStart(run, at, align)}>${esc(run.text)}</tspan>`,
   );
   return (
     `<text id="${id}" font-size="${parseFloat(s.fontSize) || 11}px"` +
-    ex._fontAttrs(s.fontWeight) +
+    fontAttrs(s.fontWeight) +
     ` ${attrs(fill)} text-anchor="${align}">${lines.join('')}</text>`
   );
 }
@@ -173,35 +172,42 @@ function boxSvg(el, at) {
 }
 
 /**
+ * Maps a DOM rect into export coordinates anchored to `anchor` (the export
+ * position of `latlng`), using the page's own map frame (`frame`) so canvas
+ * expansion doesn't shift DOM elements relative to their geographic anchor.
+ */
+function makeDomMapper(ctx, frame, latlng, anchor) {
+  const place = ctx.map.latLngToContainerPoint(latlng);
+  return (r) => ({
+    x: anchor.x + (r.left - frame.left) - place.x,
+    y: anchor.y + (r.top - frame.top) - place.y,
+  });
+}
+
+/**
  * A map text block as the page shows it: its panel, one text line per line
  * drawn, and the thin leader line back to its dot. `cx, cy` is where the dot
  * is in the export; the block keeps its on-screen distance and direction
  * from the dot.
  */
-export function labelSvg(ex, ctx, marker, el, cx, cy, opacity) {
+export function labelSvg(ctx, marker, el, cx, cy, opacity) {
   const lbl = el.querySelector('.peak-map-label');
   if (!lbl || hidden(lbl)) return null;
   // The page's own map frame, not ctx.r: the export canvas can be larger
   // than the page's map and ctx.r is shifted to match.
   const frame = ctx.el.getBoundingClientRect();
-  const place = ctx.map.latLngToContainerPoint(marker.getLatLng());
-  const at = (r) => ({
-    x: cx + (r.left - frame.left) - place.x,
-    y: cy + (r.top - frame.top) - place.y,
-  });
+  const at = makeDomMapper(ctx, frame, marker.getLatLng(), { x: cx, y: cy });
 
   const parts = [];
   const leader = el.querySelector('.peak-map-leader');
   if (leader && !hidden(leader)) {
-    const len = parseFloat(leader.style.width) || 0;
-    const m = /rotate\(([-\d.e]+)rad\)/.exec(leader.style.transform || '');
-    const ang = m ? parseFloat(m[1]) : 0;
     const colour = cssColour(window.getComputedStyle(leader).backgroundColor);
-    if (len > 0 && colour) {
+    const e = barEnds(leader, { x: cx, y: cy });
+    if (e && colour) {
       parts.push(
         `<line x1="${cx}" y1="${cy}"` +
-          ` x2="${fixed(cx + len * Math.cos(ang))}"` +
-          ` y2="${fixed(cy + len * Math.sin(ang))}"` +
+          ` x2="${fixed(e.x)}"` +
+          ` y2="${fixed(e.y)}"` +
           ` stroke="${colour.hex}" stroke-opacity="${fixed(colour.opacity * 0.7)}" stroke-width="1" />`,
       );
     }
@@ -218,7 +224,7 @@ export function labelSvg(ex, ctx, marker, el, cx, cy, opacity) {
   const runs = textRuns(lbl);
   const name = layerName('Label', runs.map((r) => r.text).join(' '));
   if (runs.length) {
-    parts.push(textBlockSvg(ex, runs, at, align, `${name}_text`));
+    parts.push(textBlockSvg(runs, at, align, `${name}_text`));
   }
   return `<g id="${name}" opacity="${opacity}">${parts.join('')}</g>`;
 }
@@ -253,21 +259,30 @@ function micSvg(cx, cy, r) {
   );
 }
 
-/** Where a thin rotated bar (stem, hover thread) starts and ends. */
+/** Where a thin rotated bar (leader, stem, hover thread) ends, or null if zero-length. */
 function barEnds(el, S) {
   const s = window.getComputedStyle(el);
-  const m = new DOMMatrixReadOnly(
-    s.transform === 'none' ? undefined : s.transform,
-  );
-  const ang = Math.atan2(m.b, m.a);
-  const len = el.offsetWidth;
+  const len = el.offsetWidth || parseFloat(el.style.width) || 0;
+  if (!(len > 0)) return null;
+  let ang = 0;
+  if (typeof DOMMatrixReadOnly === 'function') {
+    const m = new DOMMatrixReadOnly(
+      s.transform === 'none' ? undefined : s.transform,
+    );
+    ang = Math.atan2(m.b, m.a);
+  } else {
+    const m = /rotate\(([-\d.e]+)rad\)/.exec(
+      el.style.transform || s.transform || '',
+    );
+    ang = m ? parseFloat(m[1]) : 0;
+  }
   return { x: S.x + len * Math.cos(ang), y: S.y + len * Math.sin(ang) };
 }
 
 function stemSvg(el, S) {
   const colour = cssColour(window.getComputedStyle(el).backgroundColor);
-  if (!colour) return '';
   const e = barEnds(el, S);
+  if (!colour || !e) return '';
   const line = (w, extra) =>
     `<line x1="${fixed(S.x)}" y1="${fixed(S.y)}" x2="${fixed(e.x)}" y2="${fixed(e.y)}" ${extra} stroke-width="${w}" />`;
   return (
@@ -281,8 +296,8 @@ function traceSvg(el, S) {
   const s = window.getComputedStyle(el);
   if (el.hidden || !(parseFloat(s.opacity) > 0.05)) return '';
   const colour = cssColour(s.borderTopColor);
-  if (!colour) return '';
   const e = barEnds(el, S);
+  if (!colour || !e) return '';
   return (
     `<line x1="${fixed(S.x)}" y1="${fixed(S.y)}" x2="${fixed(e.x)}" y2="${fixed(e.y)}" ${attrs(colour, 'stroke')} stroke-width="2" stroke-dasharray="4 3" opacity="${s.opacity}" />` +
     `<circle cx="${fixed(e.x)}" cy="${fixed(e.y)}" r="4" ${attrs(colour)} stroke="#ffffff" stroke-width="1.5" />`
@@ -319,13 +334,55 @@ async function roundPhoto(url, img) {
   }
 }
 
+async function photoPinSvg(body, c, r) {
+  const parts = [
+    `<circle cx="${fixed(c.x)}" cy="${fixed(c.y)}" r="${fixed(r)}" fill="#cbd5e1" />`,
+  ];
+  const img = body.querySelector('img');
+  const url = img ? await inlineImg(img) : null;
+  if (url) {
+    // Cut to a circle in the picture itself (clear corners), so the file
+    // needs no clipping path: SVG Tiny and simple importers have none.
+    const round = await roundPhoto(url, img);
+    parts.push(
+      imgTag(
+        +fixed(c.x - r),
+        +fixed(c.y - r),
+        +fixed(2 * r),
+        +fixed(2 * r),
+        round ?? url,
+      ),
+    );
+  }
+  return parts;
+}
+
+function voicePinSvg(bs, c, r, defs) {
+  const stops = gradientColours(bs.backgroundImage);
+  let fill = stops[0] ? attrs(stops[0]) : 'fill="#7c3aed"';
+  if (stops.length > 1) {
+    const id = nextId('pinGrad');
+    defs.push(
+      `<linearGradient id="${id}" x1="0.21" y1="0.09" x2="0.79" y2="0.91">` +
+        `<stop offset="0" stop-color="${stops[0].hex}" />` +
+        `<stop offset="1" stop-color="${stops[stops.length - 1].hex}" />` +
+        `</linearGradient>`,
+    );
+    fill = `fill="url(#${id})"`;
+  }
+  return [
+    `<circle cx="${fixed(c.x)}" cy="${fixed(c.y)}" r="${fixed(r)}" ${fill} />`,
+    micSvg(c.x, c.y, r),
+  ];
+}
+
 /**
  * Photo and voice-note pins (single and Collective) with their stems, hover
  * threads and place halos, bottom layer first. Photos are copied into the
  * file, so the export needs nothing outside itself.
  * @returns {Promise<{defs: string[], items: string[]}>}
  */
-export async function mediaPinsSvg(ex, ctx) {
+export async function mediaPinsSvg(ctx) {
   const defs = [];
   const items = [];
   const pane = ctx.el.querySelector('.leaflet-marker-pane');
@@ -345,13 +402,9 @@ export async function mediaPinsSvg(ex, ctx) {
     const body = el.querySelector('.media-pin-photo, .media-pin-voice');
     if (!body) continue;
     const latlng = ctx.map.layerPointToLatLng(el._leaflet_pos);
-    const place = ctx.map.latLngToContainerPoint(latlng);
     const home = ctx.project(latlng);
     if (!home || typeof home.x !== 'number') continue;
-    const at = (r) => ({
-      x: home.x + (r.left - frame.left) - place.x,
-      y: home.y + (r.top - frame.top) - place.y,
-    });
+    const at = makeDomMapper(ctx, frame, latlng, home);
     const box = el.getBoundingClientRect();
     const S = at({
       left: box.left + box.width / 2,
@@ -377,46 +430,15 @@ export async function mediaPinsSvg(ex, ctx) {
       );
     }
 
-    if (body.classList.contains('media-pin-photo')) {
-      const img = body.querySelector('img');
-      const url = img ? await ex._inlineImg(img) : null;
-      parts.push(
-        `<circle cx="${fixed(c.x)}" cy="${fixed(c.y)}" r="${fixed(r)}" fill="#cbd5e1" />`,
-      );
-      if (url) {
-        // Cut to a circle in the picture itself (clear corners), so the file
-        // needs no clipping path: SVG Tiny and simple importers have none.
-        const round = await roundPhoto(url, img);
-        parts.push(
-          ex._img(
-            +fixed(c.x - r),
-            +fixed(c.y - r),
-            +fixed(2 * r),
-            +fixed(2 * r),
-            round ?? url,
-          ),
-        );
-      }
-    } else {
-      const stops = gradientColours(bs.backgroundImage);
-      let fill = stops[0] ? attrs(stops[0]) : 'fill="#7c3aed"';
-      if (stops.length > 1) {
-        const id = nextId('pinGrad');
-        defs.push(
-          `<linearGradient id="${id}" x1="0.21" y1="0.09" x2="0.79" y2="0.91">` +
-            `<stop offset="0" stop-color="${stops[0].hex}" />` +
-            `<stop offset="1" stop-color="${stops[stops.length - 1].hex}" />` +
-            `</linearGradient>`,
-        );
-        fill = `fill="url(#${id})"`;
-      }
-      parts.push(
-        `<circle cx="${fixed(c.x)}" cy="${fixed(c.y)}" r="${fixed(r)}" ${fill} />`,
-        micSvg(c.x, c.y, r),
-      );
-    }
-    const kind = body.classList.contains('media-pin-photo') ? 'Photo' : 'Voice';
-    items.push(`<g id="${layerName(kind, el.title)}">${parts.join('')}</g>`);
+    const isPhoto = body.classList.contains('media-pin-photo');
+    parts.push(
+      ...(isPhoto
+        ? await photoPinSvg(body, c, r)
+        : voicePinSvg(bs, c, r, defs)),
+    );
+    items.push(
+      `<g id="${layerName(isPhoto ? 'Photo' : 'Voice', el.title)}">${parts.join('')}</g>`,
+    );
   }
   return { defs, items };
 }
@@ -428,7 +450,7 @@ export async function mediaPinsSvg(ex, ctx) {
  * distance from the bottom-right corner it has on screen.
  * @returns {{defs: string[], items: string[]}}
  */
-export function cornerControlSvg(ex, ctx, control) {
+export function cornerControlSvg(ctx, control) {
   const defs = [];
   const items = [];
   if (!control || hidden(control)) return { defs, items };
@@ -482,7 +504,7 @@ export function cornerControlSvg(ex, ctx, control) {
       row &&
       window.getComputedStyle(row).justifyContent === 'space-between' &&
       row.firstElementChild !== run.el;
-    parts.push(textSvg(ex, run, at, apart ? 'end' : 'start'));
+    parts.push(textSvg(run, at, apart ? 'end' : 'start'));
   }
   items.push(`<g id="${nextId('Control_')}">${parts.join('')}</g>`);
   return { defs, items };

@@ -16,10 +16,6 @@ bool sd_card_mount(void);
 // Whether the card is mounted. Quick: doesn't touch the card.
 bool sd_card_ready(void);
 
-// Writes all `len` bytes to `fd`, carrying on while write() takes only part
-// of them. Returns how many were written: `len`, or fewer if it failed.
-size_t sd_write_all(int fd, const void* data, size_t len);
-
 // A logger writing in whole 512-byte blocks (see "SD card pauses" in
 // docs/cardputer_port.md). Its writes go to the card from a
 // task of their own, started here and ended by sd_cardputer_free(), so a

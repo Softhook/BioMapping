@@ -21,6 +21,13 @@ import {
   mediaPinsSvg,
   solidColourBehind,
 } from './map_exporter_dom.mjs';
+import {
+  esc,
+  fontAttrs,
+  imgTag,
+  inlineImg,
+  whenImgLoaded,
+} from './map_exporter_svg.mjs';
 import { GSRMapMarkers } from './map_markers.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -329,8 +336,11 @@ export const GSRMapExporter = {
    * drawing that extension and clipping it away, we just make room for it.
    */
   _expandCanvasForIsobands(ctx) {
-    const surfObj = GSRMapExporter._surface(ctx);
-    const paths = surfObj?.isobands || [];
+    const surfaceData = ctx.mgr?.surfaceData;
+    const paths =
+      surfaceData?.grid && surfaceData.bounds
+        ? GSRMapExporter._buildVectorIsobands(ctx, surfaceData)
+        : [];
     if (!paths.length) return ctx;
 
     let minX = Infinity,
@@ -540,14 +550,9 @@ export const GSRMapExporter = {
       clusters: GSRMapExporter._vectors(ctx, mgr.clusterLayers),
       dotsAndLabels: GSRMapExporter._markers(ctx, render.peakMarkers),
       hotspots: GSRMapExporter._markers(ctx, render.hotspots),
-      media: await mediaPinsSvg(GSRMapExporter, ctx),
-      legend: cornerControlSvg(
-        GSRMapExporter,
-        ctx,
-        ctx.el.querySelector('.map-legend'),
-      ),
+      media: await mediaPinsSvg(ctx),
+      legend: cornerControlSvg(ctx, ctx.el.querySelector('.map-legend')),
       credit: cornerControlSvg(
-        GSRMapExporter,
         ctx,
         ctx.el.querySelector('.leaflet-control-attribution'),
       ),
@@ -914,68 +919,12 @@ export const GSRMapExporter = {
   },
 
   async _inlineImg(img) {
-    const src = img.getAttribute('src') || img.src;
-    if (!src) return null;
-    if (src.startsWith('data:')) return src;
-
-    // A tile still downloading draws as nothing, so copying it now would
-    // export a transparent square (the dark background shows through as a
-    // black tile). Margin tiles fetched by _ensureTileCoverage load last and
-    // often aren't in yet, so wait for this one; if it never arrives, skip
-    // the canvas copy and fetch the tile directly below.
-    const loaded = await GSRMapExporter._whenImgLoaded(img, 20000);
-
-    if (loaded) {
-      try {
-        const c = Object.assign(document.createElement('canvas'), {
-          width: img.naturalWidth,
-          height: img.naturalHeight,
-        });
-        c.getContext('2d').drawImage(img, 0, 0);
-        const u = c.toDataURL('image/png');
-        if (u?.startsWith('data:')) return u;
-      } catch (err) {
-        // Canvas is tainted (cross-origin tiles) — fall through to the fetch path below.
-        GSRNotices.report(err, 'map_exporter:rasterizeImage(tainted canvas)');
-      }
-    }
-
-    try {
-      // A stalled tile server must not hang the whole export.
-      const res = await fetch(src, {
-        mode: 'cors',
-        signal: AbortSignal.timeout(20000),
-      });
-      if (!res.ok) return null;
-      const blob = await res.blob();
-      return await new Promise((resolve, reject) => {
-        const fr = new FileReader();
-        fr.onloadend = () => resolve(fr.result);
-        fr.onerror = reject;
-        fr.readAsDataURL(blob);
-      });
-    } catch (err) {
-      GSRNotices.report(err, 'map_exporter:rasterizeImage(fetch)');
-      return null;
-    }
+    return inlineImg(img);
   },
 
   /** Resolves true once `img` has pixel data, false on error or after `timeoutMs`. @private */
   _whenImgLoaded(img, timeoutMs) {
-    if (img.complete) return Promise.resolve(img.naturalWidth > 0);
-    return new Promise((resolve) => {
-      const finish = (ok) => {
-        clearTimeout(timer);
-        img.removeEventListener('load', onLoad);
-        img.removeEventListener('error', onError);
-        resolve(ok);
-      };
-      const onLoad = () => finish(img.naturalWidth > 0);
-      const onError = () => finish(false);
-      img.addEventListener('load', onLoad);
-      img.addEventListener('error', onError);
-      const timer = setTimeout(() => finish(false), timeoutMs);
-    });
+    return whenImgLoaded(img, timeoutMs);
   },
 
   _vectors(ctx, layers, opts) {
@@ -1229,10 +1178,7 @@ export const GSRMapExporter = {
 
       const d = GSRMapExporter._dotSvg(el, cx, cy, op);
       if (d) dots.push(d);
-      const l =
-        ctx?.map && ctx?.el
-          ? labelSvg(GSRMapExporter, ctx, m, el, cx, cy, op)
-          : null;
+      const l = ctx?.map && ctx?.el ? labelSvg(ctx, m, el, cx, cy, op) : null;
       if (l) labels.push(l);
     }
     return { dots, labels };
@@ -1279,10 +1225,7 @@ export const GSRMapExporter = {
    * @private
    */
   _fontAttrs(weight) {
-    const bold = (parseInt(weight, 10) || 400) >= 600;
-    return bold
-      ? ' font-family="Arial-BoldMT, Arial, Helvetica, sans-serif" font-weight="700"'
-      : ' font-family="ArialMT, Arial, Helvetica, sans-serif" font-weight="400"';
+    return fontAttrs(weight);
   },
 
   /** Closed five-pointed star outline centred on (cx, cy), point up. @private */
@@ -1318,12 +1261,11 @@ export const GSRMapExporter = {
   },
 
   _img(x, y, w, h, url) {
-    const u = GSRMapExporter._esc(url);
-    return `<image href="${u}" xlink:href="${u}" x="${x}" y="${y}" width="${w}" height="${h}" />`;
+    return imgTag(x, y, w, h, url);
   },
 
   _esc(v) {
-    return GSRNotices.escapeHtml(v);
+    return esc(v);
   },
 
   async _saveExport(data, mode, ext) {

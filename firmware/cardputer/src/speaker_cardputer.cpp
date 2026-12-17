@@ -130,6 +130,37 @@ void speaker_cardputer_begin(void) {
     g_open = false;
 }
 
+static bool write_samples_raw(const int16_t* samples, size_t count) {
+    if(!g_tx || !samples || count == 0) return false;
+    const uint8_t* p = reinterpret_cast<const uint8_t*>(samples);
+    size_t left = count * sizeof(int16_t);
+    while(left > 0) {
+        size_t written = 0;
+        esp_err_t err = i2s_channel_write(g_tx, p, left, &written, WRITE_TMO_MS);
+        if(err != ESP_OK || written == 0) return false;
+        p += written;
+        left -= written;
+    }
+    return true;
+}
+
+static void write_silence_ms(uint32_t ms) {
+    static const int16_t zeros[256] = {};
+    size_t rem = (size_t)(((uint64_t)ms * SPEAKER_SAMPLE_RATE) / 1000ULL);
+    while(rem > 0) {
+        size_t n = rem < 256 ? rem : 256;
+        if(!write_samples_raw(zeros, n)) break;
+        rem -= n;
+    }
+}
+
+static bool es8311_write_seq(const uint8_t (*seq)[2], size_t count) {
+    for(size_t i = 0; i < count; i++) {
+        if(!es8311_write(seq[i][0], seq[i][1])) return false;
+    }
+    return true;
+}
+
 bool speaker_cardputer_open(void) {
     if(g_open) {
         if(g_muted) {
@@ -147,67 +178,39 @@ bool speaker_cardputer_open(void) {
         return false;
     }
 
-    static const int16_t zeros[480] = {};  // 10 ms at 48 kHz
-    size_t written = 0;
+    const uint8_t common_seq[][2] = {
+        {REG_CLK_MANAGER1, 0xB5},  // MCLK = BCLK, DAC clocks on
+        {REG_CLK_MANAGER2, 0x18},  // MULT_PRE = 3
+        {REG_DAC_MUTE,     0x00},
+        {REG_DAC_VOLUME,   0x00},  // muted while VMID & clock settle
+        {REG_DAC_RAMPRATE, 0x08},  // bypass DAC EQ
+        {REG_SYSTEM_DAC,   0x00},  // power up DAC
+        {REG_SYSTEM_HP,    0x10},  // connect output driver while VMID is 0 V
+    };
+    const bool cold = !g_chip_on;
+    bool ok = true;
+    if(cold) ok = es8311_write(REG_RESET, 0x80);  // CSM power on
+    if(ok) ok = es8311_write_seq(common_seq, sizeof(common_seq) / sizeof(common_seq[0]));
+    // Cold boot: 50 kOhm VMID ramp (~50 ms RC, inaudible); warm wake: 5 kOhm directly.
+    if(ok) ok = es8311_write(REG_SYSTEM_PDN, cold ? 0x02 : 0x01);
+    if(!ok) {
+        Serial.printf("[Speaker] warning: ES8311 I2C %s failed\n", cold ? "init" : "wake");
+        codec_off();
+        i2s_stop();
+        return false;
+    }
 
-    if(!g_chip_on) {
-        const uint8_t cold_seq[][2] = {
-            {REG_RESET,        0x80},  // CSM power on
-            {REG_CLK_MANAGER1, 0xB5},  // MCLK = BCLK, DAC clocks on
-            {REG_CLK_MANAGER2, 0x18},  // MULT_PRE = 3
-            {REG_DAC_MUTE,     0x00},
-            {REG_DAC_VOLUME,   0x00},  // muted while VMID & clock settle
-            {REG_DAC_RAMPRATE, 0x08},  // bypass DAC EQ
-            {REG_SYSTEM_DAC,   0x00},  // power up DAC
-            {REG_SYSTEM_HP,    0x10},  // connect output driver while VMID is 0 V
-            {REG_SYSTEM_PDN,   0x02},  // 50 kOhm VMID ramp (~50 ms RC, inaudible)
-        };
-        for(const auto& r : cold_seq) {
-            if(!es8311_write(r[0], r[1])) {
-                Serial.println("[Speaker] warning: ES8311 I2C init failed");
-                codec_off();
-                i2s_stop();
-                return false;
-            }
-        }
-        // 150 ms (~3 RC at 50 kOhm) brings VMID smoothly to ~95% while BCLK is
-        // already running, then switch to low-impedance 5 kOhm drive.
-        for(int i = 0; i < 15; i++) {
-            (void)i2s_channel_write(g_tx, zeros, sizeof(zeros), &written, WRITE_TMO_MS);
-        }
-        (void)es8311_write(REG_SYSTEM_PDN, 0x01);
+    // 150 ms of silence while muted: on cold boot (~3 RC at 50 kOhm) this brings
+    // VMID smoothly to ~95% while BCLK runs; on warm wake it lets clock lock settle.
+    write_silence_ms(150);
+    if(cold) {
+        (void)es8311_write(REG_SYSTEM_PDN, 0x01);  // switch to low-impedance 5 kOhm drive
         g_chip_on = true;
-        // 50 ms settle after switching to 5 kOhm (clocks already ran 150 ms).
-        for(int i = 0; i < 5; i++) {
-            (void)i2s_channel_write(g_tx, zeros, sizeof(zeros), &written, WRITE_TMO_MS);
-        }
-    } else {
-        const uint8_t warm_seq[][2] = {
-            {REG_DAC_MUTE,     0x00},
-            {REG_DAC_VOLUME,   0x00},
-            {REG_CLK_MANAGER1, 0xB5},
-            {REG_CLK_MANAGER2, 0x18},
-            {REG_DAC_RAMPRATE, 0x08},
-            {REG_SYSTEM_DAC,   0x00},
-            {REG_SYSTEM_HP,    0x10},
-            {REG_SYSTEM_PDN,   0x01},
-        };
-        for(const auto& r : warm_seq) {
-            if(!es8311_write(r[0], r[1])) {
-                Serial.println("[Speaker] warning: ES8311 I2C wake failed");
-                codec_off();
-                i2s_stop();
-                return false;
-            }
-        }
-        // Feed 150 ms of zeros while muted so BCLK/clock lock settles cleanly.
-        for(int i = 0; i < 15; i++) {
-            (void)i2s_channel_write(g_tx, zeros, sizeof(zeros), &written, WRITE_TMO_MS);
-        }
+        write_silence_ms(50);
     }
 
     (void)es8311_write(REG_DAC_VOLUME, 0xBF);
-    (void)i2s_channel_write(g_tx, zeros, sizeof(zeros), &written, WRITE_TMO_MS);
+    write_silence_ms(10);
 
     g_open = true;
     g_muted = false;
@@ -219,28 +222,13 @@ bool speaker_cardputer_audible(void) {
 }
 
 bool speaker_cardputer_write(const int16_t* samples, size_t count) {
-    if(!g_open || !g_tx || !samples || count == 0) return false;
-    const uint8_t* p = reinterpret_cast<const uint8_t*>(samples);
-    size_t left = count * sizeof(int16_t);
-    while(left > 0) {
-        size_t written = 0;
-        esp_err_t err = i2s_channel_write(g_tx, p, left, &written, WRITE_TMO_MS);
-        if(err != ESP_OK || written == 0) return false;
-        p += written;
-        left -= written;
-    }
-    return true;
+    if(!g_open) return false;
+    return write_samples_raw(samples, count);
 }
 
 void speaker_cardputer_write_silence_ms(uint32_t ms) {
     if(!g_open || ms == 0) return;
-    static const int16_t zeros[256] = {};
-    size_t rem = (size_t)(((uint64_t)ms * SPEAKER_SAMPLE_RATE) / 1000ULL);
-    while(rem > 0) {
-        size_t n = rem < 256 ? rem : 256;
-        if(!speaker_cardputer_write(zeros, n)) break;
-        rem -= n;
-    }
+    write_silence_ms(ms);
 }
 
 void speaker_cardputer_mute(void) {

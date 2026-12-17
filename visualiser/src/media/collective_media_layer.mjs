@@ -14,20 +14,22 @@
  * none sets off when the zoom is about to stop.
  */
 
-import { AppState } from '../core/app_state.mjs';
-import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { isZoomSettling } from '../map/smooth_wheel_zoom.mjs';
 import { computeCollectiveMediaLayout } from './collective_media_layout.mjs';
 import { guard } from './media_guard.mjs';
 import {
+  bindMediaPopup,
   buildMediaPreview,
+  buildPopupHeader,
+  createMediaMarker,
   drawnOn,
   mayGlide,
   popupButton,
   popupText,
   projectPoint,
+  pruneRemovedPins,
   teardownDrawn,
 } from './media_map_common.mjs';
 import { placedItems } from './track_media.mjs';
@@ -125,20 +127,7 @@ function projectArousalPlaces(
   mapManager,
   project = projectNow(mapManager.map),
 ) {
-  if (
-    mapManager.showClusters === false ||
-    !mapManager._lastArousalInput?.view?.collective
-  ) {
-    return [];
-  }
-  const C = GSR_CONST.AROUSAL_PLACES;
-  const mergeM =
-    typeof AppState.collectivePlaces?.placeMergeDistance === 'number'
-      ? AppState.collectivePlaces.placeMergeDistance
-      : C.mergeM;
-  const footprintRadiusM = mergeM / 2 + C.footprintPadM;
-
-  return (mapManager._renderedPlaceGeoms ?? []).map((g) => {
+  return mapManager.getCollectivePlaceGeoms().map((g) => {
     const center = project(g.lat, g.lon);
     const ringsPx = [];
     let radiusPx = 0;
@@ -154,7 +143,7 @@ function projectArousalPlaces(
       if (projRing.length >= 2) ringsPx.push(projRing);
     }
     if (!ringsPx.length) {
-      const northLat = g.lat + footprintRadiusM / 111320;
+      const northLat = g.lat + g.footprintRadiusM / 111320;
       const edge = project(northLat, g.lon);
       radiusPx = Math.hypot(edge.x - center.x, edge.y - center.y);
     }
@@ -166,7 +155,7 @@ function projectArousalPlaces(
       y: center.y,
       radiusPx,
       ringsPx,
-      footprintRadiusM,
+      footprintRadiusM: g.footprintRadiusM,
     };
   });
 }
@@ -348,13 +337,7 @@ function buildCollectivePopup(track, item, pin) {
     ),
   );
 
-  const title = document.createElement('div');
-  title.className = 'media-popup-title';
-  title.textContent = item.name;
-  title.title = item.name;
-  const sub = document.createElement('div');
-  sub.className = 'media-popup-sub';
-  sub.textContent = popupText(track, item);
+  const { title, sub } = buildPopupHeader(item, popupText(track, item));
   root.append(title, sub);
 
   const actions = document.createElement('div');
@@ -371,14 +354,14 @@ function buildCollectivePopup(track, item, pin) {
 }
 
 function addCollectivePin(state, track, item, layout) {
-  const marker = L.marker([item.lat, item.lon], {
-    icon: buildCollectiveIcon(track, item, layout),
-    draggable: false,
-    title: `${track.name}: ${item.name}`,
-    zIndexOffset: item.type === 'photo' ? 750 : 720,
-    riseOnHover: true,
-    riseOffset: 2000,
-  });
+  const marker = createMediaMarker(
+    item,
+    buildCollectiveIcon(track, item, layout),
+    {
+      draggable: false,
+      title: `${track.name}: ${item.name}`,
+    },
+  );
   const pin = {
     marker,
     layout,
@@ -394,14 +377,7 @@ function addCollectivePin(state, track, item, layout) {
     popupParts: null,
     audio: null,
   };
-  marker.bindPopup(() => buildCollectivePopup(track, item, pin), {
-    minWidth: 240,
-    maxWidth: 300,
-    className: 'media-leaflet-popup',
-  });
-  marker.on('popupclose', () => {
-    pin.audio?.pause?.();
-  });
+  bindMediaPopup(marker, pin, () => buildCollectivePopup(track, item, pin));
   marker.addTo(state.group);
   return pin;
 }
@@ -463,12 +439,7 @@ export function syncCollectiveMediaOnMap(
   }
 
   const wanted = new Set(entries.map((e) => e.key));
-  for (const [key, pin] of state.pins) {
-    if (wanted.has(key)) continue;
-    pin.audio?.pause?.();
-    state.group.removeLayer(pin.marker);
-    state.pins.delete(key);
-  }
+  pruneRemovedPins(state, wanted);
 
   const zoom =
     typeof mapManager.map.getZoom === 'function'

@@ -165,6 +165,7 @@ This makes `gsr_test_scary-cozy_0001.svg` next to it, which opens in any browser
 | `src/tick_schedule.c` | The 10 Hz tick schedule, catch-up after a stall, and GPS byte slicing (plain C, host-tested) |
 | `src/wake_watch.c` | The wake-up wait's "first clean byte" check (plain C, host-tested) |
 | `src/sd_cardputer.cpp` | The SD card, written in whole 512-byte blocks from a task of its own (so a slow card never holds up the GSR) |
+| `src/card_driver.c` | The commands sent to the card: no missed write errors, no crash after a failed write, and starting a stuck card again (plain C, host-tested) |
 | `src/card_writer.c` | When queued bytes go to the card, when a failed write is tried again, and when to give up (plain C, host-tested) |
 | `src/card_file.c` | The recording file, and opening it again after a failed card write (plain C, host-tested) |
 | `src/write_queue.c` | The queue of bytes waiting for the card (plain C, host-tested) |

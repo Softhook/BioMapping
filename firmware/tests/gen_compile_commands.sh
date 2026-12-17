@@ -65,6 +65,7 @@ tests/test_resistor_test.c|-Icore
 cardputer/src/resistor_test.c|-Icore
 
 tests/test_card_driver.cpp|-Itests/shims/esp -Ivendor/esp_sd/include
+cardputer/src/card_driver.c|-Itests/shims/esp -Ivendor/esp_sd/include
 
 tests/test_em_scan_cal.c|-Iflipper -Itests/shims
 flipper/em_scan_cal.c|-Iflipper -Itests/shims

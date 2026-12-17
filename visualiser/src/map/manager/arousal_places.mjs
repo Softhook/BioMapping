@@ -281,6 +281,27 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
   }
 
   /**
+   * Rendered Collective Arousal Place geometries for media halo layout, with
+   * each place's resolved `footprintRadiusM`. Returns `[]` when places are
+   * hidden or the current view is not Collective.
+   */
+  getCollectivePlaceGeoms() {
+    if (
+      this.showClusters === false ||
+      !this._lastArousalInput?.view?.collective
+    ) {
+      return [];
+    }
+    const { mergeM } = this._arousalPlaceParams(this._lastArousalInput.view);
+    const footprintRadiusM =
+      mergeM / 2 + GSR_CONST.AROUSAL_PLACES.footprintPadM;
+    return (this._renderedPlaceGeoms ?? []).map((g) => ({
+      ...g,
+      footprintRadiusM,
+    }));
+  }
+
+  /**
    * getConcaveBlob() with a per-cluster memo. The 70x70 KDE splat inside
    * getConcaveBlob is the single dominant cost of an Arousal Places rebuild
    * (bench: 3-17 ms vs ~2 ms for compactClusters + buildPlaces combined), and it

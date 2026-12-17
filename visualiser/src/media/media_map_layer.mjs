@@ -17,12 +17,16 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { guard } from './media_guard.mjs';
 import {
+  bindMediaPopup,
   buildMediaPreview,
+  buildPopupHeader,
   closeMediaPopups,
+  createMediaMarker,
   drawnOn,
   popupButton,
   popupText,
   projectPoint,
+  pruneRemovedPins,
   teardownDrawn,
 } from './media_map_common.mjs';
 import { isMoved, placedItems } from './track_media.mjs';
@@ -33,6 +37,8 @@ export { closeMediaPopups };
 // share one place.
 const STEM_PX = 38;
 const MAX_STEM_PX = 110;
+const SINGLE_PHOTO_PX = 38;
+const SINGLE_VOICE_PX = 30;
 // Room the map leaves under a route for a pin at its lowest point.
 const ROOM_BELOW_PX = 32;
 // Between the middles of two pins that share a place.
@@ -46,12 +52,7 @@ function buildPopup(track, item, pin) {
     buildMediaPreview(item, pin, () => Controllers.mediaUi?.openViewer(item)),
   );
 
-  const title = document.createElement('div');
-  title.className = 'media-popup-title';
-  title.textContent = item.name;
-  title.title = item.name;
-  const sub = document.createElement('div');
-  sub.className = 'media-popup-sub';
+  const { title, sub } = buildPopupHeader(item);
   root.append(title, sub);
 
   const ui = () => Controllers.mediaUi;
@@ -128,7 +129,7 @@ function pinOffsets(items) {
 function buildIcon(item, [dx, dy]) {
   const isPhoto = item.type === 'photo';
   const src = GSRNotices.escapeHtml(item.thumbUrl || item.objectUrl || '');
-  const size = isPhoto ? 38 : 30;
+  const size = isPhoto ? SINGLE_PHOTO_PX : SINGLE_VOICE_PX;
   // Drawn from the middle of the pin back to its place.
   const stem = `<span class="media-pin-stem" style="width:${Math.hypot(dx, dy)}px;transform:rotate(${Math.atan2(-dy, -dx)}rad)"></span>`;
   return L.divIcon({
@@ -145,14 +146,9 @@ function buildIcon(item, [dx, dy]) {
 }
 
 function addPin(state, item, offset) {
-  const marker = L.marker([item.lat, item.lon], {
-    icon: buildIcon(item, offset),
+  const marker = createMediaMarker(item, buildIcon(item, offset), {
     draggable: true,
     title: item.name,
-    zIndexOffset: item.type === 'photo' ? 750 : 720,
-    // Stars and labels of other places lie on top, until the mouse is on it.
-    riseOnHover: true,
-    riseOffset: 2000,
   });
   const pin = {
     marker,
@@ -161,14 +157,7 @@ function addPin(state, item, offset) {
     popupParts: null,
     audio: null,
   };
-  marker.bindPopup(() => buildPopup(state.track, item, pin), {
-    minWidth: 240,
-    maxWidth: 300,
-    className: 'media-leaflet-popup',
-  });
-  marker.on('popupclose', () => {
-    pin.audio?.pause?.();
-  });
+  bindMediaPopup(marker, pin, () => buildPopup(state.track, item, pin));
   marker.on('click', () =>
     Controllers.mediaUi?.selectItem(item.id, { onMap: false }),
   );
@@ -219,13 +208,7 @@ export function syncMediaOnMap(mapManager, track) {
   }
 
   const wanted = new Set(items.map((m) => m.id));
-  for (const [id, pin] of state.pins) {
-    if (wanted.has(id)) continue;
-    pin.audio?.pause?.();
-    state.group.removeLayer(pin.marker);
-    state.pins.delete(id);
-    moved = true;
-  }
+  if (pruneRemovedPins(state, wanted)) moved = true;
 
   const offsets = pinOffsets(items);
   for (const item of items) {
@@ -297,7 +280,8 @@ export function getSingleMediaObstacleBoxes(
     for (const item of items) {
       const pt = projectPoint(mapManager.map, item.lat, item.lon);
       const [dx, dy] = offsets.get(item.id) || [0, STEM_PX];
-      const half = (item.type === 'photo' ? 38 : 30) / 2 + pad;
+      const half =
+        (item.type === 'photo' ? SINGLE_PHOTO_PX : SINGLE_VOICE_PX) / 2 + pad;
       const cx = pt.x + dx;
       const cy = pt.y + dy;
       boxes.push({

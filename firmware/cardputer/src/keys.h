@@ -60,6 +60,11 @@ bool keys_serial_read_char(int* out_ch);
 // streaming) and returns true if Back / Esc was pressed.
 bool keys_poll_back_escape(void);
 
+// Polls keys_update() and returns true on a fresh keyboard press (ignoring any
+// key already held when *prev_kb_pressed was initialised) or a fresh G0 press.
+// Used by start-up screens (splash animation and battery view) for skip detection.
+bool keys_poll_fresh_press(bool* prev_kb_pressed);
+
 // After a start-up screen (animation or battery view) finishes: if it was
 // skipped with a key or G0, waits briefly for that key to be released, then
 // clears the edge state so a still-held key never triggers a menu item.

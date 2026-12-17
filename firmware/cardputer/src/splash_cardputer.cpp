@@ -733,10 +733,7 @@ void splash_cardputer_play(M5Canvas& canvas,
         if(aud && !skipping) splash_audio_finish_poll(&aud);
 
         // Pressing any keyboard key or the G0 button skips the animation.
-        keys_update();
-        bool kb_pressed = keys_is_pressed();
-        bool new_key = (kb_pressed && !prev_kb_pressed) || keys_g0_just_pressed();
-        prev_kb_pressed = kb_pressed;
+        bool new_key = keys_poll_fresh_press(&prev_kb_pressed);
 
         if(new_key && !skipping && !finish_fading) {
             skip_requested = true;

@@ -249,6 +249,14 @@ bool keys_poll_back_escape(void) {
     return false;
 }
 
+bool keys_poll_fresh_press(bool* prev_kb_pressed) {
+    keys_update();
+    bool pressed = keys_is_pressed();
+    bool fresh = (pressed && !*prev_kb_pressed) || keys_g0_just_pressed();
+    *prev_kb_pressed = pressed;
+    return fresh;
+}
+
 void keys_drain_skip(bool skipped) {
     if(skipped) {
         uint32_t drain_t0 = millis();

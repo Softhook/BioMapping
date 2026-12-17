@@ -53,6 +53,9 @@ const {
   syncCollectiveMediaOnMap,
 } = require('../src/media/collective_media_layer.mjs');
 const { GSRMapPeaks } = require('../src/map/manager/peaks.mjs');
+const {
+  GSRMapArousalPlaces,
+} = require('../src/map/manager/arousal_places.mjs');
 
 const PLACE = { lat: 51.5, lon: -0.12 };
 const PLACE_R_M = 40;
@@ -82,8 +85,12 @@ function makeMap(photos = [0, 100, 200, 290].map((deg) => around(20, deg))) {
   }).setView([PLACE.lat, PLACE.lon], 16);
   enableSmoothWheelZoom(map);
   const ring = Array.from({ length: 48 }, (_, i) => around(PLACE_R_M, i * 7.5));
+  const { getCollectivePlaceGeoms, _arousalPlaceParams } =
+    GSRMapArousalPlaces.prototype; // the map's own, not a copy
   const manager = {
     map,
+    getCollectivePlaceGeoms,
+    _arousalPlaceParams,
     _lastArousalInput: { view: { collective: true } },
     _renderedPlaceGeoms: [{ label: 'A', ...PLACE, rings: [ring] }],
   };

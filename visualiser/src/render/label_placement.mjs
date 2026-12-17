@@ -31,8 +31,10 @@ const BAND_H = 22;
 // For labels keeping their spots (keepLabelPositions). How near two may come
 // before one has to go:
 const TOUCH_PX = 4;
-// The air in a pin's box, which a label already placed may use up:
-const PIN_AIR_PX = 8;
+// The air in a pin's box, which a label already placed may use up (shared with
+// `collectLabelObstacles` in map/manager/peaks.mjs):
+export const MEDIA_PIN_OBSTACLE_PAD_PX = 8;
+const PIN_AIR_PX = MEDIA_PIN_OBSTACLE_PAD_PX;
 // How many obstacle boxes a label may lie on, when nothing better is free, in a
 // new spot and before its text goes. (A pin is one box, and several small ones
 // along its line.) Far apart, or text would come and go with every small zoom.
@@ -219,10 +221,10 @@ export const GSRLabelManager = {
       a.bottom + LABEL_SPACING_PX > b.top;
 
     const hitsObstacle = (a, b) =>
-      a.left - 2 < b.right &&
-      a.right + 2 > b.left &&
-      a.top - 2 < b.bottom &&
-      a.bottom + 2 > b.top;
+      a.left - OBSTACLE_AIR_PX < b.right &&
+      a.right + OBSTACLE_AIR_PX > b.left &&
+      a.top - OBSTACLE_AIR_PX < b.bottom &&
+      a.bottom + OBSTACLE_AIR_PX > b.top;
 
     const items = peaksWithCoords.map((p) => ({
       idx: p.idx,

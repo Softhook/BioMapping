@@ -181,8 +181,15 @@ class Device:
 
 # ---- menu helpers (state is known because every test starts from a restart) ----
 
+def move_main(dev, from_item, to_item, select=True):
+    delta = MAIN_MENU.index(to_item) - MAIN_MENU.index(from_item)
+    keys = (DOWN * delta if delta >= 0 else UP * (-delta)) + (OK if select else "")
+    if keys:
+        dev.press(keys)
+
+
 def open_main(dev, item):
-    dev.press(DOWN * MAIN_MENU.index(item) + OK)
+    move_main(dev, MAIN_MENU[0], item)
 
 
 def open_options_item(dev, item):
@@ -279,8 +286,8 @@ def test_battery(dev):
           "the check didn't start again back on the menu")
     dev.pump(7)
     check(dev.statuses(m)[-1].get("batt") != "checking", "no answer 8 s after coming back to the menu")
-    # Cursor is still on GSR Only (index 1); move back to index 0 before opening Options.
-    dev.press(UP)
+    # Cursor is still on GSR Only; move back to the first item before opening Options.
+    move_main(dev, "GSR Only", MAIN_MENU[0], select=False)
     # Battery Log on: a row for each test (one every 10 s once settled). Then off again.
     open_options_item(dev, "Battery Log")
     dev.press(OK)
@@ -413,12 +420,12 @@ def test_gps_gsr(dev):
     # and verify the idle watch confirmed it stayed silent.
     dev.press(BACK)
     dev.pump(0.5)
-    dev.press(DOWN + OK)                # GSR Only sleeps the GPS
+    move_main(dev, "GPS + GSR", "GSR Only")  # GSR Only sleeps the GPS
     dev.wait_for(r"\[GSR\] I2C Probe OK", 3)
     dev.pump(4)
     dev.press(BACK)
     dev.pump(0.5)
-    dev.press(UP + OK)                  # back to GPS + GSR
+    move_main(dev, "GSR Only", "GPS + GSR")  # back to GPS + GSR
     idle = dev.wait_for(r"\[GPS\]( warning:)? Idle:", 6)
     check("GPS silent" in idle, "GPS was not asleep during GSR Only: " + idle)
     dev.pump(2)
@@ -481,14 +488,14 @@ def test_wifi_files_cycles(dev, cycles=5):
     check(per <= 2048, f"losing {per:.0f} bytes per Wi-Fi Files visit")
     # Confirm Bluetooth (Live Stream) -> Wi-Fi Files -> GSR Only all work cleanly
     # in the same boot without rebooting.
-    dev.press(UP + OK)                  # Wi-Fi Files -> Live Stream
+    move_main(dev, "Wi-Fi Files", "Live Stream")
     dev.wait_for(r"\[BLE\] on: advertising", 5)
     dev.pump(1.5)
     dev.press(BACK)
     dev.wait_for(r"\[BLE\] off \(free heap \d+\)", 5)
     dev.pump(0.8)
 
-    dev.press(DOWN + OK)                # Live Stream -> Wi-Fi Files
+    move_main(dev, "Live Stream", "Wi-Fi Files")
     dev.wait_for(r"\[WiFi\] on: ap=[a-z]+(?:-[a-z]+)+ ip=192\.168\.4\.1", 5)
     dev.pump(1.0)
     dev.press(BACK)
@@ -497,7 +504,7 @@ def test_wifi_files_cycles(dev, cycles=5):
 
     # This order used to run out of memory for the recording (core_fatal
     # "SdLogger: NULL logger alloc"), so record a few seconds too.
-    dev.press(UP * 2 + OK)              # Wi-Fi Files -> Live Stream -> GSR Only
+    move_main(dev, "Wi-Fi Files", "GSR Only")
     dev.wait_for(r"\[GSR\] I2C Probe OK", 3)
     dev.pump(1.5)
     last = dev.statuses(0)[-1]
@@ -677,7 +684,7 @@ def test_gsr_audio(dev, cycles=4):
     print(f"      free memory after each stop: {heaps_off} ({per:.0f} bytes lost per visit)")
     check(per <= 256, f"losing {per:.0f} bytes per GSR Audio visit")
     # Verify GPS stayed completely asleep during GSR Audio (same idle-watch check as GSR Only).
-    dev.press(UP * 4 + OK)              # GSR Audio (index 4) -> GPS + GSR (index 0)
+    move_main(dev, "GSR Audio", "GPS + GSR")
     idle = dev.wait_for(r"\[GPS\]( warning:)? Idle:", 6)
     check("GPS silent" in idle, "GPS was not asleep during GSR Audio: " + idle)
     dev.pump(1)

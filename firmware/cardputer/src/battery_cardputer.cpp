@@ -206,10 +206,7 @@ void battery_cardputer_begin(void) {
 // Any key on the keyboard, or G0, ends the start-up view. A key already
 // down when it starts doesn't: it needs a fresh press.
 static void poll_start_keys(void) {
-    keys_update();
-    bool pressed = keys_is_pressed();
-    if((pressed && !g_prev_pressed) || keys_g0_just_pressed()) g_skip = true;
-    g_prev_pressed = pressed;
+    if(keys_poll_fresh_press(&g_prev_pressed)) g_skip = true;
 }
 
 static bool start_view_idle(void) {

@@ -1,10 +1,6 @@
-// Host tests for how the Cardputer talks to its SD card: card_command() and
-// unstick_card() in cardputer/src/sd_cardputer.cpp, with ESP-IDF's real SD
-// card driver (vendor/esp_sd/) and a pretend card.
-//
-// sd_cardputer.cpp itself needs the Cardputer's libraries, so run_tests.sh
-// cuts those two functions and the busy limit out of it, into
-// build/card_driver_cut.inc.
+// Host tests for how the Cardputer talks to its SD card: card_driver_command()
+// and card_driver_unstick() in cardputer/src/card_driver.c, with ESP-IDF's
+// real SD card driver (vendor/esp_sd/) and a pretend card.
 //
 // The pretend card takes every byte the driver sends and answers as a real
 // card does in SPI mode, as far as the driver can tell:
@@ -15,7 +11,6 @@
 //   - an error in what it stored shows in its status, once: asking clears it.
 
 #include <assert.h>
-#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -27,6 +22,8 @@
 #include <driver/sdspi_host.h>
 #include <sd_protocol_defs.h>
 #include <sdmmc_cmd.h>
+
+#include "cardputer/src/card_driver.h"
 
 extern "C" {
 int64_t g_now_us = 0;
@@ -247,23 +244,13 @@ extern "C" esp_err_t sd_pwr_ctrl_set_io_voltage(sd_pwr_ctrl_handle_t, int) {
     return ESP_OK;
 }
 
-// ── The Cardputer's own code, cut out of sd_cardputer.cpp ──────────────
+// ── Helpers ────────────────────────────────────────────────────────────
 
-static struct {
-    void println(const char* line) { ::printf("    log: %s\n", line); }
-    __attribute__((format(printf, 2, 3))) void printf(const char* format, ...) {
-        va_list args;
-        va_start(args, format);
-        ::printf("    log: ");
-        vprintf(format, args);
-        va_end(args);
-    }
-} Serial;
 static sdmmc_card_t* g_card = nullptr;
 
-#include "build/card_driver_cut.inc"
-
-// ── Helpers ────────────────────────────────────────────────────────────
+static CardUnstickResult unstick_card(void) {
+    return card_driver_unstick(g_card, nullptr);
+}
 
 enum class Commands { Ours, DriverOnly };
 
@@ -272,14 +259,15 @@ static void start_fresh(Commands commands = Commands::Ours) {
     static sdmmc_card_t started;
     static sdspi_dev_handle_t handle = -1;
     card = PretendCard();
+    card_driver_reset();
     if(handle < 0) {
         sdspi_device_config_t slot = SDSPI_DEVICE_CONFIG_DEFAULT();
         assert(sdspi_host_init_device(&slot, &handle) == ESP_OK);
     }
     sdmmc_host_t host = SDSPI_HOST_DEFAULT();
     host.slot = handle;
-    host.command_timeout_ms = CARD_BUSY_MS;
-    if(commands == Commands::Ours) host.do_transaction = card_command;
+    host.command_timeout_ms = CARD_DRIVER_BUSY_MS;
+    if(commands == Commands::Ours) host.do_transaction = card_driver_command;
     assert(sdmmc_card_init(&host, &started) == ESP_OK);
     g_card = &started;
     card.commands.clear();
@@ -340,7 +328,7 @@ static void test_writes_arrive(void) {
 
 static void test_an_error_after_the_write_is_noticed(void) {
     printf("Running test_an_error_after_the_write_is_noticed...\n");
-    // The driver alone misses it: this is why card_command() is there.
+    // The driver alone misses it: this is why card_driver_command() is there.
     start_fresh(Commands::DriverOnly);
     card.error_after = 8;
     assert(write_blocks(80, 8) == ESP_OK);
@@ -368,8 +356,8 @@ static void test_never_asks_how_many_blocks_arrived(void) {
     printf("Running test_never_asks_how_many_blocks_arrived...\n");
     // The driver asks (command 55, then A22) after every failed write of
     // several blocks, and can crash on the answer: it does here, if
-    // card_command() lets the question through. That takes a card that isn't
-    // stuck, so one that never took the write.
+    // card_driver_command() lets the question through. That takes a card that
+    // isn't stuck, so one that never took the write.
     start_fresh();
     card.garble_command = true;
     assert(write_blocks(80, 8) != ESP_OK);
@@ -396,7 +384,7 @@ static void test_a_slow_card_is_waited_for(void) {
     assert(write_blocks(200, 8) == ESP_OK && is_stored(200, 8));
     // One write can end in two waits. Waiting 5 s in all restarts the
     // Cardputer (its watchdog).
-    static_assert(2 * CARD_BUSY_MS < 5000, "the watchdog would step in");
+    static_assert(2 * CARD_DRIVER_BUSY_MS < 5000, "the watchdog would step in");
     printf("  -> Pass\n");
 }
 
@@ -405,7 +393,7 @@ static void test_a_stuck_card_is_started_again(void) {
     for(Stuck stuck : {Stuck::SaysIllegal, Stuck::SaysNothing}) {
         start_fresh();
         card.stuck = stuck;
-        give_up_mid_write(CARD_BUSY_MS + 500);
+        give_up_mid_write(CARD_DRIVER_BUSY_MS + 500);
         vTaskDelay(1000);
         assert(!card.busy());
         // Without help it stays stuck.
@@ -437,7 +425,7 @@ static void test_a_healthy_card_is_left_alone(void) {
 static void test_a_busy_card_is_left_alone(void) {
     printf("Running test_a_busy_card_is_left_alone...\n");
     start_fresh();
-    give_up_mid_write(CARD_BUSY_MS + 5000);
+    give_up_mid_write(CARD_DRIVER_BUSY_MS + 5000);
     assert(card.busy());
     unstick_card();
     assert(card.starts == 0 && card.starts_while_busy == 0);
@@ -452,7 +440,7 @@ static void test_a_busy_card_is_left_alone(void) {
 static void test_a_dead_card_stays_a_failure(void) {
     printf("Running test_a_dead_card_stays_a_failure...\n");
     start_fresh();
-    give_up_mid_write(CARD_BUSY_MS + 500);
+    give_up_mid_write(CARD_DRIVER_BUSY_MS + 500);
     card.dead = true;
     for(int i = 0; i < 5; i++) {
         vTaskDelay(1000);
