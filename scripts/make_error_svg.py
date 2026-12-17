@@ -55,9 +55,11 @@ def read_resistor_test(lines):
         sys.exit(f"this file was cut short: it has {len(rows)} rows (the last perhaps only in part) "
                  f"of {said.group(1) if said else 'an unknown number'}")
     points = [(r["resistor"], float(r["ohms"]), float(r["error_pct"])) for r in rows]
+    started = info.get("TestStarted", "").strip()
     try:
-        when = datetime.datetime.strptime(info.get("TestStarted", ""), "%Y-%m-%d %H:%M:%S")
-        when = f"{when.day} {when:%B %Y, %H:%M}"
+        when = datetime.datetime.fromisoformat(started)
+        # A date added by hand may have no time.
+        when = f"{when.day} {when:%B %Y}" + (f", {when:%H:%M}" if ":" in started else "")
     except ValueError:
         when = "date not known"
     subtitle = f"{info.get('OwnName', 'unknown')}, {when}, {info.get('Firmware', 'unknown firmware')}"

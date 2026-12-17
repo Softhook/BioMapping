@@ -1,5 +1,6 @@
 # GSR Resistor Test:v1
-# TestStarted:unknown
+# TestStarted:2026-12-17
+# Note:the date was added by hand afterwards (about 12:00); the Cardputer had not set its clock
 # DeviceName:Cardputer
 # OwnName:affix-kitty
 # HardwareAddress:9C:CC:01:E2:91:58

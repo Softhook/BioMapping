@@ -15,8 +15,12 @@
   shape most likely belongs to the resistors, not to either board.
 - **The new op-amp did its job.** With nothing connected, the new board is
   about 1 nS out before calibration. The prototype was about 104 nS out.
-- **Where the last 2 nS comes from is not known yet.** There is a one-minute
-  check at the end.
+- **The bump at 47k is real, and the resistor is probably fine.** About half
+  of it has been there in every sweep so far. The rest is new with this
+  board.
+- **The 2 nS is not from calibrating days earlier.** On the morning of the
+  test, with nothing connected, the board read 0.1 nS. Its cause is not known
+  yet. There is a one-minute check at the end.
 
 ![Old and new sweeps: error in %, in nS, and the shape left over](../gsr_sweeps/gsr_sweeps_2026_12_17.svg)
 
@@ -34,8 +38,8 @@ One step is the smallest change the sensor chip can report, about 0.33 nS.
 
 - New sweep: [gsr_test_affix-kitty_0002.csv](../gsr_sweeps/gsr_test_affix-kitty_0002.csv),
   and [its own graph](../gsr_sweeps/gsr_test_affix-kitty_0002.svg). It was
-  made on 17 December 2026 at about midday, on battery. The file says
-  `TestStarted:unknown` because the GPS hadn't set the clock.
+  made on 17 December 2026 at about midday, on battery. The GPS hadn't set
+  the clock, so the date was added to the file by hand afterwards.
 - Sweep 5 (19 November) is the fairest one to compare with. It uses the same
   calibration method, and it is the graph in the README.
 - Sweep 3 (18 November) is the next best. It removes the zero the same way,
@@ -123,11 +127,12 @@ sweep 3.
 ## Why the graph looks different
 
 **1. A fixed shift.** From 680k to 9M, the new board reads 4 to 5 nS below
-sweep 5 at every resistor. An error that stays the same number of nS is a
-zero error: the sensor's idea of "nothing connected" is slightly off. On the
-prototype the zero moved by several nS between calibrations, so sweep 5
-most likely landed high, and sweeps 3 and 4 low, by chance. The new sweep is
-within 2 nS of sweep 3 from 200k up.
+sweep 5 at every resistor. An error that stays the same number of nS usually
+means the zero is slightly off. On the prototype the zero moved by several nS
+between calibrations, so sweep 5 most likely landed high, and sweeps 3 and 4
+low, by chance. The new sweep is within 2 nS of sweep 3 from 200k up. But the
+new board's zero is right when nothing is connected, so here the shift needs
+another explanation (see "Still open" at the end).
 
 As a check, adding 2 nS to every new reading brings all 20 resistors within
 ±0.25 %, including 9 MΩ (+0.2 %). This is only a test of the idea. The
@@ -141,10 +146,99 @@ sensor chips. What they share is the resistor board and the sums, so the
 shape most likely comes from the resistors, which are allowed to be 0.1 %
 out. The earlier note reached the same view about the step at 100k.
 
-**3. One resistor stands out: 47k.** It reads +0.24 % here and +0.16 % in
-sweep 5. The extra 0.08 % could be the new sensor chip: its datasheet allows
-its ranges to differ by up to 0.1 %, and 47k and 100k are on different
-ranges. One reading can't prove that.
+**3. One resistor stands out: 47k.** See the next section.
+
+## The bump at 47k
+
+47k reads 51 nS too high (+0.24 %).
+
+**It is real, not noise.** The reading is good to about 0.05 nS, so the error
+is about 1,000 times bigger than its uncertainty.
+
+**It is not a bad connection.** A poor contact adds resistance, which makes a
+reading too low. This one is too high. It was also one of the steadiest
+readings of the test.
+
+**About half of it was there before.** This is how far 47k sits above the
+general trend of each sweep, once the sweep's own shift and scale are taken
+out (part 3 of the chart):
+
+| August | Sweep 2 | Sweep 3 | Sweep 4 | Sweep 5 | New board |
+|---|---|---|---|---|---|
+| +0.14 % | +0.11 % | +0.10 % | +0.15 % | +0.10 % | +0.23 % |
+
+A 47k resistor that is really about 46,950 Ω would give that steady +0.1 %.
+That is just inside what a 0.1 % resistor is allowed to be.
+
+**The other half is new with this board.** The resistor is the same one, so it
+can't explain a change on its own. The best suspect is the sensor chip. It has
+several ranges, and 47k and 68k are the only two resistors measured on range 4. Both went up compared with
+sweep 5: 47k by about 0.13 % and 68k by about 0.06 %. The datasheet allows the
+ranges to differ by up to 0.1 %. On the prototype's chip, ranges 4 and 5 were
+measured and agreed to 0.001 %. This is a different chip, and its ranges
+haven't been compared.
+
+It doesn't fit perfectly: a range error should move both resistors by the
+same amount. One run can't settle it.
+
+**It matters a little, because 47k is also a calibration resistor.** The
+calibration makes the errors at 47k, 100k and 470k balance out. With 47k
+reading high, everything else is pushed down. Without 47k in the calibration,
+every reading would be about 0.12 % higher: 200k and 270k would be at +0.01 %
+and 470k at −0.09 %, but 10k to 68k would be further out (+0.14 to +0.36 %).
+
+**How to find out:** measure two or three other 0.1 % 47k resistors in the same
+test. If they all read well above zero too, it is the board. If they scatter
+around zero, it was this resistor.
+
+## Was it the age of the calibration?
+
+The November sweeps were made straight after a calibration. This one used a
+calibration from 12 December, five days old. That was a good reason to
+suspect it, but three things say no:
+
+1. **The zero was still right that morning.** In `biomap_0030_nodate.csv`,
+   recorded between 08:40 and 10:42 the same day with the same calibration,
+   the cuffs were off for about 20 seconds. The typical reading was 0.1 nS. If
+   the zero had moved by 2 nS, it would have been stuck at 0.0.
+2. **The same low reading was there 79 minutes after a calibration.** On
+   12 December a 220k resistor on this board read 4.6 and 4.9 nS low, in two
+   recordings. Today its neighbours read 5.5 nS low (200k) and 4.2 nS low
+   (270k). This is weaker evidence, because that resistor's tolerance isn't
+   written down.
+3. **The scale hasn't moved either.** The three calibration resistors still
+   average 0.00 %.
+
+Calibrating just before a sweep didn't prevent a shift in November either:
+sweeps 3, 4 and 5 were −1.4, −2.5 and +2.5 nS out at the high end.
+
+On the prototype, though, age did matter. Its readings of a 220k resistor
+moved by about 11 nS between 22 November and 7 December, with the same
+calibration (if it was the same resistor each time).
+
+## What the noise figures show
+
+The November sweeps had no noise figures. These are new.
+
+- **The readings are very fine.** Each is the average of 10 seconds, and is
+  good to about 0.05 to 0.2 nS. So every error in the table bigger than that
+  is a real, steady difference and not luck.
+- **The wobble is the same size at every resistor.** In nS it looks bigger at
+  10k (2.2 nS) than at 9M (0.6 nS), but at the sensor chip it is always 1 to
+  2 steps, about 9 to 17 millionths of a volt. Noise from the resistor or from
+  the 0.5 V supply would grow with the signal. This doesn't, so it comes from
+  the electronics or the wiring.
+- **The 0.5 V supply is very steady.** At 10k, where supply noise would show
+  most, the whole wobble is 0.002 % of the reading.
+- **With nothing connected, the board is about five times quieter.** In
+  `biomap_0030` the wobble with the cuffs off is about 0.1 nS, against 0.6 nS
+  with 9M connected. To the circuit, 9M is almost the same as nothing. So
+  connecting something brings in extra wobble.
+
+That last point may be a clue to the 2 nS. Both the shift and most of the
+wobble appear when something is connected, and neither depends on the
+resistance. Interference picked up by the resistor board and its leads could
+do both. That is an idea, not a finding.
 
 ## What the new op-amp changed
 
@@ -167,19 +261,24 @@ make or hide a response. Skin usually reads above 1,000 nS, where 2 nS is
 
 ## Still open: the last 2 nS
 
-Calibrating again is unlikely to change it, since two calibrations agreed to
-0.03 nS. On the same morning, on USB power with nothing connected, the board
-read 0.4 nS, close to the right answer of 0. So the zero looked fine on USB, and this sweep
-was on battery. That makes the power source worth checking first, but nothing
-shows yet that it is the cause.
+The zero is right with nothing connected, and the shift appears with a
+resistor connected. Calibrating again is unlikely to change it.
 
-**The check:** open `Options > Diagnostics` with nothing in the cuff socket
-and note the `Mean:` number, once on USB and once on battery.
+**The check:** on battery, open `Options > Diagnostics` and note the `Mean:`
+number twice.
 
-- About −4 both times: the zero is fine, and the shift only appears with a
-  resistor connected.
-- About −4 on USB and −9 on battery: the zero moves with the power source, so
-  the board should be calibrated on battery.
+1. With nothing in the cuff socket. It should be about −4.
+2. With the resistor board and its leads plugged in as for the test, but no
+   resistor selected.
+
+Both flicker by a step or two. If the second number is about −9, the leads or
+the resistor board cause the shift. Then it doesn't affect skin, which doesn't
+use them. If it stays at −4, the shift needs a resistor in the circuit, and
+the board is the place to look.
+
+**Worth doing next time:** calibrate, then run the whole Resistor Test
+straight afterwards. If the new run matches this one, the age of the
+calibration is ruled out for good, and it shows whether the 47k bump repeats.
 
 **The README's accuracy line** says ±0.2 % from 10 kΩ to 1 MΩ. That came from
 sweep 5 on the prototype. On this sweep 47k, 470k, 680k and 1M are outside

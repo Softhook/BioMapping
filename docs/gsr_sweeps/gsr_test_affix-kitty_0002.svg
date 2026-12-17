@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 450" style="background: #ffffff; font-family: system-ui, -apple-system, sans-serif;">
   <rect width="900" height="450" fill="#ffffff" />
   <text x="50" y="40" fill="#1e293b" font-size="18" font-weight="700">BioMapping 2.0 — Measurement Error (%) Across Resistance Range</text>
-  <text x="50" y="65" fill="#64748b" font-size="12">affix-kitty, date not known, Cardputer 1.0.0 (816ce98)</text>
+  <text x="50" y="65" fill="#64748b" font-size="12">affix-kitty, 17 December 2026, Cardputer 1.0.0 (816ce98)</text>
   <g transform="translate(80, 95)">
     <g stroke="#e2e8f0" stroke-width="1">
       <line x1="0" y1="15.026" x2="760" y2="15.026" stroke-dasharray="4" />
