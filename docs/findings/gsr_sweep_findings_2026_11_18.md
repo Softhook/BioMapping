@@ -351,7 +351,10 @@ the resistors it is measured against.
    the 0.5 V guard blocks board leakage. Repeat the sweep on it; the zero
    step should then read close to 0. The Cardputer now has a Resistor Test
    for this, which saves the sweep by itself with finer readings than the
-   diagnostic screen shows (see `firmware/cardputer/README.md`).
+   diagnostic screen shows (see `firmware/cardputer/README.md`). Done on
+   17 December: the zero is −3.8 counts, and the readings are about 2 nS low
+   at the high end. See
+   [the sweep on the new board](gsr_sweep_new_board_2026_12_17.md).
 
 ## Earlier investigation notes
 

@@ -365,7 +365,9 @@ it comes back at each first fix.
 - **The tap test (Test 4 step 3)** in [the case README](../../hardware/case/README.md).
 - **The blip at the first fix:** two or three GPS + GSR recordings on the
   220 kΩ resistor, each started before the GPS has a fix.
-- **A second calibration,** to see how far the zero moves from run to run.
+- **A second calibration: done the same day.** The zero came out at −3.8
+  steps, against −3.7 here. See
+  [the resistor sweep on this board](gsr_sweep_new_board_2026_12_17.md).
 - **A walk.** All four recordings were made sitting still.
 
 ## How it was measured
