@@ -211,8 +211,8 @@ import subprocess, sys
 import xml.etree.ElementTree as ET
 svg = open("build/gsr_test_scary-cozy_0001.svg", encoding="utf-8").read()
 ET.fromstring(svg)
-assert svg.count("<circle") == 23 and "scary-cozy, 17 December 2026, 14:32" in svg
-assert "No resistor: open +0.1 nS, leads -1.9 nS" in svg
+assert svg.count("<circle") == 20 and "scary-cozy, 17 December 2026, 14:32" in svg
+assert "No resistor: leads -1.9 nS" in svg
 # Cut short, between two rows and part-way through the last one: refused.
 whole = open("build/gsr_test_scary-cozy_0001.csv", encoding="utf-8").read()
 for cut in (whole[:whole.rindex("9M,")], whole[:-12]):

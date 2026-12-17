@@ -120,21 +120,25 @@ static bool near(float a, float b, float by) { return fabsf(a - b) <= by; }
 
 static void test_the_list(void) {
     printf("Running test_the_list...\n");
-    assert(resistor_test_no_resistor(RESISTOR_TEST_OPEN) && resistor_test_no_resistor(RESISTOR_TEST_LEADS));
-    assert(strcmp(resistor_test_values[RESISTOR_TEST_OPEN].name, "open") == 0);
+    assert(resistor_test_no_resistor(RESISTOR_TEST_LEADS));
     assert(strcmp(resistor_test_values[RESISTOR_TEST_LEADS].name, "leads") == 0);
-    assert(resistor_test_values[2].ohms == 4700);
+    assert(resistor_test_values[1].ohms == 6000);
     assert(resistor_test_values[RESISTOR_TEST_FIRST_PCT].ohms == 10000);
     assert(resistor_test_values[RESISTOR_TEST_LAST_PCT].ohms == 1000000);
     assert(resistor_test_values[RESISTOR_TEST_POINTS - 1].ohms == 9000000);
-    for(int i = 2; i < RESISTOR_TEST_POINTS; i++) {
+    for(int i = 1; i < RESISTOR_TEST_POINTS; i++) {
         // The name says the same as the number.
         char unit = 0;
         float n = 0;
         assert(sscanf(resistor_test_values[i].name, "%f%c", &n, &unit) == 2);
         assert(near(n * (unit == 'M' ? 1e6f : 1e3f), (float)resistor_test_values[i].ohms, 1.0f));
+        // One jumper on a programmable resistor board for each digit that
+        // isn't 0: two at most.
+        int jumpers = 0;
+        for(uint32_t left = resistor_test_values[i].ohms; left > 0; left /= 10) jumpers += left % 10 != 0;
+        assert(jumpers <= 2);
         // A neighbour connected by mistake is always noticed, both ways.
-        if(i > 2) {
+        if(i > 1) {
             float a = resistor_test_expected_ns(i - 1), b = resistor_test_expected_ns(i);
             assert(100.0f * (a - b) / a > RESISTOR_TEST_WRONG_PCT + 5.0f);
             assert(100.0f * (a - b) / b > RESISTOR_TEST_WRONG_PCT + 5.0f);
@@ -148,14 +152,14 @@ static void test_a_whole_test(void) {
     begin();
     for(int i = 0; i < RESISTOR_TEST_POINTS; i++) {
         assert(t.step == ResistorTestChoose && t.index == i && resistor_test_count(&t) == i);
-        int ticks = measure_well(i == at(47000) ? -0.25f : 0.1f);
+        int ticks = measure_well(i == at(50000) ? -0.25f : 0.1f);
         assert(ticks == RESISTOR_TEST_TICKS && t.ns.all == RESISTOR_TEST_READ_TICKS);
         const ResistorTestResult* r = &t.results[i];
         assert(r->done && r->doubt == ResistorDoubtNone && r->pga == 4);
         if(resistor_test_no_resistor(i)) {
             assert(near(r->reading_ns, 0.0f, 0.01f) && near(r->counts, CAL_ZERO, 0.01f));
         } else {
-            assert(near(resistor_test_error_pct(r, i), i == at(47000) ? -0.25f : 0.1f, 0.01f));
+            assert(near(resistor_test_error_pct(r, i), i == at(50000) ? -0.25f : 0.1f, 0.01f));
             assert(near(r->noise_ns, 0.5f, 0.05f));
             assert(near(r->counts, r->reading_ns * 2.0f, 1.0f));
         }
@@ -163,9 +167,9 @@ static void test_a_whole_test(void) {
         assert(cue == (i == RESISTOR_TEST_POINTS - 1 ? BioMapCueSuccess : BioMapCueConfirm));
     }
     assert(t.step == ResistorTestEnd && resistor_test_count(&t) == RESISTOR_TEST_POINTS);
-    assert(resistor_test_worst(&t, RESISTOR_TEST_FIRST_PCT, RESISTOR_TEST_LAST_PCT, true) == at(47000));
+    assert(resistor_test_worst(&t, RESISTOR_TEST_FIRST_PCT, RESISTOR_TEST_LAST_PCT, true) == at(50000));
     // The same percentage: the largest in nS.
-    assert(resistor_test_worst(&t, at(68000), RESISTOR_TEST_POINTS - 1, false) == at(68000));
+    assert(resistor_test_worst(&t, at(70000), RESISTOR_TEST_POINTS - 1, false) == at(70000));
     assert(key(SessionKeyOk) == ResistorTestKeySave);
     assert(t.step == ResistorTestEnd);  // until it is on the card
     resistor_test_saved(&t);
@@ -180,15 +184,15 @@ static void test_no_resistor(void) {
     printf("Running test_no_resistor...\n");
     begin();
     measure(0.2f, 0.3f, 0, 0.5f);
-    const ResistorTestResult* open = &t.results[RESISTOR_TEST_OPEN];
-    assert(open->done && near(open->reading_ns, 0.2f, 0.01f) && near(open->noise_ns, 0.1f, 0.01f));
-    measure(-2.0f, 0.3f, 0, 0.5f);
     const ResistorTestResult* leads = &t.results[RESISTOR_TEST_LEADS];
+    assert(leads->done && near(leads->reading_ns, 0.2f, 0.01f) && near(leads->noise_ns, 0.1f, 0.01f));
+    key(SessionKeyLeft);
+    measure(-2.0f, 0.3f, 0, 0.5f);
     assert(leads->done && leads->doubt == ResistorDoubtNone);
     assert(near(leads->reading_ns, -2.0f, 0.01f) && near(leads->counts, -9.77f, 0.01f));
     assert(near(t.live_ns, -2.0f, 0.11f));
-    assert(t.index == 2 && resistor_test_values[2].ohms == 4700);
-    // Not among the worst: neither has a percentage.
+    assert(t.index == at(6000));
+    // Not among the worst: it has no percentage.
     assert(resistor_test_worst(&t, RESISTOR_TEST_FIRST_PCT, RESISTOR_TEST_POINTS - 1, false) == -1);
 
     // Not calibrated: the counts as they are.
@@ -224,22 +228,20 @@ static bool live(float ns, float wobble, int ticks, bool ok, int* took) {
 static void test_starts_by_itself(void) {
     printf("Running test_starts_by_itself...\n");
     int took = 0;
-    // Never with no resistor: 0 is also what it reads before the leads are in.
+    // Never with only the leads: 0 is also what it reads before they are in.
     begin();
     assert(!resistor_test_starts_itself(&t) && !resistor_test_looks_right(&t));
     assert(!live(0.0f, 0.1f, 100, true, NULL));
-    key(SessionKeyRight);
-    assert(t.index == RESISTOR_TEST_LEADS && !live(0.0f, 0.1f, 100, true, NULL));
 
     // Every resistor, with the noise of the first real test. The one before
     // it, still connected, never starts it, and nor does nothing at all.
-    for(int i = 2; i < RESISTOR_TEST_POINTS; i++) {
+    for(int i = 1; i < RESISTOR_TEST_POINTS; i++) {
         begin();
         t.index = i;
         float expected = resistor_test_expected_ns(i);
         assert(resistor_test_starts_itself(&t));
         assert(!live(0.0f, 0.5f, 60, true, NULL));
-        if(i > 2) assert(!live(resistor_test_expected_ns(i - 1), 0.5f, 60, true, NULL));
+        if(i > 1) assert(!live(resistor_test_expected_ns(i - 1), 0.5f, 60, true, NULL));
         if(i + 1 < RESISTOR_TEST_POINTS) assert(!live(resistor_test_expected_ns(i + 1), 0.5f, 60, true, NULL));
         assert(!resistor_test_looks_right(&t));
         assert(live(expected, expected > 5e4f ? 5.0f : 2.0f, 60, true, &took));
@@ -275,12 +277,13 @@ static void test_starts_by_itself(void) {
     t.index = at(100000);
     assert(!live(10000.0f, 0, RESISTOR_TEST_STEADY_TICKS - 1, true, NULL) && !live(0.0f, 0, 1, true, NULL));
     assert(live(10000.0f, 0, 60, true, &took) && took == RESISTOR_TEST_STEADY_TICKS);
-    // So does asking for another one: this reading is in range for both.
+    // So does going to another one and back.
     begin();
-    t.index = at(47000);
-    assert(!live(19400.0f, 0, RESISTOR_TEST_STEADY_TICKS - 1, true, NULL) && key(SessionKeyRight));
-    assert(t.index == at(56000));
-    assert(live(19400.0f, 0, 60, true, &took) && took == RESISTOR_TEST_STEADY_TICKS);
+    t.index = at(50000);
+    assert(!live(20000.0f, 0, RESISTOR_TEST_STEADY_TICKS - 1, true, NULL));
+    assert(key(SessionKeyRight) == ResistorTestKeyHandled && key(SessionKeyLeft) == ResistorTestKeyHandled);
+    assert(t.index == at(50000));
+    assert(live(20000.0f, 0, 60, true, &took) && took == RESISTOR_TEST_STEADY_TICKS);
 
     // 10 % out either way is the limit; a worse one waits for Enter.
     for(int sign = -1; sign <= 1; sign += 2) {
@@ -332,7 +335,7 @@ static void test_going_back_and_skipping(void) {
     assert(t.index == first);
     measure_well(1.0f);
     measure_well(1.0f);
-    assert(key(SessionKeyRight) == ResistorTestKeyHandled && t.index == first + 3);  // 22k passed over
+    assert(key(SessionKeyRight) == ResistorTestKeyHandled && t.index == first + 3);  // 20k passed over
     measure_well(1.0f);
     assert(t.index == first + 4);
 
@@ -416,14 +419,14 @@ static void test_doubtful_readings(void) {
     assert(doubt_at(at(1000000), 0, 0, 0, 0.44f) == ResistorDoubtSensor);
 
     // No resistor: 20 nS either way, however the calibration is out.
-    static const struct { float ns; ResistorTestDoubt doubt; } OPEN[] = {
+    static const struct { float ns; ResistorTestDoubt doubt; } LEADS[] = {
         {19.5f, ResistorDoubtNone},  {-19.5f, ResistorDoubtNone},
         {20.5f, ResistorDoubtWrong}, {-104.0f, ResistorDoubtWrong},
     };
-    for(size_t i = 0; i < sizeof(OPEN) / sizeof(OPEN[0]); i++) {
+    for(size_t i = 0; i < sizeof(LEADS) / sizeof(LEADS[0]); i++) {
         begin();
-        measure(OPEN[i].ns, 0, 0, 0.5f);
-        assert(t.latest.doubt == OPEN[i].doubt && near(t.latest.reading_ns, OPEN[i].ns, 0.15f));
+        measure(LEADS[i].ns, 0, 0, 0.5f);
+        assert(t.latest.doubt == LEADS[i].doubt && near(t.latest.reading_ns, LEADS[i].ns, 0.15f));
     }
     begin();
     measure(0.0f, 40.0f, 0, 0.5f);
@@ -487,9 +490,8 @@ static char text[RESISTOR_TEST_TEXT_MAX];
 static void test_the_file(void) {
     printf("Running test_the_file...\n");
     begin();
-    measure(0.1f, 0, 0, 0.5f);
     measure(-2.0f, 0, 0, 0.5f);
-    key(SessionKeyRight);  // 4.7k passed over
+    key(SessionKeyRight);  // 6k passed over
     measure_well(0.25f);
     measure(resistor_test_expected_ns(at(15000)) * 2.0f, 0, 0, NAN);
     key(SessionKeyRight);  // kept all the same
@@ -503,12 +505,11 @@ static void test_the_file(void) {
         "\n# GPSChipID:axis slang boast putt chunk\n",
         "\n# GSR Sensor:ADS1115,reads_per_s:996,reads_ok_pct:100.0\n",
         "\n# GSR Calibration: gain:1.0007,zero_counts:-3.2,r2:1.0000,noise_ns:0.11,0.18,0.54,cal_time:1765900000\n",
-        "\n# Battery at start:battery,mv:3981,pct:85,usb_link:0\n# Measured:4 of 25\n",
+        "\n# Battery at start:battery,mv:3981,pct:85,usb_link:0\n# Measured:3 of 21\n",
         "\nresistor,ohms,expected_ns,reading_ns,error_ns,error_pct,noise_ns,counts,bias_mv,pga,at_s,note\n"
-        "open,,0.00,0.10,0.10,,0.000,-3.4,500.00,4,12,\n"
-        "leads,,0.00,-2.00,-2.00,,0.000,-9.8,500.00,4,24,\n"
-        "10k,10000,100000.00,100250.01,250.01,0.250,0.503,200500.0,500.00,4,36,\n"
-        "15k,15000,66666.67,133333.33,66666.66,100.000,0.000,266666.7,,4,48,sensor fault\n",
+        "leads,,0.00,-2.00,-2.00,,0.000,-9.8,500.00,4,12,\n"
+        "10k,10000,100000.00,100250.01,250.01,0.250,0.503,200500.0,500.00,4,24,\n"
+        "15k,15000,66666.67,133333.33,66666.66,100.000,0.000,266666.7,,4,36,sensor fault\n",
     };
     for(size_t i = 0; i < sizeof(LINES) / sizeof(LINES[0]); i++) {
         if(!strstr(text, LINES[i])) {
@@ -560,11 +561,9 @@ static void test_the_longest_file_fits(void) {
 static void write_an_example(void) {
     begin();
     while(t.step != ResistorTestEnd) {
-        // Like the 18 November sweep: a little low, more so high up.
-        int n = t.index - RESISTOR_TEST_FIRST_PCT, high = t.index - RESISTOR_TEST_LAST_PCT;
-        if(t.index == RESISTOR_TEST_OPEN) measure(0.1f, 0.3f, 0, 0.5f);
-        else if(t.index == RESISTOR_TEST_LEADS) measure(-1.9f, 0.3f, 0, 0.5f);
-        else measure_well(high <= 0 ? -0.1f - 0.025f * (float)n : -0.6f - 0.2f * (float)high);
+        // Like the 17 December sweep: 2 nS low, which is more % the less there is.
+        if(t.index == RESISTOR_TEST_LEADS) measure(-1.9f, 0.3f, 0, 0.5f);
+        else measure_well(0.05f - 100.0f * 2.0f / resistor_test_expected_ns(t.index));
     }
     ResistorTestInfo in = info();
     int len = resistor_test_text(&t, &in, text, sizeof(text));

@@ -226,9 +226,7 @@ static void draw_result(M5Canvas& canvas, int y, int index) {
 static void draw_choose(M5Canvas& canvas) {
     const int i = g_test.index;
     char buf[64];
-    if(i == RESISTOR_TEST_OPEN) {
-        snprintf(buf, sizeof(buf), "Unplug the leads, press Enter");
-    } else if(i == RESISTOR_TEST_LEADS) {
+    if(resistor_test_no_resistor(i)) {
         snprintf(buf, sizeof(buf), "Leads in, no resistor: Enter");
     } else if(resistor_test_starts_itself(&g_test)) {
         snprintf(buf, sizeof(buf), "Connect %s: starts by itself", resistor_test_values[i].name);
@@ -308,16 +306,12 @@ static void draw_worst(M5Canvas& canvas, int y, int first, int last, bool in_pct
     draw_line(canvas, y, TFT_WHITE, buf);
 }
 
-// What it read with nothing plugged in, and with only the leads.
-static void draw_no_resistor(M5Canvas& canvas, int y) {
-    char buf[64] = "";
-    size_t len = 0;
-    for(int i : {RESISTOR_TEST_OPEN, RESISTOR_TEST_LEADS}) {
-        const ResistorTestResult* r = &g_test.results[i];
-        if(!r->done) continue;
-        len += (size_t)snprintf(buf + len, sizeof(buf) - len, "%s%s %+.1f nS", len ? ", " : "",
-                                resistor_test_values[i].name, (double)r->reading_ns);
-    }
+// What it read with only the leads.
+static void draw_leads(M5Canvas& canvas, int y) {
+    const ResistorTestResult* r = &g_test.results[RESISTOR_TEST_LEADS];
+    if(!r->done) return;
+    char buf[64];
+    snprintf(buf, sizeof(buf), "Leads, no resistor: %+.1f nS", (double)r->reading_ns);
     draw_line(canvas, y, TFT_WHITE, buf);
 }
 
@@ -331,7 +325,7 @@ static void draw_end(M5Canvas& canvas) {
     }
     draw_worst(canvas, LINE_2, RESISTOR_TEST_FIRST_PCT, RESISTOR_TEST_LAST_PCT, true);
     draw_worst(canvas, LINE_3, RESISTOR_TEST_LAST_PCT + 1, RESISTOR_TEST_POINTS - 1, false);
-    draw_no_resistor(canvas, LINE_4);
+    draw_leads(canvas, LINE_4);
     ui_draw_footer(canvas, g_save_failed ? "Enter: Try again   Esc: Discard"
                                          : "Enter: Save   ,: Go on   Esc: Discard");
 }

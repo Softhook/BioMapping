@@ -11,13 +11,14 @@
 #include "gsr_sensor.h"  // gsr_bias_in_range(), gsr_tia_counts_to_ns()
 
 const ResistorTestValue resistor_test_values[RESISTOR_TEST_POINTS] = {
-    {"open", 0},       {"leads", 0},
-    {"4.7k", 4700},    {"10k", 10000},    {"15k", 15000},    {"22k", 22000},
-    {"33k", 33000},    {"47k", 47000},    {"56k", 56000},    {"68k", 68000},
-    {"82k", 82000},    {"100k", 100000},  {"150k", 150000},  {"200k", 200000},
-    {"270k", 270000},  {"330k", 330000},  {"470k", 470000},  {"680k", 680000},
-    {"1M", 1000000},   {"1.5M", 1500000}, {"2.2M", 2200000}, {"3.3M", 3300000},
-    {"4.7M", 4700000}, {"6.8M", 6800000}, {"9M", 9000000},
+    {"leads", 0},     {"6k", 6000},
+    {"10k", 10000},   {"15k", 15000},   {"20k", 20000},
+    {"30k", 30000},   {"50k", 50000},   {"70k", 70000},
+    {"100k", 100000}, {"150k", 150000}, {"200k", 200000},
+    {"300k", 300000}, {"500k", 500000}, {"700k", 700000},
+    {"1M", 1000000},  {"1.5M", 1500000}, {"2M", 2000000},
+    {"3M", 3000000},  {"5M", 5000000},  {"7M", 7000000},
+    {"9M", 9000000},
 };
 
 float resistor_test_expected_ns(int index) {
@@ -163,7 +164,7 @@ static ResistorTestDoubt doubt_latest(const ResistorTest* t) {
     const ResistorTestResult* r = &t->latest;
     if(t->sensor_lost || !gsr_bias_in_range(r->bias_v)) return ResistorDoubtSensor;
     bool right = resistor_test_no_resistor(t->index)
-        ? fabsf(r->reading_ns) <= RESISTOR_TEST_WRONG_OPEN_NS
+        ? fabsf(r->reading_ns) <= RESISTOR_TEST_WRONG_LEADS_NS
         : fabsf(resistor_test_error_pct(r, t->index)) <= RESISTOR_TEST_WRONG_PCT;
     if(!right) return ResistorDoubtWrong;
     float share = resistor_test_expected_ns(t->index) * RESISTOR_TEST_UNSTEADY_PCT / 100.0f;
@@ -327,9 +328,9 @@ int resistor_test_text(const ResistorTest* t, const ResistorTestInfo* info, char
         "sensor's mean count before the calibration; bias_mv = the 0.5 V supply, measured just before; "
         "pga = the sensor's range; at_s = seconds since the test began; note = kept although it was far "
         "out (over %.0f %%, or %.0f nS with no resistor), unsteady, or the sensor had a fault\n"
-        "# open = nothing plugged in; leads = the leads plugged in, with no resistor. Both should read 0\n",
+        "# leads = only the leads plugged in, with no resistor. Should read 0\n",
         RESISTOR_TEST_READ_TICKS, RESISTOR_TEST_READ_TICKS / TICK_HZ, (double)RESISTOR_TEST_WRONG_PCT,
-        (double)RESISTOR_TEST_WRONG_OPEN_NS);
+        (double)RESISTOR_TEST_WRONG_LEADS_NS);
     add(&x, "resistor,ohms,expected_ns,reading_ns,error_ns,error_pct,noise_ns,counts,bias_mv,pga,at_s,note\n");
     for(int i = 0; i < RESISTOR_TEST_POINTS; i++) {
         const ResistorTestResult* r = &t->results[i];

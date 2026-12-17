@@ -624,14 +624,13 @@ def test_resistor_test(dev):
     dev.wait_for(r"\[GSR\] I2C Probe OK", 15)  # after reading the GPS module's ID
     dev.pump(1)
     dev.press(OK)
-    line = dev.wait_for(r"\[Resistor test\] open: -?[\d.]+ nS noise ", 20)
+    line = dev.wait_for(r"\[Resistor test\] leads: -?[\d.]+ nS noise ", 20)
     check("looks wrong" not in line, f"with nothing connected: {line}")
-    dev.press(RIGHT)                    # past the leads, to 4.7k
-    m = dev.mark()
+    m = dev.mark()                      # now it asks for 6k
     dev.pump(4)
     check(not any("started by itself" in l for l in dev.since(m)), "started with no resistor connected")
     dev.press(OK)
-    dev.wait_for(r"\[Resistor test\] 4\.7k: .*looks wrong", 20)
+    dev.wait_for(r"\[Resistor test\] 6k: .*looks wrong", 20)
     dev.press(RIGHT)                    # keep it
     dev.press(BACK)                     # end the test
     dev.press(OK)

@@ -391,23 +391,23 @@ Defined in `core/gsr_sensor.h` as `GSR_VALID_MIN_NS` and `GSR_VALID_MAX_NS`. The
 
 ## Resistor Test Files (Cardputer)
 
-`gsr_test_<own name>_NNNN.csv`, from `Options > GSR Calibration > Resistor Test`, isn't a recording: it holds one row for each known resistor, after two rows with no resistor (`firmware/cardputer/src/resistor_test.c`). `scripts/make_error_svg.py` draws the error graph from it.
+`gsr_test_<own name>_NNNN.csv`, from `Options > GSR Calibration > Resistor Test`, isn't a recording: it holds one row for each known resistor, after a row with only the leads (no resistor) (`firmware/cardputer/src/resistor_test.c`). `scripts/make_error_svg.py` draws the error graph from it.
 
 The header lines `DeviceName`, `HardwareAddress`, `Firmware`, `GPSChipID` and `GSR Calibration` are the same as a recording's. Every line is always there: what isn't known is written as `unknown`, and no calibration as `none`. The others:
 
 | Line | Meaning |
 |---|---|
-| `# GSR Resistor Test:v2` | What the file is. Always the first line. `v1` files have 20 resistors, without the two rows with no resistor, 4.7k, 56k and 82k |
+| `# GSR Resistor Test:v2` | What the file is. Always the first line. `v1` files have no `leads` row, and 20 resistors with partly other values (22k, 33k, 47k and so on) |
 | `# TestStarted:` | Local date and time, `2026-12-17 14:32:05` |
 | `# OwnName:` | This Cardputer's name, such as `scary-cozy` |
 | `# Processor:` | The chip, its version and its flash memory size |
 | `# GSR Sensor:` | The chip, how many times a second it was read, and the percentage of reads that worked, in the last second of the test |
 | `# Battery at start:` | On battery, charging and so on, its level, and whether a computer was connected over USB |
-| `# Measured:25 of 25` | How many rows follow: fewer in the file means it was cut short |
+| `# Measured:24 of 24` | How many rows follow: fewer in the file means it was cut short |
 
 | Column | Unit | Meaning |
 |---|---|---|
-| `resistor`, `ohms` | Ω | The resistor the screen asked for. With no resistor: `open` (nothing plugged in) or `leads` (only the leads), and `ohms` is empty |
+| `resistor`, `ohms` | Ω | The resistor the screen asked for. `leads` is the leads with no resistor, and its `ohms` is empty |
 | `expected_ns` | nS | 1 000 000 000 / `ohms`; 0 with no resistor |
 | `reading_ns` | nS | Mean of 100 readings over 10 s, with the calibration in use. With no resistor it can be below 0, which a recording never is |
 | `error_ns`, `error_pct` | nS, % | `reading_ns` − `expected_ns`. Negative means it reads low. `error_pct` is empty with no resistor |

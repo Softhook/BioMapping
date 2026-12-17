@@ -110,7 +110,8 @@ def draw(points, subtitle):
 
     # Where each point's label goes. They take turns above and below the line
     # up to 1 MΩ, clear of the green zone's edges; past it they go outside the
-    # curve. 4.7 MΩ goes the other way, as it has no room next to 3.3 MΩ's.
+    # curve. 4.7 MΩ and 7 MΩ go the other way, as they have no room next to
+    # 3.3 MΩ's and 9 MΩ's.
     label_ys = []
     for i, (name, ohms, e) in enumerate(points):
         if ohms <= ZONE_TOP_OHMS:
@@ -120,7 +121,7 @@ def draw(points, subtitle):
             else:
                 label_ys.append(max(y(-ZONE_PCT) + 13, y(e) + 20 if outside else 0))
         else:
-            label_ys.append(y(e) - 10 if (e >= 0) == (name != "4.7M") else y(e) + 20)
+            label_ys.append(y(e) - 10 if (e >= 0) == (name not in ("4.7M", "7M")) else y(e) + 20)
 
     # Lines and their labels: every one that is on the scale and at least 12
     # units from the ones before it, the more useful ones first.

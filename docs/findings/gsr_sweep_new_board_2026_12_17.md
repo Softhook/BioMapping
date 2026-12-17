@@ -262,21 +262,22 @@ make or hide a response. Skin usually reads above 1,000 nS, where 2 nS is
 The zero is right with nothing connected, and the shift appears with a
 resistor connected. Calibrating again is unlikely to change it.
 
-**The check:** the Resistor Test now starts with two steps that use no
-resistor: `open`, with nothing plugged in, and `leads`, with only the leads
-and the resistor board. (This run was made before they were added.)
+**The check:** the Resistor Test now starts with a step that uses no
+resistor: `leads`, with only the leads and the resistor board plugged in.
+(This run was made before it was added.)
 
-- If `open` reads about 0 and `leads` about −2 nS, the leads or the resistor
-  board cause the shift. Then it doesn't affect skin, which doesn't use them.
-- If both read about 0, the shift needs a resistor in the circuit, and the
+- If `leads` reads about −2 nS, the leads or the resistor board cause the
+  shift. Then it doesn't affect skin, which doesn't use them.
+- If it reads about 0, the shift needs a resistor in the circuit, and the
   board is the place to look.
 
 **Worth doing next:** calibrate, then run the whole Resistor Test straight
 afterwards. If the new run matches this one, the age of the calibration is
-ruled out for good, and it shows whether the 47k bump repeats. The test also
-has 56k and 82k now, which should both land on range 4 with 47k and 68k. If
-all four read high, it is the sensor chip. If only 47k does, it is that
-resistor.
+ruled out for good. Eight resistors can be compared directly: 10k, 15k, 100k,
+150k, 200k, 1M, 1.5M and 9M. The others have changed, to values that need
+fewer jumpers on the resistor board. 47k took two, 40k and 7k. 50k and 70k are
+the two on range 4 now. If both read high next to 30k and 100k, the sensor chip is
+the likely cause. If neither does, it is the parts that made up 47k.
 
 **The README's accuracy line** says ±0.2 % from 10 kΩ to 1 MΩ. That came from
 sweep 5 on the prototype. On this sweep 47k, 470k, 680k and 1M are outside

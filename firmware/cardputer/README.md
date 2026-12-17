@@ -105,16 +105,15 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 
 ## The Resistor Test
 
-`Options > GSR Calibration > Resistor Test` checks how true the GSR readings are. You connect 23 known resistors one at a time, 4.7 kΩ to 9 MΩ, and it saves how far out each one reads. Use 0.1 % resistors, calibrate first, and run it on battery with nothing plugged into the USB socket. A whole test takes about 5 minutes of measuring, plus the time to change resistors.
+`Options > GSR Calibration > Resistor Test` checks how true the GSR readings are. You connect 20 known resistors one at a time, 6 kΩ to 9 MΩ, and it saves how far out each one reads. Use 0.1 % resistors, calibrate first, and run it on battery with nothing plugged into the USB socket. A whole test takes about 5 minutes of measuring, plus the time to change resistors.
 
-It starts with two steps that use no resistor, and both should read 0 nS:
+The values suit a programmable resistor board, where jumpers pick the 1k, 10k, 100k and 1M digits: 6k, then 10k, 15k, 20k, 30k, 50k and 70k, the same again ten times higher, then 1M, 1.5M, 2M, 3M, 5M, 7M and 9M. Each needs only one jumper, or two for 15k, 150k and 1.5M.
 
-- **open**: nothing plugged into the cuff socket. This is the board's own zero.
-- **leads**: the leads (and the resistor board, if you use one) plugged in as for the rest of the test, with no resistor. If this reads differently from **open**, the leads add an error that every resistor's reading has too, and that skin readings don't have.
+It starts with one step that uses no resistor, **leads**: the leads (and the resistor board, if you use one) plugged in as for the rest of the test. It should read 0 nS. If it doesn't, the leads or the board's own zero add an error to every resistor's reading too. It can read below 0, which a recording never does.
 
-These two can read below 0; a recording never does. 4.7 kΩ is there to show how the sensor does near its limit: it reads 213 µS, ten times more than skin usually does. Pass over any step with **Right** if you don't have the resistor.
+6 kΩ is there to show how the sensor does far above skin: it reads 167 µS, about eight times more than skin usually does. Pass over any step with **Right** if you don't have the resistor.
 
-1. For the two steps with no resistor, press **Enter** when the leads are as the screen says, and take your hands away.
+1. With the leads in and no resistor, press **Enter** and take your hands away.
 2. For each resistor, connect the one the screen asks for and let go. When the reading is within 10 % of the right value and has held steady for 2 seconds, two rising notes say it has started by itself. It waits 2 seconds more, then averages 10 seconds of readings. Fingers conduct a little, so it may not start while you are still holding the resistor.
 3. A sound says it has finished, and the screen asks for the next one. If the reading is more than 10 % out (or 20 nS, with no resistor), unsteady, or the sensor had a fault, it asks: **Enter** to try again, or **Right** (`/`) to keep it. A kept one is marked in the file.
 4. **Left / Right** (`,` / `/`) pick another resistor, to measure one again or pass one over. **Esc** stops a measurement, or ends the test early.
