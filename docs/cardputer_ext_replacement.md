@@ -8,18 +8,25 @@ onto the pins.
 
 **Status:** an idea, not built. The sizes come from photos, our case drawing
 and the makers' datasheets. Nothing has been measured or tried on a real
-Cardputer. [The trial](#first-step-a-trial-on-one-cardputer) comes first.
+Cardputer.
+
+**Try the easier fix first:** [snip two legs](#try-this-first-snip-two-legs)
+and keep the cable. The new header is only worth it if that is still too
+fiddly, and a new version of our board is being made anyway.
 
 ## The short version
 
 - **It looks possible.** The EXT socket is soldered to flat pads, not through
-  holes, and a standard pin header should sit on the same pads.
+  holes, and a standard pin header roughly fits the same pads.
+- **It may not be less work.** Now: six wires inside the Cardputer, and J1 on
+  our board. With the header: 14 legs to take off, pads to clean, and 12
+  joints to make with the header held straight.
 - **The cable goes.** So does its socket on our board (J1), the hardest part
   to solder there.
 - **The pins go through our board** into a socket on its outer face, because
   there isn't enough height between the two boards for a normal pair.
-- **The risk is in taking the EXT socket off.** A torn pad can't easily be
-  repaired.
+- **The pads are the weak point.** One can tear when the EXT socket comes off,
+  or later, when the case is opened. A torn pad can't easily be repaired.
 - **Our board needs a new version.** The rev G boards can't use this, but the
   trial makes their wires easier to solder too.
 
@@ -38,6 +45,30 @@ Two of our wires go on G3 and G5, behind the front legs. G3 is right behind
 5VI, which carries 5 V whenever USB is plugged in. A blob of solder joining
 those two could damage the Cardputer.
 
+## Try this first: snip two legs
+
+G3 and G5 are hard to reach only because the 5VI and G15 legs pass over them.
+Both of those legs are at the ends of the row, so cutters can get to them.
+
+1. Switch the Cardputer off and unplug USB and the battery.
+2. Cut the **5VI** leg next to the socket, then again close to its pad, and
+   take the piece out. We never use this leg. Its pad still carries 5 V
+   whenever USB is plugged in, so cover it with Kapton tape.
+3. Cut the **G15** leg the same way, but leave its foot on the pad. The GPS
+   wire is soldered to that foot.
+4. Solder the six wires as usual. G3 and G5 are now open from above.
+5. Before plugging in USB, check with a multimeter that G3 and 5VI are not
+   joined.
+
+Use fine flush cutters, and don't twist or pull the legs: that can tear the
+pads.
+
+Nothing has to be unsoldered, and the rev G board, the case and the firmware
+stay as they are. The EXT socket loses those two pins, so add-ons that need
+them won't work. The socket can still be taken off later.
+
+This comes from looking at the photos. It hasn't been tried yet.
+
 ## What we know about the pads
 
 | Fact | Value | Where it comes from |
@@ -49,10 +80,15 @@ those two could damage the Cardputer.
 | Glue | A clear blob at the ends of the socket | Photo |
 | Gap between the Cardputer's board and ours | 6.5 mm | Case drawing |
 
-A standard 2.54 mm surface-mount header has longer pads in the same place.
-KiCad's pads for one reach from about 1 to 4 mm either side of the middle.
-The Cardputer's reach from about 1.2 to 3.1 mm. So the header's feet should
-land on them.
+A standard 2.54 mm surface-mount header is made for longer pads in the same
+place. Samtec's reach from 0.6 to 4.3 mm either side of the middle. The
+Cardputer's reach from about 1.2 to 3.1 mm.
+
+So the header's feet land on the pads, but they are too long. They reach about
+3.7 mm (scaled from Samtec's drawing), so about 0.6 mm hangs over the end of
+each pad. That leaves no bare pad in front of the foot for the iron and the
+solder, only a little on each side. The joints will be harder to make, and
+weaker. Trimming the feet may help.
 
 ## The design
 
@@ -91,8 +127,9 @@ only 1.6 mm, which is too short.
 **Try the two parts together before ordering boards.** Samtec's table lists
 its longer 10.67 mm pins for sockets like this, not the 8.13 mm ones. The
 longer pins would also fit: they would stand 6.4 mm past our board, and there
-is 9.8 mm of room. Buy a header of each length. Stock hasn't been checked for
-these exact part numbers.
+is 9.8 mm of room. But that is more metal standing up near
+[the GPS](#the-gps), so use the 8.13 mm pins if they grip well. Buy a header of
+each length. Stock hasn't been checked for these exact part numbers.
 
 ### Six columns, not seven
 
@@ -115,10 +152,46 @@ Kapton tape.
 | G5 | ADC data | The same |
 | G6 | ADC clock | **Moves here from G3** |
 | G4 | ADC "reading ready" | A spare on J1 that was never wired; now it costs nothing to connect |
-| G8, G9 | The Cardputer's own internal bus | Leave unconnected |
-| G40, G14, G39 | The Cardputer's SD card | Leave unconnected |
+| G8, G9 | The Cardputer's own internal bus | Not used: clip the pin |
+| G40, G14, G39 | The Cardputer's SD card | Not used: clip the pin |
 
 The ADC clock was on G6 until 25 November, on the prototype, and worked there.
+
+### Clip the five unused pins
+
+Cut the G8, G9, G40, G14 and G39 pins off level with the header's plastic, but
+still solder their feet. That does three things:
+
+- **The feet still help hold the header down.**
+- **Less force.** Seven pins grip the socket instead of twelve.
+- **The SD card's signals stay behind our board.** The board's ground copper
+  lies between them and the GPS antenna. Full-length pins would carry them
+  through to the antenna's side, about 10 to 15 mm from the GPS, where they
+  might disturb it. That hasn't been tested.
+
+### Holding the header down
+
+Only flat pads hold the header, and the pins pull on them every time the case
+is opened. Opening it at an angle pulls hardest on the pads at one end. On the
+Flipper board, the pin headers go through holes for exactly this reason. The
+Cardputer has no holes to use.
+
+- Glue the header's body to the Cardputer's board after soldering. M5Stack's
+  own socket has glue at its ends.
+- Always lift the case straight off.
+
+### Getting the pins into the holes
+
+If our board is already screwed into the case, the pins have to find their
+holes as the case closes, where you can't see them. There are two ways round
+that:
+
+- **Board first, then the case.** Push the board onto the pins by hand, where
+  you can see them, then put the case on. The board's two small screws (H1, H2)
+  go in from the inner face, so they can't be used, and something else has to
+  stop the board rattling.
+- **Board in the case, as now.** Then the header has to be in exactly the right
+  place, so it needs the printed guide described below.
 
 ## Taking the old socket off
 
@@ -143,7 +216,8 @@ Cardputer, and it probably ends the warranty.
 
 **Our board (a new version after rev G)**
 
-- J1 goes. The new socket goes on the outer face, with 12 holes for the pins.
+- J1 goes. The new socket goes on the outer face, with seven holes for the
+  pins, or 12 if the unused ones aren't clipped.
 - The socket lands where the 3.3 V regulator and its small parts are now (U3,
   FB1, C4 and C5). They move, and so do the tracks for 5 V, the GPS and the
   ADC.
@@ -154,10 +228,9 @@ Cardputer, and it probably ends the warranty.
 
 **A printed guide for soldering**
 
-- The pins have to meet the holes in our board as the case closes, where you
-  can't see them. A small printed guide, held by the Cardputer's two screw
-  points, would keep the header straight and in the right place while you
-  solder it.
+- A small printed guide, held by the Cardputer's two screw points, would keep
+  the header straight and in the right place while you solder it. It matters
+  most if the board stays screwed into the case.
 
 **Firmware**
 
@@ -179,9 +252,13 @@ The effect is probably small, but it needs an outdoor test against a rev G
 device. Moving the GPS about half a millimetre away from the socket may be
 enough to keep the rule.
 
+The nearest pins would be about 10.6 mm away, just outside the rule's distance.
+
 ## First step: a trial on one Cardputer
 
-Do this before any new board is drawn. Use a Cardputer you can afford to lose.
+Do this only if [snipping two legs](#try-this-first-snip-two-legs) isn't
+enough, and before any new board is drawn. Use a Cardputer you can afford to
+lose.
 
 1. Take the EXT socket off, as above.
 2. Measure the pads: the distance between the rows, and each pad's length and
@@ -197,15 +274,15 @@ Do this before any new board is drawn. Use a Cardputer you can afford to lose.
 
 | Result | What to do |
 |---|---|
-| The pads survive and the sizes match | Buy a few headers and sockets, try them together, then draw the new board |
+| The pads survive and the sizes match | Buy a few headers and sockets and try them together. Solder a header on and check that it stays put when a socket is pushed on and pulled off many times. Then draw the new board |
 | The pads survive but the sizes differ | Choose other parts or pin lengths first |
 | The socket is slow or risky to remove | Keep the cable |
 
-Even if the new board is never made, taking the socket off may be the easier
-way to wire the rev G boards.
-
 ## Still to decide
 
+- Whether the new header is needed at all, once snipping two legs has been
+  tried.
+- Board onto the pins first, or board screwed into the case.
 - Six columns, or seven to keep the ADC clock on G3.
 - One firmware that finds the clock pin by itself, or two builds.
 - Whether losing the EXT socket matters for anything else you want to plug in.
@@ -215,6 +292,7 @@ way to wire the rev G boards.
 - [M5Stack's circuit diagram for the Cardputer ADV](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1178/Sch_M5CardputerAdv_v1.0_2025_06_20_17_19_58.pdf)
 - [M5Stack's Cardputer ADV page](https://docs.m5stack.com/en/core/Cardputer-Adv)
 - [Samtec TSM header](https://suddendocs.samtec.com/catalog_english/tsm.pdf)
+  and [its pads](https://suddendocs.samtec.com/prints/tsm-dv-footprint.pdf)
 - [Samtec HLE socket](https://suddendocs.samtec.com/catalog_english/hle.pdf)
 - u-blox SAM-M10Q integration manual, in [docs/datasheets](datasheets/)
 - [The case guide](../hardware/case/README.md) and
