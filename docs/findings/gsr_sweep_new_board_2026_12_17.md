@@ -6,8 +6,8 @@
   doubtful, and working each reading out again from the raw sensor values
   gives the same answers.
 - **The graph looks different mainly because of one small fixed shift.** The
-  new board reads about 2 nS low at high resistance. The November sweep in
-  the README read about 2.5 nS high. That flips the right-hand side of the
+  new board reads about 2 nS low at high resistance. The last November
+  sweep (sweep 5) read about 2.5 nS high. That flips the right-hand side of the
   graph from up to down.
 - **2 nS only looks large there because the readings are so small.** At 9 MΩ
   the true value is 111 nS, so 2 nS is nearly 2 %. At 100 kΩ it is 0.02 %.
@@ -48,7 +48,7 @@ One step is the smallest change the sensor chip can report, about 0.33 nS.
   own section below. Everywhere else, "this sweep" and "the new board" mean the
   first run.
 - Sweep 5 (19 November) is the fairest one to compare with. It uses the same
-  calibration method, and it is the graph in the README.
+  calibration method, and it was the README's graph until 17 December.
 - Sweep 3 (18 November) is the next best. It removes the zero the same way,
   but its calibration leaned on the 47k resistor.
 - August and sweep 2 used an older calibration method. Sweep 4 had an extra
@@ -320,4 +320,5 @@ done on the prototype, and it would show whether this chip's ranges differ.
 
 **The README's accuracy line** said ±0.2 % from 10 kΩ to 1 MΩ, which came from
 sweep 5 on the prototype. The new board is up to 0.45 % out there, so the
-README and the green zone on the graphs now say ±0.5 %.
+README and the green zone on the graphs now say ±0.5 %. The README's graph and
+figures now come from the second run.
