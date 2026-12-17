@@ -79,6 +79,11 @@ int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid);
 // whichever is newer; -1 before the first.
 int battery_cardputer_pct(void);
 
+// True on USB power, by the menu's last test; a computer is known at once. The
+// calibration wizard and the Resistor Test don't start then, as it makes the
+// readings noisy.
+bool battery_cardputer_on_usb(void);
+
 // For the status line: the answer's name (checking, battery, charging,
 // full, full_or_switch_off, switch_off) and the last counted level in mV
 // (NAN before the first).

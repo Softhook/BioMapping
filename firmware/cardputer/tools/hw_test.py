@@ -615,28 +615,20 @@ def test_diagnostics(dev):
     dev.no_faults()
 
 
-def test_resistor_test(dev):
-    """Resistor Test: nothing connected reads 0, and is questioned where a resistor should be; saves a file."""
+def test_cal_on_usb(dev):
+    """GSR Calibration and Resistor Test don't start on USB power."""
     dev.restart()
     open_options_item(dev, "GSR Calibration")
-    dev.press(OK + DOWN * CAL_MENU.index("Resistor Test"))
     dev.press(OK)
-    dev.wait_for(r"\[GSR\] I2C Probe OK", 15)  # after reading the GPS module's ID
-    dev.pump(1)
-    dev.press(OK)
-    line = dev.wait_for(r"\[Resistor test\] leads: -?[\d.]+ nS noise ", 20)
-    check("looks wrong" not in line, f"with nothing connected: {line}")
-    m = dev.mark()                      # now it asks for 6k
-    dev.pump(4)
-    check(not any("started by itself" in l for l in dev.since(m)), "started with no resistor connected")
-    dev.press(OK)
-    dev.wait_for(r"\[Resistor test\] 6k: .*looks wrong", 20)
-    dev.press(RIGHT)                    # keep it
-    dev.press(BACK)                     # end the test
-    dev.press(OK)
-    dev.wait_for(r"\[Resistor test\] saved gsr_test_[a-z]+-[a-z]+_\d+\.csv", 5)
-    dev.press(OK)
-    dev.pump(1)
+    at = 0
+    for item in ("Start Wizard", "Resistor Test"):
+        dev.press(DOWN * (CAL_MENU.index(item) - at))
+        at = CAL_MENU.index(item)
+        m = dev.mark()
+        dev.press(OK)
+        dev.wait_for(r"\[Cal\] On USB power: not started", 3, start=m)
+        dev.pump(1)
+        check(not any("I2C Probe" in l for l in dev.since(m)), f"{item} started the GSR sensor")
     dev.no_faults()
 
 
@@ -788,7 +780,7 @@ TESTS = [
     ("gsr_only", test_gsr_only),
     ("record_crlf", test_record_crlf),
     ("diagnostics", test_diagnostics),
-    ("resistor_test", test_resistor_test),
+    ("cal_on_usb", test_cal_on_usb),
     ("gsr_audio", test_gsr_audio),
     ("gps_gsr", test_gps_gsr),
     ("gps_reset_in_session", test_gps_reset_in_session),

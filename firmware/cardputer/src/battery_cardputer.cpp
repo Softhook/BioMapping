@@ -367,6 +367,10 @@ int battery_cardputer_pct(void) {
     return battery_pct(g_level_mv);
 }
 
+bool battery_cardputer_on_usb(void) {
+    return Serial.isPlugged() || g_rules.power == BatteryPowerUsb;
+}
+
 const char* battery_cardputer_state_name(void) {
     return battery_verdict_name(g_rules.verdict);
 }

@@ -297,6 +297,9 @@ What was fixed, tested and rejected, or left alone is in
     takes to settle (the rising hold is a 15-minute guess).
   - Battery Log: rows written, a new file after a power-off, nothing written
     while recording.
+  - Calibration and Resistor Test: neither starts on a wall plug, both do on
+    battery (on pager-bony, BioMapping-2C6C, too: its battery dip sits close
+    to the line).
   Still open from the logger: a whole charge on logger 0.6/0.7, and the
   switch flipped while plugged in. Everything is in
   [cardputer_charge_detection_2026_12_11.md](findings/cardputer_charge_detection_2026_12_11.md#in-the-main-firmware).

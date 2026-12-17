@@ -323,6 +323,12 @@ static bool cal_menu_key(SessionKey key, M5Canvas& canvas) {
     default:
         return false;
     }
+    if((g_cal_sel == CalSubStartWizard || g_cal_sel == CalSubResistorTest) &&
+       battery_cardputer_on_usb()) {
+        Serial.println("[Cal] On USB power: not started");
+        play_cue(BioMapCueError);  // the menu says why
+        return true;
+    }
     switch(g_cal_sel) {
     case CalSubStartWizard:
         play_cue(BioMapCueConfirm);
@@ -608,6 +614,10 @@ static void draw_cal_submenu(M5Canvas& canvas) {
 
     for(int i = 0; i < CAL_SUB_COUNT; i++) {
         draw_list_row(canvas, i, i == g_cal_sel, CAL_SUB_LABELS[i]);
+    }
+    if(battery_cardputer_on_usb()) {
+        canvas.setTextColor(TFT_RED);
+        canvas.drawString("Unplug USB to calibrate or test", 10, 99);
     }
     ui_draw_footer(canvas, "Enter: Select   Esc: Back");
 }

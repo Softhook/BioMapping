@@ -60,7 +60,7 @@ The GPS stays asleep on the menu and after every session so it draws no power wh
   - **Super-S** (`AUTO` / `OFF`)
   - **Cold Reset GPS** (sends the M10Q a cold-start reset to clear its backup RAM, then puts it to sleep so it can't relearn anything before the next GPS session)
   - **Auto-zoom GSR** (`ON` / `OFF`)
-  - **GSR Calibration** (`YES >` / `NO >`) → `Start Wizard`, `Reset to Default`, `Show Current`, `Resistor Test` (see [the Resistor Test](#the-resistor-test), below)
+  - **GSR Calibration** (`YES >` / `NO >`) → `Start Wizard`, `Reset to Default`, `Show Current`, `Resistor Test` (see [the Resistor Test](#the-resistor-test), below). USB power makes the readings noisy, so the wizard and the Resistor Test don't start while the Cardputer is powered by a computer or a wall plug: the menu says `Unplug USB to calibrate or test`. A cable plugged in while it is already running on battery usually gives no power, and then can't be seen, so unplug it yourself
   - **Backlight** (`ON` / `DIM`)
   - **Screen Timeout** (`20s` / `60s` / `OFF`): how long the menu stays lit with no key press (recordings never time out; only turning face down turns their screen off)
   - **Sound** (`ON` / `OFF`)
