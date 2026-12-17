@@ -19,8 +19,10 @@
   of it has been there in every sweep so far. The rest is new with this
   board.
 - **The 2 nS is not from calibrating days earlier.** On the morning of the
-  test, with nothing connected, the board read 0.1 nS. Its cause is not known
-  yet. There is a one-minute check at the end.
+  test, with nothing connected, the board read 0.1 nS.
+- **A second run the same afternoon gave the same answers.** It also showed
+  that the leads don't cause the 2 nS. It only appears with a resistor
+  connected, and its cause is still not known.
 
 ![Old and new sweeps: error in %, in nS, and the shape left over](../gsr_sweeps/gsr_sweeps_2026_12_17.svg)
 
@@ -40,6 +42,11 @@ One step is the smallest change the sensor chip can report, about 0.33 nS.
   and [its own graph](../gsr_sweeps/gsr_test_affix-kitty_0002.svg). It was
   made on 17 December 2026 at about midday, on battery. The GPS hadn't set
   the clock, so the date was added to the file by hand afterwards.
+- Second run, the same afternoon:
+  [gsr_test_affix-kitty_0004.csv](../gsr_sweeps/gsr_test_affix-kitty_0004.csv),
+  and [its own graph](../gsr_sweeps/gsr_test_affix-kitty_0004.svg). It has its
+  own section below. Everywhere else, "this sweep" and "the new board" mean the
+  first run.
 - Sweep 5 (19 November) is the fairest one to compare with. It uses the same
   calibration method, and it is the graph in the README.
 - Sweep 3 (18 November) is the next best. It removes the zero the same way,
@@ -257,28 +264,60 @@ No. A 2 nS shift is the same all the way through a recording, so it can't
 make or hide a response. Skin usually reads above 1,000 nS, where 2 nS is
 0.2 % or less.
 
+## The second run
+
+This was made at about 13:30 the same day, on battery, with the same board and
+the same 12 December calibration. The date was again added by hand. The list
+of resistors had changed by then, to values that need fewer jumpers on the
+resistor board.
+
+![Second run: error in % at each resistor](../gsr_sweeps/gsr_test_affix-kitty_0004.svg)
+
+Eight resistors were in both runs:
+
+| Resistor | First run | Second run | Change |
+|---|---|---|---|
+| 10k | +0.04 % | +0.04 % | +0.3 nS |
+| 15k | +0.02 % | +0.02 % | +0.3 nS |
+| 100k | −0.03 % | −0.03 % | −0.3 nS |
+| 150k | −0.05 % | −0.06 % | −0.9 nS |
+| 200k | −0.11 % | −0.13 % | −0.9 nS |
+| 1M | −0.42 % | −0.45 % | −0.3 nS |
+| 1.5M | −0.39 % | −0.41 % | −0.2 nS |
+| 9M | −1.60 % | −1.83 % | −0.3 nS |
+
+- **It repeats.** No resistor moved by more than 0.9 nS, which is under three
+  steps of the sensor chip. The small drop from 100k up has no known cause.
+- **The leads are not the cause of the 2 nS.** With only the leads and the
+  resistor board plugged in, and no resistor, it read 0.04 nS. From 1.5M to 9M
+  the average shift was −2.4 nS, about the same as in the first run.
+- **It was steadier.** From 200k up the wobble was about half the first run's.
+- **50k and 70k both read high.** They are +0.22 % and +0.15 %, about 0.13 to
+  0.15 % above a straight line drawn from 30k to 100k. They are the only two
+  measured on range 4, so this fits a range that reads slightly high. It can't
+  be the whole answer, because the datasheet allows 0.1 % at most. 20k and 30k
+  also read high (+0.13 and +0.14 %), on range 3, so the resistors may play a
+  part too.
+
+**Run the test on battery.** A run just before this one, with the Cardputer
+plugged into a computer, wobbled about 10 times more. Its averages still agreed
+within 0.15 % up to 5M, and within 0.5 % at 7M and 9M. It isn't kept here.
+
 ## Still open: the last 2 nS
 
-The zero is right with nothing connected, and the shift appears with a
-resistor connected. Calibrating again is unlikely to change it.
-
-**The check:** the Resistor Test now starts with a step that uses no
-resistor: `leads`, with only the leads and the resistor board plugged in.
-(This run was made before it was added.)
-
-- If `leads` reads about −2 nS, the leads or the resistor board cause the
-  shift. Then it doesn't affect skin, which doesn't use them.
-- If it reads about 0, the shift needs a resistor in the circuit, and the
-  board is the place to look.
+The zero is right with nothing connected, and with only the leads. The shift
+appears once a resistor is connected, so the board is the next place to look.
+If the cause is on the board, skin readings have the shift too, where it is too
+small to matter.
 
 **Worth doing next:** calibrate, then run the whole Resistor Test straight
-afterwards. If the new run matches this one, the age of the calibration is
-ruled out for good. Eight resistors can be compared directly: 10k, 15k, 100k,
-150k, 200k, 1M, 1.5M and 9M. The others have changed, to values that need
-fewer jumpers on the resistor board. 47k took two, 40k and 7k. 50k and 70k are
-the two on range 4 now. If both read high next to 30k and 100k, the sensor chip is
-the likely cause. If neither does, it is the parts that made up 47k.
+afterwards, on battery. Both runs so far used the 12 December calibration. If a
+new one gives the same result, the age of the calibration is ruled out for
+good.
 
-**The README's accuracy line** says ±0.2 % from 10 kΩ to 1 MΩ. That came from
-sweep 5 on the prototype. On this sweep 47k, 470k, 680k and 1M are outside
-it, by up to 0.42 %. It has not been changed.
+**For the 47k bump:** measure one resistor on both range 4 and range 5. That was
+done on the prototype, and it would show whether this chip's ranges differ.
+
+**The README's accuracy line** said ±0.2 % from 10 kΩ to 1 MΩ, which came from
+sweep 5 on the prototype. The new board is up to 0.45 % out there, so the
+README and the green zone on the graphs now say ±0.5 %.

@@ -16,8 +16,8 @@ Reads both kinds of file: the Resistor Test's, and the sweeps typed in by hand
 (docs/gsr_sweeps/reference_test_results*.csv). What the Resistor Test read with
 no resistor is in the line under the title. Point colours: green up to
 0.2 %, blue up to 0.5 %, amber up to 1 %, red above. The green zone runs from
-the 10 kΩ point to the 1 MΩ point. If the zone limits change, update the
-README's accuracy zones to match.
+the 10 kΩ point to the 1 MΩ point, ±0.5 % high. If the zone limits change,
+update the README's accuracy zones to match.
 """
 import argparse, csv, datetime, glob, math, os, re, sys
 from html import escape
@@ -29,7 +29,7 @@ README_SVG = os.path.join(DOCS, "images", "error.svg")
 # The plot area, in the picture's units.
 LEFT, RIGHT, HEIGHT = 30, 755, 325
 OHMS_MAX = 9e6
-ZONE_OHMS, ZONE_TOP_OHMS, ZONE_PCT = 1e4, 1e6, 0.2
+ZONE_OHMS, ZONE_TOP_OHMS, ZONE_PCT = 1e4, 1e6, 0.5
 
 
 def newest_sweep():
@@ -126,7 +126,7 @@ def draw(points, subtitle):
     # Lines and their labels: every one that is on the scale and at least 12
     # units from the ones before it, the more useful ones first.
     ticks = [0.0]
-    for e in (0.2, -0.5, 0.5, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 5.0, -5.0, 10.0, -10.0, 20.0, -20.0,
+    for e in (0.5, -0.5, 0.2, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 5.0, -5.0, 10.0, -10.0, 20.0, -20.0,
               50.0, -50.0, 100.0, -100.0):
         if bottom <= e <= top and all(abs(y(e) - y(t)) >= 12 for t in ticks):
             ticks.append(e)
@@ -147,7 +147,7 @@ def draw(points, subtitle):
     for e in ticks: o.append(f'      <text x="-12" y="{y(e)+4:g}">{e:.1f}%</text>')
     o.append('    </g>')
 
-    # The green zone: 10 kΩ to 1 MΩ across, ±0.2 % high.
+    # The green zone: 10 kΩ to 1 MΩ across, ±0.5 % high.
     x0, x1 = x(ZONE_OHMS), x(ZONE_TOP_OHMS)
     o.append(f'    <rect x="{x0}" y="{y(ZONE_PCT):g}" width="{x1-x0}" height="{y(-ZONE_PCT)-y(ZONE_PCT):g}" fill="#16a34a" fill-opacity="0.12" stroke="#15803d" stroke-dasharray="4" stroke-width="1" stroke-opacity="0.4" />')
     in_zone = [e for _, ohms, e in points if ZONE_OHMS <= ohms <= ZONE_TOP_OHMS]
@@ -164,7 +164,9 @@ def draw(points, subtitle):
     o.append('    <g font-size="10" font-weight="500" fill="#1e293b">')
     for i, (name, ohms, e) in enumerate(points):
         fill, text = colour(e)
-        room = i + 1 == len(points) or x(points[i + 1][1]) - x(ohms) >= 36
+        # A label with its error needs more room if the next one is level with it.
+        room = i + 1 == len(points) or x(points[i + 1][1]) - x(ohms) >= (
+            48 if abs(label_ys[i + 1] - label_ys[i]) < 12 else 36)
         label = f"{name} ({e:+.2f}%)" if name in ("10k", "47k", "1M", "3.3M", "9M") and room else name
         if name == "9M": label = f"9MΩ ({e:+.1f}%)"
         bold = ' font-weight="700"' if name in ("47k", "9M") else ""

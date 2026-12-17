@@ -1,0 +1,38 @@
+# GSR Resistor Test:v2
+# TestStarted:2026-12-17
+# Note:the date was added by hand afterwards (about 13:30); the Cardputer had not set its clock
+# DeviceName:Cardputer
+# OwnName:affix-kitty
+# HardwareAddress:9C:CC:01:E2:91:58
+# Processor:ESP32-S3 v0.2,flash_mb:8
+# Firmware:Cardputer 1.0.0 (255ee73)
+# GPSChipID:baker candy reset gala afar
+# GSR Sensor:ADS1115,reads_per_s:989,reads_ok_pct:100.0
+# GSR Calibration: gain:0.9990,zero_counts:-3.8,r2:1.0000,noise_ns:0.12,0.44,0.41,cal_time:0
+# Battery at start:battery,mv:3679,pct:47,usb_link:0
+# Measured:21 of 21
+# Method:resistors connected by hand; each row is the mean of 100 readings over 10 s
+# expected_ns = 1e9 / ohms; noise_ns = standard deviation of those readings; counts = the sensor's mean count before the calibration; bias_mv = the 0.5 V supply, measured just before; pga = the sensor's range; at_s = seconds since the test began; note = kept although it was far out (over 10 %, or 20 nS with no resistor), unsteady, or the sensor had a fault
+# leads = only the leads plugged in, with no resistor. Should read 0
+resistor,ohms,expected_ns,reading_ns,error_ns,error_pct,noise_ns,counts,bias_mv,pga,at_s,note
+leads,,0.00,0.04,0.04,,0.168,-3.6,499.29,5,51,
+6k,6000,166666.67,166704.73,38.07,0.023,3.586,195179.1,499.39,2,76,
+10k,10000,100000.00,100041.16,41.16,0.041,1.611,154973.9,499.39,2,96,
+15k,15000,66666.67,66677.80,11.14,0.017,1.344,123212.9,499.38,2,116,
+20k,20000,50000.00,50065.68,65.68,0.131,0.855,102345.0,499.38,3,136,
+30k,30000,33333.33,33381.23,47.89,0.144,0.533,76384.5,499.34,3,155,
+50k,50000,20000.00,20044.05,44.05,0.220,0.737,50707.1,499.34,4,174,
+70k,70000,14285.71,14306.89,21.18,0.148,0.318,37911.8,499.31,4,193,
+100k,100000,10000.00,9996.77,-3.23,-0.032,0.895,27471.2,499.30,5,216,
+150k,150000,6666.67,6662.41,-4.26,-0.064,0.384,18848.2,499.31,5,238,
+200k,200000,5000.00,4993.62,-6.38,-0.128,0.274,14338.1,499.31,5,261,
+300k,300000,3333.33,3327.07,-6.26,-0.188,0.260,9696.7,499.29,5,279,
+500k,500000,2000.00,1995.19,-4.81,-0.240,0.236,5885.1,499.30,5,299,
+700k,700000,1428.57,1424.58,-3.99,-0.279,0.277,4223.0,499.28,5,319,
+1M,1000000,1000.00,995.52,-4.48,-0.448,0.317,2961.9,499.30,5,342,
+1.5M,1500000,666.67,663.92,-2.75,-0.412,0.277,1980.1,499.28,5,363,
+2M,2000000,500.00,497.29,-2.71,-0.543,0.257,1484.5,499.28,5,386,
+3M,3000000,333.33,330.92,-2.41,-0.724,0.338,988.2,499.29,5,405,
+5M,5000000,200.00,198.07,-1.93,-0.967,0.361,590.7,499.29,5,426,
+7M,7000000,142.86,140.51,-2.35,-1.644,0.282,418.1,499.28,5,446,
+9M,9000000,111.11,109.08,-2.03,-1.830,0.356,323.9,499.27,5,465,
