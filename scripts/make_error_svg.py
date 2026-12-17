@@ -5,11 +5,12 @@ Usage, from the repo root:
         Draws a file from the Cardputer's Resistor Test (Options > GSR
         Calibration > Resistor Test) as an .svg next to it.
     python3 scripts/make_error_svg.py
-        Redraws the README's graph, docs/images/error.svg, from the newest
-        docs/gsr_sweeps/reference_test_results*.csv.
+        Redraws the README's graph, docs/images/error.svg, from README_TEST
+        below.
 
 Options:
-    --readme     draw the given file as the README's graph instead
+    --readme     draw the given file as the README's graph instead. To keep
+                 it there, change README_TEST too
     -o FILE      where to write the .svg
 
 Reads both kinds of file: the Resistor Test's, and the sweeps typed in by hand
@@ -19,22 +20,18 @@ no resistor is in the line under the title. Point colours: green up to
 the 10 kΩ point to the 1 MΩ point, ±0.5 % high. If the zone limits change,
 update the README's accuracy zones to match.
 """
-import argparse, csv, datetime, glob, math, os, re, sys
+import argparse, csv, datetime, math, os, re, sys
 from html import escape
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 README_SVG = os.path.join(DOCS, "images", "error.svg")
+README_TEST = os.path.join(DOCS, "gsr_sweeps", "gsr_test_affix-kitty_0004.csv")
 
 # The plot area, in the picture's units.
 LEFT, RIGHT, HEIGHT = 30, 755, 325
 OHMS_MAX = 9e6
 ZONE_OHMS, ZONE_TOP_OHMS, ZONE_PCT = 1e4, 1e6, 0.5
-
-
-def newest_sweep():
-    files = glob.glob(os.path.join(DOCS, "gsr_sweeps", "reference_test_results*.csv"))
-    return max(files, key=lambda f: int(re.search(r"(\d*)\.csv$", f).group(1) or 1))
 
 
 def read_typed_sweep(lines):
@@ -185,7 +182,7 @@ def main():
     p.add_argument("--readme", action="store_true", help="draw it as the README's graph")
     p.add_argument("-o", "--out", help="where to write the .svg")
     args = p.parse_args()
-    src = args.csv or newest_sweep()
+    src = args.csv or README_TEST
     out = args.out or (README_SVG if args.readme or not args.csv else os.path.splitext(src)[0] + ".svg")
     svg = draw(*read_sweep(src))
     with open(out, "w", encoding="utf-8") as f:
