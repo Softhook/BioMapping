@@ -8,25 +8,35 @@
 #include <unistd.h>
 
 #include "card_file.h"
-#include "gsr_sensor.h"  // gsr_bias_in_range()
+#include "gsr_sensor.h"  // gsr_bias_in_range(), gsr_tia_counts_to_ns()
 
 const ResistorTestValue resistor_test_values[RESISTOR_TEST_POINTS] = {
-    {"10k", 10000},    {"15k", 15000},    {"22k", 22000},    {"33k", 33000},
-    {"47k", 47000},    {"68k", 68000},    {"100k", 100000},  {"150k", 150000},
-    {"200k", 200000},  {"270k", 270000},  {"330k", 330000},  {"470k", 470000},
-    {"680k", 680000},  {"1M", 1000000},   {"1.5M", 1500000}, {"2.2M", 2200000},
-    {"3.3M", 3300000}, {"4.7M", 4700000}, {"6.8M", 6800000}, {"9M", 9000000},
+    {"open", 0},       {"leads", 0},
+    {"4.7k", 4700},    {"10k", 10000},    {"15k", 15000},    {"22k", 22000},
+    {"33k", 33000},    {"47k", 47000},    {"56k", 56000},    {"68k", 68000},
+    {"82k", 82000},    {"100k", 100000},  {"150k", 150000},  {"200k", 200000},
+    {"270k", 270000},  {"330k", 330000},  {"470k", 470000},  {"680k", 680000},
+    {"1M", 1000000},   {"1.5M", 1500000}, {"2.2M", 2200000}, {"3.3M", 3300000},
+    {"4.7M", 4700000}, {"6.8M", 6800000}, {"9M", 9000000},
 };
 
 float resistor_test_expected_ns(int index) {
-    return 1e9f / (float)resistor_test_values[index].ohms;
+    return resistor_test_no_resistor(index) ? 0.0f : 1e9f / (float)resistor_test_values[index].ohms;
 }
 
-void resistor_test_init(ResistorTest* t, uint32_t now_ms) {
-    *t = (ResistorTest){.step = ResistorTestChoose, .start_ms = now_ms};
+void resistor_test_init(ResistorTest* t, uint32_t now_ms, float cal_gain, float cal_zero_counts) {
+    *t = (ResistorTest){.step = ResistorTestChoose, .start_ms = now_ms,
+                        .cal_gain = cal_gain, .cal_zero_counts = cal_zero_counts};
 }
 
 // ── Keys ────────────────────────────────────────────────────────────────
+
+static void choose(ResistorTest* t, int index) {
+    t->step = ResistorTestChoose;
+    t->index = index;
+    t->steady_ticks = 0;
+    t->stopped = false;
+}
 
 static void start_measuring(ResistorTest* t) {
     t->step = ResistorTestMeasuring;
@@ -43,8 +53,7 @@ static void accept(ResistorTest* t) {
     t->results[t->index] = t->latest;
     for(int i = t->index + 1; i < RESISTOR_TEST_POINTS; i++) {
         if(!t->results[i].done) {
-            t->index = i;
-            t->step = ResistorTestChoose;
+            choose(t, i);
             return;
         }
     }
@@ -63,9 +72,9 @@ ResistorTestKeyResult resistor_test_key(ResistorTest* t, SessionKey key, BioMapC
             if(resistor_test_count(t) == 0) return ResistorTestKeyLeave;
             t->step = ResistorTestEnd;
         } else if(key == SessionKeyLeft && t->index > 0) {
-            t->index--;
+            choose(t, t->index - 1);
         } else if(key == SessionKeyRight && t->index < RESISTOR_TEST_POINTS - 1) {
-            t->index++;
+            choose(t, t->index + 1);
         } else {
             return ResistorTestKeyIgnored;
         }
@@ -73,12 +82,13 @@ ResistorTestKeyResult resistor_test_key(ResistorTest* t, SessionKey key, BioMapC
 
     case ResistorTestMeasuring:
         if(!back) return ResistorTestKeyIgnored;
-        t->step = ResistorTestChoose;
+        choose(t, t->index);
+        t->stopped = true;
         return ResistorTestKeyHandled;
 
     case ResistorTestCheck:
         if(ok || back) {
-            t->step = ResistorTestChoose;
+            choose(t, t->index);
         } else if(key == SessionKeyRight) {
             accept(t);
         } else {
@@ -91,7 +101,7 @@ ResistorTestKeyResult resistor_test_key(ResistorTest* t, SessionKey key, BioMapC
         if(back) {
             t->step = ResistorTestDiscard;
         } else if(key == SessionKeyLeft) {
-            t->step = ResistorTestChoose;
+            choose(t, t->index);
         } else {
             return ResistorTestKeyIgnored;
         }
@@ -118,20 +128,67 @@ void resistor_test_saved(ResistorTest* t) {
 
 // ── Measuring ───────────────────────────────────────────────────────────
 
+bool resistor_test_starts_itself(const ResistorTest* t) {
+    return t->step == ResistorTestChoose && !resistor_test_no_resistor(t->index) &&
+           !t->results[t->index].done && !t->stopped;
+}
+
+bool resistor_test_looks_right(const ResistorTest* t) {
+    float expected = resistor_test_expected_ns(t->index);
+    return !resistor_test_no_resistor(t->index) &&
+           fabsf(t->live_ns - expected) <= expected * RESISTOR_TEST_WRONG_PCT / 100.0f;
+}
+
+// One live reading while choosing: true when it is time to start.
+static bool right_and_steady(ResistorTest* t, bool sensor_ok) {
+    bool right = sensor_ok && resistor_test_looks_right(t);
+    if(sensor_ok && !right) t->stopped = false;  // disconnected since Esc
+    if(!right || !resistor_test_starts_itself(t)) {
+        t->steady_ticks = 0;
+        return false;
+    }
+    float ns = t->live_ns;
+    float most = fmaxf(RESISTOR_TEST_STEADY_NS,
+                       resistor_test_expected_ns(t->index) * RESISTOR_TEST_STEADY_PCT / 100.0f);
+    if(t->steady_ticks == 0 || fmaxf(ns, t->steady_high) - fminf(ns, t->steady_low) > most) {
+        t->steady_ticks = 0;
+        t->steady_low = t->steady_high = ns;
+    }
+    t->steady_low = fminf(ns, t->steady_low);
+    t->steady_high = fmaxf(ns, t->steady_high);
+    return ++t->steady_ticks >= RESISTOR_TEST_STEADY_TICKS;
+}
+
 static ResistorTestDoubt doubt_latest(const ResistorTest* t) {
     const ResistorTestResult* r = &t->latest;
     if(t->sensor_lost || !gsr_bias_in_range(r->bias_v)) return ResistorDoubtSensor;
-    if(!(fabsf(resistor_test_error_pct(r, t->index)) <= RESISTOR_TEST_WRONG_PCT)) {
-        return ResistorDoubtWrong;
-    }
+    bool right = resistor_test_no_resistor(t->index)
+        ? fabsf(r->reading_ns) <= RESISTOR_TEST_WRONG_OPEN_NS
+        : fabsf(resistor_test_error_pct(r, t->index)) <= RESISTOR_TEST_WRONG_PCT;
+    if(!right) return ResistorDoubtWrong;
     float share = resistor_test_expected_ns(t->index) * RESISTOR_TEST_UNSTEADY_PCT / 100.0f;
     if(r->noise_ns > RESISTOR_TEST_UNSTEADY_NS && r->noise_ns > share) return ResistorDoubtUnsteady;
     return ResistorDoubtNone;
 }
 
+// The reading with the calibration in use, but below 0 if it is: the sensor's
+// own stops at 0. Only for no resistor: so close to 0, the 0.5 V bias being a
+// few mV out changes nothing that shows.
+static float ns_from_counts(const ResistorTest* t, float counts) {
+    float c = counts - t->cal_zero_counts;
+    return copysignf(gsr_tia_counts_to_ns(fabsf(c)), c) * t->cal_gain;
+}
+
 ResistorTestTickResult resistor_test_tick(ResistorTest* t, const ResistorTestReading* r,
                                           uint32_t now_ms, BioMapCue* cue) {
-    t->live_ns = r->ns;
+    const float ns = resistor_test_no_resistor(t->index) ? ns_from_counts(t, r->counts) : r->ns;
+    t->live_ns = ns;
+    if(t->step == ResistorTestChoose && right_and_steady(t, r->ok)) {
+        start_measuring(t);
+        // Two notes, unlike the one at the end: let go of the resistor.
+        *cue = BioMapCueRecordingStarted;
+        return ResistorTestTickStarted;
+    }
     if(t->step != ResistorTestMeasuring) return ResistorTestTickOn;
 
     t->ticks++;
@@ -142,7 +199,7 @@ ResistorTestTickResult resistor_test_tick(ResistorTest* t, const ResistorTestRea
     if(t->ticks <= RESISTOR_TEST_SETTLE_TICKS + CAL_POST_BIAS_FLUSH_TICKS) return ResistorTestTickOn;
 
     if(r->ok) {
-        cal_dwell_add(&t->ns, r->ns, -INFINITY, INFINITY);
+        cal_dwell_add(&t->ns, ns, -INFINITY, INFINITY);
         cal_dwell_add(&t->counts, r->counts, -INFINITY, INFINITY);
     } else {
         t->sensor_lost = true;
@@ -244,7 +301,7 @@ static const char* note_of(ResistorTestDoubt doubt) {
 
 int resistor_test_text(const ResistorTest* t, const ResistorTestInfo* info, char* out, size_t cap) {
     Text x = {.out = out, .cap = cap};
-    add(&x, "# GSR Resistor Test:v1\n");
+    add(&x, "# GSR Resistor Test:v2\n");
     add(&x, "# TestStarted:%s\n", known(info->started));
     // The lines a recording also has read the same there
     // (core/biomap_session.c, docs/csv_schema.md).
@@ -269,21 +326,28 @@ int resistor_test_text(const ResistorTest* t, const ResistorTestInfo* info, char
         "# expected_ns = 1e9 / ohms; noise_ns = standard deviation of those readings; counts = the "
         "sensor's mean count before the calibration; bias_mv = the 0.5 V supply, measured just before; "
         "pga = the sensor's range; at_s = seconds since the test began; note = kept although it was far "
-        "out (over %.0f %%), unsteady, or the sensor had a fault\n",
-        RESISTOR_TEST_READ_TICKS, RESISTOR_TEST_READ_TICKS / TICK_HZ, (double)RESISTOR_TEST_WRONG_PCT);
+        "out (over %.0f %%, or %.0f nS with no resistor), unsteady, or the sensor had a fault\n"
+        "# open = nothing plugged in; leads = the leads plugged in, with no resistor. Both should read 0\n",
+        RESISTOR_TEST_READ_TICKS, RESISTOR_TEST_READ_TICKS / TICK_HZ, (double)RESISTOR_TEST_WRONG_PCT,
+        (double)RESISTOR_TEST_WRONG_OPEN_NS);
     add(&x, "resistor,ohms,expected_ns,reading_ns,error_ns,error_pct,noise_ns,counts,bias_mv,pga,at_s,note\n");
     for(int i = 0; i < RESISTOR_TEST_POINTS; i++) {
         const ResistorTestResult* r = &t->results[i];
         if(!r->done) continue;
         char bias[16] = "";
         if(!isnan(r->bias_v)) snprintf(bias, sizeof(bias), "%.2f", (double)(r->bias_v * 1000.0f));
-        // In double, so the last decimal written is right.
-        double expected = 1e9 / (double)resistor_test_values[i].ohms;
-        double error = (double)r->reading_ns - expected;
-        add(&x, "%s,%lu,%.2f,%.2f,%.2f,%.3f,%.3f,%.1f,%s,%u,%lu,%s\n", resistor_test_values[i].name,
-            (unsigned long)resistor_test_values[i].ohms, expected, (double)r->reading_ns, error,
-            100.0 * error / expected, (double)r->noise_ns, (double)r->counts, bias, (unsigned)r->pga,
-            (unsigned long)r->at_s, note_of(r->doubt));
+        // No resistor has no ohms, and no percentage of 0.
+        char ohms[12] = "", pct[16] = "";
+        double expected = 0.0;
+        if(!resistor_test_no_resistor(i)) {
+            // In double, so the last decimal written is right.
+            expected = 1e9 / (double)resistor_test_values[i].ohms;
+            snprintf(ohms, sizeof(ohms), "%lu", (unsigned long)resistor_test_values[i].ohms);
+            snprintf(pct, sizeof(pct), "%.3f", 100.0 * ((double)r->reading_ns - expected) / expected);
+        }
+        add(&x, "%s,%s,%.2f,%.2f,%.2f,%s,%.3f,%.1f,%s,%u,%lu,%s\n", resistor_test_values[i].name, ohms,
+            expected, (double)r->reading_ns, (double)r->reading_ns - expected, pct, (double)r->noise_ns,
+            (double)r->counts, bias, (unsigned)r->pga, (unsigned long)r->at_s, note_of(r->doubt));
     }
     return x.full ? -1 : (int)x.len;
 }

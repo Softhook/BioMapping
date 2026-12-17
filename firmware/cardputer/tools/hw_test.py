@@ -616,7 +616,7 @@ def test_diagnostics(dev):
 
 
 def test_resistor_test(dev):
-    """Resistor Test: measures with nothing connected, questions it, keeps it when told to, saves a file."""
+    """Resistor Test: nothing connected reads 0, and is questioned where a resistor should be; saves a file."""
     dev.restart()
     open_options_item(dev, "GSR Calibration")
     dev.press(OK + DOWN * CAL_MENU.index("Resistor Test"))
@@ -624,7 +624,14 @@ def test_resistor_test(dev):
     dev.wait_for(r"\[GSR\] I2C Probe OK", 15)  # after reading the GPS module's ID
     dev.pump(1)
     dev.press(OK)
-    dev.wait_for(r"\[Resistor test\] 10k: .*looks wrong", 20)
+    line = dev.wait_for(r"\[Resistor test\] open: -?[\d.]+ nS noise ", 20)
+    check("looks wrong" not in line, f"with nothing connected: {line}")
+    dev.press(RIGHT)                    # past the leads, to 4.7k
+    m = dev.mark()
+    dev.pump(4)
+    check(not any("started by itself" in l for l in dev.since(m)), "started with no resistor connected")
+    dev.press(OK)
+    dev.wait_for(r"\[Resistor test\] 4\.7k: .*looks wrong", 20)
     dev.press(RIGHT)                    # keep it
     dev.press(BACK)                     # end the test
     dev.press(OK)

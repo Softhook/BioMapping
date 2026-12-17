@@ -78,7 +78,7 @@ void resistor_test_cardputer_open(void) {
     g_save_failed = false;
     settings_cardputer_load_missing();  // the calibration, above all
     if(!sd_card_mount()) {
-        // Found out now, not after 20 resistors.
+        // Found out now, not after measuring them all.
         g_problem = "No SD card to save the results on.";
     } else {
         collect_info();
@@ -94,17 +94,21 @@ void resistor_test_cardputer_open(void) {
         return;
     }
     gsr_sensor_set_calibration(g_gsr, g_info.cal_active, g_info.cal.gain, g_info.cal.zero_counts);
-    resistor_test_init(&g_test, millis());
+    resistor_test_init(&g_test, millis(), g_info.cal_active ? g_info.cal.gain : 1.0f,
+                       g_info.cal_active ? g_info.cal.zero_counts : 0.0f);
     g_last_tick_ms = millis();
 }
 
 // ── The 10 Hz tick ──────────────────────────────────────────────────────
 
 static void log_result(const ResistorTestResult& r, int index) {
-    Serial.printf("[Resistor test] %s: %.2f nS (%+.3f%%) noise %.3f nS pga %u%s\n",
-                  resistor_test_values[index].name, (double)r.reading_ns,
-                  (double)resistor_test_error_pct(&r, index), (double)r.noise_ns, (unsigned)r.pga,
-                  r.doubt == ResistorDoubtNone ? "" : " (looks wrong)");
+    char pct[20] = "";
+    if(!resistor_test_no_resistor(index)) {
+        snprintf(pct, sizeof(pct), " (%+.3f%%)", (double)resistor_test_error_pct(&r, index));
+    }
+    Serial.printf("[Resistor test] %s: %.2f nS%s noise %.3f nS pga %u%s\n",
+                  resistor_test_values[index].name, (double)r.reading_ns, pct, (double)r.noise_ns,
+                  (unsigned)r.pga, r.doubt == ResistorDoubtNone ? "" : " (looks wrong)");
 }
 
 bool resistor_test_cardputer_poll(void) {
@@ -125,6 +129,11 @@ bool resistor_test_cardputer_poll(void) {
     BioMapCue cue = BioMapCueCount;
     switch(resistor_test_tick(&g_test, &reading, now, &cue)) {
     case ResistorTestTickOn:
+        break;
+    case ResistorTestTickStarted:
+        Serial.printf("[Resistor test] %s: started by itself\n", resistor_test_values[index].name);
+        play_cue(cue);
+        g_last_tick_ms = millis();
         break;
     case ResistorTestTickBias: {
         bool done = gsr_sensor_run_bias_check(g_gsr, GSR_BIAS_CHECK_TIMEOUT_MS);
@@ -195,6 +204,7 @@ static const char* const TITLE = "Resistor Test";
 static const int LINE_1 = 30;
 static const int LINE_2 = 52;
 static const int LINE_3 = 74;
+static const int LINE_4 = 96;
 
 static void draw_line(M5Canvas& canvas, int y, uint16_t col, const char* text) {
     canvas.setTextColor(col);
@@ -204,18 +214,32 @@ static void draw_line(M5Canvas& canvas, int y, uint16_t col, const char* text) {
 static void draw_result(M5Canvas& canvas, int y, int index) {
     const ResistorTestResult* r = &g_test.results[index];
     char buf[64];
-    snprintf(buf, sizeof(buf), "%s read %.1f nS (%+.2f%%)", resistor_test_values[index].name,
-             (double)r->reading_ns, (double)resistor_test_error_pct(r, index));
+    int len = snprintf(buf, sizeof(buf), "%s read %.1f nS", resistor_test_values[index].name,
+                       (double)r->reading_ns);
+    if(!resistor_test_no_resistor(index)) {
+        snprintf(buf + len, sizeof(buf) - (size_t)len, " (%+.2f%%)",
+                 (double)resistor_test_error_pct(r, index));
+    }
     draw_line(canvas, y, r->doubt == ResistorDoubtNone ? TFT_GREEN : TFT_ORANGE, buf);
 }
 
 static void draw_choose(M5Canvas& canvas) {
     const int i = g_test.index;
     char buf[64];
-    snprintf(buf, sizeof(buf), "Connect %s, then press Enter", resistor_test_values[i].name);
+    if(i == RESISTOR_TEST_OPEN) {
+        snprintf(buf, sizeof(buf), "Unplug the leads, press Enter");
+    } else if(i == RESISTOR_TEST_LEADS) {
+        snprintf(buf, sizeof(buf), "Leads in, no resistor: Enter");
+    } else if(resistor_test_starts_itself(&g_test)) {
+        snprintf(buf, sizeof(buf), "Connect %s: starts by itself", resistor_test_values[i].name);
+    } else {
+        snprintf(buf, sizeof(buf), "Connect %s, then press Enter", resistor_test_values[i].name);
+    }
     draw_line(canvas, LINE_1, TFT_YELLOW, buf);
-    snprintf(buf, sizeof(buf), "Reading now: %.0f nS", (double)g_test.live_ns);
-    draw_line(canvas, LINE_2, TFT_WHITE, buf);
+    const bool right = resistor_test_looks_right(&g_test);
+    snprintf(buf, sizeof(buf), "Reading now: %.*f nS%s", resistor_test_no_resistor(i) ? 1 : 0,
+             (double)g_test.live_ns, right ? " - let go" : "");
+    draw_line(canvas, LINE_2, right ? TFT_GREEN : TFT_WHITE, buf);
     // This one's own result after going back to it, or else the one before.
     if(g_test.results[i].done) {
         draw_result(canvas, LINE_3, i);
@@ -229,9 +253,10 @@ static void draw_measuring(M5Canvas& canvas) {
     char buf[64];
     snprintf(buf, sizeof(buf), "Measuring %s...", resistor_test_values[g_test.index].name);
     draw_line(canvas, 28, TFT_CYAN, buf);
-    draw_line(canvas, 48, TFT_LIGHTGREY, "Don't touch the resistor");
+    draw_line(canvas, 48, TFT_LIGHTGREY, "Don't touch anything");
     uint32_t left = resistor_test_seconds_left(&g_test);
-    snprintf(buf, sizeof(buf), "%lus left   (%.0f nS)", (unsigned long)left, (double)g_test.live_ns);
+    snprintf(buf, sizeof(buf), "%lus left   (%.*f nS)", (unsigned long)left,
+             resistor_test_no_resistor(g_test.index) ? 1 : 0, (double)g_test.live_ns);
     draw_line(canvas, 68, TFT_WHITE, buf);
     ui_draw_progress_bar(canvas, 92, (int)g_test.ticks, RESISTOR_TEST_TICKS);
     ui_draw_footer(canvas, "Esc: Stop");
@@ -243,8 +268,12 @@ static void draw_check(M5Canvas& canvas) {
     char buf[64];
     snprintf(buf, sizeof(buf), "%s read %.1f nS", resistor_test_values[i].name, (double)r->reading_ns);
     draw_line(canvas, LINE_1, TFT_RED, buf);
-    snprintf(buf, sizeof(buf), "Expected %.0f nS (%+.1f%%)", (double)resistor_test_expected_ns(i),
-             (double)resistor_test_error_pct(r, i));
+    if(resistor_test_no_resistor(i)) {
+        snprintf(buf, sizeof(buf), "Expected 0 nS");
+    } else {
+        snprintf(buf, sizeof(buf), "Expected %.0f nS (%+.1f%%)", (double)resistor_test_expected_ns(i),
+                 (double)resistor_test_error_pct(r, i));
+    }
     draw_line(canvas, LINE_2, TFT_WHITE, buf);
     switch(r->doubt) {
     case ResistorDoubtUnsteady:
@@ -254,7 +283,8 @@ static void draw_check(M5Canvas& canvas) {
         snprintf(buf, sizeof(buf), "The sensor had a fault");
         break;
     default:
-        snprintf(buf, sizeof(buf), "Wrong resistor or loose wire?");
+        snprintf(buf, sizeof(buf), resistor_test_no_resistor(i) ? "Is something still connected?"
+                                                                : "Wrong resistor or loose wire?");
         break;
     }
     draw_line(canvas, LINE_3, TFT_YELLOW, buf);
@@ -278,6 +308,19 @@ static void draw_worst(M5Canvas& canvas, int y, int first, int last, bool in_pct
     draw_line(canvas, y, TFT_WHITE, buf);
 }
 
+// What it read with nothing plugged in, and with only the leads.
+static void draw_no_resistor(M5Canvas& canvas, int y) {
+    char buf[64] = "";
+    size_t len = 0;
+    for(int i : {RESISTOR_TEST_OPEN, RESISTOR_TEST_LEADS}) {
+        const ResistorTestResult* r = &g_test.results[i];
+        if(!r->done) continue;
+        len += (size_t)snprintf(buf + len, sizeof(buf) - len, "%s%s %+.1f nS", len ? ", " : "",
+                                resistor_test_values[i].name, (double)r->reading_ns);
+    }
+    draw_line(canvas, y, TFT_WHITE, buf);
+}
+
 static void draw_end(M5Canvas& canvas) {
     char buf[64];
     if(g_save_failed) {
@@ -286,8 +329,9 @@ static void draw_end(M5Canvas& canvas) {
         snprintf(buf, sizeof(buf), "%d of %d measured", resistor_test_count(&g_test), RESISTOR_TEST_POINTS);
         draw_line(canvas, LINE_1, TFT_GREEN, buf);
     }
-    draw_worst(canvas, LINE_2, 0, RESISTOR_TEST_LAST_PCT, true);
+    draw_worst(canvas, LINE_2, RESISTOR_TEST_FIRST_PCT, RESISTOR_TEST_LAST_PCT, true);
     draw_worst(canvas, LINE_3, RESISTOR_TEST_LAST_PCT + 1, RESISTOR_TEST_POINTS - 1, false);
+    draw_no_resistor(canvas, LINE_4);
     ui_draw_footer(canvas, g_save_failed ? "Enter: Try again   Esc: Discard"
                                          : "Enter: Save   ,: Go on   Esc: Discard");
 }

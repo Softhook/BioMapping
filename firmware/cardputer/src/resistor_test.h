@@ -1,9 +1,16 @@
 #pragma once
 
 // The GSR Resistor Test (Options > GSR Calibration > Resistor Test): the user
-// connects 20 known resistors one at a time, 10 kΩ to 9 MΩ, and the Cardputer
-// measures each and saves a CSV file of how far out it reads.
+// connects 23 known resistors one at a time, 4.7 kΩ to 9 MΩ, and the Cardputer
+// measures each and saves a CSV file of how far out it reads. Before them come
+// two steps with no resistor, which should both read 0: one with nothing
+// plugged in, and one with only the leads, to show what the leads add.
 // scripts/make_error_svg.py draws a graph from the file.
+//
+// A measurement starts by itself once the right resistor is connected and the
+// reading has stopped moving. Enter starts it where the reading can't tell:
+// with no resistor, for a resistor that reads far out, and for one that has
+// just been measured or stopped, which is still connected.
 //
 // Plain C, host-tested (tests/test_resistor_test.c): the steps, the checks
 // and the file. The sensor, the screen and the details of this Cardputer are
@@ -11,7 +18,9 @@
 //
 // A reading goes through the same steps as a recording: the saved calibration
 // is in use, and the 0.5 V bias is measured just before. Each one is the mean
-// of RESISTOR_TEST_READ_TICKS readings, with none left out.
+// of RESISTOR_TEST_READ_TICKS readings, with none left out. The steps with no
+// resistor are worked out here from the sensor's counts, as its own reading
+// stops at 0 and would hide a zero that is too low.
 //
 // A reading that looks wrong is never dropped or put right here. The user is
 // asked, and can measure again or keep it; a kept one has a note in the file.
@@ -28,10 +37,15 @@
 extern "C" {
 #endif
 
-#define RESISTOR_TEST_POINTS 20
-// Up to this place in the list (1M) the error goes with the reading, so the
-// worst is judged in percent. Above, it is a few nS whatever the reading.
-#define RESISTOR_TEST_LAST_PCT 13
+#define RESISTOR_TEST_POINTS 25
+// Places in the list. From 10k to 1M the error goes with the reading, so the
+// worst is judged in percent. Above, it is a few nS whatever the reading. 4.7k
+// is left out of both: it reads far above any skin, to show how the sensor
+// does near its limit.
+#define RESISTOR_TEST_OPEN      0
+#define RESISTOR_TEST_LEADS     1
+#define RESISTOR_TEST_FIRST_PCT 3
+#define RESISTOR_TEST_LAST_PCT  18
 
 // Ticks, at TICK_HZ (10 a second). Two seconds for the sensor to settle on
 // the right range (and for the key's click to die away), the bias check and
@@ -41,9 +55,20 @@ extern "C" {
 #define RESISTOR_TEST_TICKS \
     (RESISTOR_TEST_SETTLE_TICKS + CAL_POST_BIAS_FLUSH_TICKS + RESISTOR_TEST_READ_TICKS)
 
+// A measurement starts by itself when the reading is within
+// RESISTOR_TEST_WRONG_PCT of the right one, and for this long has moved by
+// less than the larger of these two. Fingers still holding the resistor
+// conduct too, and move it by more.
+#define RESISTOR_TEST_STEADY_TICKS 20
+#define RESISTOR_TEST_STEADY_NS    10.0f
+#define RESISTOR_TEST_STEADY_PCT   0.1f
+
 // Further out than this means the wrong resistor is connected: the closest
-// two in the list (270k and 330k) are 18 % apart.
+// two in the list (47k and 56k) are 16 % apart.
 #define RESISTOR_TEST_WRONG_PCT 10.0f
+// With no resistor, further from 0 than this means something is connected (9M
+// reads 111 nS) or the calibration isn't this board's.
+#define RESISTOR_TEST_WRONG_OPEN_NS 20.0f
 // Noisier than both of these is called unsteady: a fixed amount, which
 // matters for high resistors, and a share of the reading, for low ones.
 #define RESISTOR_TEST_UNSTEADY_NS  CAL_NOISE_ACCEPTABLE_NS
@@ -52,17 +77,21 @@ extern "C" {
 #define RESISTOR_TEST_NAME_MAX 48  // the file's name
 
 typedef struct {
-    const char* name;  // "10k", "1.5M"
-    uint32_t    ohms;
+    const char* name;  // "10k", "1.5M"; "open" and "leads" for no resistor
+    uint32_t    ohms;  // 0 = no resistor
 } ResistorTestValue;
 
 extern const ResistorTestValue resistor_test_values[RESISTOR_TEST_POINTS];
+
+static inline bool resistor_test_no_resistor(int index) {
+    return resistor_test_values[index].ohms == 0;
+}
 
 // What a perfect sensor would read, in nS.
 float resistor_test_expected_ns(int index);
 
 typedef enum {
-    ResistorTestChoose,     // connect a resistor, then Enter; the reading is live
+    ResistorTestChoose,     // connect a resistor; the reading is live
     ResistorTestMeasuring,
     ResistorTestCheck,      // the reading looks wrong: again, or keep it?
     ResistorTestEnd,        // the results: save?
@@ -72,7 +101,7 @@ typedef enum {
 
 typedef enum {
     ResistorDoubtNone,
-    ResistorDoubtWrong,     // over RESISTOR_TEST_WRONG_PCT out
+    ResistorDoubtWrong,     // over RESISTOR_TEST_WRONG_PCT (or _OPEN_NS) out
     ResistorDoubtUnsteady,
     ResistorDoubtSensor,    // it stopped answering, or the bias was out of range
 } ResistorTestDoubt;
@@ -92,7 +121,13 @@ typedef struct {
     ResistorTestStep   step;
     int                index;  // which resistor
     uint32_t           start_ms;
+    float              cal_gain;         // the calibration in use: 1 and 0
+    float              cal_zero_counts;  // without one
     float              live_ns;
+    uint32_t           steady_ticks;  // the reading has been right and steady this long
+    float              steady_low;    // and has stayed between these two
+    float              steady_high;
+    bool               stopped;       // by Esc: not again until it's disconnected, or Enter
     uint32_t           ticks;        // of the measurement going on
     bool               sensor_lost;  // during it
     CalDwell           ns;
@@ -101,7 +136,8 @@ typedef struct {
     ResistorTestResult results[RESISTOR_TEST_POINTS];
 } ResistorTest;
 
-void resistor_test_init(ResistorTest* t, uint32_t now_ms);
+// With the calibration the sensor is using (1 and 0 without one).
+void resistor_test_init(ResistorTest* t, uint32_t now_ms, float cal_gain, float cal_zero_counts);
 
 typedef enum {
     ResistorTestKeyIgnored,
@@ -117,6 +153,12 @@ ResistorTestKeyResult resistor_test_key(ResistorTest* t, SessionKey key, BioMapC
 // The file is on the card.
 void resistor_test_saved(ResistorTest* t);
 
+// True while the measurement will start by itself when the resistor is right.
+bool resistor_test_starts_itself(const ResistorTest* t);
+
+// True if the live reading is close enough for the resistor asked for.
+bool resistor_test_looks_right(const ResistorTest* t);
+
 // True while the sensor should be read and passed to resistor_test_tick().
 static inline bool resistor_test_reading(const ResistorTest* t) {
     return t->step == ResistorTestChoose || t->step == ResistorTestMeasuring;
@@ -131,6 +173,7 @@ typedef struct {
 
 typedef enum {
     ResistorTestTickOn,        // carry on
+    ResistorTestTickStarted,   // it has started measuring by itself: play `cue`
     ResistorTestTickBias,      // measure the bias now, then resistor_test_bias()
     ResistorTestTickFinished,  // play `cue`
 } ResistorTestTickResult;
@@ -147,7 +190,7 @@ uint32_t resistor_test_seconds_left(const ResistorTest* t);
 
 int   resistor_test_count(const ResistorTest* t);
 float resistor_test_error_ns(const ResistorTestResult* r, int index);
-float resistor_test_error_pct(const ResistorTestResult* r, int index);
+float resistor_test_error_pct(const ResistorTestResult* r, int index);  // not for no resistor
 
 // The measured resistor from `first` to `last` (places in the list) that is
 // furthest out, in percent or in nS; -1 if none has been measured.
@@ -177,7 +220,7 @@ typedef struct {
 } ResistorTestInfo;
 
 // Enough for resistor_test_text() with every row and the longest details.
-#define RESISTOR_TEST_TEXT_MAX 4096
+#define RESISTOR_TEST_TEXT_MAX 5120
 
 // Writes the whole file's text to `out`. Returns its length, or -1 if it
 // didn't fit.

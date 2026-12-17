@@ -13,7 +13,8 @@ Options:
     -o FILE      where to write the .svg
 
 Reads both kinds of file: the Resistor Test's, and the sweeps typed in by hand
-(docs/gsr_sweeps/reference_test_results*.csv). Point colours: green up to
+(docs/gsr_sweeps/reference_test_results*.csv). What the Resistor Test read with
+no resistor is in the line under the title. Point colours: green up to
 0.2 %, blue up to 0.5 %, amber up to 1 %, red above. The green zone runs from
 the 10 kΩ point to the 1 MΩ point. If the zone limits change, update the
 README's accuracy zones to match.
@@ -27,8 +28,8 @@ README_SVG = os.path.join(DOCS, "images", "error.svg")
 
 # The plot area, in the picture's units.
 LEFT, RIGHT, HEIGHT = 30, 755, 325
-OHMS_MIN, OHMS_MAX = 1e4, 9e6
-ZONE_TOP_OHMS, ZONE_PCT = 1e6, 0.2
+OHMS_MAX = 9e6
+ZONE_OHMS, ZONE_TOP_OHMS, ZONE_PCT = 1e4, 1e6, 0.2
 
 
 def newest_sweep():
@@ -54,7 +55,8 @@ def read_resistor_test(lines):
     if not said or int(said.group(1)) != len(rows) or not lines[-1].endswith("\n"):
         sys.exit(f"this file was cut short: it has {len(rows)} rows (the last perhaps only in part) "
                  f"of {said.group(1) if said else 'an unknown number'}")
-    points = [(r["resistor"], float(r["ohms"]), float(r["error_pct"])) for r in rows]
+    points = [(r["resistor"], float(r["ohms"]), float(r["error_pct"])) for r in rows if r["ohms"]]
+    no_resistor = [f"{r['resistor']} {float(r['reading_ns']):+.1f} nS" for r in rows if not r["ohms"]]
     started = info.get("TestStarted", "").strip()
     try:
         when = datetime.datetime.fromisoformat(started)
@@ -65,6 +67,8 @@ def read_resistor_test(lines):
     subtitle = f"{info.get('OwnName', 'unknown')}, {when}, {info.get('Firmware', 'unknown firmware')}"
     if info.get("GSR Calibration", "").strip() == "none":
         subtitle += ", not calibrated"
+    if no_resistor:
+        subtitle += f". No resistor: {', '.join(no_resistor)}"
     kept = [r["resistor"] for r in rows if r["note"]]
     if kept:
         subtitle += f". Doubtful: {', '.join(kept)}"
@@ -99,8 +103,9 @@ def draw(points, subtitle):
     per_pct = HEIGHT / (top - bottom)
     zero = top * per_pct
     def y(e): return zero - e * per_pct
-    def x(ohms):  # 10 kΩ at LEFT, 9 MΩ at RIGHT, on a true log scale
-        lo, hi = math.log10(OHMS_MIN), math.log10(OHMS_MAX)
+    # 10 kΩ (or a lower resistor) at LEFT, 9 MΩ at RIGHT, on a true log scale.
+    lo, hi = math.log10(min([ZONE_OHMS] + [ohms for _, ohms, _ in points])), math.log10(OHMS_MAX)
+    def x(ohms):
         return round(LEFT + (math.log10(ohms) - lo) / (hi - lo) * (RIGHT - LEFT), 1)
 
     # Where each point's label goes. They take turns above and below the line
@@ -142,9 +147,9 @@ def draw(points, subtitle):
     o.append('    </g>')
 
     # The green zone: 10 kΩ to 1 MΩ across, ±0.2 % high.
-    x0, x1 = x(OHMS_MIN), x(ZONE_TOP_OHMS)
+    x0, x1 = x(ZONE_OHMS), x(ZONE_TOP_OHMS)
     o.append(f'    <rect x="{x0}" y="{y(ZONE_PCT):g}" width="{x1-x0}" height="{y(-ZONE_PCT)-y(ZONE_PCT):g}" fill="#16a34a" fill-opacity="0.12" stroke="#15803d" stroke-dasharray="4" stroke-width="1" stroke-opacity="0.4" />')
-    in_zone = [e for _, ohms, e in points if ohms <= ZONE_TOP_OHMS]
+    in_zone = [e for _, ohms, e in points if ZONE_OHMS <= ohms <= ZONE_TOP_OHMS]
     worst = max(in_zone, key=abs, default=None)
     if worst is not None:
         says = f"≤ ±{ZONE_PCT}% Error" if abs(worst) <= ZONE_PCT else f"worst {worst:+.2f}%"
@@ -158,7 +163,8 @@ def draw(points, subtitle):
     o.append('    <g font-size="10" font-weight="500" fill="#1e293b">')
     for i, (name, ohms, e) in enumerate(points):
         fill, text = colour(e)
-        label = f"{name} ({e:+.2f}%)" if name in ("10k", "47k", "1M", "3.3M", "9M") else name
+        room = i + 1 == len(points) or x(points[i + 1][1]) - x(ohms) >= 36
+        label = f"{name} ({e:+.2f}%)" if name in ("10k", "47k", "1M", "3.3M", "9M") and room else name
         if name == "9M": label = f"9MΩ ({e:+.1f}%)"
         bold = ' font-weight="700"' if name in ("47k", "9M") else ""
         o.append(f'      <!-- {name} ({e:+.2f}%) -->')

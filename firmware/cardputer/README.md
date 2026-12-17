@@ -105,12 +105,21 @@ The SD card stays inside the Cardputer. To get the files onto a computer, phone 
 
 ## The Resistor Test
 
-`Options > GSR Calibration > Resistor Test` checks how true the GSR readings are. You connect 20 known resistors one at a time, 10 kΩ to 9 MΩ, and it saves how far out each one reads. Use 0.1 % resistors, calibrate first, and run it on battery with nothing plugged into the USB socket. A whole test takes about 4 minutes of measuring, plus the time to change resistors.
+`Options > GSR Calibration > Resistor Test` checks how true the GSR readings are. You connect 23 known resistors one at a time, 4.7 kΩ to 9 MΩ, and it saves how far out each one reads. Use 0.1 % resistors, calibrate first, and run it on battery with nothing plugged into the USB socket. A whole test takes about 5 minutes of measuring, plus the time to change resistors.
 
-1. Connect the resistor the screen asks for. It shows the reading live, so you can see that it is connected. Press **Enter** and let go of the resistor: it waits 2 seconds, then averages 10 seconds of readings.
-2. A sound says it has finished, and the screen asks for the next one. If the reading is more than 10 % out, unsteady, or the sensor had a fault, it asks: **Enter** to try again, or **Right** (`/`) to keep it. A kept one is marked in the file.
-3. **Left / Right** (`,` / `/`) pick another resistor, to measure one again or pass one over. **Esc** stops a measurement, or ends the test early.
-4. At the end it shows the worst errors. **Enter** saves the file, such as `gsr_test_scary-cozy_0001.csv`, in `biomapping/` on the card. Download it with Wi-Fi Files.
+It starts with two steps that use no resistor, and both should read 0 nS:
+
+- **open**: nothing plugged into the cuff socket. This is the board's own zero.
+- **leads**: the leads (and the resistor board, if you use one) plugged in as for the rest of the test, with no resistor. If this reads differently from **open**, the leads add an error that every resistor's reading has too, and that skin readings don't have.
+
+These two can read below 0; a recording never does. 4.7 kΩ is there to show how the sensor does near its limit: it reads 213 µS, ten times more than skin usually does. Pass over any step with **Right** if you don't have the resistor.
+
+1. For the two steps with no resistor, press **Enter** when the leads are as the screen says, and take your hands away.
+2. For each resistor, connect the one the screen asks for and let go. When the reading is within 10 % of the right value and has held steady for 2 seconds, two rising notes say it has started by itself. It waits 2 seconds more, then averages 10 seconds of readings. Fingers conduct a little, so it may not start while you are still holding the resistor.
+3. A sound says it has finished, and the screen asks for the next one. If the reading is more than 10 % out (or 20 nS, with no resistor), unsteady, or the sensor had a fault, it asks: **Enter** to try again, or **Right** (`/`) to keep it. A kept one is marked in the file.
+4. **Left / Right** (`,` / `/`) pick another resistor, to measure one again or pass one over. **Esc** stops a measurement, or ends the test early.
+5. **Enter** starts a measurement by hand. It is needed for a resistor that reads more than 10 % out, for one you have already measured, and after stopping one with **Esc** (unless you disconnect it first).
+6. At the end it shows the worst errors, and what it read with no resistor. **Enter** saves the file, such as `gsr_test_scary-cozy_0001.csv`, in `biomapping/` on the card. Download it with Wi-Fi Files.
 
 The top of the file says which Cardputer it was (its name and address), its processor and firmware, which GPS module is on the board, the sensor's health, the calibration in use, the battery, and when the test was done. (The date is `unknown` if the GPS hasn't set the clock since power-on.) The columns are described in [the CSV notes](../../docs/csv_schema.md#resistor-test-files-cardputer).
 
