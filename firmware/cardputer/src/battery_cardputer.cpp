@@ -364,6 +364,15 @@ int battery_cardputer_pct(void) {
     return battery_pct(g_level_mv);
 }
 
+bool battery_cardputer_low_for_recording(void) {
+    bool on_usb = battery_cardputer_on_usb();
+    float mv = g_level_mv;
+    // No level yet (a key skipped the start-up check): a plain reading, no
+    // load. Not kept as the level: with the switch off it is the charger's.
+    if(isnan(mv) && !on_usb) mv = load_test_level(LEVEL_READINGS);
+    return battery_rules_low_for_recording(&g_rules, mv, on_usb);
+}
+
 bool battery_cardputer_on_usb(void) {
     return Serial.isPlugged() || g_rules.power == BatteryPowerUsb;
 }

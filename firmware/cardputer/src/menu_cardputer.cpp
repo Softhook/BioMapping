@@ -31,6 +31,7 @@ enum class ScreenId {
     ResistorTest,
     WifiFiles,
     GsrAudio,
+    BatteryLow,  // asks before a recording on a low battery
 };
 
 // Main menu items (Cardputer has no CC1101 radio).
@@ -103,6 +104,7 @@ static ScreenId g_screen = ScreenId::MainMenu;
 static int32_t  g_main_sel = 0;
 static int32_t  g_opt_sel = 0;
 static int32_t  g_cal_sel = 0;
+static BioMapMode g_low_mode = BioMapModeGpsGsr;  // the recording BatteryLow asks about
 
 static void play_cue(BioMapCue cue, bool force = false) {
     cues_cardputer_play(force ? true : g_settings.sound_enabled, cue);
@@ -133,6 +135,18 @@ static void launch_session(BioMapMode mode, M5Canvas& canvas) {
         show_busy_banner(canvas, biomap_mode_name(mode), "Starting GPS...", TFT_YELLOW);
     }
     session_cardputer_begin(mode);
+}
+
+// GPS + GSR or GSR Only: on a low battery, asks first (BatteryLow), so a
+// recording isn't started that the battery may not last through.
+static void start_recording(BioMapMode mode, M5Canvas& canvas) {
+    if(!battery_cardputer_low_for_recording()) {
+        launch_session(mode, canvas);
+        return;
+    }
+    g_low_mode = mode;
+    g_screen = ScreenId::BatteryLow;
+    play_cue(BioMapCueBatteryLow);
 }
 
 static void run_cold_reset_gps(M5Canvas& canvas) {
@@ -217,10 +231,10 @@ static bool main_menu_key(SessionKey key, M5Canvas& canvas) {
     }
     switch(g_main_sel) {
     case MainGpsGsr:
-        launch_session(BioMapModeGpsGsr, canvas);
+        start_recording(BioMapModeGpsGsr, canvas);
         break;
     case MainGsrOnly:
-        launch_session(BioMapModeGsrOnly, canvas);
+        start_recording(BioMapModeGsrOnly, canvas);
         break;
     case MainLiveStream:
         launch_session(BioMapModeLiveStream, canvas);
@@ -433,6 +447,16 @@ bool menu_cardputer_key(SessionKey key, M5Canvas& canvas) {
         if(key != SessionKeyBack) return gsr_audio_cardputer_key(key);
         close_gsr_audio();
         return true;
+    case ScreenId::BatteryLow:
+        if(key == SessionKeyOk) {
+            g_screen = ScreenId::MainMenu;
+            launch_session(g_low_mode, canvas);
+            return true;
+        }
+        if(key != SessionKeyBack) return false;
+        play_cue(BioMapCueBack);
+        g_screen = ScreenId::MainMenu;
+        return true;
     }
     return false;
 }
@@ -443,6 +467,7 @@ bool menu_cardputer_quiet(void) {
     case ScreenId::Options:
     case ScreenId::CalSubmenu:
     case ScreenId::CalShowCurrent:
+    case ScreenId::BatteryLow:
         return true;
     case ScreenId::CalWizard:
     case ScreenId::ResistorTest:
@@ -669,6 +694,19 @@ static void draw_cal_show_current(M5Canvas& canvas) {
     ui_draw_footer(canvas, "Enter / Esc: Back");
 }
 
+static void draw_battery_low(M5Canvas& canvas) {
+    ui_draw_header(canvas, biomap_mode_name(g_low_mode));
+    battery_cardputer_draw_header(canvas, 11);
+    canvas.setFont(&fonts::Font4);
+    canvas.setTextColor(TFT_RED);
+    canvas.drawString("Battery low", 8, 34);
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextColor(TFT_WHITE);
+    canvas.drawString("It may run out during the", 8, 70);
+    canvas.drawString("recording. Charge it first.", 8, 88);
+    ui_draw_footer(canvas, "Enter: Start anyway  Esc: Back");
+}
+
 void menu_cardputer_draw(M5Canvas& canvas) {
     ui_reset_canvas(canvas);
 
@@ -696,6 +734,9 @@ void menu_cardputer_draw(M5Canvas& canvas) {
         break;
     case ScreenId::GsrAudio:
         gsr_audio_cardputer_draw(canvas);
+        break;
+    case ScreenId::BatteryLow:
+        draw_battery_low(canvas);
         break;
     }
 }

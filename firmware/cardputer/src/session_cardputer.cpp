@@ -244,8 +244,23 @@ void session_cardputer_begin(BioMapMode mode) {
 
 // One of the six buttons, or the GPS being ready on an armed recording, to the
 // shared session.
+// A recording is about to start: on a low battery the warning sound plays
+// first. Heard even face down: an armed start, or a second walk in the same
+// visit, never passes the menu's Battery low question.
+static void warn_if_battery_low(void) {
+    if(!battery_cardputer_low_for_recording()) return;
+    Serial.println("[Session] battery low");
+    session_core_cue(&g_session.core, BioMapCueBatteryLow);
+    // Kept apart from the start sound; the speaker goes quiet before the
+    // bias check.
+    if(g_session.core.settings.sound_enabled) delay(GSR_TONE_SETTLE_MS);
+}
+
 static bool core_key(SessionKey key) {
     bool was_recording = g_session.core.recording.active;
+    if(key == SessionKeyOk && !was_recording && session_mode_records(g_session.core.mode)) {
+        warn_if_battery_low();
+    }
     bool redraw = session_core_key(&g_session.core, key);
     if(!was_recording && g_session.core.recording.active) {
         // Starting took about half a second or more (bias check, file,

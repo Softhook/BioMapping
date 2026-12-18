@@ -27,7 +27,7 @@ void cues_cardputer_play(bool sound_enabled, BioMapCue cue) {
     if(!speaker_cardputer_open()) return;
 
     uint8_t vol = alert ? SPEAKER_MASTER_VOL : SPEAKER_MENU_VOL;
-    if(cue == BioMapCueGpsReady) vol = SPEAKER_FULL_VOL;
+    if(cue == BioMapCueGpsReady || cue == BioMapCueBatteryLow) vol = SPEAKER_FULL_VOL;
     int16_t buf[256];
     for(size_t i = 0; i < count; i++) {
         if(i > 0) speaker_cardputer_write_silence_ms(BIOMAP_CUE_NOTE_GAP_MS);

@@ -1006,9 +1006,10 @@ the + pad.
 
 ## The battery percentage
 
-The main firmware's percentage is M5Stack's straight line (`battery_pct()` in
-`battery_rules.c` gives the same number as M5Stack's library): 3.30 V (0%)
-to 4.10 V (100%). A real LiPo battery isn't straight. It
+The main firmware's percentage was M5Stack's straight line (`battery_pct()` in
+`battery_rules.c` gave the same number as M5Stack's library): 3.30 V (0%)
+to 4.10 V (100%). It now uses the table measured on affix-kitty (see
+"Measured on affix-kitty" below). A real LiPo battery isn't straight. It
 drops quickly from full, stays almost flat around 3.7–3.9 V for most of its
 charge, then falls off quickly at the end. While charging, the reading is
 also about 0.1 V high, so the percentage reads high too.
@@ -1132,8 +1133,13 @@ later walks can't be used.
    off (about 20 hours by the estimate). Or start a GPS + GSR recording
    from full and leave it on a windowsill until it dies: the recording's
    length is how long a walk can last.
-2. Then swap the straight line in `battery_pct()` for a table, and move
-   the "low" warning up with it.
+2. Then correct the table in `battery_pct()` at the bottom. Until then
+   the firmware uses the estimate above as it is (18 December): the
+   percentage follows the table, the picture turns red under 20% (about
+   3.68 V), and `GPS + GSR` or `GSR Only` on a red battery asks first
+   ("Battery low": Enter starts it anyway, Esc goes back). A warning
+   sound plays then, and again each time a recording starts on a low
+   battery, so it is heard face down.
 3. Keep Battery Log on, so every walk gets a reading before and after.
 
 ## Side findings

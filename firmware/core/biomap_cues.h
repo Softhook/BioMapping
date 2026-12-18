@@ -83,6 +83,14 @@ typedef enum {
     // it plays.
     BioMapCueGpsReady,            // (sound)
 
+    // ── Battery ─────────────────────────────────────────────────────────
+    // A recording is about to start on a low battery (the Cardputer's
+    // battery_rules_low_for_recording()), and its menu asks first. The GPS
+    // ready fanfare upside down, as loud, so it is heard face down too: an
+    // armed recording starts by itself. Played before the recording becomes
+    // active (rule 3); it doesn't stop the recording.
+    BioMapCueBatteryLow,          // (sound)
+
     BioMapCueCount,
 } BioMapCue;
 
@@ -119,6 +127,9 @@ static inline size_t biomap_cue_notes(BioMapCue cue, const BioMapCueNote** out_n
     // 2.1-3 kHz), because it has to be heard outdoors with the screen face down.
     static const BioMapCueNote k_gps_ready[] = {{1318.51f, 90}, {1760.00f, 90}, {2217.46f, 90},
                                                 {2637.02f, 260}};
+    // E7 C#7 A6 E6: k_gps_ready falling, the bottom note held.
+    static const BioMapCueNote k_battery_low[] = {{2637.02f, 110}, {2217.46f, 110}, {1760.00f, 110},
+                                                  {1318.51f, 300}};
 
     const BioMapCueNote* notes = NULL;
     bool alert = true;
@@ -166,6 +177,10 @@ static inline size_t biomap_cue_notes(BioMapCue cue, const BioMapCueNote** out_n
         break;
     case BioMapCueGpsReady:
         notes = k_gps_ready;
+        count = 4;
+        break;
+    case BioMapCueBatteryLow:
+        notes = k_battery_low;
         count = 4;
         break;
     case BioMapCueRecordingStarted:

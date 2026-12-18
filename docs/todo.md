@@ -285,19 +285,18 @@ What was fixed, tested and rejected, or left alone is in
 - **Physical form factor** — 3D-printed case. Cardputer: drawn as a
   replacement back ([hardware/case/](../hardware/case/README.md)), not yet
   printed. Flipper: nothing yet.
-- **Cardputer battery percentage curve** — the header percentage comes from
-  `battery_pct()` (`firmware/cardputer/src/battery_rules.c`), the same
-  straight line M5Stack's own call draws, from 3.3 V (0%) to 4.10 V (100%). A real LiPo
-  drops fast when full, sits flat through the middle and falls off a cliff
-  near empty, so the number falls quickly, stalls, then crashes. Replace it
-  with a small voltage-to-percent lookup table that follows a LiPo discharge
-  curve. The Cardputer has no fuel-gauge chip, so this is still only a
-  voltage guess, and it reads high while charging over USB.
-  *Measured on affix-kitty (18 Dec):* no flat middle on this battery, a
-  straight fall from 4.05 to 3.69 V; the line reads about 25 points high
-  at 3.7 V, and its "low" warning comes near empty; a walk costs about 0.1%
-  a minute. The bottom (below 3.66 V) still needs one run to empty before
-  the table is written. See
+- **Cardputer battery percentage curve** — `battery_pct()`
+  (`firmware/cardputer/src/battery_rules.c`) uses a table measured on
+  affix-kitty (18 Dec), not M5Stack's straight line from 3.3 V (0%) to
+  4.10 V (100%), which read about 25 points high at 3.7 V. The battery fell
+  in a straight line from 4.05 to 3.69 V; a walk costs about 0.1% a minute.
+  The picture turns red under 20% (about 3.68 V), and `GPS + GSR` or
+  `GSR Only` on a red battery asks first, with a warning sound that plays
+  again at each recording start on a low battery. Still to do: one run to
+  empty, to correct the table below 3.66 V (it guesses 0% at 3.57 V), and other
+  Cardputers' batteries to compare. The Cardputer has no fuel-gauge chip, so
+  this is still only a voltage guess, and it reads high while charging over
+  USB. See
   [the findings note](findings/cardputer_charge_detection_2026_12_11.md#measured-on-affix-kitty-18-december).
 - **Cardputer charging check in the main firmware** — *Built (12 Dec), not
   yet tried on a Cardputer* (`firmware/cardputer/src/battery_cardputer.cpp`).

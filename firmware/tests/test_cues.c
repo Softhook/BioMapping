@@ -59,6 +59,7 @@ static const Expected expected[BioMapCueCount] = {
     [BioMapCueGpsColdStartDone]   = {{"sequence_blink_green_100"}, {880.0f, 1174.66f, 1567.98f}, "LSSS", VOL_A},
     [BioMapCueGpsColdStartFailed] = {{"sequence_blink_red_100"}, {600.0f, 450.0f}, "LSS", VOL_A},
     [BioMapCueGpsReady]           = {{NULL}, {1318.51f, 1760.00f, 2217.46f, 2637.02f}, "SSSS", VOL_A},
+    [BioMapCueBatteryLow]         = {{NULL}, {2637.02f, 2217.46f, 1760.00f, 1318.51f}, "SSSS", VOL_A},
 };
 
 static NotificationApp* const k_app = (NotificationApp*)0x1; // never dereferenced by the mock

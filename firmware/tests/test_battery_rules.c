@@ -529,20 +529,65 @@ static void test_key_forgets_the_direction(void) {
 static void test_low_battery(void) {
     Sim s;
     start(&s, -1);
-    assert(run(&s, 2, 3452, 14) == BatteryOnBattery);  // 19%
+    assert(run(&s, 2, 3670, 14) == BatteryOnBattery);  // 18%
     assert(s.r.low);
-    run(&s, 1, 3470, 14);  // 21%: still low
+    run(&s, 1, 3690, 14);  // 21%: still low
     assert(s.r.low);
-    run(&s, 1, 3484, 14);  // 23%: back to normal
+    run(&s, 1, 3700, 14);  // 23%: back to normal
     assert(!s.r.low);
     printf("  low under %d%%, back from %d%%: ok\n", BATTERY_LOW_PCT, BATTERY_LOW_CLEAR_PCT);
 }
 
+static void test_low_for_recording(void) {
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 2, 3670, 14) == BatteryOnBattery && s.r.low);
+    assert(battery_rules_low_for_recording(&s.r, 3670, false));
+    assert(!battery_rules_low_for_recording(&s.r, 3670, true));  // a computer on USB
+    run(&s, 2, 3800, 14);
+    assert(!s.r.low && !battery_rules_low_for_recording(&s.r, 3800, false));
+
+    // In a GPS + GSR visit the menu's tests stop, and the verdict with them:
+    // the reading taken when the last recording stopped decides too.
+    assert(s.r.verdict == BatteryOnBattery && !s.r.low);
+    assert(battery_rules_low_for_recording(&s.r, 3650, false));
+    assert(!battery_rules_low_for_recording(&s.r, 3720, false));
+    assert(!battery_rules_low_for_recording(&s.r, NAN, false));
+
+    // Back on the menu after a walk, before the first test has an answer.
+    battery_rules_restart(&s.r, s.ms, BATTERY_RISE_HOLD_MS);
+    assert(s.r.verdict == BatteryChecking && s.r.switch_on_known);
+    assert(battery_rules_low_for_recording(&s.r, 3650, false));
+    // The edge: 3675 mV is 19 %, 3685 mV is 20 %.
+    assert(battery_rules_low_for_recording(&s.r, 3675, false));
+    assert(!battery_rules_low_for_recording(&s.r, 3685, false));
+    assert(!battery_rules_low_for_recording(&s.r, 3720, false));
+    assert(!battery_rules_low_for_recording(&s.r, NAN, false));
+    assert(!battery_rules_low_for_recording(&s.r, 3650, true));
+
+    // Just switched on, no answer yet (a key skipped the start-up check):
+    // the reading alone decides. Switch off on a charger reads high.
+    start(&s, -1);
+    assert(s.r.verdict == BatteryChecking && !s.r.switch_on_known);
+    assert(battery_rules_low_for_recording(&s.r, 3650, false));
+    assert(!battery_rules_low_for_recording(&s.r, 4200, false));
+    // Signs that the switch is off: the reading isn't the battery's.
+    s.r.off = BatteryOffSeen;
+    assert(!battery_rules_low_for_recording(&s.r, 3650, false));
+    // Charging: never.
+    start(&s, -1);
+    assert(run(&s, 3, 3700, 2) == BatteryCharging);
+    assert(!battery_rules_low_for_recording(&s.r, 3650, false));
+    printf("  low before a recording: red picture or the newest reading: ok\n");
+}
+
 static void test_pct_names_and_rules_text(void) {
     assert(battery_pct(NAN) == -1);
-    assert(battery_pct(3000) == 0 && battery_pct(3300) == 0);
-    assert(battery_pct(3700) == 50);
-    assert(battery_pct(4100) == 100 && battery_pct(4300) == 100);
+    assert(battery_pct(3000) == 0 && battery_pct(3570) == 0);
+    assert(battery_pct(3660) == 16 && battery_pct(3680) == 20 && battery_pct(3700) == 23);
+    assert(battery_pct(3850) == 46 && battery_pct(4050) == 83);
+    assert(battery_pct(4100) == 98 && battery_pct(4190) == 100 && battery_pct(4300) == 100);
+    for(int mv = 3400; mv < 4300; mv++) assert(battery_pct((float)mv + 1) >= battery_pct((float)mv));
     assert(!strcmp(battery_verdict_name(BatteryChecking), "checking"));
     assert(!strcmp(battery_verdict_name(BatteryFullOrOff), "full_or_switch_off"));
     assert(!strcmp(battery_verdict_name(BatterySwitchOff), "switch_off"));
@@ -616,6 +661,7 @@ int main(void) {
     test_disturbed_tests_dont_mutate_state();
     test_key_forgets_the_direction();
     test_low_battery();
+    test_low_for_recording();
     test_pct_names_and_rules_text();
     test_screen_timeout_menu_off();
     printf("all battery rules tests passed\n");

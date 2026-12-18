@@ -364,12 +364,37 @@ bool battery_rules_wants_fast(const BatteryRules* r) {
     return r->power == BatteryPowerUnknown;
 }
 
+// The measured table (battery_rules.h), lowest reading first. From 4.05 V
+// down to 3.66 V the battery fell in a straight line at a steady load, so
+// these points lie on one; the top falls more slowly; 0% carries on the
+// measured line below 3.66 V.
+static const struct {
+    float mv;
+    float pct;
+} PCT_TABLE[] = {
+    {3570.0f, 0.0f},  {3660.0f, 16.0f}, {3700.0f, 23.0f}, {3750.0f, 30.0f},
+    {3800.0f, 39.0f}, {3850.0f, 46.0f}, {3900.0f, 56.0f}, {3950.0f, 65.0f},
+    {4000.0f, 74.0f}, {4050.0f, 83.0f}, {4100.0f, 98.0f}, {4190.0f, 100.0f},
+};
+#define PCT_POINTS (sizeof(PCT_TABLE) / sizeof(PCT_TABLE[0]))
+
 int battery_pct(float mv) {
     if(isnan(mv)) return -1;
-    float p = (mv - BATTERY_PCT_ZERO_MV) / (BATTERY_PCT_FULL_MV - BATTERY_PCT_ZERO_MV) * 100.0f;
-    if(p < 0.0f) p = 0.0f;
-    if(p > 100.0f) p = 100.0f;
+    if(mv <= PCT_TABLE[0].mv) return 0;
+    if(mv >= PCT_TABLE[PCT_POINTS - 1].mv) return 100;
+    size_t i = 1;
+    while(mv > PCT_TABLE[i].mv) i++;
+    float k = (mv - PCT_TABLE[i - 1].mv) / (PCT_TABLE[i].mv - PCT_TABLE[i - 1].mv);
+    float p = PCT_TABLE[i - 1].pct + k * (PCT_TABLE[i].pct - PCT_TABLE[i - 1].pct);
     return (int)lroundf(p);
+}
+
+bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool on_usb) {
+    if(on_usb) return false;
+    int pct = battery_pct(level_mv);
+    bool level_low = pct >= 0 && pct < BATTERY_LOW_PCT;
+    if(r->verdict == BatteryOnBattery) return r->low || level_low;
+    return r->verdict == BatteryChecking && r->off == BatteryOffNone && level_low;
 }
 
 const char* battery_verdict_name(BatteryVerdict v) {

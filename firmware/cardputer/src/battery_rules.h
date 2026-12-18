@@ -163,13 +163,15 @@ extern "C" {
 #define BATTERY_RISE_HOLD_MS (15u * 60u * 1000u)
 
 // ── The percentage ──────────────────────────────────────────────────────
-// M5Stack's own straight line from 3.30 V (0%) to 4.10 V (100%), the same
-// number the main firmware shows today. A real battery isn't a straight
-// line; each Cardputer's own curve needs a discharge run. On battery it is
-// low below BATTERY_LOW_PCT, and stays low until BATTERY_LOW_CLEAR_PCT, so a
-// reading on the line doesn't flick between the two.
-#define BATTERY_PCT_ZERO_MV   3300.0f
-#define BATTERY_PCT_FULL_MV   4100.0f
+// From a table measured on one Cardputer (affix-kitty), with straight lines
+// between its points: see "Measured on affix-kitty" in
+// docs/findings/cardputer_charge_detection_2026_12_11.md. 3.70 V is about
+// 23%, where M5Stack's straight line (3.30 V 0%, 4.10 V 100%) gives 50%.
+// Nothing has been measured below 3.66 V yet: the table carries on there at
+// the measured speed, so it probably reaches 0% early rather than late. On battery
+// it is low below BATTERY_LOW_PCT (about 3.68 V), and stays low until
+// BATTERY_LOW_CLEAR_PCT (3.70 V), so a reading near the line doesn't flick
+// between the two.
 #define BATTERY_LOW_PCT       20
 #define BATTERY_LOW_CLEAR_PCT 23
 
@@ -306,6 +308,16 @@ bool battery_rules_wants_fast(const BatteryRules* r);
 
 // The battery level as a percentage, 0-100, or -1 for NAN.
 int battery_pct(float mv);
+
+// Before a recording starts: is the battery too low for one? Never on USB
+// power (on_usb). On its battery: when the picture is red, or level_mv, the
+// newest reading, is under BATTERY_LOW_PCT. The tests only run on the menu,
+// so during a GPS + GSR or GSR Only visit the newest reading is the one
+// taken when the last recording stopped. With no answer yet (at power-on,
+// or for a few seconds back on the menu) level_mv alone decides: a
+// Cardputer on USB with its switch off reads the charger, 4.1-4.3 V, never
+// low. Not with signs that the switch is off.
+bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool on_usb);
 
 // The name used in the logs: checking, battery, charging, full,
 // full_or_switch_off, switch_off.

@@ -73,11 +73,16 @@ void battery_cardputer_recording_ended(void);
 // y_mid. Returns the x where its text starts.
 int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid);
 
-// The battery percentage (M5Stack's straight line, 3.30-4.10 V) from the
+// The battery percentage (battery_pct(): a measured table) from the
 // last test that counted, or from a 128 ms reading taken on coming back to
 // the menu or at the end of a recording with the switch known to be on,
 // whichever is newer; -1 before the first.
 int battery_cardputer_pct(void);
+
+// Before a recording starts (on the menu, and again as each recording
+// starts): too low for one? See battery_rules_low_for_recording(). With no
+// level yet it takes a 128 ms reading first.
+bool battery_cardputer_low_for_recording(void);
 
 // True on USB power, by the menu's last test; a computer is known at once. The
 // calibration wizard and the Resistor Test don't start then, as it makes the
