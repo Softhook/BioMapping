@@ -652,7 +652,10 @@ test('renderData({ colorMetric, colorRange }) drives colour from the host, not a
   assert.deepStrictEqual(mgr.externalColorRange, { min: 0, max: 100 });
   assert.ok(seg.length > 0, 'a wall segment was built');
   // colour LUT keyed by the HOST range (0..100), not the drawn points (10..90)
-  assert.strictEqual(mgr._cesiumColorLutKey, 'em_fog|0.0000|100.0000');
+  assert.strictEqual(
+    mgr._trackWall._cesiumColorLutKey,
+    'em_fog|0.0000|100.0000',
+  );
   assert.ok(
     cssParses.length > 0 && cssParses.length <= 30,
     `bounded colour LUT (${cssParses.length})`,
@@ -721,7 +724,7 @@ test('renderData colours the wall by an OSM environmental metric, not raw GSR', 
   );
 
   assert.strictEqual(
-    mgr._cesiumColorLutKey,
+    mgr._trackWall._cesiumColorLutKey,
     'greenPct|0.0000|100.0000',
     'LUT keyed to greenPct + host range',
   );
@@ -1402,7 +1405,7 @@ test('MOUSE_MOVE over the track reports the nearest drawPoint origIdx; a far poi
   scrubEnv();
   const { GSRGlobeManager } = loadFresh();
   const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
-  const handler = mgr._screenSpaceHandler;
+  const handler = mgr._cameraControls._screenSpaceHandler;
 
   mgr.currentDrawPoints = [
     { origIdx: 10, lat: 51.5, lon: -0.1 },
@@ -1436,7 +1439,7 @@ test('MOUSE_MOVE picks are coalesced to one per animation frame (last position w
   scrubEnv();
   const { GSRGlobeManager } = loadFresh();
   const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
-  const move = mgr._screenSpaceHandler.actions.MOUSE_MOVE;
+  const move = mgr._cameraControls._screenSpaceHandler.actions.MOUSE_MOVE;
 
   mgr.currentDrawPoints = [
     { origIdx: 10, lat: 51.5, lon: -0.1 },
@@ -1549,7 +1552,7 @@ test('destroy() removes the mouseleave listener, releases follow-cam, nulls the 
     'mouseleave removed',
   );
   assert.strictEqual(mgr._scrubHoverCb, null);
-  assert.strictEqual(mgr._scrubHoverLeaveHandler, null);
+  assert.strictEqual(mgr._cameraControls._scrubHoverLeaveHandler, null);
 });
 
 // ── WebGL context loss / restore ──────────────────────────────────────────
@@ -1596,7 +1599,7 @@ test('WebGL context loss is prevented-default; restore rebuilds the scene; destr
     !canvasListeners.some((l) => l.t === 'webglcontextrestored'),
     'restored listener removed',
   );
-  assert.strictEqual(mgr._onContextLost, null);
+  assert.strictEqual(mgr._cameraControls._onContextLost, null);
 });
 
 test('_refreshTrack clears and rebuilds the RF volumetric layer when active', () => {
@@ -3262,7 +3265,7 @@ test('camera pitch clamping constrains pitch within [-89.9°, -10.0°] and clean
 
   // 5. destroy unregisters preRender pitch clamp listener
   let pitchClampRemoved = false;
-  mgr._pitchClampRemover = () => {
+  mgr._cameraControls._pitchClampRemover = () => {
     pitchClampRemoved = true;
   };
   mgr.destroy();
@@ -3271,7 +3274,7 @@ test('camera pitch clamping constrains pitch within [-89.9°, -10.0°] and clean
     true,
     'pitch clamp listener cleaned up on destroy',
   );
-  assert.strictEqual(mgr._pitchClampRemover, null);
+  assert.strictEqual(mgr._cameraControls._pitchClampRemover, null);
 });
 
 // ── Voice notes during a tour (manager.tourVoice) ───────────────────────────

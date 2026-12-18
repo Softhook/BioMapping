@@ -11,9 +11,16 @@
 import { GSR_CONST } from '../../core/constants.mjs';
 import { GSRNotices } from '../../core/notices.mjs';
 import { ResponseDelay } from '../../signal/response_delay.mjs';
-import { ResponseDynamics } from '../../signal/response_dynamics.mjs';
 import { GSRBasemap } from '../basemap.mjs';
 import { MapColors } from '../map_colors.mjs';
+import { GlobeCameraControls } from './camera_controls.mjs';
+import {
+  GlobeTrackWall,
+  HEIGHT_CAPABLE_METRICS,
+  WALL_MAX_SEGMENTS,
+} from './track_wall.mjs';
+
+export { HEIGHT_CAPABLE_METRICS };
 
 /**
  * @import { GSRAnalyzer } from '../../signal/analyzer.mjs'
@@ -65,30 +72,6 @@ export const BASEMAP_PROVIDERS = {
  */
 export const SERIES_FIELD = MapColors.SERIES_FIELD;
 
-/**
- * Metrics whose values are an arousal magnitude and so make sense as a wall
- * height. Anything outside this set (raw GSR aside) colours the wall but can't
- * drive its extrusion — the embedded host keeps height on a fixed arousal
- * series (heightMetric) while colour follows whatever the 2D view is showing.
- *
- * EDASymp (0.045–0.25 Hz spectral band power) is a positive continuous arousal
- * magnitude, so it belongs here too: without it the wall falls back to the
- * spiky phasic series, and a smooth EDASymp colour gradient gets a jagged
- * phasic-scr silhouette that looks nothing like the 2D graph. Its µS² values
- * are ~100× smaller than the µS-scale series, so the extrusion is subtle at
- * the default scale — raise the extrusion slider to exaggerate it.
- */
-export const HEIGHT_CAPABLE_METRICS = new Set([
-  'gsr',
-  'phasic',
-  'tonic',
-  'arousalIndex',
-  'triIndex',
-  'peakDensity',
-  'phasicAUC',
-  'edasymp',
-]);
-
 /** Unwrap one analyzer series sample ({time,val} | number) to a plain float. */
 export const seriesValue = (d) =>
   d && typeof d === 'object' && 'val' in d
@@ -116,12 +99,6 @@ const rawMetricField = (metric) => {
   }
   return null;
 };
-
-// The arousal wall is thinned to at most this many segments before it is built
-// (see _decimateForWall): a walk can carry >10k display points and at the zoom
-// that frames the whole track they are tens of points per pixel. Override per
-// instance with options.wallMaxSegments (Infinity disables thinning).
-const WALL_MAX_SEGMENTS = 2500;
 
 // Share of the view's half-height the follow-cam lets the wall at the cursor
 // fill (see _scrubFitRange): the rest is room for the scrub dot on top and
@@ -195,8 +172,6 @@ export class GSRGlobeBase {
     // True while an animation the camera runs every tick (orbit, replay tour)
     // holds the scene in continuous rendering — see _holdContinuousRender().
     this._renderHeld = false;
-    this._wakeHandlers = null;
-    this._postRenderRemover = null;
 
     // Canvas render resolution — see initViewer. A single constant multiplier:
     // varying it per-interaction reallocates Cesium's drawing buffer on every
@@ -232,7 +207,8 @@ export class GSRGlobeBase {
     this.activeColoringMetric = options.metric || 'phasic'; // 'phasic' | 'gsr' | 'tonic' | 'arousalIndex' | 'peakDensity'
     // Wall height is driven by this series, independent of the colour metric —
     // so a host showing a non-magnitude metric (road class, EM fog, HDOP) in 2D
-    // still gets a meaningful extrusion in 3D. See _render3DWallAndPath.
+    // still gets a meaningful extrusion in 3D. See GlobeTrackWall.render
+    // (./track_wall.mjs).
     this.heightMetric = options.heightMetric || 'phasic';
     // When the host owns colour normalisation (2D view is the source of truth),
     // it pushes its legend range in here via renderData({ colorRange }); null
@@ -290,9 +266,8 @@ export class GSRGlobeBase {
     // Scrub-hover interaction — the host registers a callback and this class
     // calls it as (drawPointOrigIdx, {lat, lon}) while the pointer is over the
     // 3D track, or (null) when it leaves. The 3D counterpart of hovering the 2D
-    // map path. See onScrubHover() and _setupCameraControls().
+    // map path. See onScrubHover() and GlobeCameraControls.
     this._scrubHoverCb = null;
-    this._scrubHoverLeaveHandler = null;
 
     // Optional callbacks the host sets (globe3d_view.mjs) to hear about a
     // basemap or 3D-buildings change made from inside the globe.
@@ -303,22 +278,12 @@ export class GSRGlobeBase {
     /** @type {Map<string, *>|undefined} Per-render memo (_getMetricSeries). */
     this._metricSeriesCache = undefined;
 
-    // Teardown bookkeeping — every listener this class adds, so destroy() is exact.
-    this._keyDownHandler = null;
-    this._keyUpHandler = null;
-    this._screenSpaceHandler = null;
-    this._flightTickRemover = null;
-    this._onContextLost = null;
-    this._onContextRestored = null;
-    this._hoverRaf = 0;
-    this._pendingHoverPos = null;
     this._extrusionRaf = 0;
-
-    // Colour LUT cache (Cesium.Color[] mirror of MapColors.getColorLut) + last
-    // basemap id, for _render3DWallAndPath and context-restore.
-    this._cesiumColorLut = null;
-    this._cesiumColorLutKey = null;
     this._currentBasemap = null;
+
+    // Collaborators: camera/pointer/keyboard controls and 3D wall renderer.
+    this._cameraControls = new GlobeCameraControls(this);
+    this._trackWall = new GlobeTrackWall(this);
 
     // 3D Volumetric RF Expanse settings
     this.showRfVolumetric = false;
@@ -498,290 +463,7 @@ export class GSRGlobeBase {
    * Configure Google Earth style camera interactions & keyboard flight controls
    */
   _setupCameraControls() {
-    const scene = this.viewer.scene;
-    const controller = scene.screenSpaceCameraController;
-
-    // Enable full 6-DOF controls
-    controller.enableRotate = true;
-    controller.enableTranslate = true;
-    controller.enableZoom = true;
-    controller.enableTilt = true;
-    controller.enableLook = true;
-    controller.enableCollisionDetection = true;
-
-    // Google Earth fluid inertia settings
-    controller.inertiaSpin = 0.85;
-    controller.inertiaTranslate = 0.85;
-    controller.inertiaZoom = 0.8;
-
-    // Zoom ranges: allow zooming right down to street/ground level
-    controller.minimumZoomDistance = 1.0;
-    controller.maximumZoomDistance = 40000000.0;
-
-    // Tilt/orbit pivot: Cesium's tilt3D() picks its centre of rotation two
-    // different ways — the point under the CURSOR when the drag started (its
-    // low-altitude tilt3DOnTerrain path), or the point at the CENTRE OF THE
-    // CANVAS (its high-altitude tilt3DOnEllipsoid path, gated on
-    // minimumCollisionTerrainHeight, 15 km on WGS84). This view always sits well
-    // below 15 km, so the default gave an unpredictable cursor-anchored pivot.
-    // Forcing the gate negative keeps tilt on the canvas-centre pivot at every
-    // altitude — the predictable Google Earth style orbit. Cost: the same
-    // constant also gates terrain collision height-adjustment, so the pivot now
-    // rides the ellipsoid (sea level) rather than the terrain surface;
-    // negligible on the near-flat urban tracks this view shows, and
-    // minimumZoomDistance still stops the camera at the surface.
-    controller.minimumCollisionTerrainHeight = -1;
-
-    // Mouse button mappings (Google Earth standard):
-    // 1. Left Drag -> Pan / Rotate globe
-    controller.rotateEventTypes = [Cesium.CameraEventType.LEFT_DRAG];
-
-    // 2. Right Drag or Wheel -> Smooth Zoom
-    controller.zoomEventTypes = [
-      Cesium.CameraEventType.RIGHT_DRAG,
-      Cesium.CameraEventType.WHEEL,
-      Cesium.CameraEventType.PINCH,
-    ];
-
-    // 3. Middle Click Drag OR Shift+Left Drag OR Ctrl+Left Drag -> 3D Tilt & Orbit
-    controller.tiltEventTypes = [
-      Cesium.CameraEventType.MIDDLE_DRAG,
-      Cesium.CameraEventType.PINCH,
-      {
-        eventType: Cesium.CameraEventType.LEFT_DRAG,
-        modifier: Cesium.KeyboardEventModifier.SHIFT,
-      },
-      {
-        eventType: Cesium.CameraEventType.LEFT_DRAG,
-        modifier: Cesium.KeyboardEventModifier.CTRL,
-      },
-      {
-        eventType: Cesium.CameraEventType.RIGHT_DRAG,
-        modifier: Cesium.KeyboardEventModifier.CTRL,
-      },
-    ];
-
-    // 4. Alt + Left Drag -> Free look
-    controller.lookEventTypes = [
-      {
-        eventType: Cesium.CameraEventType.LEFT_DRAG,
-        modifier: Cesium.KeyboardEventModifier.ALT,
-      },
-    ];
-
-    // 5. Canvas click handlers — bound to the viewer's own canvas, never
-    // document — kept in _screenSpaceHandler for destroy().
-    this._screenSpaceHandler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
-
-    // 5a. LEFT_CLICK on a peak spire -> report its analyzer.peaks index to the
-    // host, the 3D equivalent of clicking a peak marker on the 2D map. Only
-    // fires on a click without a meaningful drag, so it doesn't fight camera
-    // rotation. Non-peak clicks are ignored (camera nav still works).
-    this._screenSpaceHandler.setInputAction((click) => {
-      if (!this._peakClickCb && !this._mediaClickCb) return;
-      const picked = scene.pick(click.position);
-      const mediaId = picked?.id?._biomapMediaId;
-      if (typeof mediaId === 'string' && this._mediaClickCb) {
-        this._mediaClickCb(mediaId);
-        return;
-      }
-      const idx = picked?.id?._biomapPeakIndex;
-      if (typeof idx === 'number' && this._peakClickCb) {
-        this._peakClickCb(idx, { x: click.position.x, y: click.position.y });
-      }
-    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
-
-    // 5b. Double-Click to fly to point (Google Earth style).
-    if (this.doubleClickFly) {
-      this._screenSpaceHandler.setInputAction((click) => {
-        const ray = this.viewer.camera.getPickRay(click.position);
-        const targetPos = scene.globe.pick(ray, scene);
-        if (targetPos) {
-          const cartographic = Cesium.Cartographic.fromCartesian(targetPos);
-          // cartographic.height is the terrain elevation at the picked point
-          // (globe.pick hits the terrain surface). Add it so the camera never
-          // lands inside a hillside when zooming into steep terrain.
-          const terrainHeight = cartographic.height || 0;
-          const curHeight = this.viewer.camera.positionCartographic.height;
-          const targetHeight = Math.max(
-            terrainHeight + 150.0,
-            curHeight * 0.45,
-          );
-          this.viewer.camera.flyTo({
-            destination: Cesium.Cartesian3.fromRadians(
-              cartographic.longitude,
-              cartographic.latitude,
-              targetHeight,
-            ),
-            duration: 1.2,
-          });
-        }
-      }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
-    }
-
-    // 5c. MOUSE_MOVE over the 3D track -> report the nearest drawPoint's series
-    // index to the host, the 3D counterpart of hovering the 2D map path, and
-    // dynamically update the cursor when hovering peaks (pointer), the track (crosshair),
-    // or the globe surface (grab / grabbing).
-    this._pendingHoverPos = null;
-    this._hoverRaf = 0;
-    this._isDraggingGlobe = false;
-    const raf =
-      typeof window !== 'undefined' && window.requestAnimationFrame
-        ? window.requestAnimationFrame.bind(window)
-        : (fn) => setTimeout(fn, 16);
-    const runHoverPick = () => {
-      this._hoverRaf = 0;
-      const pos = this._pendingHoverPos;
-      this._pendingHoverPos = null;
-      if (!pos) return;
-
-      let isPeak = false;
-      try {
-        // pos is a plain {x, y} copy; pick() only reads x and y.
-        const picked = scene.pick(
-          /** @type {import('@cesium/engine').Cartesian2} */ (pos),
-        );
-        isPeak = Boolean(
-          picked?.id && typeof picked.id._biomapPeakIndex === 'number',
-        );
-      } catch (_) {}
-
-      const hit = this._pickTrackPoint(pos);
-      if (this._scrubHoverCb) {
-        this._scrubHoverCb(
-          hit ? hit.origIdx : null,
-          hit ? { lat: hit.lat, lon: hit.lon } : undefined,
-        );
-      }
-
-      if (scene.canvas?.style) {
-        if (this._isDraggingGlobe) {
-          scene.canvas.style.cursor = 'grabbing';
-        } else if (isPeak) {
-          scene.canvas.style.cursor = 'pointer';
-        } else if (hit) {
-          scene.canvas.style.cursor = 'crosshair';
-        } else {
-          scene.canvas.style.cursor = 'grab';
-        }
-      }
-    };
-    this._screenSpaceHandler.setInputAction((movement) => {
-      this._pendingHoverPos = {
-        x: movement.endPosition.x,
-        y: movement.endPosition.y,
-      };
-      if (!this._hoverRaf) this._hoverRaf = raf(runHoverPick);
-    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
-
-    this._canvasPointerDownHandler = () => {
-      this._isDraggingGlobe = true;
-      if (scene.canvas?.style) scene.canvas.style.cursor = 'grabbing';
-    };
-    this._canvasPointerUpHandler = () => {
-      this._isDraggingGlobe = false;
-      if (scene.canvas?.style) scene.canvas.style.cursor = 'grab';
-    };
-    this._windowPointerUpHandler = () => {
-      if (this._isDraggingGlobe) {
-        this._isDraggingGlobe = false;
-        if (scene.canvas?.style) scene.canvas.style.cursor = 'grab';
-      }
-    };
-
-    if (scene.canvas && typeof scene.canvas.addEventListener === 'function') {
-      scene.canvas.addEventListener(
-        'pointerdown',
-        this._canvasPointerDownHandler,
-      );
-      scene.canvas.addEventListener('pointerup', this._canvasPointerUpHandler);
-    }
-    if (
-      typeof window !== 'undefined' &&
-      typeof window.addEventListener === 'function'
-    ) {
-      window.addEventListener('pointerup', this._windowPointerUpHandler);
-    }
-
-    // The pointer leaving the canvas entirely fires no MOUSE_MOVE — clear the
-    // hover explicitly so the graph scrubber doesn't stick and restore default cursor.
-    this._scrubHoverLeaveHandler = () => {
-      this._isDraggingGlobe = false;
-      if (scene.canvas?.style) scene.canvas.style.cursor = 'default';
-      if (this._scrubHoverCb) this._scrubHoverCb(null);
-    };
-    if (scene.canvas && typeof scene.canvas.addEventListener === 'function') {
-      scene.canvas.addEventListener('mouseleave', this._scrubHoverLeaveHandler);
-    }
-
-    // 6. Real-time WASD / Arrow Key flying controls (opt-out for shared-page hosts)
-    if (this.keyboardFlight) {
-      this._setupKeyboardFlight();
-    }
-
-    // 7. Render-on-demand smoothness bridge (see _wakeRenderLoop). Pointer/wheel
-    // input on the canvas starts a continuous-render burst; a per-frame camera
-    // watcher keeps it alive for as long as the camera is actually moving
-    // (inertia tail, flyTo, keyboard flight), then the idle timer retires it.
-    if (this.requestRenderMode) {
-      const canvas = scene.canvas;
-      this._wakeHandlers = ['pointerdown', 'wheel'].map((type) => {
-        const h = () => this._wakeRenderLoop();
-        canvas.addEventListener(type, h, { passive: true });
-        return { type, h };
-      });
-      let lastCam = null;
-      this._postRenderRemover = scene.postRender.addEventListener(() => {
-        const p = this.viewer.camera.positionWC;
-        if (lastCam && Cesium.Cartesian3.equalsEpsilon(p, lastCam, 1e-9))
-          return;
-        lastCam = Cesium.Cartesian3.clone(p, lastCam);
-        this._wakeRenderLoop();
-      });
-    }
-
-    // 8. WebGL context loss/restore. A long-lived embedded viewer can lose its
-    // GL context (GPU reset, tab backgrounded on some drivers, too many live
-    // contexts). Without this the canvas just freezes black. preventDefault on
-    // 'lost' lets the browser hand the context back; on 'restored' rebuild the
-    // scene contents Cesium can't restore itself (our raw primitives).
-    this._onContextLost = (e) => {
-      if (e?.preventDefault) e.preventDefault();
-    };
-    this._onContextRestored = () => {
-      if (!this.viewer) return;
-      try {
-        this.setBasemap(this._currentBasemap || 'satellite');
-        this._refreshTrack();
-        this._requestRender();
-      } catch (err) {
-        this._notifyError(err);
-      }
-    };
-    scene.canvas.addEventListener(
-      'webglcontextlost',
-      this._onContextLost,
-      false,
-    );
-    scene.canvas.addEventListener(
-      'webglcontextrestored',
-      this._onContextRestored,
-      false,
-    );
-
-    // 9. Camera pitch clamping: constrain camera pitch so the view can never tilt
-    // completely level with the ground (0° / horizon) or into the sky (>0°),
-    // which breaks the ground-intersection ray and makes it very difficult to
-    // tilt back down. Clamped between -89.9° (top-down) and -10.0° (low-angle ground).
-    if (
-      scene.preRender &&
-      typeof scene.preRender.addEventListener === 'function'
-    ) {
-      this._pitchClampRemover = scene.preRender.addEventListener(() =>
-        this._enforceCameraPitchBounds(),
-      );
-    }
+    this._cameraControls.attach();
   }
 
   /**
@@ -825,97 +507,6 @@ export class GSRGlobeBase {
   }
 
   /**
-   * Smooth WASD / Arrow Keys flight navigation
-   */
-  _setupKeyboardFlight() {
-    const flags = {
-      moveForward: false,
-      moveBackward: false,
-      moveUp: false,
-      moveDown: false,
-      moveLeft: false,
-      moveRight: false,
-      yawLeft: false,
-      yawRight: false,
-    };
-
-    const getFlagForKey = (code) => {
-      switch (code) {
-        case 'KeyW':
-        case 'ArrowUp':
-          return 'moveForward';
-        case 'KeyS':
-        case 'ArrowDown':
-          return 'moveBackward';
-        case 'KeyA':
-        case 'ArrowLeft':
-          return 'moveLeft';
-        case 'KeyD':
-        case 'ArrowRight':
-          return 'moveRight';
-        case 'KeyR':
-        case 'PageUp':
-          return 'moveUp';
-        case 'KeyF':
-        case 'PageDown':
-          return 'moveDown';
-        case 'KeyQ':
-          return 'yawLeft';
-        case 'KeyE':
-          return 'yawRight';
-        default:
-          return null;
-      }
-    };
-
-    // Listeners are stored as instance refs so destroy() can remove them exactly.
-    this._keyDownHandler = (e) => {
-      if (
-        ['INPUT', 'TEXTAREA', 'SELECT'].includes(
-          document.activeElement?.tagName,
-        )
-      )
-        return;
-      const flag = getFlagForKey(e.code);
-      if (flag) {
-        flags[flag] = true;
-        e.preventDefault();
-      } else if (e.code === 'KeyN') {
-        this.resetNorth();
-      }
-    };
-    this._keyUpHandler = (e) => {
-      const flag = getFlagForKey(e.code);
-      if (flag) {
-        flags[flag] = false;
-        e.preventDefault();
-      }
-    };
-    window.addEventListener('keydown', this._keyDownHandler);
-    window.addEventListener('keyup', this._keyUpHandler);
-
-    // Animate camera on each frame
-    const flightTick = () => {
-      const camera = this.viewer.camera;
-      const cameraHeight = camera.positionCartographic.height;
-      const moveRate = Math.max(2.0, cameraHeight * 0.15);
-      const rotateRate = 0.02;
-
-      if (flags.moveForward) camera.moveForward(moveRate);
-      if (flags.moveBackward) camera.moveBackward(moveRate);
-      if (flags.moveUp) camera.moveUp(moveRate * 0.8);
-      if (flags.moveDown) camera.moveDown(moveRate * 0.8);
-      if (flags.moveLeft) camera.moveLeft(moveRate);
-      if (flags.moveRight) camera.moveRight(moveRate);
-      if (flags.yawLeft) camera.lookLeft(rotateRate);
-      if (flags.yawRight) camera.lookRight(rotateRate);
-      if (this.requestRenderMode) this.viewer.scene.requestRender();
-    };
-    this._flightTickRemover =
-      this.viewer.clock.onTick.addEventListener(flightTick);
-  }
-
-  /**
    * Tear down the viewer and every listener/primitive this manager created.
    * Safe to call more than once. Required by any host that mounts and unmounts
    * the 3D view repeatedly (e.g. an index.html view tab).
@@ -926,84 +517,22 @@ export class GSRGlobeBase {
     this.releaseFollowScrub();
     this.clearAll();
 
-    const canvas = this.viewer?.scene?.canvas;
-    if (this._scrubHoverLeaveHandler && canvas) {
-      canvas.removeEventListener('mouseleave', this._scrubHoverLeaveHandler);
-    }
-    if (this._canvasPointerDownHandler && canvas) {
-      canvas.removeEventListener('pointerdown', this._canvasPointerDownHandler);
-    }
-    if (this._canvasPointerUpHandler && canvas) {
-      canvas.removeEventListener('pointerup', this._canvasPointerUpHandler);
-    }
-    if (this._windowPointerUpHandler && typeof window !== 'undefined') {
-      window.removeEventListener('pointerup', this._windowPointerUpHandler);
-    }
-    this._canvasPointerDownHandler = null;
-    this._canvasPointerUpHandler = null;
-    this._windowPointerUpHandler = null;
-    this._scrubHoverLeaveHandler = null;
+    this._cameraControls.destroy();
     this._scrubHoverCb = null;
 
-    if (canvas) {
-      if (this._onContextLost)
-        canvas.removeEventListener(
-          'webglcontextlost',
-          this._onContextLost,
-          false,
-        );
-      if (this._onContextRestored)
-        canvas.removeEventListener(
-          'webglcontextrestored',
-          this._onContextRestored,
-          false,
-        );
+    if (
+      typeof window !== 'undefined' &&
+      window.cancelAnimationFrame &&
+      this._extrusionRaf
+    ) {
+      window.cancelAnimationFrame(this._extrusionRaf);
     }
-    this._onContextLost = null;
-    this._onContextRestored = null;
-    if (typeof window !== 'undefined' && window.cancelAnimationFrame) {
-      if (this._hoverRaf) window.cancelAnimationFrame(this._hoverRaf);
-      if (this._extrusionRaf) window.cancelAnimationFrame(this._extrusionRaf);
-    }
-    this._hoverRaf = 0;
     this._extrusionRaf = 0;
-    this._pendingHoverPos = null;
 
-    if (this._keyDownHandler) {
-      window.removeEventListener('keydown', this._keyDownHandler);
-      this._keyDownHandler = null;
-    }
-    if (this._keyUpHandler) {
-      window.removeEventListener('keyup', this._keyUpHandler);
-      this._keyUpHandler = null;
-    }
-    if (this._flightTickRemover) {
-      this._flightTickRemover();
-      this._flightTickRemover = null;
-    }
     if (this._idleRenderTimer) {
       clearTimeout(this._idleRenderTimer);
       this._idleRenderTimer = null;
     }
-    if (this._postRenderRemover) {
-      this._postRenderRemover();
-      this._postRenderRemover = null;
-    }
-    if (this._pitchClampRemover) {
-      this._pitchClampRemover();
-      this._pitchClampRemover = null;
-    }
-    if (this._wakeHandlers && this.viewer?.scene?.canvas) {
-      const canvas = this.viewer.scene.canvas;
-      this._wakeHandlers.forEach(({ type, h }) => {
-        canvas.removeEventListener(type, h);
-      });
-    }
-    this._wakeHandlers = null;
-    if (this._screenSpaceHandler && !this._screenSpaceHandler.isDestroyed()) {
-      this._screenSpaceHandler.destroy();
-    }
-    this._screenSpaceHandler = null;
     this._peakClickCb = null;
     this._mediaClickCb = null;
     this.tourVoice = null;
@@ -1043,40 +572,8 @@ export class GSRGlobeBase {
     GSRNotices.report(err, 'globe3d');
   }
 
-  /**
-   * Constrain camera pitch within [-89.9°, -10.0°] so the view cannot tilt
-   * completely level with the ground (0° / horizon) or into the sky (>0°),
-   * which causes ray intersection with the globe to fail and makes it very
-   * difficult or impossible to tilt back down.
-   */
   _enforceCameraPitchBounds() {
-    if (!this.viewer?.camera || this._isOrbiting) return;
-    const camera = this.viewer.camera;
-    const pitch = camera.pitch;
-    if (typeof pitch !== 'number' || isNaN(pitch)) return;
-
-    // Runs on every preRender frame — compute the fixed bounds once.
-    if (this._minPitchRad === undefined) {
-      const toRad = (deg) => (deg * Math.PI) / 180;
-      this._minPitchRad = toRad(-89.9);
-      this._maxPitchRad = toRad(-10.0);
-    }
-    const MIN_PITCH_RAD = this._minPitchRad;
-    const MAX_PITCH_RAD = this._maxPitchRad;
-
-    if (pitch > MAX_PITCH_RAD || pitch < MIN_PITCH_RAD) {
-      const clampedPitch = Math.max(
-        MIN_PITCH_RAD,
-        Math.min(MAX_PITCH_RAD, pitch),
-      );
-      camera.setView({
-        orientation: {
-          heading: camera.heading,
-          pitch: clampedPitch,
-          roll: 0.0,
-        },
-      });
-    }
+    this._cameraControls.enforcePitchBounds();
   }
 
   /**
@@ -1299,7 +796,8 @@ export class GSRGlobeBase {
   /**
    * Register a callback fired as (drawPointOrigIdx, {lat, lon}) while the
    * pointer is over the 3D track, or (null) when it leaves — the 3D
-   * counterpart of hovering the 2D map path. See _setupCameraControls() 5c.
+   * counterpart of hovering the 2D map path. See step 5c of
+   * GlobeCameraControls.attach() (./camera_controls.mjs).
    */
   onScrubHover(cb) {
     this._scrubHoverCb = typeof cb === 'function' ? cb : null;
@@ -1556,372 +1054,18 @@ export class GSRGlobeBase {
     }
   }
 
-  /**
-   * A Cesium.Color[] mirror of MapColors.getColorLut(metric, min, max) — the
-   * same 30 bucket-midpoint colours the 2D map uses, parsed to Cesium.Color
-   * once and cached by (metric, range) so a wall rebuild parses ≤ 30 CSS
-   * strings instead of one per segment. See _render3DWallAndPath.
-   */
-  _getCesiumColorLut(metric, minVal, maxVal) {
-    const key = `${metric}|${minVal.toFixed(4)}|${maxVal.toFixed(4)}`;
-    if (this._cesiumColorLutKey === key && this._cesiumColorLut)
-      return this._cesiumColorLut;
-    const hexLut = MapColors.getColorLut(metric, minVal, maxVal);
-    this._cesiumColorLut = hexLut.map((hex) =>
-      Cesium.Color.fromCssColorString(hex).withAlpha(0.85),
-    );
-    this._cesiumColorLutKey = key;
-    return this._cesiumColorLut;
-  }
-
-  /**
-   * Thin `drawPoints` for the wall build only (`currentDrawPoints` stays
-   * full-resolution and still drives hover / camera / scrub). Always keeps the
-   * endpoints, both points either side of a >15 s time gap, and RF-peak points;
-   * between those it keeps a point when the path turns (~>4°), the colour bucket
-   * changes, or the extruded height moves >1.5 m — and forces a keep at least
-   * every `maxStride` points and every 10 s so a long straight flat run can't
-   * blow the budget or fake a time gap. Returns a subset of the SAME point
-   * objects. No-op below the budget.
-   */
   _decimateForWall(drawPoints, colorSeries, heightAt, bucketOf, minVal) {
-    const n = drawPoints.length;
-    const budget = this.wallMaxSegments || WALL_MAX_SEGMENTS;
-    if (!(n > budget + 1)) return drawPoints;
-
-    const maxStride = Math.max(2, Math.ceil((n - 1) / budget));
-    const out = [drawPoints[0]];
-    let kept = 0;
-    let keptBucket = bucketOf(colorSeries[drawPoints[0].origIdx] ?? minVal);
-    let keptH = heightAt(drawPoints[0].origIdx);
-
-    for (let i = 1; i < n - 1; i++) {
-      const p = drawPoints[i];
-      const stride = i - kept;
-      const gapBefore = p.time - drawPoints[i - 1].time > 15.0;
-      const gapAfter = drawPoints[i + 1].time - p.time > 15.0;
-
-      let keep =
-        p.isRfPeak ||
-        gapBefore ||
-        gapAfter ||
-        stride >= maxStride ||
-        p.time - drawPoints[kept].time > 10.0;
-
-      if (!keep && stride >= 2) {
-        const b = bucketOf(colorSeries[p.origIdx] ?? minVal);
-        const h = heightAt(p.origIdx);
-        if (b !== keptBucket || Math.abs(h - keptH) > 1.5) {
-          keep = true;
-        } else {
-          const a = drawPoints[kept];
-          const c = drawPoints[i + 1];
-          const x1 = p.lon - a.lon,
-            y1 = p.lat - a.lat;
-          const x2 = c.lon - p.lon,
-            y2 = c.lat - p.lat;
-          if (Math.abs(Math.atan2(x1 * y2 - y1 * x2, x1 * x2 + y1 * y2)) > 0.07)
-            keep = true; // ~4°
-        }
-      }
-
-      if (keep) {
-        out.push(p);
-        kept = i;
-        keptBucket = bucketOf(colorSeries[p.origIdx] ?? minVal);
-        keptH = heightAt(p.origIdx);
-      }
-    }
-    out.push(drawPoints[n - 1]);
-    return out;
-  }
-
-  /**
-   * Build the extruded arousal wall and the clamped ground polyline.
-   *
-   * The wall is one batched GPU Primitive. Cost is dominated by Cesium's
-   * geometry pipeline (WallGeometry.createGeometry + combineGeometry), so
-   * three things keep it small:
-   *   1. the display points are thinned to WALL_MAX_SEGMENTS, keeping every
-   *      point that changes the wall's shape / height / colour (a walk has
-   *      >10k points; at the zoom that frames the whole track that's tens of
-   *      points per pixel);
-   *   2. consecutive segments in the same 30-bucket colour band merge into one
-   *      multi-vertex WallGeometry (a smooth track → tens of instances);
-   *   3. the geometry is flat/unlit (POSITION-only vertex format — no normals),
-   *      matching the appearance, so createGeometry skips normal computation.
-   * Colour comes from a bounded Cesium.Color LUT; positions are one
-   * fromDegreesArray call.
-   *
-   * During the replay tour (`this._replay` set, see globe3d/replay_tour.mjs) the
-   * merge in (2) is skipped: every segment is its own instance, built hidden,
-   * and recorded in `this._replaySegs` (time span, endpoints, heights, colour)
-   * so the tour can switch each one on as the replay clock passes it. The
-   * ground path is left out — only the walked-so-far wall is shown.
-   */
-  _render3DWallAndPath(analyzer, drawPoints) {
-    if (drawPoints.length < 2) return;
-    const replay = Boolean(this._replay);
-    if (replay) this._replaySegs = [];
-
-    const metric = this.activeColoringMetric;
-    // Colour follows the (possibly host-driven) metric; height follows a fixed
-    // arousal-magnitude series so a non-magnitude colour metric still extrudes.
-    const discrete = MapColors.isDiscreteMetric(metric);
-    const rawSeries = this._getMetricSeries(analyzer, metric);
-    const heightMetric = HEIGHT_CAPABLE_METRICS.has(metric)
-      ? metric
-      : this.heightMetric;
-    const heightSeries =
-      heightMetric === metric
-        ? rawSeries
-        : this._getMetricSeries(analyzer, heightMetric);
-
-    const heightAt = (idx) =>
-      this.baseHeight +
-      Math.max(0, heightSeries[idx] ?? 0) * this.extrusionScale;
-
-    // The series the wall colour buckets read, the per-bucket colour lookup, and
-    // the bucketing function. For categorical/binary OSM metrics (`roadClass`,
-    // `inPark`) `colorSeries` is a dense array of category indices (missing → 0,
-    // the grey "no data" bucket) so the merge/decimation machinery below works
-    // unchanged; `bucketOf` is the identity and `colorOf` resolves the category
-    // colour. For continuous metrics these are the raw numeric series, the 30-
-    // bucket LUT, and the standard min/max bucketing — normalised against the
-    // host's 2D legend range when the host supplies one.
-    let colorSeries;
-    let colorOf;
-    let bucketOf;
-    let minVal = 0;
-
-    if (discrete) {
-      if (metric === 'responseDynamics') {
-        const bandColors = ResponseDynamics.BANDS.map((b) => b.color);
-        const colors = [
-          Cesium.Color.TRANSPARENT,
-          ...bandColors.map((c) =>
-            Cesium.Color.fromCssColorString(c).withAlpha(0.85),
-          ),
-        ];
-        const indexOf = (v) => ResponseDynamics.getBucketIndex(v);
-        colorSeries = new Array(rawSeries.length);
-        for (let i = 0; i < rawSeries.length; i++)
-          colorSeries[i] = indexOf(rawSeries[i]);
-        colorOf = (k) => colors[k] || colors[0];
-        bucketOf = (v) => (v == null ? 0 : v);
-      } else {
-        const NO_DATA = 0;
-        const catIndex = new Map();
-        const colors = [
-          Cesium.Color.fromCssColorString('#666666').withAlpha(0.85),
-        ];
-        const indexOf = (v) => {
-          if (v === null || v === undefined || v === '') return NO_DATA;
-          let i = catIndex.get(v);
-          if (i === undefined) {
-            i = catIndex.size + 1; // 0 is reserved for "no data"
-            catIndex.set(v, i);
-            const cssColor = MapColors.getColorForMetric(metric, v, 0, 1);
-            colors[i] =
-              Cesium.Color.fromCssColorString(cssColor).withAlpha(0.85);
-          }
-          return i;
-        };
-        colorSeries = new Array(rawSeries.length);
-        for (let i = 0; i < rawSeries.length; i++)
-          colorSeries[i] = indexOf(rawSeries[i]);
-        colorOf = (k) => colors[k] || colors[0];
-        bucketOf = (v) => (v == null ? NO_DATA : v);
-      }
-    } else {
-      // Colour normalisation range: the host's legend range when it owns it
-      // (2D view is the source of truth), otherwise computed over drawn points.
-      minVal = Infinity;
-      let maxVal = -Infinity;
-
-      if (this.externalColorRange) {
-        minVal = this.externalColorRange.min;
-        maxVal = this.externalColorRange.max;
-      } else {
-        for (let i = 0; i < drawPoints.length; i++) {
-          const idx = drawPoints[i].origIdx;
-          const v = rawSeries[idx];
-          if (!MapColors.isNoDataValue(metric, v)) {
-            if (v < minVal) minVal = v;
-            if (v > maxVal) maxVal = v;
-          }
-        }
-      }
-
-      if (!isFinite(minVal) || !isFinite(maxVal) || minVal === maxVal) {
-        minVal = 0;
-        maxVal = 1;
-      }
-
-      const NB = 30; // colour-bucket count — matches MapColors.getColorLut()
-      const range = maxVal - minVal;
-      const colorLut = this._getCesiumColorLut(metric, minVal, maxVal);
-      bucketOf = (v) =>
-        range > 1e-9
-          ? Math.max(
-              0,
-              Math.min(NB - 1, Math.floor(((v - minVal) / range) * NB)),
-            )
-          : NB >> 1;
-      colorOf = (k) => colorLut[k] || colorLut[0];
-      colorSeries = rawSeries;
-    }
-
-    // Thin the path for the wall only (currentDrawPoints stays full-resolution
-    // for hover / camera / scrub). Keeps corners, colour-bucket changes and
-    // >1.5 m height steps; drops straight, flat, same-colour runs.
-    const wallPts = this._decimateForWall(
+    return this._trackWall.decimate(
       drawPoints,
       colorSeries,
       heightAt,
       bucketOf,
       minVal,
     );
+  }
 
-    // One fromDegreesArray for the whole thinned path — positions[i] ↔ wallPts[i].
-    const flat = new Array(wallPts.length * 2);
-    for (let i = 0; i < wallPts.length; i++) {
-      flat[i * 2] = wallPts[i].lon;
-      flat[i * 2 + 1] = wallPts[i].lat;
-    }
-    const positions = Cesium.Cartesian3.fromDegreesArray(flat);
-
-    const wallInstances = [];
-    const groundPositions = [];
-
-    // Current merge run: same colour bucket, contiguous in time.
-    let runPos = null; // Cartesian3[]
-    let runMax = null; // number[] (max wall heights, per vertex)
-    let runBucket = -1;
-    let runSeg = null; // replay only: the single segment this run holds
-    let instanceSeq = 0;
-
-    const flushRun = () => {
-      if (!runPos || runPos.length < 2) {
-        runPos = runMax = null;
-        return;
-      }
-      if (metric === 'responseDynamics' && runBucket === 0) {
-        runPos = runMax = null;
-        return;
-      }
-      const id = `biomap-wall-${instanceSeq++}`;
-      const attributes = {
-        color: Cesium.ColorGeometryInstanceAttribute.fromColor(
-          colorOf(runBucket),
-        ),
-      };
-      if (replay)
-        attributes.show = new Cesium.ShowGeometryInstanceAttribute(false);
-      try {
-        wallInstances.push(
-          new Cesium.GeometryInstance({
-            geometry: new Cesium.WallGeometry({
-              positions: runPos,
-              minimumHeights: new Array(runPos.length).fill(0.0),
-              maximumHeights: runMax,
-              // POSITION-only: the appearance is flat/unlit, so normals would be
-              // computed and uploaded for nothing.
-              vertexFormat:
-                Cesium.PerInstanceColorAppearance.FLAT_VERTEX_FORMAT,
-            }),
-            attributes,
-            id,
-          }),
-        );
-        if (replay && runSeg)
-          this._replaySegs.push({ ...runSeg, id, color: colorOf(runBucket) });
-      } catch (_err) {
-        // Skip a degenerate run (coincident points) cleanly.
-      }
-      runPos = runMax = null;
-    };
-
-    for (let i = 0; i < wallPts.length - 1; i++) {
-      const p1 = wallPts[i];
-      const p2 = wallPts[i + 1];
-
-      // Time gap (paused / lost fix > 15 s) breaks both the wall run and the
-      // ground line.
-      if (Math.abs(p2.time - p1.time) > 15.0) {
-        flushRun();
-        continue;
-      }
-
-      const v1 = colorSeries[p1.origIdx] ?? minVal;
-      const v2 = colorSeries[p2.origIdx] ?? minVal;
-      // Discrete metrics carry an integer category index — bucket by the
-      // leading point's category (each wall segment already sits within one
-      // category because _decimateForWall keeps every category change).
-      const bucket = discrete ? v1 : bucketOf((v1 + v2) / 2);
-      const h1 = heightAt(p1.origIdx);
-      const h2 = heightAt(p2.origIdx);
-
-      groundPositions.push(positions[i]);
-      if (i === wallPts.length - 2) groundPositions.push(positions[i + 1]);
-
-      if (!replay && runPos && bucket === runBucket) {
-        // extend the current run — positions[i] is already its last vertex
-        runPos.push(positions[i + 1]);
-        runMax.push(h2);
-      } else {
-        flushRun();
-        runPos = [positions[i], positions[i + 1]];
-        runMax = [h1, h2];
-        runBucket = bucket;
-        if (replay) {
-          runSeg = {
-            t0: p1.time,
-            t1: p2.time,
-            a: { lat: p1.lat, lon: p1.lon },
-            b: { lat: p2.lat, lon: p2.lon },
-            h1,
-            h2,
-          };
-        }
-      }
-    }
-    flushRun();
-
-    if (wallInstances.length > 0) {
-      this.wallPrimitive = new Cesium.Primitive({
-        geometryInstances: wallInstances,
-        // flat: match the old unlit `wall.material = color` look (scene lighting is off)
-        appearance: new Cesium.PerInstanceColorAppearance({
-          flat: true,
-          translucent: true,
-          closed: false,
-        }),
-        // Always async: geometry is compiled off the main thread so a slider drag
-        // doesn't stall the paint (matches buildings.mjs).
-        asynchronous: true,
-      });
-      this.viewer.scene.primitives.add(this.wallPrimitive);
-    }
-
-    // Ground outline track
-    if (this.showGroundPath && !replay && groundPositions.length >= 2) {
-      const groundEntity = this.viewer.entities.add({
-        name: 'Biomap Ground Path',
-        polyline: {
-          positions: groundPositions,
-          // Track Width slider (gpsTrackWeight) — the 3D counterpart of the 2D
-          // L.polyline weight in _renderPathSegments (map/manager/path.mjs).
-          width: this.trackWidth || 3.0,
-          material: new Cesium.PolylineGlowMaterialProperty({
-            glowPower: 0.25,
-            color: Cesium.Color.WHITE.withAlpha(0.7),
-          }),
-          clampToGround: true,
-        },
-      });
-      this.trackEntities.push(groundEntity);
-    }
+  _render3DWallAndPath(analyzer, drawPoints) {
+    this._trackWall.render(analyzer, drawPoints);
   }
 
   /**

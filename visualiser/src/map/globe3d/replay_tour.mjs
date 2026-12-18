@@ -10,8 +10,9 @@
  * (scaled by the shared Up/Down `_autoCameraSpeed` dial). Only the part of the
  * walk the clock has reached is drawn:
  *   - the arousal wall is rebuilt with one hidden GeometryInstance per segment
- *     (see _render3DWallAndPath's `this._replay` branch, which also records
- *     `this._replaySegs`), and each segment's `show` attribute is switched on
+ *     (see the `globe._replay` branch of GlobeTrackWall.render in
+ *     ./track_wall.mjs, which also records `this._replaySegs`), and each
+ *     segment's `show` attribute is switched on
  *     once the clock passes its end time;
  *   - the segment the clock is currently inside is drawn by a small dynamic
  *     "head" wall entity that grows smoothly from the segment start to the
@@ -29,7 +30,7 @@ import { GSRGlobeHotspotTour } from './hotspot_tour.mjs';
 // Walk seconds replayed per real second at the default 1× auto-camera speed.
 // The Up/Down shortcuts scale it 0.25×–4× (5×–80× real time).
 const REPLAY_BASE_SPEED = 20;
-// Matches the wall's own time-gap rule (_render3DWallAndPath): a pause or lost
+// Matches the wall's own time-gap rule (GlobeTrackWall.render): a pause or lost
 // fix longer than this is skipped straight over rather than replayed as dead air.
 const GAP_SKIP_S = 15.0;
 // Longest real-time step one frame may take, so a backgrounded tab doesn't

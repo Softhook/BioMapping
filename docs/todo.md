@@ -95,6 +95,44 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
   `research/voice_annotations_proposal.md` covers the sound-annotation idea
   above.
 
+## Codebase review (2026-12-18)
+
+From a full review of the repo. Worth doing (real structural payoff):
+
+- ~~**Drop the leftover 125-file script list in `visualiser`**~~ — *Done:*
+  trimmed `visualiser/src/app_entry.mjs` and `live_entry.mjs` down to the real
+  entry roots, removed `SCRIPT_ORDER` / `LIVE_SCRIPT_ORDER` from
+  `tests/support/boot_app.js` and `boot_live.js`, and updated `realm_bridge.js`
+  and `test_html_wiring.js` to boot the entry modules directly.
+- ~~**Break up `globe3d_base.mjs` (2,179 lines)**~~ — *Done:* extracted
+  camera/pointer/keyboard controls into `src/map/globe3d/camera_controls.mjs`
+  (`GlobeCameraControls`) and 3D track-wall rendering into
+  `src/map/globe3d/track_wall.mjs` (`GlobeTrackWall`) as collaborators owned
+  by `GSRGlobeBase` (no new `extends` links).
+- **Simplify `gsr_audio_render` in `firmware/cardputer/src/gsr_audio.c`** —
+  split the 450-line per-sample loop into per-mode helpers and remove the 3×
+  copy-pasted pink-noise generator; move the ~550 lines of `gsr_audio` tests
+  out of `firmware/tests/test_cardputer_rules.c` into `test_gsr_audio.c`.
+- **Repo hygiene** — remove the unused 14.5 MB
+  `docs/datasheets/MIA-M10Q_IntegrationManual_UBX-21028173.pdf` (project uses
+  SAM-M10Q) and untrack machine-specific `.mcp.json`.
+
+Opportunistic (only when already editing these areas):
+
+- Split mixed concerns in `visualiser/src/signal/analyzer.mjs` (peak
+  label/exclusion bookkeeping + lazy secondary metric wrappers),
+  `visualiser/src/ui/ui_street_view.mjs` (Leaflet map layer vs sidebar UI),
+  and `visualiser/src/map/globe3d_view.mjs` (tour-to-graph sync + 3D peak
+  popup).
+- Gradually move older visualiser tests off `loadModule()` / `node:vm` onto
+  `node:test` + direct `require()`, folding dated audit/refactor files into
+  the matching module suites.
+- Replace ad-hoc inline `style="..."` tweaks in `visualiser/index.html` and
+  trim unnecessary `!important` overrides in `visualiser/styles.css`.
+- Optionally group the older experiment firmwares (`cardputer_motion/`,
+  `cardputer_sound/`) under `firmware/experiments/` if top-level `firmware/`
+  feels cluttered.
+
 ## Firmware architecture (structural refactor)
 
 From a full read of `firmware/` (2026-09-13). The worthwhile items are done.
