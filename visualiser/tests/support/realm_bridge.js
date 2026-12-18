@@ -4,7 +4,8 @@
  * jsdom window, bridge it onto Node's `global` (a dynamically-`import()`ed
  * ES module necessarily executes in Node's own real global realm — there is
  * no way to make `import()` target a separate `vm.createContext`), then
- * `import()` every file in a fixed load-order list into that shared realm.
+ * `import()` the real entry module (`src/app_entry.mjs` or `src/live_entry.mjs`)
+ * into that shared realm.
  *
  * Every src/ file is a real ES module, so nothing here mixes
  * module and non-module loading paths any more; every app-to-app reference
@@ -29,12 +30,13 @@ const { registerHooks } = require('node:module');
 // not the worker-thread `module.register`, so it can read `bootGeneration`
 // directly with no message-passing) — appends the CURRENT generation's query
 // to every resolution under this project's own src/ tree, whichever of
-// loadScriptFile's own top-level `import()` calls or a nested static
+// loadEntryModule's own top-level `import()` calls or a nested static
 // `import` inside another src/ file triggered it. Both converge on the
 // identical resolved URL, hence the identical cached instance, for the life
 // of one boot. Registered once at module load (this file is only require()d
 // once per process).
 let bootGeneration = 0;
+const loadedBootUrls = new Set();
 const SRC_ROOT = pathToFileURL(
   path.join(__dirname, '..', '..') + path.sep,
 ).href;
@@ -46,7 +48,9 @@ registerHooks({
       result.url.endsWith('.mjs') &&
       !result.url.includes('?t=')
     ) {
-      return { ...result, url: `${result.url}?t=${bootGeneration}` };
+      const tagged = `${result.url}?t=${bootGeneration}`;
+      loadedBootUrls.add(tagged);
+      return { ...result, url: tagged };
     }
     return result;
   },
@@ -221,14 +225,11 @@ function clearLeakedTimersFromPreviousBoot() {
 }
 
 /**
- * Loads one script-order entry (a real ES module) into the shared realm:
- * `import()` it (cache-busted by the resolve hook above) and reflect its
- * exports onto both `global` (so a bare identifier reference — none left in
- * real src/ code, but plenty of test code still does this — resolves) and
- * `window` (true browser `<script>` semantics for anything that reads a
- * module's exports back via `window.X`, and what sketch.mjs's p5 "global
- * mode" functions need — see src/app_entry.mjs's own header comment for how
- * the real browser handles that).
+ * Loads an entry module (`src/app_entry.mjs` or `src/live_entry.mjs`) into
+ * the shared realm via `import()`, then reflects the exports of every src/
+ * module resolved during that boot onto both `global` (so bare identifier
+ * references in older test code resolve) and `window` (for tests that read
+ * a module's exports back via `window.X`).
  */
 // A plain `Object.assign(target, source)` INVOKES any getter on `source` and
 // copies the resulting VALUE as a fresh data property — losing liveness for a
@@ -242,9 +243,9 @@ function clearLeakedTimersFromPreviousBoot() {
 // namespace's own properties are non-configurable) — `target` here is
 // `global`/`window`, which must stay redefinable across every later boot. Every
 // name ever reflected onto `global` (not `window` — a fresh jsdom window never
-// carries anything over). boot_app.js's SCRIPT_ORDER and boot_live.js's
-// LIVE_SCRIPT_ORDER overlap but differ (e.g. GSRLayoutManager loads only via
-// boot_app.js) — a name one harness's last boot set stays on `global` as a
+// carries anything over). boot_app.js and boot_live.js load overlapping but
+// different module graphs (e.g. GSRLayoutManager loads only via boot_app.js) —
+// a name one harness's last boot set stays on `global` as a
 // normal, live property forever otherwise, so a LATER boot_live.js boot that
 // never itself loads GSRLayoutManager still finds `typeof GSRLayoutManager !==
 // 'undefined'` true from a previous bootApp() call, silently taking a branch
@@ -276,11 +277,14 @@ function reflectOntoGlobal(source, target) {
   }
 }
 
-async function loadScriptFile(appDir, relFile, window) {
+async function loadEntryModule(appDir, relFile, window) {
   const absPath = path.join(appDir, relFile);
-  const mod = await import(pathToFileURL(absPath).href);
-  reflectOntoGlobal(mod, global);
-  reflectOntoGlobal(mod, window);
+  await import(pathToFileURL(absPath).href);
+  for (const url of [...loadedBootUrls]) {
+    const mod = await import(url);
+    reflectOntoGlobal(mod, global);
+    reflectOntoGlobal(mod, window);
+  }
 }
 
 // Single entry point both harnesses call at the very top of their boot
@@ -289,6 +293,7 @@ async function loadScriptFile(appDir, relFile, window) {
 // "each call is fully isolated" contract before building the fresh window.
 function clearPreviousBoot() {
   bootGeneration++;
+  loadedBootUrls.clear();
   clearLeakedTimersFromPreviousBoot();
   clearPreviousBootGlobals();
 }
@@ -297,5 +302,5 @@ module.exports = {
   superMock,
   installJsdomGlobals,
   clearPreviousBoot,
-  loadScriptFile,
+  loadEntryModule,
 };

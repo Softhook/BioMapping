@@ -59,6 +59,18 @@ test('app boots via setup() without throwing, and wires up AppState', async () =
   );
 });
 
+// Each Controllers slot is filled by its own module as it loads. src/app_entry.mjs
+// names only a few start-up modules, so most of these load only because some
+// other module happens to import them; if a later change drops the last such
+// import, the slot stays empty and nothing else would say so.
+test('every Controllers slot is filled once the app has loaded', async () => {
+  const { window } = await bootApp();
+  const empty = Object.entries(window.Controllers)
+    .filter(([, value]) => value === undefined)
+    .map(([name]) => name);
+  assert.deepStrictEqual(empty, [], `empty Controllers slots: ${empty}`);
+});
+
 test('windowResized() runs without throwing after boot', async () => {
   const { window } = await bootApp();
   window.setup();

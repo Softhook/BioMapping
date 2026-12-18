@@ -4,16 +4,11 @@
  * because a wrong <script src>/import or fetch() path throws only in a real
  * browser, never in the unit suite.
  *
- * 1. src/app_entry.mjs's own bare-import list stays identical to
- *    SCRIPT_ORDER in tests/support/boot_app.js (the jsdom smoke harness
- *    loads that copy, not app_entry.mjs itself — nothing else keeps the two
- *    in step). index.html itself carries no per-file list any more — it's a
- *    single `<script type="module" src="src/app_entry.mjs">`.
- * 2. src/live_entry.mjs's own import list matches LIVE_SCRIPT_ORDER in
- *    tests/support/boot_live.js, the same role #1 plays for app_entry.mjs.
- * 3. every local href/src in either HTML file (plus every import in both
+ * 1. index.html loads src/app_entry.mjs and live.html loads src/live_entry.mjs
+ *    (the exact entry modules tests/support/boot_app.js and boot_live.js boot).
+ * 2. every local href/src in either HTML file (plus every import in both
  *    entry modules) resolves to a real file.
- * 4. the demo CSV that track_loading.mjs fetch()es at runtime actually exists where
+ * 3. the demo CSV that track_loading.mjs fetch()es at runtime actually exists where
  *    the fetch path points.
  *
  * CDN resources (https://…) are ignored throughout. config.js is a committed
@@ -26,9 +21,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-
-const { SCRIPT_ORDER } = require('./support/boot_app.js');
-const { LIVE_SCRIPT_ORDER } = require('./support/boot_live.js');
 
 const APP_DIR = path.join(__dirname, '..');
 const readApp = (rel) => fs.readFileSync(path.join(APP_DIR, rel), 'utf8');
@@ -50,19 +42,17 @@ function localRefs(html) {
 }
 
 /**
- * Every bare `import '...'` specifier in an entry module, in source order,
- * resolved back to a SCRIPT_ORDER-style path (`src/...`) relative to
- * `visualiser/`. Only the plain side-effect imports at the top count — the
- * later named `import { ... } from './render/sketch.mjs'`-style imports
- * (re-exposing a few names onto `window`) reference files already imported
- * above, so including them would just duplicate entries.
+ * Every relative `import` specifier in an entry module (bare or named),
+ * resolved to a path relative to `visualiser/`.
  */
 function entryImports(entryRelPath) {
   const src = readApp(entryRelPath);
   const entryDir = path.posix.dirname(entryRelPath.replace(/\\/g, '/')); // 'src'
   const seen = new Set();
   const order = [];
-  for (const m of src.matchAll(/^import '(\.[^']+)';$/gm)) {
+  for (const m of src.matchAll(
+    /^import\s+(?:[^'"]*?\s+from\s+)?'(\.[^']+)';$/gm,
+  )) {
     const resolved = path.posix.normalize(`${entryDir}/${m[1]}`);
     if (!seen.has(resolved)) {
       seen.add(resolved);
@@ -72,17 +62,15 @@ function entryImports(entryRelPath) {
   return order;
 }
 
-test("src/app_entry.mjs's import list matches boot_app.js SCRIPT_ORDER", () => {
-  assert.deepStrictEqual(entryImports('src/app_entry.mjs'), SCRIPT_ORDER);
-});
-
-test("src/live_entry.mjs's import list matches boot_live.js LIVE_SCRIPT_ORDER", () => {
-  // boot_live.js no longer reads live.html at all (so the live_view test
-  // suite doesn't depend on the standalone page's existence) — this is the
-  // guard that keeps its hard-coded LIVE_SCRIPT_ORDER from drifting out of
-  // sync with the real file, the same role SCRIPT_ORDER/app_entry.mjs plays
-  // above.
-  assert.deepStrictEqual(entryImports('src/live_entry.mjs'), LIVE_SCRIPT_ORDER);
+test('index.html loads src/app_entry.mjs and live.html loads src/live_entry.mjs', () => {
+  assert.ok(
+    localRefs(readApp('index.html')).includes('src/app_entry.mjs'),
+    'index.html loads src/app_entry.mjs',
+  );
+  assert.ok(
+    localRefs(readApp('live.html')).includes('src/live_entry.mjs'),
+    'live.html loads src/live_entry.mjs',
+  );
 });
 
 const existsOnDisk = (rel) => fs.existsSync(path.join(APP_DIR, rel));

@@ -10,15 +10,11 @@
  * way live.html's own src/live_entry.mjs does. This keeps the live_view
  * test suite independent of whether the standalone page is ever deleted.
  *
- * LIVE_SCRIPT_ORDER mirrors src/live_entry.mjs's own import list, kept in
- * sync with it by tests/test_html_wiring.js.
- *
- * Every src/ file is a real ES module: loads each
- * LIVE_SCRIPT_ORDER entry through the same tests/support/realm_bridge.js as
- * boot_app.js, into the same jsdom-bridged realm, so post-boot test code
- * can read a class/singleton back via `window.X`/`global.X`. `bootLive()`
- * is async as a direct consequence — dynamic `import()` has no synchronous
- * form in Node.
+ * Every src/ file is a real ES module: `bootLive()` imports `src/live_entry.mjs`
+ * through the same tests/support/realm_bridge.js as boot_app.js, into the
+ * same jsdom-bridged realm, so post-boot test code can read a class/singleton
+ * back via `window.X`/`global.X`. `bootLive()` is async as a direct
+ * consequence — dynamic `import()` has no synchronous form in Node.
  *
  * Scope, matching boot_app.js: this is for exercising real logic (gap detection, session
  * reset, tile-cache bookkeeping, location validation) without throwing —
@@ -35,38 +31,10 @@ const { installMatchMedia } = require('./matchmedia_stub.js');
 const {
   installJsdomGlobals,
   clearPreviousBoot,
-  loadScriptFile,
+  loadEntryModule,
 } = require('./realm_bridge.js');
 
 const APP_DIR = path.join(__dirname, '..', '..');
-
-// Real module load order, mirroring src/live_entry.mjs's own import list
-// (vendor/ Leaflet and config.js are stubbed/skipped instead — same call
-// boot_app.js makes for index.html's CDN libs). Kept in sync with it by
-// tests/test_html_wiring.js.
-const LIVE_SCRIPT_ORDER = [
-  'src/core/notices.mjs',
-  'src/core/constants.mjs',
-  'src/signal/gsr_filter.mjs',
-  'src/signal/deconvolution.mjs',
-  'src/signal/spectral_eda.mjs',
-  'src/signal/analyzer_time_format.mjs',
-  'src/signal/analyzer.mjs',
-  'src/map/basemap.mjs',
-  'src/map/map_colors.mjs',
-  'src/gps/gps_pipeline.mjs',
-  'src/core/file_saver.mjs',
-  'src/live/live_binary_parser.mjs',
-  'src/live/live_state.mjs',
-  'src/live/live_bluetooth.mjs',
-  'src/live/live_csv.mjs',
-  'src/live/live_tile_cache.mjs',
-  'src/live/live_graph.mjs',
-  'src/live/live_map.mjs',
-  'src/core/fullscreen.mjs',
-  'src/map/map_markers.mjs',
-  'src/live/live_view.mjs',
-];
 
 function makeLeafletMock(window) {
   class Layer {
@@ -392,12 +360,9 @@ async function bootLive({ compact = false } = {}) {
 
   installJsdomGlobals(window);
 
-  for (const file of LIVE_SCRIPT_ORDER) {
-    await loadScriptFile(APP_DIR, file, window);
-  }
-  global.GSRLiveView.mount(window.document.getElementById('liveRoot'));
+  await loadEntryModule(APP_DIR, 'src/live_entry.mjs', window);
 
   return { window, document: window.document };
 }
 
-module.exports = { bootLive, LIVE_SCRIPT_ORDER };
+module.exports = { bootLive };
