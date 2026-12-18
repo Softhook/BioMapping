@@ -293,6 +293,12 @@ What was fixed, tested and rejected, or left alone is in
   with a small voltage-to-percent lookup table that follows a LiPo discharge
   curve. The Cardputer has no fuel-gauge chip, so this is still only a
   voltage guess, and it reads high while charging over USB.
+  *Measured on affix-kitty (18 Dec):* no flat middle on this battery, a
+  straight fall from 4.05 to 3.69 V; the line reads about 25 points high
+  at 3.7 V, and its "low" warning comes near empty; a walk costs about 0.1%
+  a minute. The bottom (below 3.66 V) still needs one run to empty before
+  the table is written. See
+  [the findings note](findings/cardputer_charge_detection_2026_12_11.md#measured-on-affix-kitty-18-december).
 - **Cardputer charging check in the main firmware** — *Built (12 Dec), not
   yet tried on a Cardputer* (`firmware/cardputer/src/battery_cardputer.cpp`).
   The battery picture is in the main menu's header and, big, after the

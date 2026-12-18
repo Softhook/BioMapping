@@ -1045,6 +1045,97 @@ it. The battery logger is there to measure each Cardputer's own curve: charge
 it full, unplug it, and let it run until it switches itself off. The share
 of the run left at each voltage is the percentage at that voltage.
 
+### Measured on affix-kitty (18 December)
+
+There has been no run to empty yet. But affix-kitty (the Cardputer with the
+rev G board) has 74 Battery Log files and four walks with a battery reading
+before and after. That is enough for the shape of the curve and the cost
+of a walk. Copies of its card are in `tracks/affix-kitty_2026-12-18/`, on
+the Mac only (`tracks/` isn't in git). Logs 1–42 come from the battery
+logger, 43–74 from the main firmware's Battery Log.
+
+**The curve is a straight line through the middle.** One night on the main
+menu (`battery_0059`) ran 12 hours 40 minutes on battery, screen off, GPS
+asleep. The reading fell from 4.05 V to 3.71 V at 0.45 mV a minute, and
+was never more than 6 mV off a straight line. A later run at 3.69 V
+(`battery_0061`) fell at the same speed. So this battery has no flat
+stretch in the middle, at least at this load.
+
+- **At the top** the reading falls fast for a few minutes after charging,
+  then slowly around 4.06–4.09 V: about 0.3 mV a minute (`battery_0048`).
+- **At the bottom** there is nothing: it has never gone below 3.66 V.
+- **The screen being on lowers the reading by about 5 mV** (more load).
+  Compare readings with the screen in the same state.
+- **The battery logger's runs fell faster,** 0.6–1.0 mV a minute, because
+  the logger works harder than the main menu. The shape is the same.
+
+**How much is left at each reading: an estimate.** The overnight charge
+in Test 7 (`battery_0015`) took about 3 hours from 3.89 V to full. At the
+charger's 300 mA that is about 800 mAh. On the menu the same stretch, full
+down to 3.89 V, takes about 9½ hours. About 3 hours of that comes from
+shorter runs near the top, so it is less certain. So the menu draws about
+85 mA, and 1,750 mAh lasts about 21 hours on the menu. Full down to 3.66 V
+took about 17¾ of those hours, which leaves about 16% at 3.66 V. The
+300 mA and 1,750 mAh come from the parts, not from a measurement.
+
+| Reading | The straight line shows | Estimated left |
+|---|---|---|
+| 4.10 V | 100% | about 98% |
+| 4.05 V | 94% | about 83% |
+| 3.95 V | 81% | about 65% |
+| 3.85 V | 69% | about 46% |
+| 3.75 V | 56% | about 30% |
+| 3.70 V | 50% | about 23% |
+| 3.66 V | 45% | about 16% |
+
+So the straight line reads too high from about 4.05 V down, by about 25
+points at 3.7 V. Its red "low" warning (under 20%) comes at 3.46 V, which
+this estimate puts close to empty.
+
+**A walk costs about 0.1% of the battery a minute.** Battery Log was on for
+four walks on 14 and 15 December. Each pair below is with the screen on.
+Right after a walk the reading is 5–7 mV low and climbs back over the next
+few minutes, so the "after" reading is the one at the next switch-on where
+there is one.
+
+- `biomap_0005`, 33 minutes: 4.072 → 4.060 V, 12 mV
+  (`battery_0056` → `battery_0057`).
+- `biomap_0006`, 11 minutes: 4.060 → 4.054 V, 6 mV
+  (`battery_0058` → `battery_0059`).
+- `biomap_0007`, 20 minutes: 3.707 → 3.694 V, 13 mV
+  (`battery_0060` → `battery_0061`).
+- `biomap_0008`, 21 minutes: 3.681 → 3.664 V, 17 mV
+  (`battery_0063` → `battery_0064`). Probably too much: a short charge just
+  before (`battery_0062`) lifted the starting reading.
+
+Together: 48 mV in 85 minutes, 0.56 mV a minute, about 1¼ times the menu.
+That fits: the GPS sleeps on the menu and runs on a walk. In percent:
+
+- About 0.1% a minute, 2% for a 20-minute walk, 6% for an hour.
+- A full battery would last very roughly 15 hours of walking with the
+  Cardputer face down (screen off), somewhere between 12 and 18.
+  [cardputer_port.md](../cardputer_port.md) guessed 8–10 hours, with the
+  screen on the whole time.
+- This barely depends on the estimate above. The night on the menu used
+  between 43% of the battery (by the straight line) and 60% (by the
+  estimate). Either way a walking minute costs 0.08–0.11%.
+
+**How sure:** one Cardputer, one night, four walks. Each walk moved the
+reading only 6–17 mV, and readings wobble by a few mV, so the average is
+worth more than any one walk. Battery Log was off from 16 December, so the
+later walks can't be used.
+
+**Still to do:**
+
+1. One run to empty, to find the bottom of the curve. Either charge it
+   full, switch Battery Log on and leave it on the menu until it switches
+   off (about 20 hours by the estimate). Or start a GPS + GSR recording
+   from full and leave it on a windowsill until it dies: the recording's
+   length is how long a walk can last.
+2. Then swap the straight line in `battery_pct()` for a table, and move
+   the "low" warning up with it.
+3. Keep Battery Log on, so every walk gets a reading before and after.
+
 ## Side findings
 
 - [docs/todo.md](../todo.md) says the library's line ends at 4.15 V. It ends
@@ -1066,7 +1157,10 @@ of the run left at each voltage is the percentage at that voltage.
    the logger first, with host tests that play the stories that went
    wrong. See "In the main firmware". Done (12 December): built in the
    shared rules, with host tests.
-5. A full discharge run, to get each Cardputer's battery curve.
+5. A full discharge run, to get each Cardputer's battery curve. Half
+   done (18 December): affix-kitty's logs give the curve down to 3.66 V
+   and the cost of a walk, but not the bottom. See "Measured on
+   affix-kitty".
 6. Measure 5VI on battery.
 7. Try it with the Bio Mapping board fitted.
 
