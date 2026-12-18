@@ -648,7 +648,7 @@ def test_gsr_audio(dev, cycles=4):
         if i:
             dev.press(OK)
         dev.wait_for(r"\[CPU\] 240 MHz", 3)
-        dev.wait_for(r"\[Audio\] on: mode=(DRONE|BREATH|CHORD|BOWLS|RAIN) rate=48000", 3)
+        dev.wait_for(r"\[Audio\] on: mode=(DRONE|BREATH|CHORD|BOWLS|RAIN|CHIMES) rate=48000", 3)
         m = dev.mark()
         dev.pump(3.5)
         rows = dev.statuses(m)[1:]
@@ -657,7 +657,7 @@ def test_gsr_audio(dev, cycles=4):
         check(all(r.get("speaker") == 1 for r in rows), "the speaker is off or muted in GSR Audio mode")
         check(all("gps_fix" not in r for r in rows), "GPS session active inside GSR Audio")
         if i == 0:
-            for expected in ["BREATH", "CHORD", "BOWLS", "RAIN", "DRONE"]:
+            for expected in ["BREATH", "CHORD", "BOWLS", "RAIN", "CHIMES", "DRONE"]:
                 dev.press(RIGHT)
                 dev.wait_for(rf"\[Audio\] mode={expected} vol=80% sens=100%", 2)
             dev.press(UP)

@@ -31,7 +31,7 @@ static const uint32_t SENS_FLASH_MS  = 1800;  // highlight sensitivity readout o
 struct SynthSnapshot {
     bool  has_contact   = false;
     float cur_u         = GSR_AUDIO_REST_NORM;
-    float cur_hz        = 138.0f;
+    float cur_hz        = GSR_AUDIO_DRONE_REST_HZ;
     float lpf3_ns       = 0.0f;
     float breath_level  = 0.0f;
     bool  breath_inhale = true;
@@ -384,6 +384,7 @@ static uint16_t mode_accent_color(GsrAudioMode m) {
     case GsrAudioChord:  return 0xB5FF;     // soft lavender-blue
     case GsrAudioBowls:  return TFT_YELLOW;
     case GsrAudioRain:   return 0x66FF;     // sky-rain blue
+    case GsrAudioChimes: return 0xFD6A;     // warm amber-peach
     case GsrAudioDrone:
     default:             return TFT_CYAN;
     }
@@ -435,7 +436,7 @@ void gsr_audio_cardputer_draw(M5Canvas& canvas) {
     char note[8];
     char right_info[24];
     float show_hz = contact ? snap.cur_hz
-                            : gsr_audio_norm_to_hz(g_voice_mode, GSR_AUDIO_REST_NORM);
+                            : gsr_audio_drive_to_hz(g_voice_mode, 0.0f);
     gsr_audio_hz_note_name(show_hz, note, sizeof(note));
     snprintf(right_info, sizeof(right_info), "%s %dHz", note, (int)lroundf(show_hz));
     uint16_t pitch_col = contact ? ui_spectrum565(snap.cur_u) : UI_COL_MUTED;

@@ -22,18 +22,26 @@ static const float INV_FS = 1.0f / (float)GSR_AUDIO_SAMPLE_RATE;
 static const float LPF_ALPHA   = 0.18f;
 static const float SLOPE_ALPHA = 0.20f;
 
-// Slow personal reference adaptation (at 10 Hz, dt = 0.1 s):
-//   - Downward (relaxing below baseline): tau = 45 s so you clearly hear and
-//     feel a long downward slide into deep calm, while still gently following
-//     multi-minute relaxation deeper.
-//   - Upward (resting skin warming): tau = 75 s, paused during active surges so
-//     an acute startle peak and its full recovery slide stay audible.
-static const float REF_DOWN_ALPHA = 0.1f / 45.0f;
-static const float REF_UP_ALPHA   = 0.1f / 75.0f;
+// Pitch follows skin conductance as a power law, with no baseline drift and no
+// squashing: every halving of the conductance lowers the pitch by the same
+// 1.5 octaves, wherever it starts from, and steady skin gives a steady pitch.
+// BREATH and RAIN move half as far, as their tone is a quiet bed.
+static const float PITCH_POWER      = 1.5f;
+static const float PITCH_POWER_SOFT = 0.75f;
 
-// Base sensitivity of normalised tension drive x to log-conductance offset and rate:
-static const float LEVEL_GAIN = 3.5f;
-static const float SLOPE_GAIN = 6.0f;
+// A rise is pushed up further while it lasts (seconds times the log slope), so
+// quick responses stand out. Falls get no push: falling skin never overshoots
+// and climbs back.
+static const float RISE_BOOST_S = 6.0f;
+
+// During the settling minute the starting point follows the reading with a
+// 10 s time constant, so a minute of climbing cuffs is nearly all taken up.
+static const float SETTLING_FOLLOW_ALPHA = 0.1f / 10.0f;
+
+// How far the drive has to go for the brightness (pitch_norm) to cover half of
+// the room above or below rest. It keeps moving, ever more slowly, beyond that.
+static const float NORM_HALF_UP   = 0.35f;
+static const float NORM_HALF_DOWN = 0.30f;
 
 // 48 kHz per-sample smoothing coefficients (1 - exp(-1 / (tau * 48000))):
 //   gate fade-in:  tau ~ 400 ms (slow fade-in on finger contact)
@@ -51,18 +59,31 @@ static const float VOL_SLEW       = 0.00083299f;
 // (speaker_dsp.h), which never clips the internal speaker amplifier.
 static const float PCM_PEAK = 25000.0f;
 
-// Warm D-major pentatonic bowl notes (D3, E3, F#3, A3, B3, D4, E4) — steady,
-// resonant, and free of any dissonant intervals.
-static const int   BOWL_SCALE_LEN = 7;
-static const float BOWL_SCALE_HZ[7] = {
-    146.8324f,  // D3
-    164.8138f,  // E3
-    184.9972f,  // F#3
-    220.0000f,  // A3
-    246.9417f,  // B3
-    293.6648f,  // D4
-    329.6276f,  // E4
+// FDN delay buffer fixed-point scale (+/- 2.0 float range in int16_t).
+static const float FDN_SCALE     = 16384.0f;
+static const float FDN_INV_SCALE = 1.0f / 16384.0f;
+
+static const uint16_t FDN_LENS[4] = {
+    GSR_AUDIO_FDN_LEN_0,
+    GSR_AUDIO_FDN_LEN_1,
+    GSR_AUDIO_FDN_LEN_2,
+    GSR_AUDIO_FDN_LEN_3,
 };
+static const uint16_t FDN_OFFS[4] = {
+    0,
+    GSR_AUDIO_FDN_LEN_0,
+    GSR_AUDIO_FDN_LEN_0 + GSR_AUDIO_FDN_LEN_1,
+    GSR_AUDIO_FDN_LEN_0 + GSR_AUDIO_FDN_LEN_1 + GSR_AUDIO_FDN_LEN_2,
+};
+
+// D-major pentatonic (D, E, F#, A, B) in every octave, for BOWLS and CHIMES:
+// no dissonant intervals however far the notes travel. Notes are numbered from
+// D3 = 0, five to the octave, and go negative below it.
+static const float PENTA_D3_HZ      = 146.8324f;
+static const float PENTA_SEMIS[5]   = {0.0f, 2.0f, 4.0f, 7.0f, 9.0f};
+
+// How often a repeated chime steps to a neighbouring note (one time in this many).
+static const uint32_t CHIME_WANDER_ONE_IN = 5;
 
 static inline float clamp01(float x) {
     return clampf(x, 0.0f, 1.0f);
@@ -106,11 +127,29 @@ float gsr_audio_volume_pct_to_gain(int pct) {
 
 static float drive_to_norm(float x) {
     const float u0 = GSR_AUDIO_REST_NORM;
-    if(x >= 0.0f) {
-        float span = 1.0f - u0;
-        return clamp01(u0 + span * tanhf(x / span));
+    if(x >= 0.0f) return u0 + (1.0f - u0) * x / (x + NORM_HALF_UP);
+    return u0 - u0 * x / (x - NORM_HALF_DOWN);
+}
+
+static float penta_note_hz(int note) {
+    int octave = (note >= 0) ? (note / 5) : -((4 - note) / 5);
+    return PENTA_D3_HZ * exp2f((float)octave + PENTA_SEMIS[note - 5 * octave] / 12.0f);
+}
+
+static int penta_nearest_note(float hz) {
+    float semis  = 12.0f * log2f(hz / PENTA_D3_HZ);
+    int   octave = (int)floorf(semis / 12.0f);
+    float rem    = semis - 12.0f * (float)octave;
+    int   best   = 5;  // D of the next octave up
+    float dist   = 12.0f - rem;
+    for(int i = 0; i < 5; i++) {
+        float d = fabsf(rem - PENTA_SEMIS[i]);
+        if(d < dist) {
+            dist = d;
+            best = i;
+        }
     }
-    return clamp01(u0 + u0 * tanhf(x / u0));
+    return 5 * octave + best;
 }
 
 const char* gsr_audio_mode_label(GsrAudioMode mode) {
@@ -121,6 +160,7 @@ const char* gsr_audio_mode_label(GsrAudioMode mode) {
     case GsrAudioChord:  return "CHORD";
     case GsrAudioBowls:  return "BOWLS";
     case GsrAudioRain:   return "RAIN";
+    case GsrAudioChimes: return "CHIMES";
     default:             return "?";
     }
 }
@@ -134,26 +174,34 @@ GsrAudioMode gsr_audio_cycle_soundscape(GsrAudioMode current, bool next) {
     return (GsrAudioMode)(idx + 1);
 }
 
-float gsr_audio_norm_to_hz(GsrAudioMode mode, float u) {
-    u = clamp01(u);
+float gsr_audio_drive_to_hz(GsrAudioMode mode, float drive) {
+    float rest_hz = GSR_AUDIO_DRONE_REST_HZ;
+    float power   = PITCH_POWER;
     switch(mode) {
-    case GsrAudioBreath:
-        return GSR_AUDIO_BREATH_MIN_HZ *
-               powf(GSR_AUDIO_BREATH_MAX_HZ / GSR_AUDIO_BREATH_MIN_HZ, u);
     case GsrAudioChord:
         return GSR_AUDIO_CHORD_ROOT_HZ;
-    case GsrAudioBowls: {
-        int idx = clampi((int)(u * (float)(BOWL_SCALE_LEN - 1) + 0.5f), 0, BOWL_SCALE_LEN - 1);
-        return BOWL_SCALE_HZ[idx];
-    }
+    case GsrAudioBreath:
+        rest_hz = GSR_AUDIO_BREATH_REST_HZ;
+        power   = PITCH_POWER_SOFT;
+        break;
     case GsrAudioRain:
-        return GSR_AUDIO_RAIN_MIN_HZ *
-               powf(GSR_AUDIO_RAIN_MAX_HZ / GSR_AUDIO_RAIN_MIN_HZ, u);
-    case GsrAudioDrone:
+        rest_hz = GSR_AUDIO_RAIN_REST_HZ;
+        power   = PITCH_POWER_SOFT;
+        break;
+    case GsrAudioBowls:
+        rest_hz = GSR_AUDIO_BOWLS_REST_HZ;
+        break;
+    case GsrAudioChimes:
+        rest_hz = GSR_AUDIO_CHIMES_REST_HZ;
+        break;
     default:
-        return GSR_AUDIO_DRONE_MIN_HZ *
-               powf(GSR_AUDIO_DRONE_MAX_HZ / GSR_AUDIO_DRONE_MIN_HZ, u);
+        break;
     }
+    float hz = clampf(rest_hz * expf(power * drive), GSR_AUDIO_MIN_HZ, GSR_AUDIO_MAX_HZ);
+    if(mode == GsrAudioBowls || mode == GsrAudioChimes) {
+        hz = penta_note_hz(penta_nearest_note(hz));
+    }
+    return hz;
 }
 
 void gsr_audio_hz_note_name(float hz, char* out, size_t cap) {
@@ -179,25 +227,58 @@ static void clear_voice_filters(GsrAudio* a) {
     a->pink_b1       = 0.0f;
     a->pink_b2       = 0.0f;
     a->noise_lp      = 0.0f;
+    a->noise_lp2     = 0.0f;
+    a->noise_hp      = 0.0f;
+    a->gust_fast     = 0.0f;
+    a->gust_slow     = 0.0f;
     a->lfo_phase     = 0.0f;
     a->lfo2_phase    = 0.37f;
     a->breath_level  = 0.0f;
     a->breath_inhale = true;
     for(int b = 0; b < 2; b++) {
-        a->bowl_hz[b]      = BOWL_SCALE_HZ[1];
+        a->bowl_hz[b]      = GSR_AUDIO_BOWLS_REST_HZ;
         a->bowl_phase_a[b] = 0.0f;
         a->bowl_phase_b[b] = 0.0f;
         a->bowl_atk_rem[b] = 1.0f;
         a->bowl_dec[b]     = 0.0f;
+        a->bowl_wet[b]     = 0.55f;
     }
     // Trigger the first gentle singing bowl 150 ms after entering BOWLS.
     a->bowl_samples_until_next = (uint32_t)(0.15f * (float)GSR_AUDIO_SAMPLE_RATE);
     a->bowl_next_slot          = 0;
-    a->bowl_last_note          = 1;
-    a->drop_s                  = 0.0f;
-    a->drop_c                  = 0.0f;
-    a->drop_w                  = 0.06f;
-    a->drop_atk_rem            = 1.0f;
+    a->bowl_last_note          = GSR_AUDIO_NO_NOTE;
+
+    for(int k = 0; k < GSR_AUDIO_RAIN_IMPACTS; k++) {
+        a->imp_env[k]   = 0.0f;
+        a->imp_dec[k]   = 0.99f;
+        a->imp_lp[k]    = 0.0f;
+        a->imp_alpha[k] = 0.25f;
+    }
+    a->imp_next_slot = 0;
+    a->drop_s        = 0.0f;
+    a->drop_c        = 0.0f;
+    a->drop_w        = 0.16f;
+    a->drop_atk_rem  = 1.0f;
+
+    for(int c = 0; c < GSR_AUDIO_CHIME_VOICES; c++) {
+        a->chime_hz[c]         = GSR_AUDIO_CHIMES_REST_HZ;
+        a->chime_phase[c]      = 0.0f;
+        a->chime_over_phase[c] = 0.0f;
+        a->chime_atk_rem[c]    = 1.0f;
+        a->chime_dec[c]        = 0.0f;
+        a->chime_over_dec[c]   = 0.0f;
+        a->chime_wet[c]        = 0.55f;
+    }
+    // Trigger the first chime 120 ms after entering CHIMES.
+    a->chime_samples_until_next = (uint32_t)(0.12f * (float)GSR_AUDIO_SAMPLE_RATE);
+    a->chime_next_slot          = 0;
+    a->chime_last_note          = GSR_AUDIO_NO_NOTE;
+
+    memset(a->fdn_buf, 0, sizeof(a->fdn_buf));
+    for(int k = 0; k < 4; k++) {
+        a->fdn_idx[k] = 0;
+        a->fdn_lp[k]  = 0.0f;
+    }
 }
 
 void gsr_audio_init(GsrAudio* a, GsrAudioMode mode) {
@@ -208,7 +289,7 @@ void gsr_audio_init(GsrAudio* a, GsrAudioMode mode) {
     a->sens_scale    = 1.0f;
     a->pitch_norm    = GSR_AUDIO_REST_NORM;
     a->cur_u         = GSR_AUDIO_REST_NORM;
-    float rest_hz    = gsr_audio_norm_to_hz(mode, GSR_AUDIO_REST_NORM);
+    float rest_hz    = gsr_audio_drive_to_hz(mode, 0.0f);
     a->target_hz     = rest_hz;
     a->cur_hz        = rest_hz;
     a->target_vol    = gsr_audio_volume_pct_to_gain(80);
@@ -230,7 +311,7 @@ void gsr_audio_set_mode(GsrAudio* a, GsrAudioMode mode) {
         a->pending_mode = mode;
         a->cur_gate     = 0.0f;
         clear_voice_filters(a);
-        a->target_hz    = gsr_audio_norm_to_hz(mode, a->pitch_norm);
+        a->target_hz    = gsr_audio_drive_to_hz(mode, a->drive);
         a->cur_hz       = a->target_hz;
         a->target_gate  = (mode != GsrAudioOff && a->has_contact) ? 1.0f : 0.0f;
         return;
@@ -271,6 +352,10 @@ void gsr_audio_tick(GsrAudio* a, float raw_ns, bool sensor_available) {
     bool cuff_jump = a->filter_primed && !fresh_contact && (jump > GSR_AUDIO_JUMP_NS);
     a->prev_raw_ns = raw_ns;
 
+    // The filters start at the reading on the first reading, a fresh touch, or
+    // a big one-tick step (a cuff re-seat or a very fast rise), so the slope
+    // doesn't spike. The starting point is left alone and the step is heard:
+    // shifting it would hide fast rises but not the slow falls after them.
     if(!a->filter_primed || fresh_contact || cuff_jump) {
         a->lpf1_ns       = raw_ns;
         a->lpf2_ns       = raw_ns;
@@ -281,9 +366,6 @@ void gsr_audio_tick(GsrAudio* a, float raw_ns, bool sensor_available) {
         if(!a->filter_primed) {
             a->ref_log       = log_g;
             a->filter_primed = true;
-        }
-        if(cuff_jump && a->has_contact) {
-            a->ref_log = log_g;
         }
     } else {
         a->lpf1_ns += LPF_ALPHA * (raw_ns - a->lpf1_ns);
@@ -311,11 +393,13 @@ void gsr_audio_tick(GsrAudio* a, float raw_ns, bool sensor_available) {
             float log_g      = logf(raw_ns);
             a->prev_log_g    = log_g;
             a->ref_log       = log_g;
+            a->settling_left = GSR_AUDIO_SETTLING_TICKS;
             a->smooth_dlog_s = 0.0f;
+            a->drive         = 0.0f;
             a->pitch_norm    = GSR_AUDIO_REST_NORM;
             a->cur_u         = GSR_AUDIO_REST_NORM;
             GsrAudioMode active = (a->pending_mode != GsrAudioOff) ? a->pending_mode : a->mode;
-            float rest_hz    = gsr_audio_norm_to_hz(active, GSR_AUDIO_REST_NORM);
+            float rest_hz    = gsr_audio_drive_to_hz(active, 0.0f);
             a->target_hz     = rest_hz;
             a->cur_hz        = rest_hz;
             a->has_contact   = true;
@@ -333,19 +417,21 @@ void gsr_audio_tick(GsrAudio* a, float raw_ns, bool sensor_available) {
     a->prev_log_g = log_g;
     a->smooth_dlog_s += SLOPE_ALPHA * (dlog_s - a->smooth_dlog_s);
 
-    if(log_g < a->ref_log) {
-        a->ref_log += REF_DOWN_ALPHA * (log_g - a->ref_log);
-    } else if(a->smooth_dlog_s < 0.005f) {
-        a->ref_log += REF_UP_ALPHA * (log_g - a->ref_log);
+    // The settling minute: the starting point follows the reading while the
+    // cuffs settle in. After that it stays put, and the sound changes only
+    // when the skin does.
+    if(a->settling_left > 0) {
+        a->settling_left--;
+        a->ref_log += SETTLING_FOLLOW_ALPHA * (log_g - a->ref_log);
     }
 
-    float sens    = (a->sens_scale > 0.0f) ? a->sens_scale : 1.0f;
-    float drive   = sens * (LEVEL_GAIN * (log_g - a->ref_log) + SLOPE_GAIN * a->smooth_dlog_s);
-    float u       = drive_to_norm(drive);
-    a->pitch_norm = u;
-    // In BOWLS the pitch shown is the bowl last struck (trigger_next_bowl).
-    if(a->mode != GsrAudioBowls) {
-        a->target_hz = gsr_audio_norm_to_hz(a->mode, u);
+    float rise = (a->smooth_dlog_s > 0.0f) ? a->smooth_dlog_s : 0.0f;
+    float sens = (a->sens_scale > 0.0f) ? a->sens_scale : 1.0f;
+    a->drive      = sens * ((log_g - a->ref_log) + RISE_BOOST_S * rise);
+    a->pitch_norm = drive_to_norm(a->drive);
+    // In BOWLS and CHIMES the pitch shown is the note last struck.
+    if(a->mode != GsrAudioBowls && a->mode != GsrAudioChimes) {
+        a->target_hz = gsr_audio_drive_to_hz(a->mode, a->drive);
     }
 }
 
@@ -362,26 +448,25 @@ static void trigger_next_bowl(GsrAudio* a, float cur_u, uint32_t* rng) {
     uint8_t slot = a->bowl_next_slot & 1u;
     a->bowl_next_slot = slot ^ 1u;
 
-    // Pick a steady pentatonic bowl note guided by cur_u, gently alternating
-    // with an adjacent consonant harmony so repeated strikes never feel mechanical.
-    float f_idx = cur_u * (float)(BOWL_SCALE_LEN - 1);
-    int base_idx = (int)(f_idx + 0.5f);
+    // The pentatonic note the skin signal points to, alternating with a
+    // neighbour so repeated strikes never feel mechanical.
+    int note = penta_nearest_note(gsr_audio_drive_to_hz(GsrAudioBowls, a->drive));
     uint32_t r = xorshift32(rng);
-    if((int)a->bowl_last_note == base_idx) {
-        int alt = ((r & 1u) != 0u) ? (base_idx + 1) : (base_idx - 1);
-        if(alt >= 0 && alt < BOWL_SCALE_LEN) base_idx = alt;
+    if(a->bowl_last_note == note) {
+        note += ((r & 1u) != 0u) ? 1 : -1;
     }
-    base_idx = clampi(base_idx, 0, BOWL_SCALE_LEN - 1);
-    a->bowl_last_note = (uint8_t)base_idx;
+    a->bowl_last_note = (int8_t)note;
 
     // The envelope starts at exactly 0 (dec * (1 - atk_rem) == 1 * (1 - 1)),
     // so resetting phase and frequency at the strike cannot click.
-    float hz = BOWL_SCALE_HZ[base_idx];
+    float hz = penta_note_hz(note);
     a->bowl_hz[slot]      = hz;
     a->bowl_phase_a[slot] = 0.0f;
     a->bowl_phase_b[slot] = 0.21f;
     a->bowl_atk_rem[slot] = 1.0f;
     a->bowl_dec[slot]     = 1.0f;
+    // Randomised near/far placement in the hall (0.40 = closer, 0.85 = deeper).
+    a->bowl_wet[slot]     = 0.40f + 0.45f * ((float)((r >> 8) & 0xFFu) * (1.0f / 255.0f));
     a->target_hz          = hz;
 
     // Spacing: ~6.6 s in deep calm, ~4.2 s at higher arousal, +/- 0.4 s organic jitter.
@@ -391,6 +476,93 @@ static void trigger_next_bowl(GsrAudio* a, float cur_u, uint32_t* rng) {
     a->bowl_samples_until_next = (uint32_t)(period_s * (float)GSR_AUDIO_SAMPLE_RATE);
 }
 
+static void trigger_next_chime(GsrAudio* a, float cur_u, uint32_t* rng) {
+    uint8_t slot = a->chime_next_slot & (GSR_AUDIO_CHIME_VOICES - 1u);
+    a->chime_next_slot = (uint8_t)((slot + 1u) & (GSR_AUDIO_CHIME_VOICES - 1u));
+
+    // The note follows the skin signal. Only a repeated note may step to a
+    // neighbour, one time in CHIME_WANDER_ONE_IN, so a steady state doesn't
+    // sound mechanical but a higher or lower note nearly always means a change.
+    int note = penta_nearest_note(gsr_audio_drive_to_hz(GsrAudioChimes, a->drive));
+    uint32_t r = xorshift32(rng);
+    if(a->chime_last_note == note && ((r >> 16) % CHIME_WANDER_ONE_IN) == 0u) {
+        note += ((r & 1u) != 0u) ? 1 : -1;
+    }
+    a->chime_last_note = (int8_t)note;
+
+    float hz = penta_note_hz(note);
+    a->chime_hz[slot]         = hz;
+    a->chime_phase[slot]      = 0.0f;
+    a->chime_over_phase[slot] = 0.0f;
+    a->chime_atk_rem[slot]    = 1.0f;
+    a->chime_dec[slot]        = 1.0f;
+    a->chime_over_dec[slot]   = 1.0f;
+    a->chime_wet[slot]        = 0.35f + 0.48f * ((float)((r >> 8) & 0xFFu) * (1.0f / 255.0f));
+    a->target_hz              = hz;
+
+    // Spacing: ~2.6 s in deep calm, ~0.75 s at high arousal, +/- 0.25 s jitter.
+    float jitter_s = ((float)(r & 0xFFu) * (1.0f / 255.0f) - 0.5f) * 0.50f;
+    float period_s = 2.60f - 1.85f * cur_u + jitter_s;
+    if(period_s < 0.45f) period_s = 0.45f;
+    a->chime_samples_until_next = (uint32_t)(period_s * (float)GSR_AUDIO_SAMPLE_RATE);
+}
+
+// 4-channel Hadamard FDN mono hall echo with 1-pole air-absorption
+// damping in each feedback path. Energy-preserving orthogonal mixing gives a
+// dense, non-metallic tail at very low CPU cost (~25 float ops/sample).
+static inline float fdn_reverb_step(GsrAudio* a, float send, float fb, float damp) {
+    uint16_t i0 = a->fdn_idx[0];
+    uint16_t i1 = a->fdn_idx[1];
+    uint16_t i2 = a->fdn_idx[2];
+    uint16_t i3 = a->fdn_idx[3];
+
+    float d0 = (float)a->fdn_buf[FDN_OFFS[0] + i0] * FDN_INV_SCALE;
+    float d1 = (float)a->fdn_buf[FDN_OFFS[1] + i1] * FDN_INV_SCALE;
+    float d2 = (float)a->fdn_buf[FDN_OFFS[2] + i2] * FDN_INV_SCALE;
+    float d3 = (float)a->fdn_buf[FDN_OFFS[3] + i3] * FDN_INV_SCALE;
+
+    float a0 = d0 + d1;
+    float a1 = d0 - d1;
+    float a2 = d2 + d3;
+    float a3 = d2 - d3;
+    float m0 = 0.5f * (a0 + a2);
+    float m1 = 0.5f * (a1 + a3);
+    float m2 = 0.5f * (a0 - a2);
+    float m3 = 0.5f * (a1 - a3);
+
+    float lp0 = a->fdn_lp[0] + damp * (m0 - a->fdn_lp[0]);
+    float lp1 = a->fdn_lp[1] + damp * (m1 - a->fdn_lp[1]);
+    float lp2 = a->fdn_lp[2] + damp * (m2 - a->fdn_lp[2]);
+    float lp3 = a->fdn_lp[3] + damp * (m3 - a->fdn_lp[3]);
+    a->fdn_lp[0] = lp0;
+    a->fdn_lp[1] = lp1;
+    a->fdn_lp[2] = lp2;
+    a->fdn_lp[3] = lp3;
+
+    float s = 0.5f * send;
+    float w0 = clampf( s + fb * lp0, -1.99f, 1.99f);
+    float w1 = clampf(-s + fb * lp1, -1.99f, 1.99f);
+    float w2 = clampf( s + fb * lp2, -1.99f, 1.99f);
+    float w3 = clampf(-s + fb * lp3, -1.99f, 1.99f);
+
+    a->fdn_buf[FDN_OFFS[0] + i0] = (int16_t)(w0 * FDN_SCALE);
+    a->fdn_buf[FDN_OFFS[1] + i1] = (int16_t)(w1 * FDN_SCALE);
+    a->fdn_buf[FDN_OFFS[2] + i2] = (int16_t)(w2 * FDN_SCALE);
+    a->fdn_buf[FDN_OFFS[3] + i3] = (int16_t)(w3 * FDN_SCALE);
+
+    if(++i0 >= FDN_LENS[0]) i0 = 0;
+    if(++i1 >= FDN_LENS[1]) i1 = 0;
+    if(++i2 >= FDN_LENS[2]) i2 = 0;
+    if(++i3 >= FDN_LENS[3]) i3 = 0;
+    a->fdn_idx[0] = i0;
+    a->fdn_idx[1] = i1;
+    a->fdn_idx[2] = i2;
+    a->fdn_idx[3] = i3;
+
+    // Alternating-sign tap sum avoids DC buildup and smooths early diffusion.
+    return 0.32f * (d0 + d1 - d2 - d3);
+}
+
 void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
     if(!a || !out_pcm || sample_count == 0) return;
 
@@ -398,7 +570,7 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
         a->mode      = a->pending_mode;
         a->cur_gate  = 0.0f;
         clear_voice_filters(a);
-        a->target_hz = gsr_audio_norm_to_hz(a->mode, a->pitch_norm);
+        a->target_hz = gsr_audio_drive_to_hz(a->mode, a->drive);
         a->cur_hz    = a->target_hz;
     }
 
@@ -432,6 +604,10 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
     float pink_b1     = a->pink_b1;
     float pink_b2     = a->pink_b2;
     float noise_lp    = a->noise_lp;
+    float noise_lp2   = a->noise_lp2;
+    float noise_hp    = a->noise_hp;
+    float gust_fast   = a->gust_fast;
+    float gust_slow   = a->gust_slow;
     uint32_t rng      = a->rng ? a->rng : 0x6D2B79F5u;
 
     float breath_env  = a->breath_level;
@@ -451,11 +627,15 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
                 pink_b1        = 0.0f;
                 pink_b2        = 0.0f;
                 noise_lp       = 0.0f;
+                noise_lp2      = 0.0f;
+                noise_hp       = 0.0f;
+                gust_fast      = 0.0f;
+                gust_slow      = 0.0f;
                 lfo_phase      = 0.0f;
                 lfo2_phase     = 0.37f;
                 breath_env     = 0.0f;
                 inhaling       = true;
-                target_hz      = gsr_audio_norm_to_hz(mode, target_u);
+                target_hz      = gsr_audio_drive_to_hz(mode, a->drive);
                 a->target_hz   = target_hz;
                 cur_hz         = target_hz;
                 a->target_gate = (mode != GsrAudioOff && a->has_contact) ? 1.0f : 0.0f;
@@ -470,7 +650,14 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
         cur_u   += PARAM_SLEW * (target_u - cur_u);
         cur_vol += VOL_SLEW * (target_vol - cur_vol);
 
-        float sample = 0.0f;
+        float dry      = 0.0f;
+        // Hall echo, for the struck notes of BOWLS and CHIMES only. On the
+        // continuous sounds it would shift the loudness as the pitch moves,
+        // blurring the skin signal. rev_wet = 0 leaves the sound dry.
+        float rev_send = 0.0f;
+        float rev_fb   = 0.0f;
+        float rev_damp = 0.0f;
+        float rev_wet  = 0.0f;
 
         if(mode == GsrAudioBreath) {
             // Breath tide: ~5.6 breaths/min when calm (0.09346 Hz),
@@ -511,7 +698,7 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
             float mix = chord * chord_gain + noise_lp * surf_gain;
 
             lp1 += 0.064f * (mix - lp1);
-            sample = lp1 * cur_gate * cur_vol * PCM_PEAK;
+            dry = lp1 * 0.86f;
 
         } else if(mode == GsrAudioChord) {
             // Ambient chord (F major 9: C3, F3, A3, C4, E4, G4):
@@ -531,8 +718,10 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
             float swell2 = 0.84f + 0.16f * precise_sin_unit(lfo2_phase);
 
             float w_3rd = (0.14f + 0.22f * cur_u) * swell1;
-            float w_7th = clamp01((cur_u - 0.12f) * 1.25f) * 0.22f * swell2;
-            float w_9th = clamp01((cur_u - 0.30f) * 1.40f) * 0.18f * swell1;
+            // Set from the resting point: at rest the 7th is barely open and
+            // the 9th is silent, so a response is heard as both opening.
+            float w_7th = clamp01((cur_u - (GSR_AUDIO_REST_NORM - 0.09f)) * 1.25f) * 0.22f * swell2;
+            float w_9th = clamp01((cur_u - (GSR_AUDIO_REST_NORM + 0.09f)) * 1.60f) * 0.18f * swell1;
 
             float raw_mix = 0.26f * (precise_sin_unit(p0) + 0.35f * precise_sin_unit(2.0f * p0))
                           + 0.24f * (precise_sin_unit(p1) + 0.30f * precise_sin_unit(2.0f * p1))
@@ -547,12 +736,12 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
             lp2 += filt_alpha * (lp1 - lp2);
 
             float dyn = 0.82f + 0.18f * cur_u;
-            sample = lp2 * dyn * cur_gate * cur_vol * PCM_PEAK;
+            dry = lp2 * dyn * 0.78f;
 
         } else if(mode == GsrAudioBowls) {
             // Singing bowls: fixed pentatonic notes (no pitch sliding) that
             // fade in over ~130 ms and decay with a 2.2 s time constant over
-            // a quiet D3 bed.
+            // a quiet D3/A3 bed, floating in a resonant hall.
             if(a->has_contact) {
                 if(a->bowl_samples_until_next == 0) {
                     trigger_next_bowl(a, cur_u, &rng);
@@ -565,9 +754,10 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
             // Quiet continuous D3 + A3 grounding resonance bed:
             p0 = wrap_unit(p0 + 146.8324f * INV_FS);
             p1 = wrap_unit(p1 + 220.0000f * INV_FS);
-            float bed = 0.14f * precise_sin_unit(p0) + 0.07f * precise_sin_unit(p1);
+            float bed = 0.13f * precise_sin_unit(p0) + 0.06f * precise_sin_unit(p1);
 
-            float bowls_sum = 0.0f;
+            float bowls_dry = 0.0f;
+            float bowls_send = 0.0f;
             for(int b = 0; b < 2; b++) {
                 if(a->bowl_dec[b] > 1e-4f) {
                     // 130 ms attack times 2.2 s decay (time constants):
@@ -585,23 +775,27 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
                     float voice = 0.50f * precise_sin_unit(pa)
                                 + 0.44f * precise_sin_unit(pb)
                                 + 0.18f * precise_sin_unit(2.0f * pa);
-                    bowls_sum += env * voice;
+                    float sig = env * voice;
+                    float w = a->bowl_wet[b];
+                    bowls_dry  += sig * (1.15f - 0.55f * w);
+                    bowls_send += sig * (0.60f + 0.70f * w);
                 }
             }
 
-            float raw_mix = bed + 0.56f * bowls_sum;
+            float raw_mix = bed + 0.54f * bowls_dry;
             float filt_alpha = 0.055f + 0.085f * cur_u;
             lp1 += filt_alpha * (raw_mix - lp1);
             lp2 += filt_alpha * (lp1 - lp2);
-            sample = lp2 * cur_gate * cur_vol * PCM_PEAK;
+            dry      = lp2 * 0.78f;
+            rev_send = bed * 0.50f + 0.54f * bowls_send;
+            rev_fb   = 0.86f;
+            rev_damp = 0.20f;
+            rev_wet  = 0.52f - 0.10f * cur_u;
 
         } else if(mode == GsrAudioRain) {
-            // Rain: low-passed pink-noise bed + damped water drops + quiet
-            // D3/A3 fifth pad.
-            lfo_phase = wrap_unit(lfo_phase + 0.075f * INV_FS);
-            float breeze = 0.86f + 0.14f * precise_sin_unit(lfo_phase);
-
-            // 1. Pink-noise rain bed, low-passed:
+            // Realistic rain: band-shaped pink/white rain sheet + organic
+            // random-walk gusts + 4 overlapping broadband raindrop impacts +
+            // sparse rising-chirp Minnaert puddle drips + whisper-quiet warmth.
             uint32_t nr = xorshift32(&rng);
             float white = ((float)((int32_t)(nr & 0xFFFFu) - 32768)) * (1.0f / 32768.0f);
             pink_b0 = 0.99765f * pink_b0 + white * 0.0990460f;
@@ -609,46 +803,140 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
             pink_b2 = 0.57000f * pink_b2 + white * 1.0526913f;
             float pink = (pink_b0 + pink_b1 + pink_b2 + white * 0.1848f) * 0.20f;
 
-            // Rain filter opens from ~350 Hz (calm) to ~1,050 Hz (aroused):
-            float rain_alpha = 0.046f + 0.088f * cur_u;
-            noise_lp += rain_alpha * (pink - noise_lp);
-            // Subtract the rumble below ~85 Hz (lp2 tracks it):
-            lp2 += 0.011f * (noise_lp - lp2);
-            float rain_bed = (noise_lp - 0.65f * lp2) * (0.28f + 0.42f * cur_u) * breeze;
+            // Non-periodic wind/rain-sheet gusts (two slow random walks):
+            gust_fast += 0.0000083f * (white * 60.0f - gust_fast);
+            gust_slow += 0.0000026f * (white * 90.0f - gust_slow);
+            float gust = clampf(1.0f + gust_fast + gust_slow, 0.72f, 1.28f);
 
-            // 2. Water drops, ~8/s at u = 0 rising to ~26/s at u = 1. A new
-            // drop waits until the last one has faded (~20 ms).
-            // Chance per sample = rate / 48000, scaled to the 2^32 range of nr:
-            // 8/48000 * 2^32 = 715,828 and 18/48000 * 2^32 = 1,610,613.
-            uint32_t thresh = (uint32_t)(715828.0f + 1610613.0f * cur_u);
-            if((nr < thresh) && (a->drop_s * a->drop_s + a->drop_c * a->drop_c < 0.002f)) {
-                // nr is small whenever a drop fires, so the pitch takes a fresh draw.
+            // 1. Band-shaped rain sheet (~400 Hz HPF + 2-pole LPF opening from
+            //    ~1.2 kHz drizzle in calm to ~3.0 kHz steady rain in arousal):
+            float bed_in = 0.85f * pink + 0.15f * white;
+            noise_hp  += 0.052f * (bed_in - noise_hp);
+            float hp   = bed_in - noise_hp;
+            float rain_alpha = clampf((0.15f + 0.16f * cur_u) * (0.90f + 0.12f * gust),
+                                      0.12f, 0.34f);
+            noise_lp  += rain_alpha * (hp - noise_lp);
+            noise_lp2 += rain_alpha * (noise_lp - noise_lp2);
+            float rain_bed = noise_lp2 * (0.34f + 0.38f * cur_u) * gust;
+
+            // 2. Overlapping broadband raindrop micro-impacts (~18/s -> ~65/s):
+            uint32_t thresh_imp = (uint32_t)(1610613.0f + 4205489.0f * cur_u);
+            if(nr < thresh_imp) {
+                uint8_t s = a->imp_next_slot & (GSR_AUDIO_RAIN_IMPACTS - 1u);
+                a->imp_next_slot = (uint8_t)((s + 1u) & (GSR_AUDIO_RAIN_IMPACTS - 1u));
                 uint32_t pr = xorshift32(&rng);
-                float drop_hz = 380.0f + (float)(pr & 0x1FFu) * 0.85f;  // 380..815 Hz
+                float amp_u = (float)(pr & 0xFFu) * (1.0f / 255.0f);
+                // Power-law amplitudes: many soft background drops, rare close drops.
+                a->imp_env[s]   = (0.06f + 0.28f * amp_u * amp_u) * (0.65f + 0.325f * amp_u)
+                                * (0.75f + 0.35f * cur_u);
+                a->imp_dec[s]   = 0.986f + 0.009f * ((float)((pr >> 8) & 0xFFu) * (1.0f / 255.0f));
+                a->imp_alpha[s] = 0.12f + 0.18f * ((float)((pr >> 16) & 0xFFu) * (1.0f / 255.0f));
+            }
+            float impacts = 0.0f;
+            for(int k = 0; k < GSR_AUDIO_RAIN_IMPACTS; k++) {
+                if(a->imp_env[k] > 1e-4f || fabsf(a->imp_lp[k]) > 1e-4f) {
+                    // Feed scaled burst into the 1-pole filter so onset & decay
+                    // are inherently smoothed (zero sample-to-sample pop).
+                    float exc = (0.75f * pink + 0.25f * white) * a->imp_env[k];
+                    a->imp_lp[k] += a->imp_alpha[k] * (exc - a->imp_lp[k]);
+                    a->imp_env[k] *= a->imp_dec[k];
+                    impacts += a->imp_lp[k];
+                }
+            }
+
+            // 3. Sparse Minnaert water-bubble puddle drips (~1.5/s -> ~4.5/s):
+            //    Real puddle drips chirp *upward* in pitch as the bubble pinches off.
+            uint32_t dr = xorshift32(&rng);
+            uint32_t thresh_drop = (uint32_t)(134218.0f + 268435.0f * cur_u);
+            if((dr < thresh_drop) && (a->drop_s * a->drop_s + a->drop_c * a->drop_c < 0.001f)) {
+                uint32_t pr = xorshift32(&rng);
+                float drop_hz = 950.0f + (float)(pr & 0x1FFu) * 2.35f;  // 950..2150 Hz
                 a->drop_w       = TWO_PI * drop_hz * INV_FS;
                 a->drop_s       = 0.0f;
-                a->drop_c       = 0.22f + 0.16f * cur_u;
+                a->drop_c       = 0.16f + 0.12f * cur_u;
                 a->drop_atk_rem = 1.0f;
             }
-            // Damped sine, 12 ms decay and 2.3 ms attack. The second line uses
-            // the new drop_s ("magic circle" oscillator): that keeps it stable
-            // at every drop pitch, where updating both from the old values
-            // grows without bound above ~460 Hz.
             float nw_s = a->drop_s + a->drop_w * a->drop_c;
             float nw_c = a->drop_c - a->drop_w * nw_s;
-            a->drop_s = nw_s * 0.9982f;
-            a->drop_c = nw_c * 0.9982f;
-            a->drop_atk_rem *= 0.991f;
+            a->drop_s = nw_s * 0.9977f;
+            a->drop_c = nw_c * 0.9977f;
+            if(a->drop_w < TWO_PI * 3600.0f * INV_FS) {
+                a->drop_w *= 1.00042f;  // upward bubble chirp
+            }
+            a->drop_atk_rem *= 0.982f;
             float drop = a->drop_s * (1.0f - a->drop_atk_rem);
 
-            // 3. Quiet D3/A3 fifth pad underneath:
+            // 4. Very subtle distant D3/A3 warmth (keeps tiny speaker grounded):
             p0 = wrap_unit(p0 + cur_hz * INV_FS);
             p1 = wrap_unit(p1 + (cur_hz * 1.4988f + 0.18f) * INV_FS);
-            float pad_raw = 0.20f * precise_sin_unit(p0) + 0.13f * precise_sin_unit(p1);
-            lp1 += 0.038f * (pad_raw - lp1);
+            float pad_raw = 0.07f * precise_sin_unit(p0) + 0.04f * precise_sin_unit(p1);
+            lp1 += 0.032f * (pad_raw - lp1);
 
-            float mix = rain_bed + 0.35f * drop + (0.65f + 0.35f * cur_u) * lp1;
-            sample = mix * cur_gate * cur_vol * PCM_PEAK;
+            dry = rain_bed + impacts + 0.30f * drop + lp1;
+
+        } else if(mode == GsrAudioChimes) {
+            // Plucked pentatonic wind chimes / kalimba: crisp felt-mallet
+            // strikes with shimmering upper bar partial over a soft breeze bed,
+            // blooming into a warm hall reverb.
+            if(a->has_contact) {
+                if(a->chime_samples_until_next == 0) {
+                    trigger_next_chime(a, cur_u, &rng);
+                    target_hz = a->target_hz;
+                } else {
+                    a->chime_samples_until_next--;
+                }
+            }
+
+            // Whisper-quiet airy breeze + grounding D3/A3 undertone:
+            uint32_t nr = xorshift32(&rng);
+            float white = ((float)((int32_t)(nr & 0xFFFFu) - 32768)) * (1.0f / 32768.0f);
+            pink_b0 = 0.99765f * pink_b0 + white * 0.0990460f;
+            pink_b1 = 0.96300f * pink_b1 + white * 0.2965164f;
+            pink_b2 = 0.57000f * pink_b2 + white * 1.0526913f;
+            float pink = (pink_b0 + pink_b1 + pink_b2 + white * 0.1848f) * 0.20f;
+            gust_slow += 0.0000040f * (white * 70.0f - gust_slow);
+            float breeze_env = clampf(0.75f + gust_slow, 0.45f, 1.10f);
+            noise_lp += (0.045f + 0.035f * cur_u) * (pink - noise_lp);
+            p0 = wrap_unit(p0 + 146.8324f * INV_FS);
+            p1 = wrap_unit(p1 + 220.0000f * INV_FS);
+            float bed = 0.09f * precise_sin_unit(p0) + 0.05f * precise_sin_unit(p1)
+                      + 0.11f * noise_lp * breeze_env;
+
+            float chimes_dry  = 0.0f;
+            float chimes_send = 0.0f;
+            for(int c = 0; c < GSR_AUDIO_CHIME_VOICES; c++) {
+                if(a->chime_dec[c] > 1e-4f) {
+                    // ~4.5 ms soft attack, ~1.35 s body decay, ~0.35 s shimmer partial:
+                    a->chime_atk_rem[c]  *= 0.9954f;
+                    a->chime_dec[c]      *= 0.9999846f;
+                    a->chime_over_dec[c] *= 0.999940f;
+                    float atk  = 1.0f - a->chime_atk_rem[c];
+                    float env  = a->chime_dec[c] * atk;
+                    float oenv = a->chime_over_dec[c] * atk;
+
+                    float c_hz = a->chime_hz[c];
+                    float pa = wrap_unit(a->chime_phase[c] + c_hz * INV_FS);
+                    // 2.756x free-bar chime overtone (classic wind-chime / marimba ring):
+                    float po = wrap_unit(a->chime_over_phase[c] + (c_hz * 2.756f) * INV_FS);
+                    a->chime_phase[c]      = pa;
+                    a->chime_over_phase[c] = po;
+
+                    float voice = env * (0.68f * precise_sin_unit(pa)
+                                       + 0.22f * precise_sin_unit(2.0f * pa))
+                                + oenv * (0.16f + 0.10f * cur_u) * precise_sin_unit(po);
+                    float w = a->chime_wet[c];
+                    chimes_dry  += voice * (1.10f - 0.50f * w);
+                    chimes_send += voice * (0.55f + 0.75f * w);
+                }
+            }
+
+            float raw_dry = bed + 0.48f * chimes_dry;
+            lp1 += (0.14f + 0.16f * cur_u) * (raw_dry - lp1);
+            dry      = lp1 * 0.80f;
+            rev_send = bed * 0.40f + 0.52f * chimes_send;
+            rev_fb   = 0.84f;
+            rev_damp = 0.26f;
+            rev_wet  = 0.48f - 0.10f * cur_u;
 
         } else {
             // GsrAudioDrone (also renders the fade-out when muting to
@@ -682,8 +970,14 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
 
             float breath = 0.95f + 0.05f * precise_sin_unit(lfo_phase);
             float dyn    = 0.78f + 0.22f * cur_u;
-            sample = lp2 * breath * dyn * cur_gate * cur_vol * PCM_PEAK;
+            dry = lp2 * breath * dyn * 0.82f;
         }
+
+        float mix_out = dry;
+        if(rev_wet > 0.0f) {
+            mix_out += rev_wet * fdn_reverb_step(a, rev_send, rev_fb, rev_damp);
+        }
+        float sample = mix_out * cur_gate * cur_vol * PCM_PEAK;
 
         if((cur_gate < 1e-4f && a->target_gate <= 0.0f && mode == a->pending_mode) ||
            (cur_vol < 1e-4f && target_vol <= 0.0f)) {
@@ -713,5 +1007,9 @@ void gsr_audio_render(GsrAudio* a, int16_t* out_pcm, size_t sample_count) {
     a->pink_b1       = pink_b1;
     a->pink_b2       = pink_b2;
     a->noise_lp      = noise_lp;
+    a->noise_lp2     = noise_lp2;
+    a->noise_hp      = noise_hp;
+    a->gust_fast     = gust_fast;
+    a->gust_slow     = gust_slow;
     a->rng           = rng;
 }
