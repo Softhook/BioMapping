@@ -113,9 +113,7 @@ From a full review of the repo. Worth doing (real structural payoff):
   split the 450-line per-sample loop into per-mode helpers and remove the 3×
   copy-pasted pink-noise generator; move the ~550 lines of `gsr_audio` tests
   out of `firmware/tests/test_cardputer_rules.c` into `test_gsr_audio.c`.
-- **Repo hygiene** — remove the unused 14.5 MB
-  `docs/datasheets/MIA-M10Q_IntegrationManual_UBX-21028173.pdf` (project uses
-  SAM-M10Q) and untrack machine-specific `.mcp.json`.
+
 
 Opportunistic (only when already editing these areas):
 
@@ -141,10 +139,7 @@ again).
 
 **Decided against**
 
-- **P2, rest — make RF calibration use the same checksum / save helper.**
-  RF cal lives in its own host-tested module (`em_scan_cal.c`). Switching
-  its CRC32 to FNV-1a would make every existing RF calibration file invalid
-  and force a new Faraday-box calibration, for no gain.
+
 - **P3 — Split `biomap_session.c` (1092 lines).** Already divided into
   clear sections; moving them into separate files would change nothing about
   behaviour, and the file isn't host-tested, so only a compile would check
