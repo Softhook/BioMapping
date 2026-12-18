@@ -249,7 +249,6 @@ class Collector:
 
     def _run(self, spec: wc.DeviceSpec, folder: Path, dry_run: bool, delete: bool) -> None:
         res: Optional[wc.DeviceResult] = None
-        initial = set(self.wifi.list_preferred_networks())
         try:
             res = wc.collect_device(
                 spec,
@@ -270,9 +269,10 @@ class Collector:
             joined = res is None or res.status != "offline"
             if joined and not self.no_restore:
                 self._set(message="Switching this computer back to its usual Wi-Fi…")
-                to_remove = [spec.ssid] if spec.ssid not in initial else []
+                # Forgotten even if this computer knew it before: a remembered
+                # hotspot that is still on would win over the usual Wi-Fi.
                 try:
-                    self.wifi.restore(self.restore_wifi, to_remove, should_disconnect=True)
+                    self.wifi.restore(self.restore_wifi, [spec.ssid], should_disconnect=True)
                 except Exception as exc:
                     self._log(f"Could not switch Wi-Fi back: {exc}")
 

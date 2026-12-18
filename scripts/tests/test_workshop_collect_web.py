@@ -146,6 +146,13 @@ class WebPageTest(unittest.TestCase):
         self.assertNotIn((SSID, "biomap_0003_nodate.csv"), self.fleet.deleted)
         self.assertTrue(state["job"]["warnings"])
 
+    def test_forgets_hotspot_this_computer_already_knew(self) -> None:
+        # A remembered hotspot that is still on would win over the usual Wi-Fi.
+        self.wifi.preferred = ["Home", SSID]
+        self.request("/api/check", {})
+        self.wait_done()
+        self.assertEqual(self.wifi.restored, [(None, [SSID], True)])
+
     def test_cardputer_not_found(self) -> None:
         self.wifi.online_ssids.clear()
         self.request("/api/download", {})

@@ -538,7 +538,7 @@ class TestWorkshopCollect(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("timed out", msg)
 
-    def test_main_restores_wifi_even_for_previously_remembered_device(self) -> None:
+    def test_main_restores_wifi_and_forgets_previously_remembered_device(self) -> None:
         csv_1 = make_valid_csv(["0.0,1.0"])
         fleet = FakeCardputerFleet({"BioMapping-3E5C": {"walk.csv": csv_1}})
         base_url = fleet.start()
@@ -557,11 +557,12 @@ class TestWorkshopCollect(unittest.TestCase):
                     sleep_fn=lambda _s: None,
                 )
                 self.assertEqual(rc, 0)
-                # Must disconnect even though BioMapping-3E5C was not newly added to preferred.
+                # Disconnects and forgets the hotspot even though this computer knew it
+                # before: a remembered hotspot that is still on would win over HomeWiFi.
                 self.assertEqual(len(wifi.restored), 1)
                 restore_ssid, remove_ssids, should_disconnect = wifi.restored[0]
                 self.assertIsNone(restore_ssid)
-                self.assertEqual(remove_ssids, [])
+                self.assertEqual(remove_ssids, ["BioMapping-3E5C"])
                 self.assertTrue(should_disconnect)
         finally:
             fleet.stop()
@@ -612,8 +613,13 @@ class TestWorkshopCollect(unittest.TestCase):
                     max_passes=2,
                 )
                 self.assertEqual(rc, 0)
-                # Released Cardputer Wi-Fi after pass 1 and pass 2.
+                # Released Cardputer Wi-Fi after pass 1 and pass 2. Joining 3E5C again on
+                # pass 2 makes this computer remember it again, so it is forgotten again.
                 self.assertEqual(len(wifi.restored), 2)
+                self.assertEqual(
+                    [remove for _ssid, remove, _disconnect in wifi.restored],
+                    [["BioMapping-3E5C"], ["BioMapping-3E5C", "BioMapping-A1B2"]],
+                )
                 self.assertTrue((out_dir / "BioMapping-3E5C_w1.csv").is_file())
                 self.assertTrue((out_dir / "Kit-02_w2.csv").is_file())
 

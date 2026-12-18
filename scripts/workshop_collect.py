@@ -1241,7 +1241,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--from-known",
         action="store_true",
-        help="Include every Cardputer Wi-Fi network (two words from the word list) already remembered by this computer.",
+        help=(
+            "Include every Cardputer Wi-Fi network (two words from the word list) already remembered by "
+            "this computer. The collector forgets each Cardputer network once it has its files, so this "
+            "finds only ones joined by hand since."
+        ),
     )
     p.add_argument(
         "-o",
@@ -1455,9 +1459,10 @@ def main(
 
     prev_handler = signal.signal(signal.SIGINT, _on_sigint)
 
-    initial_preferred = set(wifi.list_preferred_networks())
-    removed_preferred: set[str] = set()
-    touched_ssids: list[str] = []
+    # Cardputer hotspots joined since Wi-Fi was last switched back. Each one
+    # is forgotten, even if this computer knew it before: a remembered hotspot
+    # that is still on would win over the usual Wi-Fi when Wi-Fi comes back.
+    joined_ssids: list[str] = []
     connected_to_cardputer = False
     client = CardputerClient(base_url=args.host)
     session_results: dict[str, DeviceResult] = {}
@@ -1469,21 +1474,16 @@ def main(
         nonlocal connected_to_cardputer
         if args.no_restore:
             return
-        to_remove = [
-            s
-            for s in touched_ssids
-            if s not in initial_preferred and s not in removed_preferred
-        ]
-        if not connected_to_cardputer and not to_remove:
+        if not connected_to_cardputer and not joined_ssids:
             return
         if announce:
             print("\nRestoring laptop Wi-Fi...", flush=True)
         wifi.restore(
             args.restore_wifi,
-            to_remove,
+            list(joined_ssids),
             should_disconnect=connected_to_cardputer,
         )
-        removed_preferred.update(to_remove)
+        joined_ssids.clear()
         connected_to_cardputer = False
 
     print(f"Workshop folder: {args.out}")
@@ -1548,8 +1548,8 @@ def main(
                 if res.status != "offline":
                     found_any_this_pass = True
                     connected_to_cardputer = True
-                    if spec.ssid not in touched_ssids:
-                        touched_ssids.append(spec.ssid)
+                    if spec.ssid not in joined_ssids:
+                        joined_ssids.append(spec.ssid)
                     if res.status in ("ok", "dry_run") and res.failed_count == 0:
                         last_collected_at[spec.ssid] = monotonic_fn()
                     if args.watch:
