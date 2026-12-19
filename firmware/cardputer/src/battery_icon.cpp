@@ -48,9 +48,14 @@ struct Inside {
     int x, y, w, h;
 };
 
+// The outline's thickness: 3 px on the big start-up picture, 2 px on Large
+// Interface's header picture, 1 px on the normal header's.
+static int outline_px(int h) {
+    return h >= 30 ? 3 : h >= 15 ? 2 : 1;
+}
+
 static Inside inside_of(int x, int y, int w, int h) {
-    const bool big = h >= 30;
-    const int gap = (big ? 3 : 1) * 2;  // outline, then the same again as a gap
+    const int gap = outline_px(h) * 2;  // outline, then the same again as a gap
     return {x + gap, y + gap, w - 2 * gap, h - 2 * gap};
 }
 
@@ -64,8 +69,8 @@ static int fill_width(const Inside& in, int pct) {
 // terminal nub to the right of it (extra to w).
 static void draw_battery(M5Canvas& c, int x, int y, int w, int h, BatteryShow show, int pct, uint32_t now_ms) {
     const bool big = h >= 30;
-    const int line = big ? 3 : 1;
-    const int radius = big ? 7 : 2;
+    const int line = outline_px(h);
+    const int radius = big ? 7 : line + 1;
     const uint16_t edge = edge_colour(show);
     if(line > 1) {
         // One solid shape with the middle cut out, so the corners stay smooth.
@@ -74,7 +79,7 @@ static void draw_battery(M5Canvas& c, int x, int y, int w, int h, BatteryShow sh
     } else {
         c.drawRoundRect(x, y, w, h, radius, edge);
     }
-    const int nub_w = big ? 7 : 2;
+    const int nub_w = big ? 7 : line + 1;
     const int nub_h = h / 2;
     c.fillRect(x + w, y + (h - nub_h) / 2, nub_w, nub_h, edge);
 
@@ -91,7 +96,7 @@ static void draw_battery(M5Canvas& c, int x, int y, int w, int h, BatteryShow sh
         break;
     case BATT_SHOW_CHARGING: {
         // Fills one segment at a time, then starts again empty.
-        const int step_gap = big ? 3 : 1;
+        const int step_gap = line;
         const int seg_w = (in.w - (CHARGE_STEPS - 1) * step_gap) / CHARGE_STEPS;
         const int shown = (int)((now_ms / BATTERY_ICON_FRAME_MS) % (CHARGE_STEPS + 1));
         for(int i = 0; i < shown; i++) c.fillRect(in.x + i * (seg_w + step_gap), in.y, seg_w, in.h, fill);
@@ -99,8 +104,8 @@ static void draw_battery(M5Canvas& c, int x, int y, int w, int h, BatteryShow sh
         break;
     }
     case BATT_SHOW_TURN_ON: {
-        const int width = big ? 6 : 2;
-        const int inset = big ? 6 : 2;
+        const int width = big ? 6 : line + 1;
+        const int inset = big ? 6 : line + 1;
         thick_line(c, x + inset, y + inset, x + w - 1 - inset, y + h - 1 - inset, width, TFT_RED);
         thick_line(c, x + inset, y + h - 1 - inset, x + w - 1 - inset, y + inset, width, TFT_RED);
         break;
@@ -162,10 +167,11 @@ bool battery_show_animates(BatteryShow show) {
     return show == BATT_SHOW_CHARGING;
 }
 
-int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint32_t now_ms) {
-    const int w = 24;
-    const int h = 12;
-    const int x = c.width() - 6 - 2 - w;  // 6 px margin, 2 px nub
+int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint32_t now_ms,
+                        bool large) {
+    const int w = large ? 30 : 24;
+    const int h = large ? 15 : 12;
+    const int x = c.width() - 6 - (outline_px(h) + 1) - w;  // 6 px margin, then the nub
     draw_battery(c, x, y_mid - h / 2, w, h, show, pct, now_ms);
 
     char text[16] = "";
@@ -181,12 +187,21 @@ int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint3
     }
     const int right = x - 5;
     if(!text[0]) return right;
-    c.setFont(&fonts::Font2);
-    c.setTextDatum(textdatum_t::middle_right);
     c.setTextColor(show_colour(show));
-    c.drawString(text, right, y_mid + 1);
+    if(large) {
+        // Letters 13 px tall, their middle on y_mid.
+        c.setFont(&fonts::FreeSansBold9pt7b);
+        c.setTextDatum(textdatum_t::baseline_right);
+        c.drawString(text, right, y_mid + 7);
+    } else {
+        c.setFont(&fonts::Font2);
+        c.setTextDatum(textdatum_t::middle_right);
+        c.drawString(text, right, y_mid + 1);
+    }
+    int left = right - c.textWidth(text);
+    c.setFont(&fonts::Font2);
     c.setTextDatum(textdatum_t::top_left);
-    return right - c.textWidth(text);
+    return left;
 }
 
 void battery_icon_flash(M5Canvas& c, BatteryShow show, int pct, uint32_t now_ms) {

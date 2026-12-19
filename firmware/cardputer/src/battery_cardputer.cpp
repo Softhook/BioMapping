@@ -362,8 +362,8 @@ void battery_cardputer_recording_ended(void) {
 
 // ── What it shows ───────────────────────────────────────────────────────
 
-int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid) {
-    return battery_icon_header(canvas, current_show(), battery_cardputer_pct(), y_mid, millis());
+int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid, bool large) {
+    return battery_icon_header(canvas, current_show(), battery_cardputer_pct(), y_mid, millis(), large);
 }
 
 int battery_cardputer_pct(void) {

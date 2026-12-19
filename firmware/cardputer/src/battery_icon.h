@@ -28,8 +28,10 @@ enum BatteryShow {
 BatteryShow battery_show_for(BatteryVerdict verdict, bool low);
 // The indicator at the right of a header bar whose middle is at y_mid: the
 // icon, with a percentage or a word to its left. pct is 0-100, or -1 if not
-// known yet. Returns the x where its text starts.
-int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint32_t now_ms);
+// known yet. large: Large Interface's taller header (a bigger icon and
+// bigger letters). Returns the x where its text starts.
+int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint32_t now_ms,
+                        bool large = false);
 
 // The start-up view: a big icon in the middle and what it means underneath.
 void battery_icon_flash(M5Canvas& c, BatteryShow show, int pct, uint32_t now_ms);

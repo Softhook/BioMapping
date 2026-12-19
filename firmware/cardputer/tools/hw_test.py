@@ -748,7 +748,7 @@ def large_ui_line(dev, mark=0):
 
 
 def test_large_ui(dev):
-    """Large Interface: turned on in Options it survives a restart, the big menus still work; then put back."""
+    """Large Interface: turned on in Options it survives a restart, the big menus and recording screens work; then put back."""
     dev.restart()
     was_on = large_ui_line(dev).endswith(" on")
     try:
@@ -758,6 +758,24 @@ def test_large_ui(dev):
             dev.wait_for(r"\[UI\] Large Interface on", 2)
             dev.restart()
         check(large_ui_line(dev).endswith(" on"), "Large Interface did not stay on after a restart")
+        # The big recording screens: a short GSR Only recording, then GPS + GSR.
+        open_main(dev, "GSR Only")
+        dev.wait_for(r"\[GSR\] I2C Probe OK", 3)
+        dev.pump(1.5)
+        dev.press(OK)
+        dev.wait_for(r"\[SD\] Recording to ", 3)
+        dev.pump(3)
+        dev.press(OK)
+        dev.wait_for(r"\[SD\] Stopped ", 3)
+        dev.press(BACK)
+        dev.pump(1)
+        move_main(dev, "GSR Only", "GPS + GSR")
+        dev.wait_for(r"\[GSR\] I2C Probe OK", 5)
+        dev.pump(3)
+        dev.press(BACK)
+        dev.pump(1)
+        dev.no_faults()
+        dev.restart()
         # The same keys reach the same items in the big menus: down the main
         # menu to Options, Enter, and Enter on its first item turns it off.
         open_options_item(dev, "Large Interface")

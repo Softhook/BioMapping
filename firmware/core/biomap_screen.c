@@ -15,8 +15,7 @@
 // Helpers
 // ==========================================================================
 
-#define GPS_HACC_DISPLAY_MAX_M 50.0f
-#define GPS_HDOP_TO_M          2.5f
+#define GPS_HDOP_TO_M 2.5f
 
 static const char* gps_fix_label(int fix_type) {
     if(fix_type == 3) return "3D";
@@ -26,9 +25,9 @@ static const char* gps_fix_label(int fix_type) {
 
 // Prefer u-blox's own hAcc; fall back to HDOP*2.5 (rough metres estimate)
 // when hAcc isn't available/valid, else GPS_UNKNOWN_DOP to mean "no usable accuracy".
-static float gps_hacc_display(const GpsStatus* g) {
-    if(g->hacc < GPS_HACC_DISPLAY_MAX_M) return g->hacc;
-    if(g->hdop < GPS_HACC_DISPLAY_MAX_M) return g->hdop * GPS_HDOP_TO_M;
+float screen_gps_accuracy_m(const GpsStatus* g) {
+    if(g->hacc < SCREEN_GPS_ACCURACY_MAX_M) return g->hacc;
+    if(g->hdop < SCREEN_GPS_ACCURACY_MAX_M) return g->hdop * GPS_HDOP_TO_M;
     return GPS_UNKNOWN_DOP;
 }
 
@@ -203,8 +202,8 @@ static void render_gps_compact(const ScreenDraw* d, const SessionCore* s) {
         }
 
         const char* fix_str = gps_fix_label(g.fix_type);
-        float hacc_disp = gps_hacc_display(&g);
-        if(hacc_disp < GPS_HACC_DISPLAY_MAX_M) {
+        float hacc_disp = screen_gps_accuracy_m(&g);
+        if(hacc_disp < SCREEN_GPS_ACCURACY_MAX_M) {
             draw_fmt(d, x, y, "%.1fm  %s%s",
                      (double)hacc_disp, fix_str, g.sbas_active ? " SBAS" : "");
         } else {
@@ -299,10 +298,10 @@ static int render_gps_badge(const ScreenDraw* d, const SessionCore* s, ScreenCac
     GpsStatus g = {0};
     if(s->gps) g = gps_uart_get_status(s->gps);
     char badge[16];
-    float hacc_disp = gps_hacc_display(&g);
+    float hacc_disp = screen_gps_accuracy_m(&g);
     if(!s->gps || !gps_status_has_fix(&g)) {
         strcpy(badge, "No fix");
-    } else if(hacc_disp < GPS_HACC_DISPLAY_MAX_M) {
+    } else if(hacc_disp < SCREEN_GPS_ACCURACY_MAX_M) {
         snprintf(badge, sizeof(badge), "%.1fm", (double)hacc_disp);
     } else {
         strcpy(badge, "3D Fix");

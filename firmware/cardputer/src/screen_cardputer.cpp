@@ -3,8 +3,10 @@
 #include <math.h>
 #include <stdio.h>
 
+#include "armed_start.h"
 #include "biomap_screen.h"
 #include "bt_cardputer.h"
+#include "large_ui_cardputer.h"
 #include "session_cardputer.h"
 #include "ui_theme.h"
 
@@ -28,6 +30,7 @@ struct DrawCtx {
     bool        inverted = false;
     bool        retrying = false;
     bool        write_stopped = false;
+    bool        large = false;  // Large Interface: a bigger zoom label
     uint32_t    last_graph_tick_ms = 0;
 };
 
@@ -241,9 +244,13 @@ static void cp_draw_graph(void* ctx, const SessionCore* s, int layout_gx, int la
     if(visible) {
         char zbuf[16];
         snprintf(zbuf, sizeof(zbuf), "%.1fx", (double)s->pipeline.zoom.level);
-        canvas.setFont(&fonts::Font2);
-        canvas.setTextColor(TFT_LIGHTGREY);
-        canvas.drawString(zbuf, gx + 5, gy + gh - 18);
+        if(c->large) {
+            large_ui_text(canvas, zbuf, TFT_LIGHTGREY, gx + 5, gy + gh - 12, 9, 80, LargeAlign::Left);
+        } else {
+            canvas.setFont(&fonts::Font2);
+            canvas.setTextColor(TFT_LIGHTGREY);
+            canvas.drawString(zbuf, gx + 5, gy + gh - 18);
+        }
     }
 }
 
@@ -252,12 +259,137 @@ static void cp_draw_graph(void* ctx, const SessionCore* s, int layout_gx, int la
 static const int STRIP_H = 22;
 
 static void draw_strip_text(M5Canvas& canvas, const char* text, uint16_t col) {
+    if(large_ui_on()) {
+        large_ui_text(canvas, text, col, UI_SCREEN_W / 2, UI_SCREEN_H - STRIP_H / 2, 9,
+                      UI_SCREEN_W - 8);
+        return;
+    }
     canvas.setFont(&fonts::Font2);
     canvas.setTextColor(col);
     canvas.drawString(text, (UI_SCREEN_W - canvas.textWidth(text)) / 2, UI_SCREEN_H - STRIP_H + 3);
 }
 
+// ── Large Interface: big GPS + GSR and GSR Only screens ──────────────────
+
+constexpr int LARGE_W = UI_SCREEN_W - 8;  // the widest big text
+constexpr int BAND_H = 34;                // GPS + GSR's band across the top
+
+// The time recorded so far: "4:05", "12:34", "1:02:03".
+static void format_elapsed(char* out, size_t size, uint32_t total_ticks) {
+    unsigned long sec = (unsigned long)(total_ticks / TICK_HZ);
+    if(sec < 3600) snprintf(out, size, "%lu:%02lu", sec / 60, sec % 60);
+    else snprintf(out, size, "%lu:%02lu:%02lu", sec / 3600, (sec / 60) % 60, sec % 60);
+}
+
+// The GPS line: "GPS 4 m", green at the accuracy a recording waits for
+// (ARMED_START_HACC_M) or better and yellow when worse; "GPS fix" with no
+// figure; "No GPS fix" in red.
+static const char* gps_text(const SessionCore& s, char* buf, size_t size, uint16_t* col) {
+    *col = TFT_RED;
+    if(!s.gps) return "No GPS";
+    GpsStatus g = gps_uart_get_status(s.gps);
+    if(!gps_status_has_fix(&g)) return "No GPS fix";
+    float m = screen_gps_accuracy_m(&g);
+    *col = (m <= ARMED_START_HACC_M) ? TFT_GREEN : TFT_YELLOW;
+    if(m >= SCREEN_GPS_ACCURACY_MAX_M) return "GPS fix";
+    snprintf(buf, size, "GPS %.0f m", (double)m);
+    return buf;
+}
+
+static bool cuffs_off(const SessionCore& s) {
+    return s.gsr && gsr_sensor_available(s.gsr) && !gsr_sensor_is_connected(s.gsr);
+}
+
+// GPS + GSR: what is happening in a coloured band (RECORDING, ARMED, Not
+// recording), the time recorded so far in big figures, the GPS, and a
+// warning when the finger cuffs are off. No graph.
+static void draw_gps_gsr_large(M5Canvas& c, const SessionCore& s, bool armed) {
+    const int mid = UI_SCREEN_W / 2;
+    uint16_t band_bg = UI_COL_HEADER_BG, band_fg = TFT_LIGHTGREY;
+    const char* band = "Not recording";
+    if(s.recording.write_stopped) {
+        band_bg = TFT_RED;
+        band_fg = TFT_WHITE;
+        band = "SD ERROR";
+    } else if(s.recording.active) {
+        // Orange while a card write is being retried, as the normal mark.
+        band_bg = s.recording.flush_fail_streak > 0 ? TFT_ORANGE : TFT_RED;
+        band_fg = TFT_WHITE;
+        band = "RECORDING";
+    } else if(armed) {
+        band_bg = TFT_YELLOW;
+        band_fg = TFT_BLACK;
+        band = "ARMED";
+    }
+    c.fillRect(0, 0, UI_SCREEN_W, BAND_H, band_bg);
+    large_ui_text(c, band, band_fg, mid, BAND_H / 2, 18, LARGE_W);
+
+    char buf[24];
+    if(s.recording.active) {
+        format_elapsed(buf, sizeof(buf), s.recording.total_ticks);
+        large_ui_text(c, buf, TFT_WHITE, mid, 59, 24, LARGE_W);
+    } else if(s.recording.write_stopped) {
+        large_ui_text(c, "Recording stopped", TFT_WHITE, mid, 59, 18, LARGE_W);
+    } else if(armed) {
+        large_ui_text(c, "Waiting for GPS", TFT_WHITE, mid, 59, 18, LARGE_W);
+    } else {
+        large_ui_text(c, "Enter: record", TFT_LIGHTGREY, mid, 59, 18, LARGE_W);
+    }
+
+    uint16_t gps_col;
+    char gps_buf[24];
+    const char* gps = gps_text(s, gps_buf, sizeof(gps_buf), &gps_col);
+    large_ui_text(c, gps, gps_col, mid, 94, 18, LARGE_W);
+
+    if(cuffs_off(s)) large_ui_text(c, "Finger cuffs off", TFT_RED, mid, 124, 12, LARGE_W);
+}
+
+// GSR Only: the graph as usual, from y 36 down, with the reading and the
+// time recorded so far in big text above it, and the graph's own labels
+// (zoom, how much time it spans) in bigger letters.
+static void draw_gsr_only_large(M5Canvas& c, const SessionCore& s, DrawCtx* dctx) {
+    const bool visible = s.gsr && gsr_sensor_available(s.gsr) && gsr_sensor_is_connected(s.gsr);
+    const int gy = 17;  // layout units: y 36 on the screen
+    cp_draw_graph(dctx, &s, 0, gy, SCREEN_W, SCREEN_H - gy, visible);
+    const int graph_top = sy(gy);
+    const int graph_mid = (graph_top + UI_SCREEN_H) / 2;
+
+    if(visible) {
+        char span[16];
+        int t_span = (GRAPH_N * graph_divider(&s.pipeline.graph)) / TICK_HZ;
+        if(t_span >= 60) snprintf(span, sizeof(span), "%dm%ds", t_span / 60, t_span % 60);
+        else snprintf(span, sizeof(span), "%ds", t_span);
+        large_ui_text(c, span, UI_COL_MUTED, UI_SCREEN_W - 6, UI_SCREEN_H - 12, 9, 80,
+                      LargeAlign::Right);
+    } else if(cuffs_off(s)) {
+        large_ui_text(c, "Finger cuffs", TFT_YELLOW, UI_SCREEN_W / 2, graph_mid - 14, 18, LARGE_W);
+        large_ui_text(c, "disconnected", TFT_YELLOW, UI_SCREEN_W / 2, graph_mid + 16, 18, LARGE_W);
+    }
+
+    const int row_mid = 16;
+    if(s.recording.write_stopped) {
+        c.fillRect(0, 0, UI_SCREEN_W, BAND_H, TFT_RED);
+        large_ui_text(c, "SD ERROR: stopped", TFT_WHITE, UI_SCREEN_W / 2, row_mid, 18, LARGE_W);
+        return;
+    }
+    int right = UI_SCREEN_W - 4;
+    if(s.recording.active) {
+        char elapsed[24];
+        format_elapsed(elapsed, sizeof(elapsed), s.recording.total_ticks);
+        int w = large_ui_text(c, elapsed, TFT_WHITE, right, row_mid, 12, 90, LargeAlign::Right);
+        c.fillCircle(right - w - 11, row_mid, 6,
+                     s.recording.flush_fail_streak > 0 ? TFT_ORANGE : TFT_RED);
+        right -= w + 20;
+    }
+    if(visible) {
+        char ns[16];
+        snprintf(ns, sizeof(ns), "%.0f nS", (double)s.pipeline.display.filtered_ns);
+        large_ui_text(c, ns, TFT_WHITE, 4, row_mid, 18, right - 10, LargeAlign::Left);
+    }
+}
+
 void screen_cardputer_draw_session(M5Canvas& canvas) {
+    const bool armed = session_cardputer_armed();
     session_cardputer_lock();
     const SessionCore& s = g_session.core;
 
@@ -266,6 +398,15 @@ void screen_cardputer_draw_session(M5Canvas& canvas) {
     dctx.retrying = s.recording.flush_fail_streak > 0;
     dctx.write_stopped = s.recording.write_stopped;
     dctx.last_graph_tick_ms = g_session.last_graph_tick_ms;
+
+    if(large_ui_on() && (s.mode == BioMapModeGpsGsr || s.mode == BioMapModeGsrOnly)) {
+        dctx.large = true;
+        ui_reset_canvas(canvas);
+        if(s.mode == BioMapModeGpsGsr) draw_gps_gsr_large(canvas, s, armed);
+        else draw_gsr_only_large(canvas, s, &dctx);
+        session_cardputer_unlock();
+        return;  // the band says ARMED: no strip
+    }
 
     ScreenExtras extras = {};
     extras.file_name = g_session.logger ? sd_logger_get_filename(g_session.logger) : nullptr;
@@ -291,7 +432,7 @@ void screen_cardputer_draw_session(M5Canvas& canvas) {
 
     // Enter was pressed and a recording waits for the GPS (armed_start.h).
     // Along the bottom, so the top bar still shows the GPS and the reading.
-    if(session_cardputer_armed()) {
+    if(armed) {
         const int y = UI_SCREEN_H - STRIP_H;
         canvas.fillRect(0, y, UI_SCREEN_W, STRIP_H, TFT_YELLOW);
         draw_strip_text(canvas, "ARMED: records when GPS ready", TFT_BLACK);

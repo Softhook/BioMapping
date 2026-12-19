@@ -4,7 +4,10 @@
 // (core/biomap_screen.h) that stretch the 128 × 64 layout onto the
 // Cardputer's 240 × 135 colour display, its own smooth GSR graph, colour for
 // the recording mark and "REC STOPPED" banner, and the Cardputer's
-// strip saying a recording is armed and waiting for the GPS.
+// strip saying a recording is armed and waiting for the GPS. With Large
+// Interface on, GPS + GSR and GSR Only have big screens of their own:
+// GPS + GSR shows only whether it is recording, the time recorded and the
+// GPS; GSR Only keeps its graph under bigger text.
 
 #include <M5Cardputer.h>
 

@@ -123,13 +123,19 @@ static void move_selection(int32_t* sel, int32_t count, bool down) {
 // ── Screen transitions & actions ─────────────────────────────────────────
 
 // Shown straight away while something slow starts (the GPS, the hotspot).
+// Big, like the screens either side of it, in Large Interface.
 static void show_busy_banner(M5Canvas& canvas, const char* title, const char* subtitle,
                              uint16_t subtitle_col) {
     if(backlight_cardputer_dark()) return;
     ui_reset_canvas(canvas);
-    ui_draw_header(canvas, title);
-    canvas.setTextColor(subtitle_col);
-    canvas.drawString(subtitle, 6, 60);
+    if(large_ui_on()) {
+        large_ui_draw_header(canvas, title);
+        large_ui_text(canvas, subtitle, subtitle_col, UI_SCREEN_W / 2, 80, 18, UI_SCREEN_W - 8);
+    } else {
+        ui_draw_header(canvas, title);
+        canvas.setTextColor(subtitle_col);
+        canvas.drawString(subtitle, 6, 60);
+    }
     canvas.pushSprite(0, 0);
 }
 
@@ -516,53 +522,35 @@ static void draw_list_row(M5Canvas& canvas, int row_vis, bool selected,
 }
 
 // ── Large Interface: one item at a time, in big text ─────────────────────
-// Between the header (to y 22) and the footer (from y 116): a small arrow
-// above and below (the lists wrap round), the item's name as big as it
-// fits, its value under it when it has one, and "3 of 6" at the top right.
+// Below the taller header (to y 28), with no footer: a small arrow above
+// and below (the lists wrap round), the item's name as big as it fits, and
+// its value under it when it has one.
 
 constexpr int LARGE_TEXT_W = UI_SCREEN_W - 8;
 
-// Text centred across the screen, its baseline at y: in the big font
-// (letters 25 px tall) if allowed and it fits, else the middle one (17 px,
-// baseline at mid_y), else the normal one. Leaves the normal font set.
-static void draw_large_text(M5Canvas& canvas, const char* text, uint16_t col,
-                            int big_y, int mid_y, bool big_allowed) {
-    canvas.setTextDatum(textdatum_t::baseline_center);
-    canvas.setTextColor(col);
-    canvas.setFont(&fonts::FreeSansBold18pt7b);
-    int y = big_y;
-    if(!big_allowed || canvas.textWidth(text) > LARGE_TEXT_W) {
-        canvas.setFont(&fonts::FreeSansBold12pt7b);
-        y = mid_y;
-        if(canvas.textWidth(text) > LARGE_TEXT_W) canvas.setFont(&fonts::Font2);
-    }
-    canvas.drawString(text, UI_SCREEN_W / 2, y);
-    canvas.setFont(&fonts::Font2);
-    canvas.setTextDatum(textdatum_t::top_left);
-}
-
-static void draw_large_item(M5Canvas& canvas, int sel, int count, const char* label,
+static void draw_large_item(M5Canvas& canvas, const char* label,
                             const char* value = nullptr, uint16_t value_col = TFT_LIGHTGREY) {
     const int mid = UI_SCREEN_W / 2;
-    canvas.fillTriangle(mid - 7, 33, mid + 7, 33, mid, 27, UI_COL_SEL_EDGE);
-    canvas.fillTriangle(mid - 7, 104, mid + 7, 104, mid, 110, UI_COL_SEL_EDGE);
-
-    char pos[28];
-    snprintf(pos, sizeof(pos), "%d of %d", sel + 1, count);
-    canvas.setTextColor(UI_COL_MUTED);
-    canvas.drawString(pos, UI_SCREEN_W - 6 - canvas.textWidth(pos), 26);
-
+    canvas.fillTriangle(mid - 7, 39, mid + 7, 39, mid, 33, UI_COL_SEL_EDGE);
+    canvas.fillTriangle(mid - 7, 121, mid + 7, 121, mid, 127, UI_COL_SEL_EDGE);
     if(value && value[0]) {
-        draw_large_text(canvas, label, TFT_WHITE, 66, 64, true);
-        draw_large_text(canvas, value, value_col, 96, 96, false);
+        large_ui_text(canvas, label, TFT_WHITE, mid, 66, 18, LARGE_TEXT_W);
+        large_ui_text(canvas, value, value_col, mid, 100, 12, LARGE_TEXT_W);
     } else {
-        draw_large_text(canvas, label, TFT_WHITE, 81, 77, true);
+        large_ui_text(canvas, label, TFT_WHITE, mid, 80, 18, LARGE_TEXT_W);
     }
 }
 
 // The main menu's header: this Cardputer's own name, the battery at the top
-// right, and the time to its left once the GPS has given it.
+// right, and the time to its left once the GPS has given it. In Large
+// Interface it is taller, with bigger letters, and has no time: with the
+// name and the battery's word ("Charging") at that size there is often no
+// room for it.
 static void draw_main_header(M5Canvas& canvas) {
+    if(large_ui_on()) {
+        large_ui_draw_header(canvas, device_cardputer_own_name(), nullptr, TFT_LIGHTGREY, true);
+        return;
+    }
     ui_draw_header(canvas, device_cardputer_own_name());
     int battery_x = battery_cardputer_draw_header(canvas, 11);
     if(clock_cardputer_is_set()) {
@@ -583,9 +571,7 @@ static void draw_main_menu_large(M5Canvas& canvas) {
        (g_main_sel == MainGpsGsr || g_main_sel == MainGsrOnly || g_main_sel == MainWifiFiles)) {
         value = "No SD card";
     }
-    draw_large_item(canvas, (int)g_main_sel, MAIN_MENU_COUNT, MAIN_LABELS[g_main_sel],
-                    value, TFT_RED);
-    ui_draw_footer(canvas, "Enter: Select");
+    draw_large_item(canvas, MAIN_LABELS[g_main_sel], value, TFT_RED);
 }
 
 static void draw_main_menu(M5Canvas& canvas) {
@@ -699,12 +685,11 @@ static void option_value(int idx, const char** out_text, uint16_t* out_col) {
 
 static void draw_options(M5Canvas& canvas) {
     if(large_ui_on()) {
-        ui_draw_header(canvas, "Options");
+        large_ui_draw_header(canvas, "Options");
         const char* val = nullptr;
         uint16_t col = TFT_LIGHTGREY;
         option_value((int)g_opt_sel, &val, &col);
-        draw_large_item(canvas, (int)g_opt_sel, OPTIONS_COUNT, OPTIONS_LABELS[g_opt_sel], val, col);
-        ui_draw_footer(canvas, "Enter: Toggle/Open   Esc: Back");
+        draw_large_item(canvas, OPTIONS_LABELS[g_opt_sel], val, col);
         return;
     }
     char pos[16];
@@ -724,20 +709,19 @@ static void draw_options(M5Canvas& canvas) {
 }
 
 static void draw_cal_submenu(M5Canvas& canvas) {
-    ui_draw_header(canvas, "GSR Calibration",
-                   g_settings.cal_active ? "Custom" : "Default",
-                   g_settings.cal_active ? TFT_GREEN : UI_COL_MUTED);
-
+    const char* state = g_settings.cal_active ? "Custom" : "Default";
+    const uint16_t state_col = g_settings.cal_active ? TFT_GREEN : UI_COL_MUTED;
     if(large_ui_on()) {
+        large_ui_draw_header(canvas, "GSR Calibration", state, state_col);
         const char* val = nullptr;
         if((g_cal_sel == CalSubStartWizard || g_cal_sel == CalSubResistorTest) &&
            battery_cardputer_on_usb()) {
             val = "Unplug USB first";
         }
-        draw_large_item(canvas, (int)g_cal_sel, CAL_SUB_COUNT, CAL_SUB_LABELS[g_cal_sel], val, TFT_RED);
-        ui_draw_footer(canvas, "Enter: Select   Esc: Back");
+        draw_large_item(canvas, CAL_SUB_LABELS[g_cal_sel], val, TFT_RED);
         return;
     }
+    ui_draw_header(canvas, "GSR Calibration", state, state_col);
     for(int i = 0; i < CAL_SUB_COUNT; i++) {
         draw_list_row(canvas, i, i == g_cal_sel, CAL_SUB_LABELS[i]);
     }
@@ -794,25 +778,29 @@ static void draw_cal_show_current(M5Canvas& canvas) {
 }
 
 static void draw_battery_low(M5Canvas& canvas) {
-    ui_draw_header(canvas, biomap_mode_name(g_low_mode));
-    battery_cardputer_draw_header(canvas, 11);
     char line1[40];
     const char* line2 = "";
     if(large_ui_on()) {
+        large_ui_draw_header(canvas, biomap_mode_name(g_low_mode), nullptr, TFT_LIGHTGREY, true);
         battery_low_text_large(battery_cardputer_pct(), line1, sizeof(line1), &line2);
-        draw_large_text(canvas, "Battery low", TFT_RED, 54, 50, true);
-        draw_large_text(canvas, line1, TFT_WHITE, 82, 82, false);
-        draw_large_text(canvas, line2, TFT_WHITE, 106, 106, false);
-    } else {
-        canvas.setFont(&fonts::Font4);
-        canvas.setTextColor(TFT_RED);
-        canvas.drawString("Battery low", 8, 34);
-        canvas.setFont(&fonts::Font2);
-        canvas.setTextColor(TFT_WHITE);
-        battery_low_text(battery_cardputer_pct(), line1, sizeof(line1), &line2);
-        canvas.drawString(line1, 8, 70);
-        canvas.drawString(line2, 8, 88);
+        // No footer: what the keys do goes on the last line.
+        const int mid = UI_SCREEN_W / 2;
+        large_ui_text(canvas, "Battery low", TFT_RED, mid, 46, 18, LARGE_TEXT_W);
+        large_ui_text(canvas, line1, TFT_WHITE, mid, 76, 12, LARGE_TEXT_W);
+        large_ui_text(canvas, line2, TFT_WHITE, mid, 99, 12, LARGE_TEXT_W);
+        large_ui_text(canvas, "Enter: start  Esc: back", TFT_LIGHTGREY, mid, 124, 9, LARGE_TEXT_W);
+        return;
     }
+    ui_draw_header(canvas, biomap_mode_name(g_low_mode));
+    battery_cardputer_draw_header(canvas, 11);
+    canvas.setFont(&fonts::Font4);
+    canvas.setTextColor(TFT_RED);
+    canvas.drawString("Battery low", 8, 34);
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextColor(TFT_WHITE);
+    battery_low_text(battery_cardputer_pct(), line1, sizeof(line1), &line2);
+    canvas.drawString(line1, 8, 70);
+    canvas.drawString(line2, 8, 88);
     ui_draw_footer(canvas, "Enter: Start anyway  Esc: Back");
 }
 

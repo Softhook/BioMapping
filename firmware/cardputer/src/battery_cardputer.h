@@ -78,8 +78,9 @@ bool battery_cardputer_key(void);
 void battery_cardputer_recording_ended(void);
 
 // The battery at the right of the menu's header bar, whose middle is at
-// y_mid. Returns the x where its text starts.
-int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid);
+// y_mid; large for Large Interface's taller header. Returns the x where its
+// text starts.
+int battery_cardputer_draw_header(M5Canvas& canvas, int y_mid, bool large = false);
 
 // The battery percentage (battery_pct(): a measured table) from the
 // last test that counted, or from a 128 ms reading taken on coming back to
