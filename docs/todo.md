@@ -312,6 +312,23 @@ What was fixed, tested and rejected, or left alone is in
   recording. G0 wakes it too (checked 19 Dec: a normal start-up, not
   stuck waiting to be programmed). See
   [the findings note](findings/cardputer_charge_detection_2026_12_11.md#plan-stop-before-the-battery-is-flat-19-december-not-built).
+- **Cardputer sleep: read each part's state back before sleeping** — the
+  motion sensor does this since 19 Dec (`5b1c1ed`: it reports its power
+  settings, and `hw_test.py sleep` fails unless it is in suspend; a build
+  without the fix failed). Do the same, each with a deliberate break, in
+  `sleep_cardputer_now()` and the hw_test sleep tests:
+  1. Screen chip (ST7789): ask its power mode before and after the sleep
+     command (M5GFX marks the ADV's screen readable, 3-wire). Untried.
+  2. Sound chip (ES8311): read its two power registers, also when the
+     sound was never used since switch-on (today the sleep code then skips
+     it and assumes start-up left it off).
+  3. GPS: the bytes it sent while it was meant to be asleep (the session
+     code already logs "GPS silent (stayed asleep)"; call it before deep
+     sleep too).
+  4. The two wake wires (keyboard, G0) read high just before sleeping.
+  Optional: the GSR chip's settings (its wires only open in a session; the
+  session close already powers it down). Can't be read back, only measured:
+  the speaker amplifier (biggest unknown), SD card, our board (always on).
 - **Low-battery & sleep review fixes (19 Dec)** — bugs and design traps found
   in a review of `battery_cardputer.cpp`, `battery_rules.c`, `sleep_cardputer.cpp`,
   and the planned battery guard:
