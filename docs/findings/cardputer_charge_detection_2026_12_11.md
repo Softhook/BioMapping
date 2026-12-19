@@ -1159,6 +1159,10 @@ cuffs off, GPS fix all the way. Copies of its card (134 files) are in
   row up to the last save is there. GPS and GSR look normal right up to
   the last row: no sign of the supply sagging first, so the recording
   can't show the voltage at the very end.
+- 09:36 the next morning, charging (switch off, plug in, switch on):
+  the first reading was **3.18 V** (`battery_0079`). Charging lifts the
+  reading, so the battery itself was at about 3.1 V or a little under.
+  It ran well below the 3.39 V that the table below guesses as empty.
 
 So from 3.60 V it still recorded for 11 hours, and from 3.65 V for 14
 hours. The firmware's table calls 3.60 V about 5% and 3.65 V about 14%,
@@ -1180,7 +1184,8 @@ screen on. Below 3.60 V there are no readings: the table assumes the
 reading keeps falling at 0.30 mV a minute until it cuts out, which puts
 empty at about 3.39 V. A LiPo battery usually falls faster near the end,
 which would leave more time at each reading than this, so the guess
-errs on the safe side.
+errs on the safe side. The 3.1 V found the next morning fits that: the
+real end is lower and steeper than the guess.
 
 | Reading | Face-down recording left | Left | Firmware table now |
 |---|---|---|---|
