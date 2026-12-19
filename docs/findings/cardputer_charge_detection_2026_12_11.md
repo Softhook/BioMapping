@@ -1230,6 +1230,58 @@ As a table for `battery_pct()`, straight lines between: 3.39 V 0%,
    it cuts out. From full that is about 35 hours, and gives the whole
    curve at one load in one file.
 
+### What the parts do near empty (from the schematic)
+
+From page 1 of M5Stack's schematic (`Sch_M5CardputerAdv_v1.0`). The
+battery reaches the rest of the Cardputer through the power switch (two
+P-channel transistors, Q2 and Q3, worked by SW1) and Q1, which a reset
+chip (CN809J) turns off when USB power is there. On USB the Cardputer runs
+from USB through a diode (D1) instead. From there, two separate paths:
+
+- **The Cardputer's own 3.3 V** (ESP32, SD card, keyboard, motion sensor,
+  sound chip, speaker amplifier) comes from a step-down regulator,
+  SY8089, set to 3.32 V. It can only lower a voltage, so once the battery
+  is under about 3.35 V it passes the battery straight through (it can
+  run fully on, 100% duty). At a 3.1 V battery these parts run at about
+  3.1 V. Datasheet limits, roughly: ESP32 3.0 V (its brown-out reset
+  trips lower, around 2.4–2.5 V by ESP-IDF's figures), SD card 2.7 V,
+  SY8089 switches off near 2.5 V.
+- **Our board** (GSR and GPS) takes EXT 5V out, which comes from a boost
+  converter, SY7088, set to 5.3 V, then a diode (D2): about 4.9 V. The
+  boost holds that whatever the battery does, down to about 2.3 V. Our
+  board's TLV75533 then makes 3.3 V from it. It is a linear regulator:
+  it burns off the extra 1.6 V as heat, and needs only a little over
+  3.3 V in. **So the GSR's 0.5 V bias, the op-amp, the ADS1115 and the
+  GPS see the same 3.3 V from full to empty.** That is why `biomap_0050`
+  shows no change right up to its last row. Readings near empty can be
+  trusted.
+
+So the end comes from the Cardputer's side, not ours: its 3.3 V sinks with
+the battery until the ESP32 resets, or the battery's own protection
+switches it off, if the pack has one (it isn't on the schematic). Either
+way it is sudden, which fits what happened.
+
+**After it dies, the battery keeps draining.** The boost's enable pin is
+wired to its own input, so it is on whenever the switch is on, and the
+firmware can't turn it off. With the ESP32 stopped, our board's GPS
+(10–20 mA) still runs from the flat battery, until the boost gives up
+near 2.3 V. That is deep enough to harm a LiPo battery, and it would get
+there within an hour or so. Only the power switch stops it. This time it
+was flat for under an hour and came back at about 3.1 V.
+
+**A power cut while writing can also damage the SD card's file system.**
+It survived this time: every file downloaded.
+
+So the thing to avoid is the device dying, not low voltage itself. A
+clean stop before the end would protect the recording, the card and the
+battery: save and close the recording, play the low sound, put the GPS
+to sleep and put the ESP32 into deep sleep. Our board's op-amp, ADS1115
+and bias divider (1–2 mA) and the boost would still draw a little, so
+the battery would take a day or two to go flat instead of about an hour:
+the switch is still the only full stop. It needs a plain battery reading during recordings (not the
+1.2 s load test, and not stored in the file or shown on screen). Offered
+19 December, not built.
+
 ## Side findings
 
 - [docs/todo.md](../todo.md) says the library's line ends at 4.15 V. It ends
