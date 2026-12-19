@@ -13,7 +13,7 @@ Run from firmware/cardputer with the Cardputer plugged in:
     add -v to see every line the Cardputer prints
 
 Needs: the GSR board fitted. It turns Sound off and leaves it off. Other
-settings it changes (Auto-zoom, Debug Fields, Battery Log) are put back
+settings it changes (Auto-zoom, Debug Fields, Battery Log, Large Interface) are put back
 before it finishes. Recordings it makes are left on the card
 (named biomap_NNNN_nodate.csv unless the clock was set from GPS).
 """
@@ -32,7 +32,7 @@ ESPTOOL = os.path.expanduser("~/.platformio/packages/tool-esptool/esptool")
 UP, DOWN, LEFT, RIGHT, OK, BACK = ";", ".", ",", "/", "\r", "\x1b"
 MAIN_MENU = ["GPS + GSR", "GSR Only", "Live Stream", "Wi-Fi Files", "GSR Audio", "Options"]
 CAL_MENU = ["Start Wizard", "Reset to Default", "Show Current", "Resistor Test"]
-OPTIONS = ["GPS Profile", "Super-S", "Cold Reset GPS", "Auto-zoom GSR", "GSR Calibration",
+OPTIONS = ["Large Interface", "GPS Profile", "Super-S", "Cold Reset GPS", "Auto-zoom GSR", "GSR Calibration",
            "Backlight", "Screen Timeout", "Sound", "Diagnostics", "Debug Fields", "Battery Log"]
 
 STATUS_RE = re.compile(r"^t=\d+ ")
@@ -721,6 +721,42 @@ def test_settings_persist(dev):
             check(read_settings_line(dev)["zoom"] == before, "could not put Auto-zoom back")
 
 
+def large_ui_line(dev, mark=0):
+    for l in dev.since(mark):
+        if l.startswith("[UI] Large Interface "):
+            return l
+    raise Fail("no '[UI] Large Interface' line")
+
+
+def test_large_ui(dev):
+    """Large Interface: turned on in Options it survives a restart, the big menus still work; then put back."""
+    dev.restart()
+    was_on = large_ui_line(dev).endswith(" on")
+    try:
+        if not was_on:
+            open_options_item(dev, "Large Interface")
+            dev.press(OK)
+            dev.wait_for(r"\[UI\] Large Interface on", 2)
+            dev.restart()
+        check(large_ui_line(dev).endswith(" on"), "Large Interface did not stay on after a restart")
+        # The same keys reach the same items in the big menus: down the main
+        # menu to Options, Enter, and Enter on its first item turns it off.
+        open_options_item(dev, "Large Interface")
+        mark = dev.mark()
+        dev.press(OK)
+        dev.wait_for(r"\[UI\] Large Interface off", 2)
+        check(large_ui_line(dev, mark).endswith(" off"), "Large Interface did not turn off")
+        dev.no_faults()
+    finally:
+        dev.restart()
+        if large_ui_line(dev).endswith(" on") != was_on:
+            open_options_item(dev, "Large Interface")
+            dev.press(OK)
+            dev.pump(0.5)
+            dev.restart()
+            check(large_ui_line(dev).endswith(" on") == was_on, "could not put Large Interface back")
+
+
 def _stalled_request(path):
     """Opens a connection to the Cardputer's web page, asks for `path`, and
     then never reads the reply, with a tiny receive window, so the reply backs
@@ -876,6 +912,7 @@ TESTS = [
     ("gps_reset_in_session", test_gps_reset_in_session),
     ("key_flood", test_key_flood),
     ("settings_persist", test_settings_persist),
+    ("large_ui", test_large_ui),
     ("sleep", test_sleep),
     ("sleep_session", test_sleep_session),
     ("live_stream_cycles", test_live_stream_cycles),

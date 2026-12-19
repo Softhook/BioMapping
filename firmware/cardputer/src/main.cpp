@@ -38,6 +38,7 @@
 #include "hold_to_stop.h"
 #include "key_map.h"
 #include "keys.h"
+#include "large_ui_cardputer.h"
 #include "menu_cardputer.h"
 #include "motion_cardputer.h"
 #include "screen_cardputer.h"
@@ -281,6 +282,7 @@ void setup() {
     if(!g_settings.sound_enabled) speaker_cardputer_power_down();
     backlight_cardputer_apply();
     menu_cardputer_begin();
+    large_ui_begin();
     battery_cardputer_begin();
 
     // The GPS port is opened once and held until power-off; opening it brings

@@ -608,6 +608,29 @@ static void test_low_text(void) {
     printf("  Battery low text: hours left from the percentage: ok\n");
 }
 
+static void check_low_text_large(int pct, const char* want1, const char* want2) {
+    char line1[40];
+    const char* line2 = NULL;
+    battery_low_text_large(pct, line1, sizeof(line1), &line2);
+    if(strcmp(line1, want1) || strcmp(line2, want2)) {
+        printf("battery_low_text_large(%d): \"%s\" / \"%s\"\n", pct, line1, line2);
+        assert(0);
+    }
+}
+
+static void test_low_text_large(void) {
+    // The same hours as the normal text, in fewer words.
+    check_low_text_large(22, "About 6 hours left", "Charge it soon.");
+    check_low_text_large(19, "About 5 hours left", "Charge it soon.");
+    check_low_text_large(10, "About 2 hours left", "Charge it soon.");
+    check_low_text_large(7, "About 2 hours left", "Charge it soon.");
+    check_low_text_large(6, "About 1 hour left", "Charge it first.");
+    check_low_text_large(3, "Under an hour left", "Charge it first.");
+    check_low_text_large(0, "Under an hour left", "Charge it first.");
+    check_low_text_large(-1, "It may run out", "Charge it first.");
+    printf("  Battery low text, Large Interface: ok\n");
+}
+
 static void test_sleep_when_forgotten(void) {
     const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
     Sim s;
@@ -719,6 +742,7 @@ int main(void) {
     test_low_battery();
     test_low_for_recording();
     test_low_text();
+    test_low_text_large();
     test_sleep_when_forgotten();
     test_pct_names_and_rules_text();
     test_screen_timeout_menu_off();

@@ -337,6 +337,11 @@ bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool
 // what to do. line1 is written into line1_out; line2 is a fixed string.
 void battery_low_text(int pct, char* line1_out, size_t size, const char** line2);
 
+// The same, shorter, for Large Interface's bigger text: "About 5 hours
+// left" / "Charge it soon.", with the same hours and the same turn to
+// "Charge it first." under two hours.
+void battery_low_text_large(int pct, char* line1_out, size_t size, const char** line2);
+
 // Untouched for idle_ms on a screen that may sleep: time to sleep? Only
 // on its battery: not on_usb, and the answer "battery", or still "checking"
 // (a session opened before the menu's check had an answer keeps that for

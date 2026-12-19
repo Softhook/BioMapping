@@ -24,7 +24,7 @@ If `pio` isn't found, use `~/.platformio/penv/bin/pio`. The Cardputer uses its c
 ~/.platformio/penv/bin/python tools/hw_test.py gsr_only   # one test (--list shows them all)
 ```
 
-Add `-v` to see every line the Cardputer prints. The tests put back any settings they change (Auto-zoom, Debug Fields, Battery Log), and leave their short test recordings on the card. Don't run `pio device monitor` at the same time: only one program can use the port.
+Add `-v` to see every line the Cardputer prints. The tests put back any settings they change (Auto-zoom, Debug Fields, Battery Log, Large Interface), and leave their short test recordings on the card. Don't run `pio device monitor` at the same time: only one program can use the port.
 
 ## Keys
 
@@ -57,6 +57,7 @@ The GPS stays asleep on the menu and after every session so it draws no power wh
   - **`-` / `+`** (`-` and `=`) turns volume down or up in `10%` logarithmic steps (`0%`–`100%`, `6 dB` per step down to a whisper-quiet `-54 dB` at `10%`).
   - **Enter** mutes or unmutes; **Esc** fades out cleanly, stops the sound task and sensor, frees all audio memory, and returns to the main menu (leaving the GPS asleep, as after `GSR Only`).
 - **`Options`** — configures and saves:
+  - **Large Interface** (`ON` / `OFF`): the main menu, Options, the GSR Calibration menu and the `Battery low` question show one item at a time in big text, with an arrow above and below and `3 of 6` at the top right. Up and Down move through the same items as before (all of them are still there), and Enter does the same. Under an item it shows its setting (in Options), `No SD card` in red under the items that need the card, and `Unplug USB first` under the wizard and the Resistor Test. The recording screens don't change. It belongs to this Cardputer, not the SD card: it is kept in the Cardputer's own memory, through power-offs and flashing
   - **GPS Profile** (`PED`, `WRIST`, `VEHICLE`, `STATION`, `SEA`, `BIKE`, `FLIGHT`)
   - **Super-S** (`AUTO` / `OFF`)
   - **Cold Reset GPS** (sends the M10Q a cold-start reset to clear its backup RAM, then puts it to sleep so it can't relearn anything before the next GPS session)
@@ -149,7 +150,8 @@ This makes `gsr_test_scary-cozy_0001.svg` next to it, which opens in any browser
 | `src/splash_cardputer.cpp` | Animated start-up screen (space -> 3D Earth -> London -> body -> Bio Mapping 2 logo & title) opening with a chime, shown while the GPS starts and its backup clock is read |
 | `src/splash_anim.c` | Easing curves, timeline, 3D globe projection, simplified continents, and favicon waveform path (plain C, host-tested) |
 | `src/splash_chime.c` | The start-up chime (plain C, host-tested) |
-| `src/menu_cardputer.cpp` | The colour main menu, Options and GSR Calibration menus; opens and closes Wi-Fi Files and GSR Audio |
+| `src/menu_cardputer.cpp` | The colour main menu, Options and GSR Calibration menus, normal or large; opens and closes Wi-Fi Files and GSR Audio |
+| `src/large_ui_cardputer.cpp` | The Large Interface setting (`Options > Large Interface`), kept in the Cardputer's own memory |
 | `src/cal_wizard_cardputer.cpp` | The 4-step GSR Calibration wizard screen, run without blocking the main loop (the steps are shared, in `core/cal_wizard.c`) |
 | `src/resistor_test.c` | The Resistor Test's steps, its checks on each reading, and the file it saves (plain C, host-tested) |
 | `src/resistor_test_cardputer.cpp` | The Resistor Test's screen, its sensor readings, and the details of this Cardputer for the top of the file |
