@@ -1070,7 +1070,8 @@ stretch in the middle, at least at this load.
 - **The battery logger's runs fell faster,** 0.6–1.0 mV a minute, because
   the logger works harder than the main menu. The shape is the same.
 
-**How much is left at each reading: an estimate.** The overnight charge
+**How much is left at each reading: an estimate.** (The run to empty on
+18–19 December replaced this estimate: see "Run to empty" below.) The overnight charge
 in Test 7 (`battery_0015`) took about 3 hours from 3.89 V to full. At the
 charger's 300 mA that is about 800 mAh. On the menu the same stretch, full
 down to 3.89 V, takes about 9½ hours. About 3 hours of that comes from
@@ -1142,6 +1143,88 @@ later walks can't be used.
    battery, so it is heard face down.
 3. Keep Battery Log on, so every walk gets a reading before and after.
 
+### Run to empty (18–19 December)
+
+affix-kitty ran until its battery gave out, in two `GPS + GSR`
+recordings at home: face down the whole time (so the screen was off),
+cuffs off, GPS fix all the way. Copies of its card (134 files) are in
+`tracks/affix-kitty_2026-12-19/`, on the Mac only.
+
+- 18:14, on the menu: **3.651 V** (screen on, 30 s after the walk
+  `biomap_0048`; `battery_0075`).
+- `biomap_0049`: 18:15 to 21:15, 3 hours.
+- 21:15, on the menu: **3.596 V** (screen on; `battery_0075`).
+- `biomap_0050`: 21:16 to 08:28 the next morning, **11 hours 12
+  minutes**, then the power cut out. The file has no End line, but every
+  row up to the last save is there. GPS and GSR look normal right up to
+  the last row: no sign of the supply sagging first, so the recording
+  can't show the voltage at the very end.
+
+So from 3.60 V it still recorded for 11 hours, and from 3.65 V for 14
+hours. The firmware's table calls 3.60 V about 5% and 3.65 V about 14%,
+and puts empty at 3.57 V. **It is far too gloomy at the bottom.** By the
+table, both recordings should have started with the `Battery low`
+question.
+
+**The curve flattens around 3.6 V.** From 3.651 to 3.596 V took 3 hours
+of recording: 0.30 mV a minute. On the menu between 4.05 and 3.69 V the
+reading fell 0.45 mV a minute, and a recording draws about 1¼ times as
+much as the menu. So near 3.6 V the reading falls at about half its
+speed higher up.
+
+**Hours left at each reading.** The two measured times above, plus the
+night on the menu (`battery_0059`) turned into recording time by dividing
+by 1.2 (the walks gave 1.1–1.25), plus about 3.3 menu hours from full down
+to 4.05 V (the 18 December estimate). Readings are on the menu with the
+screen on. Below 3.60 V there are no readings: the table assumes the
+reading keeps falling at 0.30 mV a minute until it cuts out, which puts
+empty at about 3.39 V. A LiPo battery usually falls faster near the end,
+which would leave more time at each reading than this, so the guess
+errs on the safe side.
+
+| Reading | Face-down recording left | Left | Firmware table now |
+|---|---|---|---|
+| 4.19 V | about 29 hours | 100% | 100% |
+| 4.10 V | 28 hours | 96% | 98% |
+| 4.05 V | 26½ hours | 91% | 83% |
+| 3.95 V | 23 hours | 80% | 65% |
+| 3.85 V | 20 hours | 70% | 46% |
+| 3.75 V | 17 hours | 59% | 30% |
+| 3.70 V | 15½ hours | 54% | 23% |
+| 3.65 V | 14 hours | 49% | 14% |
+| 3.60 V | 11½ hours | 39% | 5% |
+| 3.55 V | 8½ hours (guess) | 30% | 0% |
+| 3.50 V | 6 hours (guess) | 20% | 0% |
+| 3.45 V | 3 hours (guess) | 11% | 0% |
+
+As a table for `battery_pct()`, straight lines between: 3.39 V 0%,
+3.60 V 39%, 3.65 V 49%, 3.70 V 54%, 4.05 V 91%, 4.10 V 96%, 4.19 V 100%.
+
+- **How sure:** changing the 1.2 to 1.1 or 1.25, or the top from 2 to 4½
+  menu hours, moves each figure down to 3.60 V by 2 points or less. The
+  step from 3.65 to 3.70 V joins two different days with a short charge
+  in between, so the 49% could be a few points out. One battery, one run.
+- **It is close to the Meshtastic curve** (top of this section) down to
+  3.6 V: ours is up to about 7 points higher. Below 3.6 V Meshtastic's
+  is more hopeful than our guess (it has 3.42 V at 20%).
+- **A full battery lasts about 29 hours of face-down recording**, about
+  3½% an hour, not the 15 hours estimated on 18 December. That estimate
+  rested on a guessed charger current (300 mA) and a guessed bottom; the
+  run to empty replaces both.
+- **The low warning would move.** With this table, "under 20%" comes at
+  about 3.50 V, with about 6 hours of recording left by the safe-side
+  guess. With the table in the firmware now it comes at 3.68 V, with
+  about 15 hours left.
+
+**Still to do:**
+
+1. Put the new table into `battery_pct()` (offered 19 December, not
+   done).
+2. Measure below 3.60 V: on the menu with Battery Log on until it
+   switches off. The log writes every 10 s, so its last lines show where
+   it cuts out. From full that is about 35 hours, and gives the whole
+   curve at one load in one file.
+
 ## Side findings
 
 - [docs/todo.md](../todo.md) says the library's line ends at 4.15 V. It ends
@@ -1166,7 +1249,9 @@ later walks can't be used.
 5. A full discharge run, to get each Cardputer's battery curve. Half
    done (18 December): affix-kitty's logs give the curve down to 3.66 V
    and the cost of a walk, but not the bottom. See "Measured on
-   affix-kitty".
+   affix-kitty". Run to empty on 18–19 December: the curve down to
+   3.60 V, and about 29 hours of face-down recording from full. See
+   "Run to empty".
 6. Measure 5VI on battery.
 7. Try it with the Bio Mapping board fitted.
 

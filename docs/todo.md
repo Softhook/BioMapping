@@ -287,8 +287,12 @@ What was fixed, tested and rejected, or left alone is in
   in a straight line from 4.05 to 3.69 V; a walk costs about 0.1% a minute.
   The picture turns red under 20% (about 3.68 V), and `GPS + GSR` or
   `GSR Only` on a red battery asks first, with a warning sound that plays
-  again at each recording start on a low battery. Still to do: one run to
-  empty, to correct the table below 3.66 V (it guesses 0% at 3.57 V), and other
+  again at each recording start on a low battery. The run to empty
+  (18–19 Dec) showed the table is far too gloomy at the bottom: from 3.60 V
+  it still recorded face down for 11 hours, and a full battery lasts about
+  29 hours. Still to do: put the new table from the findings note into
+  `battery_pct()` (the warning then comes at about 3.50 V), measure below
+  3.60 V (menu with Battery Log on until it switches off), and other
   Cardputers' batteries to compare. The Cardputer has no fuel-gauge chip, so
   this is still only a voltage guess, and it reads high while charging over
   USB. See
