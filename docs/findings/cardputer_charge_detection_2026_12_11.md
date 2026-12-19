@@ -1308,7 +1308,9 @@ becomes one that may sleep (before, a phone dropping out of an hour-long
 Live Stream, or a long recording stopped by a card fault, slept at once);
 a session still "checking" the battery (opened before the menu's check
 had an answer) may sleep unless a computer is on the USB cable (before,
-it never could); the G0 button wakes it too; closing a session for sleep
+it never could); the G0 button wakes it too (checked on affix-kitty: G0
+also chooses programming mode at power-on, but waking from sleep with it
+held gave a normal start-up); closing a session for sleep
 is silent; and the SD card's select line is held high while asleep, so
 the card stays idle. The drain check (step 4) should include a sleep
 after a recording, when the card has been busy. The card is always
