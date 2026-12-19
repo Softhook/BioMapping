@@ -1239,11 +1239,124 @@ As a table for `battery_pct()`, straight lines between: 3.39 V 0%,
 **Still to do:**
 
 1. Put the new table into `battery_pct()` (offered 19 December, not
-   done).
+   done). Replaced by the table from the charge: see "Charge from empty".
 2. Measure below 3.60 V: on the menu with Battery Log on until it
    switches off. The log writes every 10 s, so its last lines show where
    it cuts out. From full that is about 35 hours, and gives the whole
    curve at one load in one file.
+
+### Charge from empty (19 December)
+
+affix-kitty charged from flat in one go, with Battery Log on: on the
+Mac's USB from 09:36 to 12:08, then on a wall plug (switch on, on the
+menu) until the charger stopped at about 17:20. Card files
+`battery_0079` to `battery_0121`; `battery_0121` is the whole wall-plug
+part in one file. Copies are in `tracks/affix-kitty_2026-12-19/`, on the
+Mac only, with the Mac's clock-time log
+(`charge_from_empty_usb_log_2026-12-19.txt`).
+
+- **7 hours 40 minutes from flat to full.** The reading started at
+  3.18 V and topped out at 4.204 V. Then the charger stopped: the
+  reading stepped down 7 mV and Battery Log said FULL in the same test,
+  as designed. It settled at 4.19 V.
+- **The Mac and the wall plug charged at the same speed.** Just before
+  the move the reading rose 1.1–1.5 mV a minute; just after, 1.2–1.4.
+  On USB the Cardputer runs from the cable, not the battery, so all of
+  the charger's current went into the battery.
+- **The shape:** a fast climb in the first 20 minutes (3.18 → 3.52 V);
+  the slowest part from 3.55 to 3.75 V (10:00 to 12:30, 1–1.5 mV a
+  minute); a steady 2–3 mV a minute up to 4.10 V (15:05); then slower
+  and slower for the last two hours.
+- **Charging lifts the reading.** Unplugging dropped it by 97 mV at
+  10:07 (from 3.547 V) and by 77 mV at 12:08 (from 3.728 V), within
+  5 seconds. It keeps sinking for a while after that.
+
+**How a charge gives the curve.** While the charger gives a steady
+current, every minute on it puts in the same amount. So the minutes can
+be counted like a measuring jug. The last two hours count for only a
+bit over one hour, because the charger slows down as the battery nears
+full.
+That makes about 6¾ "full-speed hours" in all. Two more steps:
+
+1. **Where empty is.** The recording stopped at 08:28; the charge
+   started at 09:36. In between, the GPS kept running off the battery
+   (see "What the parts do near empty"). That is taken as the first 7
+   minutes of the charge. So the Cardputer itself stops at about
+   **3.2 V** on the menu, and the battery then sank to about 3.1 V.
+2. **Matching charging readings to menu readings.** The run to empty
+   says 3.60 V on the menu has about 39% left. At 39% of the way through
+   the charge (about 12:20) the charging reading was 3.74 V: 140 mV
+   higher. Lower down, the gap is a bit bigger, as the unplugging drops
+   showed (20 mV bigger at 10:07 than at 12:08).
+
+An example: **3.45 V on the menu.** Charging, the reading passed about
+3.60 V (3.45 V plus a 155 mV gap) one hour in, at 10:36. One hour, less
+the 7 minutes below empty, out of 6¾ hours is **13%**. At the
+Cardputer's face-down recording speed (29 hours for a full battery,
+from the run to empty) that is about **4 hours**.
+
+**The curve.** Menu readings with the screen on. Hours are face-down
+`GPS + GSR` recording.
+
+| Menu reading | Left | Recording left | Table in the firmware now |
+|---|---|---|---|
+| 4.19 V | 100% | 29 hours | 100% |
+| 4.10 V | 96% | 28 hours | 98% |
+| 4.05 V | 90% | 26½ hours | 83% |
+| 3.95 V | 80% | 23½ hours | 65% |
+| 3.85 V | 69% | 20 hours | 46% |
+| 3.75 V | 59% | 17 hours | 30% |
+| 3.70 V | 53% | 15½ hours | 23% |
+| 3.65 V | 48% | 14 hours | 14% |
+| 3.60 V | 39% | 11½ hours | 5% |
+| 3.55 V | 29% | 8½ hours | 0% |
+| 3.50 V | 19% | 5½ hours | 0% |
+| 3.45 V | 13% | 4 hours | 0% |
+| 3.40 V | 8% | 2½ hours | 0% |
+| 3.35 V | 3% | 1 hour | 0% |
+| 3.20 V | 0% | stops | 0% |
+
+As a table for `battery_pct()`, straight lines between: 3.20 V 0%,
+3.35 V 3%, 3.40 V 8%, 3.45 V 13%, 3.50 V 19%, 3.55 V 29%, 3.60 V 39%,
+3.65 V 48%, 3.70 V 53%, 4.05 V 90%, 4.10 V 96%, 4.19 V 100%. It stays
+within about 1 point of the worked-out curve.
+
+- **From 3.50 V up, the table offered on 19 December was right**, within
+  about 1½ points: the charge agrees with the run to empty there.
+- **Below 3.50 V there is more left than that table guessed.** It put
+  empty at 3.39 V and 3.40 V at 2%. In fact 3.40 V still has about 8%
+  (2½ hours), and the end comes at about 3.2 V, after a steep fall from
+  3.40 V.
+- **Around 3.55–3.65 V the reading hardly moves.** About a fifth of the
+  battery goes in that 0.1 V. So there, a few mV of wobble is a few
+  percent.
+
+**How sure.** Above 3.60 V, about as sure as the run to empty: a few
+points either way.
+Below, it rests on guesses: the gap between charging and menu readings,
+how much the last two hours of the charge count, how long the GPS ran
+after the end, and the recording-to-menu ratio. Trying sensible values
+for each moves 3.50 V between 14% and 27%, 3.45 V between 8% and 19%,
+and 3.40 V between 2% and 14%. The table takes the middle of each. Below
+3.35 V it is rough: in the first minutes of a charge the reading climbs
+fast for reasons other than charge. One battery, one charge.
+
+**What it would change in the firmware:**
+
+- "Battery low" (under 20%) would come at about **3.50 V**, with about
+  5½ hours of face-down recording left. Now it comes at 3.68 V, with
+  about 15 hours left. It would clear again at 3.52 V (23%).
+- The battery guard plan's stop at about 3.40 V (below) would leave about
+  8%, 2½ hours, unused. That is the price of stopping before the 3.3 V
+  supply starts to follow the battery down.
+
+**Still to do:**
+
+1. Put the table into `battery_pct()`, with the low warning, tests and
+   README to match.
+2. The one direct check of the bottom is still a menu run from full to
+   empty with Battery Log on (about 35 hours).
+3. Another Cardputer's battery, to see how much batteries differ.
 
 ### What the parts do near empty (from the schematic)
 
@@ -1450,7 +1563,8 @@ above. It isn't on the Cardputer's schematic, so look at the pack.
    and the cost of a walk, but not the bottom. See "Measured on
    affix-kitty". Run to empty on 18–19 December: the curve down to
    3.60 V, and about 29 hours of face-down recording from full. See
-   "Run to empty".
+   "Run to empty". Charge from empty on 19 December: the bottom of the curve,
+   empty at about 3.2 V. See "Charge from empty".
 6. Measure 5VI on battery.
 7. Try it with the Bio Mapping board fitted.
 
