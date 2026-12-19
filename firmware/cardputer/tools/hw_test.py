@@ -790,8 +790,9 @@ def test_wifi_stalled_client(dev):
 
 
 def sleep_and_wake(dev, before=None):
-    """Ctrl-Z: 5 s of sleep. Checks the USB port goes and comes back, the
-    timer woke it, the GPS slept through, the sensors came back. `before`:
+    """Ctrl-Z: 5 s of sleep. Checks the motion sensor went into suspend, the
+    USB port goes and comes back, the timer woke it, the GPS slept through,
+    the sensors came back. `before`:
     a line that must come first (from the screen being left)."""
     # Sent by hand: the port can vanish before press() has read the reply.
     mark = dev.mark()
@@ -801,10 +802,15 @@ def sleep_and_wake(dev, before=None):
         if before:
             dev.wait_for(before, 3, start=mark)
         dev.wait_for(r"\[Sleep\] Going to sleep", 3, start=mark)
+        dev.wait_for(r"\[Motion\] (Asleep|warning)", 3, start=mark)
     except serial.SerialException:
         # Gone (asleep) while waiting: what arrived before that must do.
         check(not before or any(re.search(before, l) for l in dev.since(mark)),
               "the port went before the line " + repr(before))
+    # The motion sensor in suspend (3.5 uA, not 120 uA), read back from it.
+    motion = [l for l in dev.since(mark) if l.startswith("[Motion] ")]
+    check(motion and motion[0].startswith("[Motion] Asleep: suspend"),
+          "motion sensor not in suspend: " + (motion[0] if motion else "no [Motion] line before the sleep"))
     dev.ser.close()
     dev.ser = None
     end = time.time() + 5

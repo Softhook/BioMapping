@@ -21,6 +21,7 @@ enum : uint8_t {
     REG_FIFO_DOWNS = 0x45,
     REG_FIFO_CONFIG_0 = 0x48,
     REG_FIFO_CONFIG_1 = 0x49,
+    REG_PWR_CONF = 0x7C,         // bit 0: advanced power save
     REG_PWR_CTRL = 0x7D,
     REG_CMD = 0x7E,
 };
@@ -28,6 +29,7 @@ static const uint8_t ADDRESSES[] = {0x68, 0x69};
 static const uint8_t BMI270_CHIP_ID = 0x24;
 static const uint8_t INIT_OK = 0x01;
 static const uint8_t PWR_TEMP_ACC_GYR = 0x0E;
+static const uint8_t PWR_CONF_POWER_SAVE = 0x01;
 // 200 readings a second, as the motion logger. Bit 7: performance filter;
 // filter setting 2 (bits 6:4 for the accelerometer, 5:4 for the
 // gyroscope): the normal filter, which keeps up to about 89 Hz (pull) and
@@ -140,7 +142,25 @@ bool motion_cardputer_ok(void) {
 
 void motion_cardputer_sleep(void) {
     if(!g_addr) return;
+    // Suspend, the lowest power (3.5 uA), needs both: every sensor off and
+    // the advanced power save on. M5Unified's start-up turns the power save
+    // off to load the set-up file; with the sensors off but the power save
+    // still off, the sensor sits in its configuration mode, 120 uA
+    // (datasheet, "Power Modes"). The next start-up resets it.
     reg_write(REG_PWR_CTRL, 0x00);
+    delay(1);
+    reg_write(REG_PWR_CONF, PWR_CONF_POWER_SAVE);
+    // In power save the sensor needs 450 us between accesses.
+    delay(1);
+    uint8_t ctrl = 0xFF, conf = 0xFF;
+    reg_read(REG_PWR_CTRL, &ctrl, 1);
+    delay(1);
+    reg_read(REG_PWR_CONF, &conf, 1);
+    if(ctrl == 0x00 && (conf & PWR_CONF_POWER_SAVE)) {
+        Serial.printf("[Motion] Asleep: suspend (PWR_CTRL 0x%02X, PWR_CONF 0x%02X)\n", ctrl, conf);
+    } else {
+        Serial.printf("[Motion] warning: not in suspend (PWR_CTRL 0x%02X, PWR_CONF 0x%02X)\n", ctrl, conf);
+    }
     g_ok = false;
 }
 

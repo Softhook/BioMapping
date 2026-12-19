@@ -91,5 +91,6 @@ void sleep_cardputer_now(uint32_t wake_after_ms) {
     rtc_gpio_pulldown_dis(g0_pin);
     rtc_gpio_pullup_en(g0_pin);
     if(wake_after_ms) esp_sleep_enable_timer_wakeup((uint64_t)wake_after_ms * 1000ULL);
+    Serial.flush();  // the lines logged while putting the parts to sleep
     esp_deep_sleep_start();
 }

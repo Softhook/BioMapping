@@ -67,7 +67,7 @@ OrientationSide motion_cardputer_side(void);
 uint32_t motion_cardputer_rate(void);
 
 // Before deep sleep (sleep_cardputer.h): switches the sensor's
-// accelerometer and gyroscope off (about 1 mA at 200 a second). The sensor
-// keeps its power, so it stays off until motion_cardputer_begin() at the
-// next start-up switches it on again.
+// accelerometer and gyroscope off (about 1 mA at 200 a second) and puts it
+// into suspend (3.5 uA), then reads both settings back and logs them. The
+// sensor keeps its power, so it stays off until the next start-up.
 void motion_cardputer_sleep(void);
