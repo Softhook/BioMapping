@@ -365,16 +365,15 @@ bool battery_rules_wants_fast(const BatteryRules* r) {
 }
 
 // The measured table (battery_rules.h), lowest reading first. From 4.05 V
-// down to 3.66 V the battery fell in a straight line at a steady load, so
-// these points lie on one; the top falls more slowly; 0% carries on the
-// measured line below 3.66 V.
+// down to 3.70 V the battery falls in a straight line at a steady load;
+// it flattens around 3.55-3.65 V, then drops steeply below 3.40 V.
 static const struct {
     float mv;
     float pct;
 } PCT_TABLE[] = {
-    {3570.0f, 0.0f},  {3660.0f, 16.0f}, {3700.0f, 23.0f}, {3750.0f, 30.0f},
-    {3800.0f, 39.0f}, {3850.0f, 46.0f}, {3900.0f, 56.0f}, {3950.0f, 65.0f},
-    {4000.0f, 74.0f}, {4050.0f, 83.0f}, {4100.0f, 98.0f}, {4190.0f, 100.0f},
+    {3200.0f, 0.0f},  {3350.0f, 3.0f},  {3400.0f, 8.0f},  {3450.0f, 13.0f},
+    {3500.0f, 19.0f}, {3550.0f, 29.0f}, {3600.0f, 39.0f}, {3650.0f, 48.0f},
+    {3700.0f, 53.0f}, {4050.0f, 90.0f}, {4100.0f, 96.0f}, {4190.0f, 100.0f},
 };
 #define PCT_POINTS (sizeof(PCT_TABLE) / sizeof(PCT_TABLE[0]))
 

@@ -282,20 +282,19 @@ What was fixed, tested and rejected, or left alone is in
   printed. Flipper: nothing yet.
 - **Cardputer battery percentage curve** — `battery_pct()`
   (`firmware/cardputer/src/battery_rules.c`) uses a table measured on
-  affix-kitty (18 Dec), not M5Stack's straight line from 3.3 V (0%) to
+  affix-kitty (19 Dec), not M5Stack's straight line from 3.3 V (0%) to
   4.10 V (100%), which read about 25 points high at 3.7 V. The battery fell
   in a straight line from 4.05 to 3.69 V; a walk costs about 0.1% a minute.
-  The picture turns red under 20% (about 3.68 V), and `GPS + GSR` or
+  The picture turns red under 20% (about 3.50 V), and `GPS + GSR` or
   `GSR Only` on a red battery asks first, with a warning sound that plays
   again at each recording start on a low battery. The run to empty
-  (18–19 Dec) showed the table is far too gloomy at the bottom: from 3.60 V
+  (18–19 Dec) showed the first table (18 Dec) was far too gloomy at the bottom: from 3.60 V
   it still recorded face down for 11 hours, and a full battery lasts about
   29 hours. The charge from empty (19 Dec, 7 h 40 min from 3.18 V to
   full) gave the bottom: the Cardputer stops at about 3.2 V on the menu,
   3.40 V still has about 8% (2½ hours), 3.50 V about 19%. The new table is
-  in the findings note, "Charge from empty". Next: put it into
-  `battery_pct()`, with the low warning (would move to about 3.50 V),
-  tests and README moved to match. Then the battery
+  in the findings note, "Charge from empty", and in `battery_pct()`
+  since 19 Dec (low warning moved from 3.68 to 3.50 V). Next: the battery
   guard (agreed 19 Dec): stop cleanly near empty on any screen, recordings
   included (plan in the findings note, "Plan: stop before the battery is
   flat"). Later: other Cardputers' batteries to compare. The Cardputer has no fuel-gauge chip, so

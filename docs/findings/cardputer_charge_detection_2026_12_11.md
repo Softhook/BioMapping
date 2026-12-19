@@ -1009,7 +1009,7 @@ the + pad.
 The main firmware's percentage was M5Stack's straight line (`battery_pct()` in
 `battery_rules.c` gave the same number as M5Stack's library): 3.30 V (0%)
 to 4.10 V (100%). It now uses the table measured on affix-kitty (see
-"Measured on affix-kitty" below). A real LiPo battery isn't straight. It
+"Charge from empty" below). A real LiPo battery isn't straight. It
 drops quickly from full, stays almost flat around 3.7–3.9 V for most of its
 charge, then falls off quickly at the end. While charging, the reading is
 also about 0.1 V high, so the percentage reads high too.
@@ -1353,7 +1353,7 @@ fast for reasons other than charge. One battery, one charge.
 **Still to do:**
 
 1. Put the table into `battery_pct()`, with the low warning, tests and
-   README to match.
+   README to match. Done (19 December), flashed on affix-kitty.
 2. The one direct check of the bottom is still a menu run from full to
    empty with Battery Log on (about 35 hours).
 3. Another Cardputer's battery, to see how much batteries differ.

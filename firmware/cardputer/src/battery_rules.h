@@ -164,14 +164,14 @@ extern "C" {
 
 // ── The percentage ──────────────────────────────────────────────────────
 // From a table measured on one Cardputer (affix-kitty), with straight lines
-// between its points: see "Measured on affix-kitty" in
-// docs/findings/cardputer_charge_detection_2026_12_11.md. 3.70 V is about
-// 23%, where M5Stack's straight line (3.30 V 0%, 4.10 V 100%) gives 50%.
-// Nothing has been measured below 3.66 V yet: the table carries on there at
-// the measured speed, so it probably reaches 0% early rather than late. On battery
-// it is low below BATTERY_LOW_PCT (about 3.68 V), and stays low until
-// BATTERY_LOW_CLEAR_PCT (3.70 V), so a reading near the line doesn't flick
-// between the two.
+// between its points: a run to empty and a charge from empty (see "Charge
+// from empty" in docs/findings/cardputer_charge_detection_2026_12_11.md).
+// The percentage is the share of the charge left before it stops (about
+// 3.2 V); a full battery lasts about 29 hours of face-down recording. Below
+// 3.55 V the table is less sure: a few points either way. On battery it is
+// low below BATTERY_LOW_PCT (about 3.50 V, about 5½ hours of recording left),
+// and stays low until BATTERY_LOW_CLEAR_PCT (3.52 V), so a reading near the
+// line doesn't flick between the two.
 #define BATTERY_LOW_PCT       20
 #define BATTERY_LOW_CLEAR_PCT 23
 
