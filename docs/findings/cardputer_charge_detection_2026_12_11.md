@@ -1341,11 +1341,11 @@ and 3.40 V between 2% and 14%. The table takes the middle of each. Below
 3.35 V it is rough: in the first minutes of a charge the reading climbs
 fast for reasons other than charge. One battery, one charge.
 
-**What it would change in the firmware:**
+**What it changed in the firmware (19 December):**
 
-- "Battery low" (under 20%) would come at about **3.50 V**, with about
-  5½ hours of face-down recording left. Now it comes at 3.68 V, with
-  about 15 hours left. It would clear again at 3.52 V (23%).
+- "Battery low" (under 20%) now comes at about **3.50 V**, with about
+  5½ hours of face-down recording left; before, it came at 3.68 V, with
+  about 15 hours left. It clears again at 3.52 V (23%).
 - The battery guard plan's stop at about 3.40 V (below) would leave about
   8%, 2½ hours, unused. That is the price of stopping before the 3.3 V
   supply starts to follow the battery down.
@@ -1458,8 +1458,9 @@ December shapes the bottom):
 - *Warning*: a sound about an hour of recording before the stop, so a
   walker can finish.
 - *Stop*: about 3.40 V. That is above where the Cardputer's own 3.3 V
-  starts to sink (about 3.35 V), and leaves a few percent: enough for days
-  of sleep, at the price of about an hour of recording.
+  starts to sink (about 3.35 V), and leaves about 8%: enough for days of
+  sleep, at the price of about 2½ hours of recording (see "Charge from
+  empty").
 
 **2. A battery guard in the firmware.** One piece that runs in every
 mode: menu, recordings, Live Stream, GSR Audio, Wi-Fi Files.

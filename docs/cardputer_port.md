@@ -118,7 +118,7 @@ These are estimates from the datasheets, not measurements.
 | ADS1115, op-amp and bias divider | about 1–2 mA | — |
 | **Our board in total** | **about 15–25 mA** | **about 50 mA** |
 
-The regulator is a linear type, so it draws the same current from 5V out as it gives at 3.3 V. The boost converter loses some power turning the battery's 3.7 V into 5 V, so our 25 mA costs about 35–40 mA from the battery. With the Cardputer's own 120–155 mA, that is about 160–195 mA in all: very roughly **8–10 hours** on the 1,750 mAh battery, less with Bluetooth streaming. The GPS also runs while the menu is open, so time on the menu costs battery too. To measure it, put a USB power meter in the charge port and compare with and without the board.
+The regulator is a linear type, so it draws the same current from 5V out as it gives at 3.3 V. The boost converter loses some power turning the battery's 3.7 V into 5 V, so our 25 mA costs about 35–40 mA from the battery. With the Cardputer's own 120–155 mA, that is about 160–195 mA in all: very roughly **8–10 hours** on the 1,750 mAh battery, less with Bluetooth streaming. Measured since (affix-kitty, December 2026): a full battery lasts about **29 hours** of `GPS + GSR` recording face down (screen off), and the GPS sleeps on the menu. See "Run to empty" and "Charge from empty" in [the charge detection note](findings/cardputer_charge_detection_2026_12_11.md).
 
 ---
 
