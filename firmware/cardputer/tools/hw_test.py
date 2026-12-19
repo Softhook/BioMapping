@@ -204,6 +204,24 @@ def read_settings_line(dev):
     raise Fail("no '[Settings] In use' line at start-up")
 
 
+# Opening a recording's file holds up the main loop for up to about a second
+# (finding the next number, creating the file, writing its header), and
+# meanwhile the GSR task gets fewer turns (about 750 a second instead of
+# 980). It is all before the first row, so no recording loses anything, but
+# the rate in the status line is over the last second and is worked out
+# about once a second, so it can include that time for up to 2 s after
+# "[SD] Recording to". The rate checks start after that.
+FILE_OPEN_SETTLE_S = 2.2
+
+
+def statuses_after_file_open(dev, mark):
+    """Status lines from FILE_OPEN_SETTLE_S after the file opened."""
+    starts = [t for t, l in dev.log[mark:] if l.startswith("[SD] Recording to ")]
+    check(starts, "no '[SD] Recording to' line")
+    return [parse_status(l) for t, l in dev.log[mark:]
+            if STATUS_RE.match(l) and t >= starts[0] + FILE_OPEN_SETTLE_S]
+
+
 def check_gsr_healthy(rows, what):
     check(rows, f"{what}: no status lines")
     hz = [r["hz"] for r in rows]
@@ -373,7 +391,7 @@ def test_record_60s(dev):
     dev.pump(1.5)
     rows = [r for r in dev.statuses(m) if r["rec"] == 1]
     check(len(rows) >= 58, f"only {len(rows)} recording seconds seen")
-    check_gsr_healthy(rows, "recording")
+    check_gsr_healthy([r for r in statuses_after_file_open(dev, m) if r["rec"] == 1], "recording")
     last = dev.statuses(m)[-1]
     check(last["fails"] == 0, f"{last['fails']:.0f} SD write failures")
     # SD cards stall now and then (wear levelling); a few hundred ms is
@@ -600,6 +618,7 @@ def test_key_flood(dev):
     dev.pump(1.5)
     dev.press(OK)
     dev.wait_for(r"\[SD\] Recording to ", 3)
+    dev.pump(FILE_OPEN_SETTLE_S)  # the keys land after the file opening's slow turns
     m = dev.mark()
     keys = "".join(rnd.choice([UP, DOWN, LEFT, RIGHT]) for _ in range(200))
     dev.press(keys, gap=0.01)
