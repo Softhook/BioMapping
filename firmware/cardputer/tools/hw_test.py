@@ -288,16 +288,23 @@ def test_battery(dev):
     check(dev.statuses(m)[-1].get("batt") != "checking", "no answer 8 s after coming back to the menu")
     # Cursor is still on GSR Only; move back to the first item before opening Options.
     move_main(dev, "GSR Only", MAIN_MENU[0], select=False)
-    # Battery Log on: a row for each test (one every 10 s once settled). Then off again.
+    # Battery Log on: a row for each test (one every 10 s once settled). Then
+    # back as it was: someone may be logging a charge or a run down.
+    was_on = any(l.startswith("[Battery] last level") and "Battery Log on," in l
+                 for l in dev.since(0))
     open_options_item(dev, "Battery Log")
+    if was_on:
+        dev.press(OK)
+        dev.wait_for(r"\[Battery\] Battery Log off", 2)
     dev.press(OK)
     dev.wait_for(r"\[Battery\] Battery Log on", 2)
     try:
         dev.wait_for(r"\[Battery\] Battery Log: writing to battery_\d+\.csv", 15)
         dev.wait_for(r"\[Battery\] \d+,\d+,(timer|fast|step),\d", 15)
     finally:
-        dev.press(OK)
-        dev.wait_for(r"\[Battery\] Battery Log off", 2)
+        if not was_on:
+            dev.press(OK)
+            dev.wait_for(r"\[Battery\] Battery Log off", 2)
     gaps = [b["t"] - a["t"] for a, b in zip(dev.statuses(0), dev.statuses(0)[1:])]
     check(all(g == 1 for g in gaps), "status line skipped a second during battery tests")
     dev.no_faults()
@@ -782,6 +789,47 @@ def test_wifi_stalled_client(dev):
     dev.no_faults()
 
 
+def test_sleep(dev):
+    """Sleep on the menu (Ctrl-Z: 5 s instead of an hour untouched): the USB
+    port goes, the timer wakes it, the GPS slept through, the sensors come back."""
+    dev.restart()
+    dev.pump(1)
+    # Sent by hand: the port can vanish before press() has read the reply.
+    mark = dev.mark()
+    dev.ser.write(b"\x1a")
+    dev.ser.flush()
+    try:
+        dev.wait_for(r"\[Sleep\] Going to sleep", 3, start=mark)
+    except serial.SerialException:
+        pass
+    dev.ser.close()
+    dev.ser = None
+    end = time.time() + 5
+    while dev.ports() and time.time() < end:
+        time.sleep(0.05)
+    check(not dev.ports(), "the USB port stayed: the Cardputer didn't go to sleep")
+    dev.log = []
+    dev.press_mark = 0
+    dev.t0 = time.time()
+    dev._open(30)
+    dev.wait_for(r"\[Sleep\] Woke: timer", STARTUP_TIMEOUT)
+    dev.wait_for(STATUS_RE.pattern, 10)
+    dev.pump(3)
+    lines = dev.since(0)
+    # A GPS woken during the sleep (its receive wire not held high) is still
+    # awake at 115200 when it starts up again (see test_gps_reset_in_session).
+    wake = [l for l in lines if l.startswith("[GPS] Wake:")]
+    if wake:
+        check(wake[0].startswith("[GPS] Wake: first byte"), "GPS woke during the sleep: " + wake[0])
+    else:
+        print("      (the GPS start-up lines went out before the port was back)")
+    bad = [l for l in lines if "error" in l.lower() or "warning" in l.lower()]
+    check(not bad, "warnings after waking: " + " | ".join(bad))
+    last = dev.statuses(0)[-1]
+    check(180 <= last.get("motion_hz", 0) <= 220, f"motion sensor not back: motion_hz={last.get('motion_hz')}")
+    dev.no_faults()
+
+
 TESTS = [
     ("boot", test_boot),
     ("battery", test_battery),
@@ -794,6 +842,7 @@ TESTS = [
     ("gps_reset_in_session", test_gps_reset_in_session),
     ("key_flood", test_key_flood),
     ("settings_persist", test_settings_persist),
+    ("sleep", test_sleep),
     ("live_stream_cycles", test_live_stream_cycles),
     ("wifi_files_cycles", test_wifi_files_cycles),
     ("session_cycles", test_session_cycles),

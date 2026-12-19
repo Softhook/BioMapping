@@ -44,6 +44,7 @@ static const char* reset_text(esp_reset_reason_t r) {
     case ESP_RST_WDT: return "watchdog";
     case ESP_RST_BROWNOUT: return "BROWNOUT";
     case ESP_RST_USB: return "USB";
+    case ESP_RST_DEEPSLEEP: return "woke from sleep";
     default: return "other";
     }
 }

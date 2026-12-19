@@ -581,6 +581,30 @@ static void test_low_for_recording(void) {
     printf("  low before a recording: red picture or the newest reading: ok\n");
 }
 
+static void test_sleep_when_forgotten(void) {
+    const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
+    Sim s;
+    start(&s, -1);
+    // No answer yet: stays awake, however long it waits.
+    assert(!battery_rules_sleep_due(&s.r, hour * 3, false, false));
+    assert(run(&s, 2, 3900, 14) == BatteryOnBattery);
+    assert(!battery_rules_sleep_due(&s.r, hour - 1, false, false));
+    assert(battery_rules_sleep_due(&s.r, hour, false, false));
+    assert(!battery_rules_sleep_due(&s.r, hour, true, false));   // a computer on USB
+    assert(!battery_rules_sleep_due(&s.r, hour, false, true));   // Battery Log on
+    // Charging, full, or the switch off on a charger: never.
+    start(&s, -1);
+    assert(run(&s, 3, 3700, 2) == BatteryCharging);
+    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
+    s.r.verdict = BatteryFull;
+    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
+    s.r.verdict = BatterySwitchOff;
+    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
+    s.r.verdict = BatteryFullOrOff;
+    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
+    printf("  sleep when forgotten: only on its battery, after an hour: ok\n");
+}
+
 static void test_pct_names_and_rules_text(void) {
     assert(battery_pct(NAN) == -1);
     assert(battery_pct(3000) == 0 && battery_pct(3570) == 0);
@@ -662,6 +686,7 @@ int main(void) {
     test_key_forgets_the_direction();
     test_low_battery();
     test_low_for_recording();
+    test_sleep_when_forgotten();
     test_pct_names_and_rules_text();
     test_screen_timeout_menu_off();
     printf("all battery rules tests passed\n");

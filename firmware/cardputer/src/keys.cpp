@@ -207,6 +207,19 @@ bool keys_session_key_down(SessionKey key) {
     return false;
 }
 
+void keys_clear_for_sleep(void) {
+    if(!g_kb_ok) return;
+    for(int i = 0; i < 16; i++) {
+        uint8_t ev = 0;
+        if(!reg_read(REG_KEY_EVENT_A, &ev) || ev == 0) break;
+    }
+    (void)reg_write(REG_INT_STAT, INT_STAT_ALL);
+}
+
+gpio_num_t keys_int_pin(void) {
+    return KEY_INT_PIN;
+}
+
 bool keys_serial_read_char(int* out_ch) {
     static int prev_ch = -1;
     while(Serial.available() > 0) {

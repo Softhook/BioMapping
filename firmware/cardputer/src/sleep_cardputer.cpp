@@ -1,0 +1,68 @@
+#include "sleep_cardputer.h"
+
+#include <Arduino.h>
+#include <driver/gpio.h>
+#include <driver/rtc_io.h>
+#include <esp_rom_gpio.h>
+#include <esp_sleep.h>
+#include <soc/gpio_sig_map.h>
+
+#include "backlight_cardputer.h"
+#include "gps_cardputer.h"
+#include "keys.h"
+#include "motion_cardputer.h"
+#include "speaker_cardputer.h"
+
+static const gpio_num_t GPS_LINE_PIN  = GPIO_NUM_13;  // to the GPS's RX (gps_cardputer.cpp)
+static const gpio_num_t BACKLIGHT_PIN = GPIO_NUM_38;
+static const gpio_num_t IR_LED_PIN    = GPIO_NUM_44;  // load_test.cpp
+
+// Takes the wire from whatever was driving it (the GPS serial port, the
+// backlight's dimmer) and drives it at `level` itself, then holds it there
+// through deep sleep. The serial line rests high and the backlight is
+// already off, so the hand-over makes no blip.
+static void hold_pin(gpio_num_t pin, int level) {
+    gpio_set_level(pin, level);
+    esp_rom_gpio_connect_out_signal(pin, SIG_GPIO_OUT_IDX, false, false);
+    gpio_set_direction(pin, GPIO_MODE_OUTPUT);
+    gpio_hold_en(pin);
+}
+
+void sleep_cardputer_release_pins(void) {
+    gpio_deep_sleep_hold_dis();
+    gpio_hold_dis(GPS_LINE_PIN);
+    gpio_hold_dis(BACKLIGHT_PIN);
+    gpio_hold_dis(IR_LED_PIN);
+    // Waiting for a key handed the keyboard's pin to the part of the chip
+    // that stays awake; until it is handed back, the main processor can't
+    // read it (ESP-IDF's sleep notes). Harmless if it wasn't.
+    rtc_gpio_deinit(keys_int_pin());
+}
+
+void sleep_cardputer_log_wake(void) {
+    switch(esp_sleep_get_wakeup_cause()) {
+    case ESP_SLEEP_WAKEUP_EXT0:  Serial.println("[Sleep] Woke: key"); break;
+    case ESP_SLEEP_WAKEUP_TIMER: Serial.println("[Sleep] Woke: timer"); break;
+    default: break;  // not a wake from deep sleep
+    }
+}
+
+void sleep_cardputer_now(uint32_t wake_after_ms) {
+    Serial.printf("[Sleep] Going to sleep (wake on a key%s)\n", wake_after_ms ? " or timer" : "");
+    Serial.flush();
+
+    speaker_cardputer_power_down();
+    gps_cardputer_sleep();  // already asleep on the menu: does nothing then
+    motion_cardputer_sleep();
+    backlight_cardputer_off_for_sleep();
+    keys_clear_for_sleep();
+
+    hold_pin(GPS_LINE_PIN, 1);
+    hold_pin(BACKLIGHT_PIN, 0);
+    hold_pin(IR_LED_PIN, 0);
+    gpio_deep_sleep_hold_en();
+
+    esp_sleep_enable_ext0_wakeup(keys_int_pin(), 0);
+    if(wake_after_ms) esp_sleep_enable_timer_wakeup((uint64_t)wake_after_ms * 1000ULL);
+    esp_deep_sleep_start();
+}

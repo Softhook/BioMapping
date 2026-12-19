@@ -175,6 +175,14 @@ extern "C" {
 #define BATTERY_LOW_PCT       20
 #define BATTERY_LOW_CLEAR_PCT 23
 
+// ── Sleep when forgotten ────────────────────────────────────────────────
+// A Cardputer left switched on goes flat on the menu in about a day and a
+// half, and then keeps draining: the 5 V boost stays on and runs the GPS
+// until the battery is deep enough to be harmed (see "What the parts do
+// near empty" in the findings note). So on the menu, on its battery, after
+// this long with no key press, it goes into deep sleep (sleep_cardputer.h).
+#define BATTERY_IDLE_SLEEP_MS (60u * 60u * 1000u)
+
 typedef enum {
     BatteryPowerUnknown,
     BatteryPowerBattery,
@@ -318,6 +326,12 @@ int battery_pct(float mv);
 // Cardputer on USB with its switch off reads the charger, 4.1-4.3 V, never
 // low. Not with signs that the switch is off.
 bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool on_usb);
+
+// On the menu, untouched for idle_ms: time to sleep? Only on its battery
+// (the answer is "battery": not charging, not checking, and not on_usb), and
+// not while Battery Log (logging) is on, so that a run down on the menu can
+// still be measured.
+bool battery_rules_sleep_due(const BatteryRules* r, uint32_t idle_ms, bool on_usb, bool logging);
 
 // The name used in the logs: checking, battery, charging, full,
 // full_or_switch_off, switch_off.

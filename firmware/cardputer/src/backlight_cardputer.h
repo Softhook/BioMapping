@@ -36,6 +36,10 @@ bool backlight_cardputer_dark(void);
 // during this window.
 bool backlight_cardputer_transitioning(void);
 
+// Before deep sleep (sleep_cardputer.h): the light off and the screen's
+// chip asleep now, waiting out its timing rule if it only just woke.
+void backlight_cardputer_off_for_sleep(void);
+
 // The menu's screen timeout: off = true turns the screen off (at the next
 // backlight_cardputer_poll()), false lets it come back on unless face down.
 void backlight_cardputer_set_menu_off(bool off);

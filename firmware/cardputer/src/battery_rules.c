@@ -397,6 +397,11 @@ bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool
     return r->verdict == BatteryChecking && r->off == BatteryOffNone && level_low;
 }
 
+bool battery_rules_sleep_due(const BatteryRules* r, uint32_t idle_ms, bool on_usb, bool logging) {
+    if(on_usb || logging) return false;
+    return r->verdict == BatteryOnBattery && idle_ms >= BATTERY_IDLE_SLEEP_MS;
+}
+
 const char* battery_verdict_name(BatteryVerdict v) {
     switch(v) {
     case BatteryOnBattery: return "battery";

@@ -10,6 +10,7 @@
 // M5.In_I2C (same bus and thread as motion_cardputer.cpp).
 
 #include <M5Cardputer.h>
+#include <driver/gpio.h>
 
 #include "biomap_session.h"
 #include "tca8418_keys.h"
@@ -51,6 +52,14 @@ bool keys_session_key_down(SessionKey key);
 // it. Something that blocks the main loop for a while (a battery test,
 // battery_cardputer.cpp) can stop early and leave the key to the menu.
 bool keys_waiting(void);
+
+// Before deep sleep (sleep_cardputer.h): throws away any key events still
+// in the keyboard chip and clears its interrupt, so that its G11 line goes
+// high and the next key pulls it low again to wake the Cardputer.
+void keys_clear_for_sleep(void);
+
+// The pin the keyboard chip pulls low when a key is pressed.
+gpio_num_t keys_int_pin(void);
 
 // Reads the next character from USB Serial, folding "\r\n" into a single '\r'
 // so Enter from any serial terminal counts once across all callers.

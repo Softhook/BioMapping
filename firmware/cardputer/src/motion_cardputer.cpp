@@ -138,6 +138,12 @@ bool motion_cardputer_ok(void) {
     return g_ok;
 }
 
+void motion_cardputer_sleep(void) {
+    if(!g_addr) return;
+    reg_write(REG_PWR_CTRL, 0x00);
+    g_ok = false;
+}
+
 // Reads INT_STATUS_1..FIFO_LENGTH_1 and returns the number of complete frames
 // waiting in the FIFO. If the FIFO is full/near-full (loop stalled > ~0.85 s),
 // readings have been lost or are about to be, so it flushes the FIFO and

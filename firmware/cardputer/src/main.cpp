@@ -42,6 +42,7 @@
 #include "screen_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
+#include "sleep_cardputer.h"
 #include "speaker_cardputer.h"
 #include "splash_cardputer.h"
 #include "status_log_cardputer.h"
@@ -151,10 +152,18 @@ static bool keys_poll(void) {
 // Keys typed into a serial monitor (key_map.h). A terminal's Enter can send
 // "\r\n" (pio device monitor does by default), "\r" or "\n": keys_serial_read_char()
 // folds "\r\n" into one Enter across both the main loop and Wi-Fi transfers.
+// Ctrl-Z (for tools/hw_test.py) sends it to sleep on the menu for 5 s, to
+// test the sleep without an hour's wait or unplugging the USB.
+static const int SLEEP_TEST_CHAR = 0x1A;
+
 static bool serial_keys_poll(void) {
     bool redraw = false;
     int ch = 0;
     while(keys_serial_read_char(&ch)) {
+        if(ch == SLEEP_TEST_CHAR) {
+            if(!g_session.open && menu_cardputer_quiet()) sleep_cardputer_now(5000);
+            continue;
+        }
         battery_cardputer_key();  // wakes the screen; the key still acts
         if(on_char(ch)) {
             redraw = true;
@@ -210,6 +219,7 @@ static bool gps_boot_done(void) {
 }
 
 void setup() {
+    sleep_cardputer_release_pins();
     auto cfg = M5.config();
     cfg.internal_spk = false;
     cfg.internal_mic = false;
@@ -267,6 +277,7 @@ void setup() {
     // during the splash and start-up battery view; restart the silent-sleep
     // watch now that loop() is about to poll it.
     gps_cardputer_idle_watch_reset();
+    sleep_cardputer_log_wake();
     last_log_ms = millis();
 }
 
@@ -288,6 +299,9 @@ void loop() {
     bool on_menu = !g_session.open && menu_cardputer_quiet();
     bool can_test = !redraw && !backlight_cardputer_transitioning();
     if(battery_cardputer_poll(on_menu, can_test, battery_test_idle)) redraw = true;
+    // Left switched on and forgotten: sleep rather than run the battery
+    // flat (sleep_cardputer.h).
+    if(on_menu && battery_cardputer_sleep_due()) sleep_cardputer_now(0);
     // The hold-to-stop bar fills at 30 FPS; the graph redraws once per 10 Hz
     // session tick (session_cardputer_poll()) so display SPI bursts stay
     // phase-locked to the 10 Hz GSR window at 80 MHz.

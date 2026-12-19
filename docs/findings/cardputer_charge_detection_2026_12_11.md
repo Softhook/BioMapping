@@ -1276,6 +1276,24 @@ So the thing to avoid is the device dying, not low voltage itself.
 
 ### Plan: stop before the battery is flat (19 December, not built)
 
+**What was built instead (19 December).** The realistic way to run it
+flat is not a walk (a full battery lasts about 29 hours, and the red
+battery warns before a recording) but a Cardputer left switched on: on
+the menu the screen goes dark after 20 s, so it looks off. So the first
+piece built is only this: on the menu screens, on its battery (the check
+says "battery", not on USB), after an hour with no key press, it puts the
+GPS, motion sensor, sound chip and screen to sleep and goes into deep
+sleep (`sleep_cardputer.cpp`, rule `battery_rules_sleep_due()`). A key or
+the power switch wakes it into a normal start-up. While asleep it holds
+the line to the GPS high (our board has no pull-up on it, only a series
+resistor, so a floating line would wake the GPS) and the backlight and IR
+LED low. Not while Battery Log is on, so runs down on the menu can still
+be measured. Checked over USB with a 5 s test sleep (`hw_test.py sleep`):
+it goes, wakes, and the GPS stayed asleep throughout. A real key woke it
+too, and the keyboard worked after the wake. The drain while
+asleep (step 4) is still to be measured. The full guard below stays a
+plan.
+
 Nothing the firmware can do cuts the battery off completely: the power
 switch and the 5 V boost aren't under its control. What it can do is stop
 cleanly while there is still a little left, then draw as little as

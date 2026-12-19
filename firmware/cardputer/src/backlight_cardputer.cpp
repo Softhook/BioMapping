@@ -57,6 +57,18 @@ bool backlight_cardputer_poll(void) {
     return false;
 }
 
+void backlight_cardputer_off_for_sleep(void) {
+    g_dark = true;
+    M5Cardputer.Display.setBrightness(0);
+    M5Cardputer.Display.waitDisplay();
+    if(g_chip_asleep) return;
+    uint32_t since = millis() - g_chip_switched_ms;
+    if(since < CHIP_SWITCH_GAP_MS) delay(CHIP_SWITCH_GAP_MS - since);
+    M5Cardputer.Display.getPanel()->setSleep(true);
+    g_chip_asleep = true;
+    g_chip_switched_ms = millis();
+}
+
 bool backlight_cardputer_dark(void) {
     return g_dark;
 }
