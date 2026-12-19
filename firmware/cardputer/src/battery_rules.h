@@ -174,6 +174,9 @@ extern "C" {
 // line doesn't flick between the two.
 #define BATTERY_LOW_PCT       20
 #define BATTERY_LOW_CLEAR_PCT 23
+// Hours of GPS + GSR recording face down (screen off) on a full battery,
+// from the run to empty. With the screen on it is less.
+#define BATTERY_FULL_RECORDING_H 29
 
 // ── Sleep when forgotten ────────────────────────────────────────────────
 // A Cardputer left switched on goes flat on the menu in about a day and a
@@ -327,6 +330,12 @@ int battery_pct(float mv);
 // Cardputer on USB with its switch off reads the charger, 4.1-4.3 V, never
 // low. Not with signs that the switch is off.
 bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool on_usb);
+
+// The two lines under "Battery low" before a recording, for pct
+// (battery_pct(), -1 if not known): about how many whole hours of face-down
+// recording are left (rounded down, from BATTERY_FULL_RECORDING_H), and
+// what to do. line1 is written into line1_out; line2 is a fixed string.
+void battery_low_text(int pct, char* line1_out, size_t size, const char** line2);
 
 // Untouched for idle_ms on a screen that may sleep: time to sleep? Only
 // on its battery: not on_usb, and the answer "battery", or still "checking"

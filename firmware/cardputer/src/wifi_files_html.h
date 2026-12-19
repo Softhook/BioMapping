@@ -37,7 +37,6 @@ h1 .id{color:var(--accent)}
 .cell{position:relative;width:26px;height:13px;padding:1.5px;border:1.5px solid var(--muted);border-radius:3px}
 .cell::after{content:"";position:absolute;right:-4.5px;top:2.5px;width:2.5px;height:5px;border-radius:0 1px 1px 0;background:var(--muted)}
 .cell i{display:block;height:100%;border-radius:1px;background:var(--ok)}
-.batt.low{color:var(--warn)}.batt.low .cell i{background:var(--warn)}
 .batt.crit{color:var(--danger)}.batt.crit .cell i{background:var(--danger)}
 
 /* Buttons */
@@ -147,7 +146,8 @@ function showDevice(ssid) {
   document.title = ssid + ' \u00b7 BioMapping Files';
 }
 
-// -1 (or nothing) means the Cardputer couldn't read its battery.
+// -1 (or nothing) means the Cardputer couldn't read its battery. Red under
+// 20%, the same line as the Cardputer's own battery picture.
 function showBattery(pct) {
   const box = document.getElementById('batt');
   if (typeof pct !== 'number' || pct < 0) {
@@ -155,7 +155,7 @@ function showBattery(pct) {
     return;
   }
   box.hidden = false;
-  box.className = 'batt' + (pct < 15 ? ' crit' : pct < 30 ? ' low' : '');
+  box.className = 'batt' + (pct < 20 ? ' crit' : '');
   document.getElementById('battFill').style.width = Math.max(6, Math.min(100, pct)) + '%';
   document.getElementById('battPct').textContent = pct + '%';
 }

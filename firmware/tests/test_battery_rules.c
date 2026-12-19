@@ -581,6 +581,33 @@ static void test_low_for_recording(void) {
     printf("  low before a recording: red picture or the newest reading: ok\n");
 }
 
+static void check_low_text(int pct, const char* want1, const char* want2) {
+    char line1[40];
+    const char* line2 = NULL;
+    battery_low_text(pct, line1, sizeof(line1), &line2);
+    if(strcmp(line1, want1) || strcmp(line2, want2)) {
+        printf("battery_low_text(%d): \"%s\" / \"%s\"\n", pct, line1, line2);
+        assert(0);
+    }
+}
+
+static void test_low_text(void) {
+    // Hours of face-down recording, rounded down: 19% of 29 h is 5.5 h.
+    check_low_text(22, "About 6 hours of recording left.", "Charge it before a long walk.");
+    check_low_text(19, "About 5 hours of recording left.", "Charge it before a long walk.");
+    check_low_text(10, "About 2 hours of recording left.", "Charge it before a long walk.");  // 2.9 h
+    check_low_text(7, "About 2 hours of recording left.", "Charge it before a long walk.");
+    check_low_text(6, "About 1 hour of recording left.", "Charge it first.");
+    check_low_text(4, "About 1 hour of recording left.", "Charge it first.");
+    check_low_text(3, "Under an hour of recording left.", "Charge it first.");
+    check_low_text(0, "Under an hour of recording left.", "Charge it first.");
+    // Level not known (a plain reading decided): no number.
+    check_low_text(-1, "It may run out during the", "recording. Charge it first.");
+    // The low edge, through the table: 3.50 V is 19%, about 5 hours.
+    check_low_text(battery_pct(3500), "About 5 hours of recording left.", "Charge it before a long walk.");
+    printf("  Battery low text: hours left from the percentage: ok\n");
+}
+
 static void test_sleep_when_forgotten(void) {
     const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
     Sim s;
@@ -691,6 +718,7 @@ int main(void) {
     test_key_forgets_the_direction();
     test_low_battery();
     test_low_for_recording();
+    test_low_text();
     test_sleep_when_forgotten();
     test_pct_names_and_rules_text();
     test_screen_timeout_menu_off();

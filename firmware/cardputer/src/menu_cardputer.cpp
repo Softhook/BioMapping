@@ -702,8 +702,11 @@ static void draw_battery_low(M5Canvas& canvas) {
     canvas.drawString("Battery low", 8, 34);
     canvas.setFont(&fonts::Font2);
     canvas.setTextColor(TFT_WHITE);
-    canvas.drawString("It may run out during the", 8, 70);
-    canvas.drawString("recording. Charge it first.", 8, 88);
+    char line1[40];
+    const char* line2 = "";
+    battery_low_text(battery_cardputer_pct(), line1, sizeof(line1), &line2);
+    canvas.drawString(line1, 8, 70);
+    canvas.drawString(line2, 8, 88);
     ui_draw_footer(canvas, "Enter: Start anyway  Esc: Back");
 }
 
