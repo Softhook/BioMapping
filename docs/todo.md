@@ -290,10 +290,15 @@ What was fixed, tested and rejected, or left alone is in
   again at each recording start on a low battery. The run to empty
   (18–19 Dec) showed the table is far too gloomy at the bottom: from 3.60 V
   it still recorded face down for 11 hours, and a full battery lasts about
-  29 hours. Still to do: put the new table from the findings note into
-  `battery_pct()` (the warning then comes at about 3.50 V), measure below
-  3.60 V (menu with Battery Log on until it switches off), and other
-  Cardputers' batteries to compare. The Cardputer has no fuel-gauge chip, so
+  29 hours. A charge from empty (3.18 V, 19 Dec) is being logged to shape
+  the bottom (see the findings note, "Run to empty"). Next: download
+  affix-kitty's card logs once it reads 100%, build a realistic table from
+  the run down and the charge (empty at about 3.1 V; the user asked for
+  realistic, not cautious guesses) and put it into `battery_pct()`, with
+  the low warning, tests and README moved to match. Then the battery
+  guard (agreed 19 Dec): stop cleanly near empty on any screen, recordings
+  included (plan in the findings note, "Plan: stop before the battery is
+  flat"). Later: other Cardputers' batteries to compare. The Cardputer has no fuel-gauge chip, so
   this is still only a voltage guess, and it reads high while charging over
   USB. See
   [the findings note](findings/cardputer_charge_detection_2026_12_11.md#measured-on-affix-kitty-18-december).

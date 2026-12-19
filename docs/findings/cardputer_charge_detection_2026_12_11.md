@@ -1163,6 +1163,15 @@ cuffs off, GPS fix all the way. Copies of its card (134 files) are in
   the first reading was **3.18 V** (`battery_0079`). Charging lifts the
   reading, so the battery itself was at about 3.1 V or a little under.
   It ran well below the 3.39 V that the table below guesses as empty.
+- The charge from empty, to shape the bottom of the curve (in a steady
+  charge, time stands for charge put in): on the Mac's USB 09:36–12:08,
+  3.18 → 3.73 V (charging readings; the USB log with clock times is
+  `charge_from_empty_usb_log_2026-12-19.txt` in the downloads folder,
+  not in git). The reading shot up to 3.42 V in the first 10 minutes,
+  then slowed: 3.55 V at 30 minutes, 3.60 V at 1 hour, 3.70 V at 2 hours.
+  Card files `battery_0079` to `battery_0120` (split by test flashes).
+  At 12:08 it moved to a wall charger, switch on, on the menu: the rest
+  is only on the card, to download when it reads 100%. Not yet analysed.
 
 So from 3.60 V it still recorded for 11 hours, and from 3.65 V for 14
 hours. The firmware's table calls 3.60 V about 5% and 3.65 V about 14%,
