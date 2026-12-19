@@ -163,13 +163,16 @@ static bool sleep_allowed(bool on_menu) {
     return g_session.core.mode != BioMapModeLiveStream || !bt_cardputer_is_connected();
 }
 
+// When the screen showing last became one that may sleep: the hour starts
+// from then or the last key, whichever is later (battery_cardputer.h).
+static uint32_t g_may_sleep_since = 0;
+
 // Closes a session the normal way first (the GSR sensor and GPS switched
-// off, Bluetooth stopped), then sleeps.
+// off, Bluetooth stopped), with no sound, then sleeps.
 static void go_to_sleep(uint32_t wake_after_ms) {
     if(session_cardputer_running()) {
         Serial.println("[Sleep] Closing the session first");
-        session_cardputer_key(SessionKeyBack);
-        session_cardputer_poll();
+        session_cardputer_close_quietly();
     }
     sleep_cardputer_now(wake_after_ms);
 }
@@ -329,7 +332,11 @@ void loop() {
     if(battery_cardputer_poll(on_menu, can_test, battery_test_idle)) redraw = true;
     // Left switched on and forgotten: sleep rather than run the battery
     // flat.
-    if(sleep_allowed(on_menu) && battery_cardputer_sleep_due()) go_to_sleep(0);
+    if(!sleep_allowed(on_menu)) {
+        g_may_sleep_since = millis();
+    } else if(battery_cardputer_sleep_due(g_may_sleep_since)) {
+        go_to_sleep(0);
+    }
     // The hold-to-stop bar fills at 30 FPS; the graph redraws once per 10 Hz
     // session tick (session_cardputer_poll()) so display SPI bursts stay
     // phase-locked to the 10 Hz GSR window at 80 MHz.

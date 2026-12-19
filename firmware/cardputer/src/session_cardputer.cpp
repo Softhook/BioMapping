@@ -55,8 +55,12 @@ static void plat_delay_ms(void* ctx, uint32_t ms) {
     delay(ms);
 }
 
+// Set while session_cardputer_close_quietly() closes the session.
+static bool g_quiet = false;
+
 static void plat_cue(void* ctx, BioMapCue cue) {
     (void)ctx;
+    if(g_quiet) return;
     cues_cardputer_play(g_session.core.settings.sound_enabled, cue);
 }
 
@@ -373,6 +377,14 @@ bool session_cardputer_key(SessionKey key) {
 
 bool session_cardputer_armed(void) {
     return g_start.armed;
+}
+
+void session_cardputer_close_quietly(void) {
+    if(!session_cardputer_running()) return;
+    g_quiet = true;
+    session_cardputer_key(SessionKeyBack);
+    session_cardputer_poll();
+    g_quiet = false;
 }
 
 bool session_cardputer_running(void) {

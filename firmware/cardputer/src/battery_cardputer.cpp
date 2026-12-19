@@ -336,9 +336,11 @@ bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void)) {
     return redraw;
 }
 
-bool battery_cardputer_sleep_due(void) {
-    return battery_rules_sleep_due(&g_rules, millis() - g_screen_since, battery_cardputer_on_usb(),
-                                   battery_log_enabled());
+bool battery_cardputer_sleep_due(uint32_t may_sleep_since_ms) {
+    uint32_t now = millis();
+    uint32_t idle = now - g_screen_since;
+    if(now - may_sleep_since_ms < idle) idle = now - may_sleep_since_ms;
+    return battery_rules_sleep_due(&g_rules, idle, battery_cardputer_on_usb(), battery_log_enabled());
 }
 
 bool battery_cardputer_key(void) {

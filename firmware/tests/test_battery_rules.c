@@ -585,8 +585,12 @@ static void test_sleep_when_forgotten(void) {
     const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
     Sim s;
     start(&s, -1);
-    // No answer yet: stays awake, however long it waits.
-    assert(!battery_rules_sleep_due(&s.r, hour * 3, false, false));
+    // No answer yet (a session opened before the check had one keeps
+    // "checking"): only the USB connection tells.
+    assert(s.r.verdict == BatteryChecking);
+    assert(!battery_rules_sleep_due(&s.r, hour - 1, false, false));
+    assert(battery_rules_sleep_due(&s.r, hour, false, false));
+    assert(!battery_rules_sleep_due(&s.r, hour, true, false));
     assert(run(&s, 2, 3900, 14) == BatteryOnBattery);
     assert(!battery_rules_sleep_due(&s.r, hour - 1, false, false));
     assert(battery_rules_sleep_due(&s.r, hour, false, false));

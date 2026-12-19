@@ -46,6 +46,10 @@ bool session_cardputer_key(SessionKey key);
 // True while an armed recording waits for the GPS.
 bool session_cardputer_armed(void);
 
+// Closes the session as Back does, but with no sound: before the
+// Cardputer goes to sleep (sleep_cardputer.h), when nobody is there.
+void session_cardputer_close_quietly(void);
+
 // The session lock, for the screen (see core/biomap_session.h).
 void session_cardputer_lock(void);
 void session_cardputer_unlock(void);

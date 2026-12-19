@@ -58,9 +58,11 @@ bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void));
 
 // Left alone long enough, on its battery, to go to sleep
 // (battery_rules_sleep_due())? "Left alone" counts from the last key, the
-// return to the menu, or the screen coming back on (face up again). The
-// caller decides which screens may sleep (main.cpp).
-bool battery_cardputer_sleep_due(void);
+// return to the menu, the screen coming back on (face up again), or
+// may_sleep_since_ms: when the screen showing became one that may sleep
+// (main.cpp decides which). So a phone dropping out of Live Stream, or a
+// recording stopped by a card fault, starts a fresh hour.
+bool battery_cardputer_sleep_due(uint32_t may_sleep_since_ms);
 
 // A key was pressed (keyboard or USB). Returns true if the screen is dark
 // (menu timed out or still settling awake): wakes the screen, and a key from

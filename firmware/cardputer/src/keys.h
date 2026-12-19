@@ -61,6 +61,9 @@ void keys_clear_for_sleep(void);
 // The pin the keyboard chip pulls low when a key is pressed.
 gpio_num_t keys_int_pin(void);
 
+// The G0 button's pin (low while pressed).
+gpio_num_t keys_g0_pin(void);
+
 // Reads the next character from USB Serial, folding "\r\n" into a single '\r'
 // so Enter from any serial terminal counts once across all callers.
 bool keys_serial_read_char(int* out_ch);

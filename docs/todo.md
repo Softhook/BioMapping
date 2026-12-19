@@ -304,7 +304,8 @@ What was fixed, tested and rejected, or left alone is in
   sleep` over USB on affix-kitty, and a real key woke it. Device checks owed: on battery, leave it
   on the menu for an hour (Battery Log off): screen stays dark, then a key
   starts it up; and the drain asleep (note the menu's reading, leave it
-  asleep a day, read again). See
+  asleep a day, read again), once straight from the menu and once after a
+  recording. G0 should wake it too. See
   [the findings note](findings/cardputer_charge_detection_2026_12_11.md#plan-stop-before-the-battery-is-flat-19-december-not-built).
 - **Cardputer charging check in the main firmware** — *Built (12 Dec), not
   yet tried on a Cardputer* (`firmware/cardputer/src/battery_cardputer.cpp`).

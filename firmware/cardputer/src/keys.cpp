@@ -220,6 +220,10 @@ gpio_num_t keys_int_pin(void) {
     return KEY_INT_PIN;
 }
 
+gpio_num_t keys_g0_pin(void) {
+    return G0_PIN;
+}
+
 bool keys_serial_read_char(int* out_ch) {
     static int prev_ch = -1;
     while(Serial.available() > 0) {

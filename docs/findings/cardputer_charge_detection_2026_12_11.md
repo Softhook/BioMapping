@@ -1303,6 +1303,18 @@ calibration wizard, the Resistor Test, or a recording; those are left to
 the guard. `hw_test.py sleep_session` checks that a recording refuses the
 test sleep and that GSR Only closes first.
 
+After a review the same day: the hour now starts again whenever a screen
+becomes one that may sleep (before, a phone dropping out of an hour-long
+Live Stream, or a long recording stopped by a card fault, slept at once);
+a session still "checking" the battery (opened before the menu's check
+had an answer) may sleep unless a computer is on the USB cable (before,
+it never could); the G0 button wakes it too; closing a session for sleep
+is silent; and the SD card's select line is held high while asleep, so
+the card stays idle. The drain check (step 4) should include a sleep
+after a recording, when the card has been busy. The card is always
+started at power-on (the settings are on it), so there is no "never
+used" case.
+
 Nothing the firmware can do cuts the battery off completely: the power
 switch and the 5 V boost aren't under its control. What it can do is stop
 cleanly while there is still a little left, then draw as little as

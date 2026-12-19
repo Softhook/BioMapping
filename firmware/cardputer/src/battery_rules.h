@@ -179,8 +179,9 @@ extern "C" {
 // A Cardputer left switched on goes flat on the menu in about a day and a
 // half, and then keeps draining: the 5 V boost stays on and runs the GPS
 // until the battery is deep enough to be harmed (see "What the parts do
-// near empty" in the findings note). So on the menu, on its battery, after
-// this long with no key press, it goes into deep sleep (sleep_cardputer.h).
+// near empty" in the findings note). So on its battery, after this long
+// with no key press on a screen that may sleep (the menu, or a session not
+// recording: main.cpp), it goes into deep sleep (sleep_cardputer.h).
 #define BATTERY_IDLE_SLEEP_MS (60u * 60u * 1000u)
 
 typedef enum {
@@ -327,9 +328,12 @@ int battery_pct(float mv);
 // low. Not with signs that the switch is off.
 bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool on_usb);
 
-// On the menu, untouched for idle_ms: time to sleep? Only on its battery
-// (the answer is "battery": not charging, not checking, and not on_usb), and
-// not while Battery Log (logging) is on, so that a run down on the menu can
+// Untouched for idle_ms on a screen that may sleep: time to sleep? Only
+// on its battery: not on_usb, and the answer "battery", or still "checking"
+// (a session opened before the menu's check had an answer keeps that for
+// as long as it is open, as no checks run there). Then only on_usb tells:
+// on a charger with no computer it may sleep, which does no harm. Never
+// while Battery Log (logging) is on, so that a run down on the menu can
 // still be measured.
 bool battery_rules_sleep_due(const BatteryRules* r, uint32_t idle_ms, bool on_usb, bool logging);
 
