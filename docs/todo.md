@@ -313,6 +313,36 @@ What was fixed, tested and rejected, or left alone is in
   recording. G0 wakes it too (checked 19 Dec: a normal start-up, not
   stuck waiting to be programmed). See
   [the findings note](findings/cardputer_charge_detection_2026_12_11.md#plan-stop-before-the-battery-is-flat-19-december-not-built).
+- **Low-battery & sleep review fixes (19 Dec)** — bugs and design traps found
+  in a review of `battery_cardputer.cpp`, `battery_rules.c`, `sleep_cardputer.cpp`,
+  and the planned battery guard:
+  - **Frozen `on_usb` inside sessions:** opening a session while plugged in
+    and then unplugging leaves `g_rules.power == BatteryPowerUsb` frozen
+    until returning to the menu, disabling both the low-battery recording
+    warning and the 1-hour sleep (and, later, the planned battery guard).
+  - **Stale `g_level_mv` & skipped NVS save if start-up is skipped after 1 test:**
+    test 1 sets `g_level_mv` while `switch_on_known` is still `false`; after
+    a long recording, `refresh_level()` bails out, skipping the NVS save and
+    leaving `battery_cardputer_low_for_recording()` checking the hours-old
+    boot voltage on a second recording in the same session.
+  - **Bag/pocket face-up tumbles reset the 1-hour sleep timer:**
+    `g_screen_since` is shared between screen timeout and deep sleep, so any
+    0.3 s flip face-up resets the hour; split `g_last_key_ms` for deep sleep.
+  - **Sleep hygiene (minor):** explicitly disable internal RTC pulls on
+    `key_pin` (G11) alongside G0 in `sleep_cardputer_now()`, refresh
+    `last_battery_mv` before closing an idle session for sleep, and close
+    `BatteryLog` on `Ctrl-Z` test sleep.
+  - **Before building the battery guard:** see the four design constraints
+    added to [the findings note](findings/cardputer_charge_detection_2026_12_11.md#plan-stop-before-the-battery-is-flat-19-december-not-built)
+    (non-blocking ADC sampling instead of 128 ms `load_test_level(128)`,
+    frozen `on_usb` in sessions, weak-charger in-between dips / brownout
+    risk on 240 MHz load tests below 3.40 V at start-up, and keeping
+    "Battery empty: switch off and charge" visible long enough to read).
+  - **Curve methodology:** don't invert the 19 Dec charge-from-empty curve
+    directly into `PCT_TABLE` below 3.60 V (`(I_chg + I_dis) * R_int` rises
+    near empty, CV tapers near full, and the charger switched at 12:08);
+    once full, run an uninterrupted menu discharge with Battery Log on to
+    measure the real discharge knee.
 - **Cardputer charging check in the main firmware** — *Built (12 Dec), not
   yet tried on a Cardputer* (`firmware/cardputer/src/battery_cardputer.cpp`).
   The battery picture is in the main menu's header and, big, after the

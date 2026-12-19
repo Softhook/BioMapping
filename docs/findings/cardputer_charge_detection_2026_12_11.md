@@ -1172,6 +1172,12 @@ cuffs off, GPS fix all the way. Copies of its card (134 files) are in
   Card files `battery_0079` to `battery_0120` (split by test flashes).
   At 12:08 it moved to a wall charger, switch on, on the menu: the rest
   is only on the card, to download when it reads 100%. Not yet analysed.
+  *(Caution when analysing: charging voltage sits above discharge voltage by
+  `(I_chg + I_dis) * R_int(SoC)`, which grows near empty, CV current tapers
+  near full, and the source changed at 12:08. Good for full charge time and
+  checking `battery_rules` from 3.18 V to FULL, but an uninterrupted menu
+  discharge from 100% with Battery Log on is still needed for an accurate
+  discharge curve below 3.60 V.)*
 
 So from 3.60 V it still recorded for 11 hours, and from 3.65 V for 14
 hours. The firmware's table calls 3.60 V about 5% and 3.65 V about 14%,
@@ -1366,6 +1372,26 @@ mode: menu, recordings, Live Stream, GSR Audio, Wi-Fi Files.
 - Its rules in plain C with host tests, like `battery_rules.c`: dips
   ignored, USB never stops, start-up while charging from empty carries
   on (it read 3.18 V this morning).
+- *Design constraints from the 19 December review (address before building):*
+  - **Do not block 128 ms every 10 s:** `load_test_level(128)` sleeps
+    128 ms on the main loop, which would miss a 10 Hz (100 ms) recording
+    tick every 10 s and risk glitching GSR Audio. Sample non-blockingly
+    (e.g. one `analogReadMilliVolts(BAT_PIN)` per tick or a quick burst
+    under 1 ms) and accumulate/median over 10 s.
+  - **Frozen `on_usb` in sessions:** because load tests stop inside a
+    session, starting a recording on a wall charger and unplugging leaves
+    `g_rules.power == BatteryPowerUsb` forever, which would silently
+    disable the guard.
+  - **Start-up guard vs. weak chargers & brownout below 3.40 V:** an
+    in-between dip (7–12 mV) with no prior answer currently resolves to
+    `BatteryOnBattery` immediately, which would falsely deep-sleep a
+    3.18 V battery charging on a weak wall charger; and a 1.2 s 40 mA
+    240 MHz load test on a genuinely flat cell risks browning out before
+    two tests finish. Check `Serial.isPlugged()` first and require a brief
+    non-rising check (or gentler probe) before sleeping on boot.
+  - **Readable empty message:** USB-C backfeed still prevents charging in
+    deep sleep until SW1 is flipped OFF, so keep *"Battery empty: switch
+    off and charge"* lit for several seconds before shutting the screen off.
 
 **3. Test it without running the battery down.** A serial command that
 pretends the reading is lower (for example 3.45 V, then 3.38 V), driven
