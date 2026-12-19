@@ -1272,15 +1272,81 @@ was flat for under an hour and came back at about 3.1 V.
 **A power cut while writing can also damage the SD card's file system.**
 It survived this time: every file downloaded.
 
-So the thing to avoid is the device dying, not low voltage itself. A
-clean stop before the end would protect the recording, the card and the
-battery: save and close the recording, play the low sound, put the GPS
-to sleep and put the ESP32 into deep sleep. Our board's op-amp, ADS1115
-and bias divider (1–2 mA) and the boost would still draw a little, so
-the battery would take a day or two to go flat instead of about an hour:
-the switch is still the only full stop. It needs a plain battery reading during recordings (not the
-1.2 s load test, and not stored in the file or shown on screen). Offered
-19 December, not built.
+So the thing to avoid is the device dying, not low voltage itself.
+
+### Plan: stop before the battery is flat (19 December, not built)
+
+Nothing the firmware can do cuts the battery off completely: the power
+switch and the 5 V boost aren't under its control. What it can do is stop
+cleanly while there is still a little left, then draw as little as
+possible. That keeps the recording and the card safe, and turns "flat in
+about an hour" into "flat in days", which is time to switch it off or
+charge it.
+
+**1. Pick the two levels.** From the curve (the charge from empty on 19
+December shapes the bottom):
+
+- *Warning*: a sound about an hour of recording before the stop, so a
+  walker can finish.
+- *Stop*: about 3.40 V. That is above where the Cardputer's own 3.3 V
+  starts to sink (about 3.35 V), and leaves a few percent: enough for days
+  of sleep, at the price of about an hour of recording.
+
+**2. A battery guard in the firmware.** One piece that runs in every
+mode: menu, recordings, Live Stream, GSR Audio, Wi-Fi Files.
+
+- A plain battery reading every 10 s (the same 128-reading average used
+  after a walk; not the 1.2 s load test). Not stored in the recording,
+  not shown on the recording screens.
+- It acts on the median of the last few minutes, so a short dip (a sound,
+  an SD card write, the GPS starting, Wi-Fi) can't trigger it. Never on
+  USB power.
+- Warning level: the low sound, repeated every few minutes.
+- Stop level: end the recording the normal way (End line written, file
+  closed), play a distinct short "empty" sound, show "Battery empty:
+  switch off and charge", then put everything to sleep: GPS to backup
+  mode, ADS1115 to power-down, motion sensor suspended, screen chip
+  asleep, speaker amplifier off, and the ESP32 into deep sleep with
+  nothing to wake it. Switching off and on again (as for charging) is
+  the way out.
+- *At start-up*: if the first reading is under the stop level, the
+  start-up check decides between USB (charging: carry on) and battery
+  (show "Battery empty" and go back to sleep). Without this a flat
+  Cardputer switched on again would start up, die, and drain further.
+- Its rules in plain C with host tests, like `battery_rules.c`: dips
+  ignored, USB never stops, start-up while charging from empty carries
+  on (it read 3.18 V this morning).
+
+**3. Test it without running the battery down.** A serial command that
+pretends the reading is lower (for example 3.45 V, then 3.38 V), driven
+by `hw_test.py`: the warning sound, the clean stop, the End line, the
+sleep, and the start-up check. Then one real run to empty to confirm.
+
+**4. Measure what it still draws asleep.** Estimate: our board with the
+GPS asleep about 0.2–0.3 mA (the OPA2333 op-amp 0.03 mA, the bias
+divider 0.05 mA, the regulator 0.03 mA, the GPS in backup mode), the
+Cardputer's own parts asleep perhaps as much again, plus the two
+converters idling: roughly 0.5–1 mA in all. A few percent left is then
+2–4 days. To measure it, put it to sleep at a known reading, read it
+again a day later: near the bottom 1% moves the reading by tens of mV.
+
+**5. Hardware, next board revision (optional).** Our board's regulator
+(TLV75533) has an on/off pin, now tied to its input so it is always on.
+Wiring it instead to the cable's spare 8th pin (today the ADC ready
+line, which the firmware doesn't use) and on to G4, with a resistor
+pulling it to off, means our board is only on while the ESP32 holds it
+on. Whenever the ESP32 isn't running (deep sleep, a reset, a sudden
+death) the GPS and GSR switch off by themselves. That covers the sudden
+cases the firmware can't, and roughly halves the sleep drain. Price: the
+GPS loses its stored data each time unless the backup cell is fitted, and
+G4 is the hard-to-reach leg (no wire fitted yet). On rev G boards it is a
+fiddly modification: lift the regulator's on/off leg, add the resistor,
+wire it to G4.
+
+**6. Check the battery itself.** Most LiPo packs have a small
+protection board under the tape where the wires leave the cell. It cuts
+the cell off at about 2.5–3.0 V: the last safety net, below everything
+above. It isn't on the Cardputer's schematic, so look at the pack.
 
 ## Side findings
 
