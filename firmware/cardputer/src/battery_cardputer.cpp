@@ -337,7 +337,6 @@ bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void)) {
 }
 
 bool battery_cardputer_sleep_due(void) {
-    if(!g_on_menu) return false;
     return battery_rules_sleep_due(&g_rules, millis() - g_screen_since, battery_cardputer_on_usb(),
                                    battery_log_enabled());
 }

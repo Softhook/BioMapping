@@ -299,7 +299,8 @@ What was fixed, tested and rejected, or left alone is in
   [the findings note](findings/cardputer_charge_detection_2026_12_11.md#measured-on-affix-kitty-18-december).
 - **Cardputer sleeps when forgotten** — built 19 Dec
   (`firmware/cardputer/src/sleep_cardputer.cpp`): on the menu, on battery,
-  an hour with no key → deep sleep; a key wakes it. Passed `hw_test.py
+  an hour with no key → deep sleep; a key wakes it. Also from GPS + GSR,
+  GSR Only, Diagnostics and Live Stream when not recording or connected. Passed `hw_test.py
   sleep` over USB on affix-kitty, and a real key woke it. Device checks owed: on battery, leave it
   on the menu for an hour (Battery Log off): screen stays dark, then a key
   starts it up; and the drain asleep (note the menu's reading, leave it

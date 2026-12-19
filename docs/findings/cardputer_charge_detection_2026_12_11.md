@@ -1294,6 +1294,15 @@ too, and the keyboard worked after the wake. The drain while
 asleep (step 4) is still to be measured. The full guard below stays a
 plan.
 
+The same hour now applies outside the menu too, wherever nothing is
+being recorded: `GPS + GSR`, `GSR Only` and Diagnostics not recording
+(an armed recording still waiting for the GPS included), and Live Stream
+with no phone connected. The session is closed the normal way first (GSR
+sensor off, GPS stopped and asleep, Bluetooth off). Not GSR Audio, the
+calibration wizard, the Resistor Test, or a recording; those are left to
+the guard. `hw_test.py sleep_session` checks that a recording refuses the
+test sleep and that GSR Only closes first.
+
 Nothing the firmware can do cuts the battery off completely: the power
 switch and the 5 V boost aren't under its control. What it can do is stop
 cleanly while there is still a little left, then draw as little as

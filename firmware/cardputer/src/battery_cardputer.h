@@ -56,9 +56,10 @@ void battery_cardputer_start_view(M5Canvas& canvas);
 // charging picture moves).
 bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void));
 
-// On the menu: left alone long enough, on its battery, to go to sleep
+// Left alone long enough, on its battery, to go to sleep
 // (battery_rules_sleep_due())? "Left alone" counts from the last key, the
-// return to the menu, or the screen coming back on (face up again).
+// return to the menu, or the screen coming back on (face up again). The
+// caller decides which screens may sleep (main.cpp).
 bool battery_cardputer_sleep_due(void);
 
 // A key was pressed (keyboard or USB). Returns true if the screen is dark

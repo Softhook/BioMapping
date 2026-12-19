@@ -789,19 +789,22 @@ def test_wifi_stalled_client(dev):
     dev.no_faults()
 
 
-def test_sleep(dev):
-    """Sleep on the menu (Ctrl-Z: 5 s instead of an hour untouched): the USB
-    port goes, the timer wakes it, the GPS slept through, the sensors come back."""
-    dev.restart()
-    dev.pump(1)
+def sleep_and_wake(dev, before=None):
+    """Ctrl-Z: 5 s of sleep. Checks the USB port goes and comes back, the
+    timer woke it, the GPS slept through, the sensors came back. `before`:
+    a line that must come first (from the screen being left)."""
     # Sent by hand: the port can vanish before press() has read the reply.
     mark = dev.mark()
     dev.ser.write(b"\x1a")
     dev.ser.flush()
     try:
+        if before:
+            dev.wait_for(before, 3, start=mark)
         dev.wait_for(r"\[Sleep\] Going to sleep", 3, start=mark)
     except serial.SerialException:
-        pass
+        # Gone (asleep) while waiting: what arrived before that must do.
+        check(not before or any(re.search(before, l) for l in dev.since(mark)),
+              "the port went before the line " + repr(before))
     dev.ser.close()
     dev.ser = None
     end = time.time() + 5
@@ -830,6 +833,31 @@ def test_sleep(dev):
     dev.no_faults()
 
 
+def test_sleep(dev):
+    """Sleep on the menu (Ctrl-Z: 5 s instead of an hour untouched): the USB
+    port goes, the timer wakes it, the GPS slept through, the sensors come back."""
+    dev.restart()
+    dev.pump(1)
+    sleep_and_wake(dev)
+
+
+def test_sleep_session(dev):
+    """Sleep from GSR Only: never during a recording; otherwise the session is
+    closed the normal way first, then it sleeps and wakes."""
+    dev.restart()
+    open_main(dev, "GSR Only")
+    dev.wait_for(r"\[GSR\] I2C Probe OK", 5)
+    dev.pump(1)
+    dev.press(OK)
+    start = dev.wait_for(r"\[SD\] Recording to ", 3)
+    name = start.split("Recording to ", 1)[1]
+    dev.press("\x1a")
+    dev.wait_for(r"\[Sleep\] Not on this screen", 2)
+    dev.press(OK)
+    dev.wait_for(r"\[SD\] Stopped " + re.escape(name), 3)
+    dev.pump(1)
+    sleep_and_wake(dev, before=r"\[Sleep\] Closing the session first")
+
 TESTS = [
     ("boot", test_boot),
     ("battery", test_battery),
@@ -843,6 +871,7 @@ TESTS = [
     ("key_flood", test_key_flood),
     ("settings_persist", test_settings_persist),
     ("sleep", test_sleep),
+    ("sleep_session", test_sleep_session),
     ("live_stream_cycles", test_live_stream_cycles),
     ("wifi_files_cycles", test_wifi_files_cycles),
     ("session_cycles", test_session_cycles),

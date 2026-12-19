@@ -30,6 +30,7 @@
 
 #include "backlight_cardputer.h"
 #include "battery_cardputer.h"
+#include "bt_cardputer.h"
 #include "clock_cardputer.h"
 #include "cpu_cardputer.h"
 #include "cues_cardputer.h"
@@ -149,11 +150,37 @@ static bool keys_poll(void) {
     return on_key(key);
 }
 
+// ── Sleep when forgotten ────────────────────────────────────────────────
+
+// Screens it may go to sleep from when left alone (sleep_cardputer.h): the
+// quiet menu screens, and a session that isn't recording or sending to a
+// phone. Not GSR Audio (someone may be listening), the calibration wizard
+// or Resistor Test, or Wi-Fi Files (it turns itself off after 10 minutes
+// with no device, back to the menu).
+static bool sleep_allowed(bool on_menu) {
+    if(on_menu) return true;
+    if(!session_cardputer_running() || g_session.core.recording.active) return false;
+    return g_session.core.mode != BioMapModeLiveStream || !bt_cardputer_is_connected();
+}
+
+// Closes a session the normal way first (the GSR sensor and GPS switched
+// off, Bluetooth stopped), then sleeps.
+static void go_to_sleep(uint32_t wake_after_ms) {
+    if(session_cardputer_running()) {
+        Serial.println("[Sleep] Closing the session first");
+        session_cardputer_key(SessionKeyBack);
+        session_cardputer_poll();
+    }
+    sleep_cardputer_now(wake_after_ms);
+}
+
+// ── Keys over USB ───────────────────────────────────────────────────────
+
 // Keys typed into a serial monitor (key_map.h). A terminal's Enter can send
 // "\r\n" (pio device monitor does by default), "\r" or "\n": keys_serial_read_char()
 // folds "\r\n" into one Enter across both the main loop and Wi-Fi transfers.
-// Ctrl-Z (for tools/hw_test.py) sends it to sleep on the menu for 5 s, to
-// test the sleep without an hour's wait or unplugging the USB.
+// Ctrl-Z (for tools/hw_test.py) sends it to sleep for 5 s where it may
+// sleep, to test the sleep without an hour's wait or unplugging the USB.
 static const int SLEEP_TEST_CHAR = 0x1A;
 
 static bool serial_keys_poll(void) {
@@ -161,7 +188,8 @@ static bool serial_keys_poll(void) {
     int ch = 0;
     while(keys_serial_read_char(&ch)) {
         if(ch == SLEEP_TEST_CHAR) {
-            if(!g_session.open && menu_cardputer_quiet()) sleep_cardputer_now(5000);
+            if(sleep_allowed(!g_session.open && menu_cardputer_quiet())) go_to_sleep(5000);
+            else Serial.println("[Sleep] Not on this screen");
             continue;
         }
         battery_cardputer_key();  // wakes the screen; the key still acts
@@ -300,8 +328,8 @@ void loop() {
     bool can_test = !redraw && !backlight_cardputer_transitioning();
     if(battery_cardputer_poll(on_menu, can_test, battery_test_idle)) redraw = true;
     // Left switched on and forgotten: sleep rather than run the battery
-    // flat (sleep_cardputer.h).
-    if(on_menu && battery_cardputer_sleep_due()) sleep_cardputer_now(0);
+    // flat.
+    if(sleep_allowed(on_menu) && battery_cardputer_sleep_due()) go_to_sleep(0);
     // The hold-to-stop bar fills at 30 FPS; the graph redraws once per 10 Hz
     // session tick (session_cardputer_poll()) so display SPI bursts stay
     // phase-locked to the 10 Hz GSR window at 80 MHz.
