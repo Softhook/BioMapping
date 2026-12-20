@@ -1,0 +1,58 @@
+{
+  "about": "The Cardputer's recording-screen layout, in pixels on its 240 x 135 screen, (0, 0) top left. Change it with the layout editor: python3 firmware/cardputer/layout/editor.py",
+  "screens": {
+    "gps_gsr": {
+      "graph":      { "x": 0, "y": 34, "w": 240, "h": 101 },
+      "zoom":       { "x": 5, "y": 125, "align": "left", "size": 0, "maxw": 80 },
+      "gps":        { "x": 2, "y": 15, "align": "left", "size": 0, "maxw": 80 },
+      "reading":    { "x": 235, "y": 15, "align": "right", "size": 0, "maxw": 120, "x_rec": 216 },
+      "time":       { "x": 95, "y": 15, "align": "centre", "size": 0, "maxw": 80 },
+      "mark":       { "x": 219, "y": 6, "w": 17, "h": 17 },
+      "cuffs1":     { "x": 119, "y": 70, "align": "centre", "size": 0, "maxw": 232 },
+      "cuffs2":     { "x": 120, "y": 89, "align": "centre", "size": 0, "maxw": 232 },
+      "sd_band":    { "x": 0, "y": 0, "w": 240, "h": 23 },
+      "sd_text":    { "x": 4, "y": 13, "align": "left", "size": 0, "maxw": 232 },
+      "armed_bar":  { "x": 0, "y": 113, "w": 240, "h": 22 },
+      "armed_text": { "x": 119, "y": 124, "align": "centre", "size": 0, "maxw": 232 },
+      "hold_bar":   { "x": 0, "y": 113, "w": 240, "h": 22 },
+      "hold_text":  { "x": 120, "y": 124, "align": "centre", "size": 0, "maxw": 232 }
+    },
+    "gsr_only": {
+      "graph":     { "x": 0, "y": 34, "w": 240, "h": 101 },
+      "zoom":      { "x": 5, "y": 125, "align": "left", "size": 0, "maxw": 80 },
+      "span":      { "x": 2, "y": 15, "align": "left", "size": 0, "maxw": 80 },
+      "reading":   { "x": 235, "y": 15, "align": "right", "size": 0, "maxw": 120, "x_rec": 216 },
+      "time":      { "x": 98, "y": 15, "align": "centre", "size": 0, "maxw": 80 },
+      "mark":      { "x": 221, "y": 6, "w": 15, "h": 17 },
+      "cuffs1":    { "x": 119, "y": 70, "align": "centre", "size": 0, "maxw": 232 },
+      "cuffs2":    { "x": 120, "y": 89, "align": "centre", "size": 0, "maxw": 232 },
+      "sd_band":   { "x": 0, "y": 0, "w": 240, "h": 23 },
+      "sd_text":   { "x": 4, "y": 13, "align": "left", "size": 0, "maxw": 232 },
+      "hold_bar":  { "x": 0, "y": 113, "w": 240, "h": 22 },
+      "hold_text": { "x": 120, "y": 124, "align": "centre", "size": 0, "maxw": 232 }
+    },
+    "gps_gsr_large": {
+      "band":      { "x": 0, "y": 0, "w": 240, "h": 34 },
+      "status":    { "x": 120, "y": 17, "align": "centre", "size": 18, "maxw": 232 },
+      "time":      { "x": 120, "y": 57, "align": "centre", "size": 18, "maxw": 232 },
+      "message":   { "x": 120, "y": 59, "align": "centre", "size": 18, "maxw": 232 },
+      "gps":       { "x": 120, "y": 92, "align": "centre", "size": 18, "maxw": 232 },
+      "cuffs":     { "x": 120, "y": 119, "align": "centre", "size": 12, "maxw": 232 },
+      "hold_bar":  { "x": 0, "y": 113, "w": 240, "h": 22 },
+      "hold_text": { "x": 120, "y": 124, "align": "centre", "size": 9, "maxw": 232 }
+    },
+    "gsr_only_large": {
+      "graph":     { "x": 0, "y": 36, "w": 240, "h": 99 },
+      "zoom":      { "x": 5, "y": 123, "align": "left", "size": 9, "maxw": 80 },
+      "span":      { "x": 234, "y": 123, "align": "right", "size": 9, "maxw": 80 },
+      "reading":   { "x": 4, "y": 16, "align": "left", "size": 18, "maxw": 226 },
+      "time":      { "x": 236, "y": 16, "align": "right", "size": 12, "maxw": 90 },
+      "cuffs1":    { "x": 120, "y": 71, "align": "centre", "size": 18, "maxw": 232 },
+      "cuffs2":    { "x": 120, "y": 101, "align": "centre", "size": 18, "maxw": 232 },
+      "sd_band":   { "x": 0, "y": 0, "w": 240, "h": 34 },
+      "sd_text":   { "x": 120, "y": 16, "align": "centre", "size": 18, "maxw": 232 },
+      "hold_bar":  { "x": 0, "y": 113, "w": 240, "h": 22 },
+      "hold_text": { "x": 120, "y": 124, "align": "centre", "size": 9, "maxw": 232 }
+    }
+  }
+}

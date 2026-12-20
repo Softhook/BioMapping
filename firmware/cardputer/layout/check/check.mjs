@@ -1,0 +1,278 @@
+// Checks that the layout editor draws the recording screens exactly as the
+// Cardputer does, with any layout.
+//
+// It builds the Cardputer's real screen code for this computer
+// (reference.cpp) twice: with the saved layout (../screens.json), and with
+// a test layout where every position and size is different. For each, it
+// draws every screen in every sample state, with normal and long texts,
+// with the Cardputer's code and with the editor's (../web/), and compares
+// them pixel by pixel: they must be the same. It moves one thing by a
+// single pixel in the editor's copy, to show the check would notice. Last,
+// it opens the editor page in Google Chrome (browser.mjs): with the saved
+// layout the page must show exactly the pictures compared here, and
+// dragging, nudging, undoing and saving must do what they should.
+//
+//   node firmware/cardputer/layout/check/check.mjs
+//
+// Writes build/report.html: each case side by side (Cardputer code,
+// editor, and the differences in pink). Exits with 1 if anything differs.
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { makeFonts, Screen, W, H } from '../web/gfx.js';
+import { SCREENS, factsFor, mergeLayout } from '../web/screens.js';
+import { browserCheck } from './browser.mjs';
+import { encodePng, readRgb565, rgb565ToRgb, rgb565ToScaledRgb } from './png.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BUILD = path.join(HERE, 'build');
+const OUT = path.join(BUILD, 'out');
+const SCALE = 3;
+
+const LAYOUT_DIR = path.join(HERE, '..');
+const SAVED_FILE = path.join(LAYOUT_DIR, 'screens.json');
+
+fs.mkdirSync(OUT, { recursive: true });
+
+// The editor's letters, from the screen library.
+const fontsFile = path.join(BUILD, 'fonts.json');
+execFileSync('python3', [path.join(HERE, '..', 'editor.py'), '--save-fonts', fontsFile], {
+  stdio: 'inherit',
+});
+const fonts = makeFonts(JSON.parse(fs.readFileSync(fontsFile, 'utf8')));
+
+// ── The two layouts ────────────────────────────────────────────────────────
+
+const SIZES = [0, 9, 12, 18, 24];
+const NEXT_ALIGN = { left: 'centre', centre: 'right', right: 'left' };
+
+// Every value changed: moved, resized, a size bigger and lined up
+// differently.
+function movedLayout(layout) {
+  const out = structuredClone(layout);
+  for (const els of Object.values(out)) {
+    for (const el of Object.values(els)) {
+      el.x += 3;
+      el.y += 2;
+      if ('w' in el) {
+        el.w -= 4;
+        el.h -= 3;
+      } else {
+        el.size = SIZES[(SIZES.indexOf(el.size) + 1) % SIZES.length];
+        el.align = NEXT_ALIGN[el.align];
+        el.maxw -= 7;
+        if ('x_rec' in el) el.x_rec += 5;
+      }
+    }
+  }
+  return out;
+}
+
+const saved = mergeLayout(JSON.parse(fs.readFileSync(SAVED_FILE, 'utf8')).screens);
+const VARIANTS = [
+  { name: 'saved', title: 'Your saved layout (screens.json)', layout: saved },
+  { name: 'moved', title: 'A test layout with every position and size changed', layout: movedLayout(saved) },
+];
+
+// Each layout's header, made by make_header.py as for the firmware, and a
+// reference program built with it.
+for (const v of VARIANTS) {
+  const dir = path.join(BUILD, `layout_${v.name}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const json = path.join(dir, 'screens.json');
+  fs.writeFileSync(json, JSON.stringify({ screens: v.layout }, null, 1));
+  execFileSync(
+    'python3',
+    [path.join(LAYOUT_DIR, 'make_header.py'), '--layout', json, '--out', path.join(dir, 'screen_layout_values.h')],
+    { stdio: 'inherit' },
+  );
+  execFileSync(path.join(HERE, 'build_reference.sh'), [v.name, dir], { stdio: 'inherit' });
+}
+
+// ── The cases ──────────────────────────────────────────────────────────────
+
+const cases = [];
+for (const screen of SCREENS) {
+  for (const state of screen.states) {
+    for (const long of [false, true]) {
+      const name = `${screen.id}__${state.id}${long ? '__long' : ''}`;
+      cases.push({ name, screen, state, long, facts: factsFor(state, long) });
+    }
+  }
+}
+
+function caseLine(c) {
+  const f = c.facts;
+  const b = (v) => (v ? 1 : 0);
+  return [
+    c.name,
+    `mode=${c.screen.mode}`,
+    `large=${b(c.screen.large)}`,
+    `recording=${b(f.recording)}`,
+    `armed=${b(f.armed)}`,
+    `gsr=${b(f.gsr)}`,
+    `cuffs=${b(f.cuffs)}`,
+    `gps_fix=${b(f.gps_fix)}`,
+    `hacc=${f.hacc}`,
+    `ns=${f.ns}`,
+    `ticks=${f.ticks}`,
+    `retrying=${b(f.retrying)}`,
+    `sd_error=${b(f.sd_error)}`,
+    `hold=${f.hold}`,
+    `progress=${f.progress}`,
+    `zoom=${f.zoom}`,
+    `level=${f.level}`,
+    `samples=${f.samples.join(',')}`,
+  ].join(' ');
+}
+
+const casesFile = path.join(BUILD, 'cases.txt');
+fs.writeFileSync(casesFile, cases.map(caseLine).join('\n') + '\n');
+for (const v of VARIANTS) {
+  fs.mkdirSync(path.join(OUT, v.name), { recursive: true });
+  execFileSync(path.join(BUILD, `reference_${v.name}`), [casesFile, path.join(OUT, v.name)], { stdio: 'inherit' });
+}
+
+// ── Compare ────────────────────────────────────────────────────────────────
+
+function drawEditor(c, layout) {
+  const g = new Screen(fonts);
+  c.screen.draw(g, layout[c.screen.id], c.facts);
+  return g.px;
+}
+
+function compare(a, b) {
+  let n = 0;
+  let x0 = W;
+  let y0 = H;
+  let x1 = -1;
+  let y1 = -1;
+  for (let i = 0; i < W * H; i++) {
+    if (a[i] !== b[i]) {
+      n++;
+      const x = i % W;
+      const y = Math.trunc(i / W);
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+  }
+  return { n, box: n ? [x0, y0, x1, y1] : null };
+}
+
+// The Cardputer's picture faded, with every differing pixel in pink.
+function diffPicture(ref, ed) {
+  const out = new Uint16Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    if (ref[i] !== ed[i]) out[i] = 0xf81f;
+    else {
+      const [r, g, b] = rgb565ToRgb(ref[i]);
+      const k = 0.3;
+      out[i] = ((Math.round(r * k) >> 3) << 11) | ((Math.round(g * k) >> 2) << 5) | (Math.round(b * k) >> 3);
+    }
+  }
+  return out;
+}
+
+function savePng(file, px) {
+  fs.writeFileSync(path.join(OUT, file), encodePng(W * SCALE, H * SCALE, rgb565ToScaledRgb(px, W, H, SCALE)));
+}
+
+const readRef = (v, c) => readRgb565(fs.readFileSync(path.join(OUT, v.name, `${c.name}.rgb565`)), W, H);
+
+// For the saved layout, pictures of every case; for the test layout, of
+// the ones that differ.
+for (const v of VARIANTS) {
+  v.results = [];
+  for (const c of cases) {
+    const ref = readRef(v, c);
+    const ed = drawEditor(c, v.layout);
+    const { n, box } = compare(ref, ed);
+    if (v.name === 'saved' || n) {
+      savePng(`${v.name}/${c.name}__cardputer.png`, ref);
+      savePng(`${v.name}/${c.name}__editor.png`, ed);
+      savePng(`${v.name}/${c.name}__diff.png`, diffPicture(ref, ed));
+    }
+    v.results.push({ c, n, box, ed });
+  }
+}
+const unexpected = VARIANTS.reduce((k, v) => k + v.results.filter((r) => r.n).length, 0);
+
+// ── Would it notice? ───────────────────────────────────────────────────────
+// One pixel down for the Large Interface GPS line: the check must see it.
+const nudged = structuredClone(saved);
+nudged.gps_gsr_large.gps.y += 1;
+const probe = cases.find((c) => c.name === 'gps_gsr_large__rec');
+const probeRef = readRef(VARIANTS[0], probe);
+const noticed = compare(probeRef, drawEditor(probe, nudged));
+savePng('noticed__diff.png', diffPicture(probeRef, drawEditor(probe, nudged)));
+
+// ── In Chrome ──────────────────────────────────────────────────────────────
+
+const inBrowser = await browserCheck(cases, BUILD, SAVED_FILE);
+let browserLine;
+let browserBad = 0;
+if (!inBrowser) {
+  browserLine = "Didn't open the page in Chrome: Google Chrome or the visualiser's node_modules isn't there.";
+} else {
+  const differ = VARIANTS[0].results.filter((r) => compare(inBrowser.pixels[r.c.name], r.ed).n !== 0);
+  browserBad = differ.length + inBrowser.problems.length;
+  browserLine =
+    `In Chrome, with the saved layout, the editor page showed ` +
+    `${differ.length ? `different pictures for ${differ.length} cases` : `exactly these pictures for all ${cases.length} cases`}; ` +
+    'using it with the mouse and keys: ' +
+    (inBrowser.problems.length ? `${inBrowser.problems.length} problems` : 'everything as expected') + '.';
+}
+
+// ── Report ─────────────────────────────────────────────────────────────────
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const sameCount = (v) => v.results.filter((r) => r.n === 0).length;
+const section = (v, { c, n, box }) => {
+  const verdict = n === 0 ? '<b class="same">Same</b>' : `<b class="bad">${n} pixels differ</b>`;
+  const where = box ? ` (x ${box[0]}–${box[2]}, y ${box[1]}–${box[3]})` : '';
+  const pic = (kind) => `out/${v.name}/${c.name}__${kind}.png`;
+  return `<section><h3>${esc(c.screen.group)}: ${esc(c.screen.title)} — ${esc(c.state.label)}${c.long ? ', long texts' : ''}</h3>
+<p>${verdict}${where}</p>
+<div class="pics"><figure><img src="${pic('cardputer')}"><figcaption>Cardputer code</figcaption></figure>
+<figure><img src="${pic('editor')}"><figcaption>Editor</figcaption></figure>
+<figure><img src="${pic('diff')}"><figcaption>Differences (pink)</figcaption></figure></div></section>`;
+};
+const parts = VARIANTS.map((v) => {
+  const shown = v.name === 'saved' ? v.results : v.results.filter((r) => r.n);
+  return `<h2>${esc(v.title)}: ${sameCount(v)} of ${v.results.length} the same</h2>
+${shown.map((r) => section(v, r)).join('\n')}`;
+});
+const total = VARIANTS.reduce((k, v) => k + v.results.length, 0);
+fs.writeFileSync(
+  path.join(BUILD, 'report.html'),
+  `<!doctype html><meta charset="utf-8"><title>Layout editor check</title>
+<style>body{font:15px system-ui;background:#111;color:#ddd;margin:24px}h1{font-size:20px}h2{font-size:18px;margin:36px 0 4px}h3{font-size:15px;margin:28px 0 4px}
+.pics{display:flex;gap:12px;flex-wrap:wrap}figure{margin:0}img{image-rendering:pixelated;width:360px;border:1px solid #333}
+figcaption{font-size:12px;color:#999}.same{color:#5d5}.bad{color:#f55}</style>
+<h1>Layout editor check: ${total - unexpected} of ${total} pictures the same</h1>
+<p>Each screen drawn by the Cardputer's real screen code (built for this computer) and by the layout editor, with the same layout.</p>
+<p>The check moved the Large Interface GPS line down by one pixel to make sure it would notice: it found ${noticed.n} different pixels.</p>
+<img src="out/noticed__diff.png">
+<p>${esc(browserLine)}</p>${inBrowser ? inBrowser.problems.map((p) => `<p class="bad">${esc(p)}</p>`).join('') : ''}
+${parts.join('\n')}`,
+);
+
+// ── Summary ────────────────────────────────────────────────────────────────
+
+console.log('');
+for (const v of VARIANTS) {
+  console.log(`${v.title}: ${sameCount(v)} of ${v.results.length} pictures are the same.`);
+  for (const { c, n, box } of v.results) {
+    if (n) console.log(`  DIFFERENT: ${c.name}: ${n} pixels, x ${box[0]}-${box[2]} y ${box[1]}-${box[3]}`);
+  }
+}
+console.log(`Moving one thing by a pixel changed ${noticed.n} pixels: the check ${noticed.n ? 'notices' : 'MISSED IT'}.`);
+console.log(browserLine);
+if (inBrowser) for (const p of inBrowser.problems) console.log(`  PROBLEM: ${p}`);
+console.log(`Pictures: ${path.join(BUILD, 'report.html')}`);
+process.exit(unexpected || !noticed.n || browserBad ? 1 : 0);

@@ -147,6 +147,13 @@ float screen_gps_accuracy_m(const GpsStatus* g);
 // How much time the GSR graph spans: "40s", "1m20s".
 void screen_time_span_text(const SessionCore* s, char* out, size_t size);
 
+// The top bar's GPS accuracy: "4.2m", "3D Fix" with no usable figure, or
+// "No fix".
+void screen_gps_badge_text(const SessionCore* s, char* out, size_t size);
+
+// The recording time so far, short: "45s", "12m", "1h02m".
+void screen_elapsed_text(const SessionCore* s, char* out, size_t size);
+
 // Draws one frame of the session's screen. The caller holds the lock (see
 // the top of this file).
 void screen_draw_session(const ScreenDraw* d, const SessionCore* s, const ScreenExtras* extras,

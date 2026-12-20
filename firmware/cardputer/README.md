@@ -26,6 +26,10 @@ If `pio` isn't found, use `~/.platformio/penv/bin/pio`. The Cardputer uses its c
 
 Add `-v` to see every line the Cardputer prints. The tests put back any settings they change (Auto-zoom, Debug Fields, Battery Log, Large Interface), and leave their short test recordings on the card. Don't run `pio device monitor` at the same time: only one program can use the port.
 
+## Screen layout editor
+
+[`layout/`](layout/README.md) has a page for laying out the recording screens on the computer, drawn exactly as the Cardputer draws them: `python3 layout/editor.py` from this folder. The firmware takes its positions and sizes for those screens from the layout file, `layout/screens.json`, at every build.
+
 ## Keys
 
 The Flipper's six buttons are:

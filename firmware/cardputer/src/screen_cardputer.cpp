@@ -7,8 +7,13 @@
 #include "biomap_screen.h"
 #include "bt_cardputer.h"
 #include "large_ui_cardputer.h"
+#include "screen_layout.h"
 #include "session_cardputer.h"
 #include "ui_theme.h"
+
+// ── Live Stream and Diagnostics: the shared 128 × 64 screens ─────────────
+// These two still come from core/biomap_screen.c, stretched to 240 × 135.
+// Neither records, so neither shows a recording mark or the SD banner.
 
 // Stretch a 128 × 64 layout coordinate to 240 × 135.
 static inline int sx(int x) { return (x * UI_SCREEN_W + SCREEN_W / 2) / SCREEN_W; }
@@ -28,10 +33,6 @@ struct DrawCtx {
     M5Canvas*   canvas;
     ScreenFont  font = ScreenFontSecondary;
     bool        inverted = false;
-    bool        retrying = false;
-    bool        write_stopped = false;
-    bool        large = false;  // Large Interface's GSR Only: a bigger zoom label
-    uint32_t    last_graph_tick_ms = 0;
 };
 
 static uint16_t fg_color(const DrawCtx* c) {
@@ -57,8 +58,7 @@ static void cp_draw_str(void* ctx, int x, int y, const char* text) {
     // top of the glyph). Font2 is 16 px tall; sy(y) - 14 aligns the baseline.
     int py = clampi(sy(y) - 14, 0, UI_SCREEN_H - 16);
     int px = sx(x);
-    uint16_t col = (c->inverted && c->write_stopped) ? TFT_WHITE : fg_color(c);
-    c->canvas->setTextColor(col);
+    c->canvas->setTextColor(fg_color(c));
     c->canvas->drawString(text, px, py);
     if(c->font == ScreenFontPrimary) {
         c->canvas->drawString(text, px + 1, py);
@@ -87,15 +87,7 @@ static void cp_draw_line(void* ctx, int x1, int y1, int x2, int y2) {
 
 static void cp_draw_box(void* ctx, int x, int y, int w, int h) {
     auto* c = static_cast<DrawCtx*>(ctx);
-    uint16_t col = fg_color(c);
-    // The recording mark and the SD-error banner (biomap_screen.h).
-    if(x == SCREEN_REC_MARK_X && y == SCREEN_REC_MARK_Y && w == SCREEN_REC_MARK_SIZE &&
-       h == SCREEN_REC_MARK_SIZE) {
-        col = c->retrying ? TFT_ORANGE : TFT_RED;
-    } else if(x == 0 && y == 0 && w == SCREEN_W && h == SCREEN_BANNER_H && c->write_stopped) {
-        col = TFT_RED;
-    }
-    c->canvas->fillRect(sx(x), sy(y), sw(x, w), sh(y, h), col);
+    c->canvas->fillRect(sx(x), sy(y), sw(x, w), sh(y, h), fg_color(c));
 }
 
 static void cp_draw_frame(void* ctx, int x, int y, int w, int h) {
@@ -108,12 +100,70 @@ static void cp_invert(void* ctx) {
     c->inverted = !c->inverted;
 }
 
-// ── Native 240 × 135 smooth spline GSR waveform ──────────────────────────
-//
-// Evaluates a Catmull-Rom cubic spline across the smoothed GSR rate buffer at
-// full 240 px horizontal resolution, with sub-tick fractional time scrolling
-// (30 FPS) so the curve glides continuously from right to left instead of
-// jumping in 2 Hz steps.
+static void draw_core_screen(M5Canvas& canvas, const SessionCore& s) {
+    DrawCtx dctx;
+    dctx.canvas = &canvas;
+
+    ScreenExtras extras = {};
+    extras.file_name = g_session.logger ? sd_logger_get_filename(g_session.logger) : nullptr;
+    // rf_dbm stays NULL: the Cardputer has no radio.
+    extras.link = g_session.bt_active ? bt_cardputer_get_link() : ScreenLinkUnavailable;
+    extras.link_dropped = g_session.bt_active ? bt_cardputer_get_drop_count() : 0;
+
+    ScreenDraw draw = {};
+    draw.ctx = &dctx;
+    draw.clear = cp_clear;
+    draw.set_font = cp_set_font;
+    draw.draw_str = cp_draw_str;
+    draw.str_width = cp_str_width;
+    draw.draw_dot = cp_draw_dot;
+    draw.draw_line = cp_draw_line;
+    draw.draw_box = cp_draw_box;
+    draw.draw_frame = cp_draw_frame;
+    draw.invert = cp_invert;
+
+    screen_draw_session(&draw, &s, &extras, &g_session.screen);
+}
+
+// ── The recording screens, from the layout ───────────────────────────────
+// GPS + GSR and GSR Only, normal and Large Interface. Every position and
+// size comes from the layout (screen_layout.h), and the layout editor draws
+// these screens the same way (layout/web/screens.js): a change here needs
+// the same change there.
+
+namespace LGpsGsr = screen_layout::gps_gsr;
+namespace LGsrOnly = screen_layout::gsr_only;
+namespace LGpsGsrLarge = screen_layout::gps_gsr_large;
+namespace LGsrOnlyLarge = screen_layout::gsr_only_large;
+
+// Draws a line of text where the layout puts it and returns its left end.
+// `x` is the layout's x or x_rec, and `max_w` its max_w or less.
+static int put_text(M5Canvas& c, const LayoutText& t, const char* text, uint16_t col, int x,
+                    int max_w) {
+    int w = large_ui_text(c, text, col, x, t.y, t.size, max_w, t.align);
+    return t.align == LargeAlign::Left ? x : t.align == LargeAlign::Right ? x - w : x - (w >> 1);
+}
+
+static int put_text(M5Canvas& c, const LayoutText& t, const char* text, uint16_t col) {
+    return put_text(c, t, text, col, t.x, t.max_w);
+}
+
+static void put_box(M5Canvas& c, const LayoutBox& b, uint16_t col) {
+    c.fillRect(b.x, b.y, b.w, b.h, col);
+}
+
+static bool gsr_board(const SessionCore& s) {
+    return s.gsr && gsr_sensor_available(s.gsr);
+}
+
+static bool cuffs_on(const SessionCore& s) {
+    return gsr_board(s) && gsr_sensor_is_connected(s.gsr);
+}
+
+// ── The GSR graph ─────────────────────────────────────────────────────────
+// A Catmull-Rom curve through the newest GRAPH_N samples, worked out for
+// every pixel across, gliding left between samples (30 frames a second)
+// instead of jumping at each one.
 
 // Zero-phase 3-tap binomial smoothing ([0.25, 0.5, 0.25]) over the linearised
 // sample array `s` of length `N`, a light smoothing of the drawn curve that
@@ -134,143 +184,192 @@ static float catmull_rom(float p0, float p1, float p2, float p3, float t) {
                    (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
 }
 
-static void cp_draw_graph(void* ctx, const SessionCore* s, int layout_gx, int layout_gy,
-                          int layout_gw, int layout_gh, bool visible) {
-    auto* c = static_cast<DrawCtx*>(ctx);
-    M5Canvas& canvas = *c->canvas;
-    const int gx = sx(layout_gx);
-    const int gy = sy(layout_gy);
-    const int gw = sw(layout_gx, layout_gw);
-    const int gh = sh(layout_gy, layout_gh);
-    const int y0 = gy + 2;
-    const int y1 = gy + gh - 3;
-    const int cy = (y0 + y1) / 2;
+// The smallest graph with lines, marks and a curve inside; a smaller one is
+// only its frame.
+constexpr int GRAPH_MIN_PX = 8;
 
-    // Subtle background grid: centre zero-rate baseline + quarter lines.
-    static const uint16_t COL_ZERO_LINE = 0x2124;  // centre baseline
-    static const uint16_t COL_GLOW      = 0x0451;  // mid-cyan anti-alias halo
-    static const uint16_t COL_CURVE     = 0x3FFF;  // bright cyan main trace
+// The frame, faint lines, the 10-second marks just above the frame, and
+// (when `visible`) the curve.
+static void draw_graph(M5Canvas& canvas, const SessionCore& s, const LayoutBox& box,
+                       bool visible) {
+    const int gx = box.x, gy = box.y, gw = box.w, gh = box.h;
+    if(gw >= GRAPH_MIN_PX && gh >= GRAPH_MIN_PX) {
+        const int y0 = gy + 2;
+        const int y1 = gy + gh - 3;
+        const int cy = (y0 + y1) / 2;
 
-    int qh = (y1 - y0) / 4;
-    canvas.drawFastHLine(gx + 1, cy - qh, gw - 2, UI_COL_GRID);
-    canvas.drawFastHLine(gx + 1, cy + qh, gw - 2, UI_COL_GRID);
-    ui_draw_dashed_hline(canvas, gx + 4, gx + gw - 2, cy, COL_ZERO_LINE);
+        // Subtle background grid: centre zero-rate baseline + quarter lines.
+        static const uint16_t COL_ZERO_LINE = 0x2124;  // centre baseline
+        static const uint16_t COL_GLOW      = 0x0451;  // mid-cyan anti-alias halo
+        static const uint16_t COL_CURVE     = 0x3FFF;  // bright cyan main trace
 
-    // 10-second time marks along the top of the graph frame. Each mark is
-    // tied to a sample, so it scrolls left with the curve (including the
-    // sub-step glide) and drops off the left edge.
-    const int n = layout_gw - 2;
-    const GraphRing* ring = graph_shown(&s->pipeline.graph);
-    const uint32_t div = (uint32_t)graph_divider(&s->pipeline.graph);
-    const uint32_t ticks = s->pipeline.graph.ticks;
+        int qh = (y1 - y0) / 4;
+        canvas.drawFastHLine(gx + 1, cy - qh, gw - 2, UI_COL_GRID);
+        canvas.drawFastHLine(gx + 1, cy + qh, gw - 2, UI_COL_GRID);
+        ui_draw_dashed_hline(canvas, gx + 4, gx + gw - 2, cy, COL_ZERO_LINE);
 
-    // How far the curve has moved toward its next sample, 0 .. 1: the
-    // whole ticks since the ring last stepped, plus how far into the
-    // current tick we are.
-    float tick_frac = (float)(millis() - c->last_graph_tick_ms) / (1000.0f / TICK_HZ);
-    if(tick_frac > 1.0f) tick_frac = 1.0f;
-    float phase = ((float)(ticks % div) + tick_frac) / (float)div;
-    if(phase > 1.0f) phase = 1.0f;
+        // 10-second time marks along the top of the graph frame. Each mark
+        // is tied to a sample, so it scrolls left with the curve (including
+        // the sub-step glide) and drops off the left edge.
+        const int n = GRAPH_N;
+        const GraphRing* ring = graph_shown(&s.pipeline.graph);
+        const uint32_t div = (uint32_t)graph_divider(&s.pipeline.graph);
+        const uint32_t ticks = s.pipeline.graph.ticks;
 
-    const uint32_t ticks_per_notch = 10 * TICK_HZ;
-    float samples_per_notch = (float)ticks_per_notch / (float)div;
-    if(samples_per_notch > 2.0f) {
-        float px_per_sample = (float)(gw - 3) / (float)(n - 2);
-        float px_per_notch = samples_per_notch * px_per_sample;
-        // How many samples ago the newest mark was. The ring's newest
-        // sample was taken at tick (ticks - ticks % div); marks sit on
-        // every 10 s of graph ticks.
-        uint32_t newest_tick = ticks - ticks % div;
-        float age_samples = (float)(newest_tick % ticks_per_notch) / (float)div;
-        // Sample index i sits at x = right + (i - (n - 2) - phase) * px_per_sample,
-        // the same mapping the curve uses below; the newest sample is n - 1.
-        float right = (float)(gx + gw - 2);
-        float xf = right + (1.0f - age_samples - phase) * px_per_sample;
-        int notch_top = gy >= 5 ? gy - 5 : 0;
-        for(; xf > (float)(gx + 2); xf -= px_per_notch) {
-            if(xf > right) continue;  // not scrolled into view yet
-            int x = (int)(xf + 0.5f);
-            canvas.drawFastVLine(x, notch_top, gy - notch_top, TFT_DARKGREY);
-        }
-    }
+        // How far the curve has moved toward its next sample, 0 .. 1: the
+        // whole ticks since the ring last stepped, plus how far into the
+        // current tick we are.
+        float tick_frac = (float)(millis() - g_session.last_graph_tick_ms) / (1000.0f / TICK_HZ);
+        if(tick_frac > 1.0f) tick_frac = 1.0f;
+        float phase = ((float)(ticks % div) + tick_frac) / (float)div;
+        if(phase > 1.0f) phase = 1.0f;
 
-    if(visible) {
-        // Linearise the newest `n` samples from the circular buffer:
-        // raw_s[0] is oldest (left), raw_s[n-1] is newest (right).
-        float raw_s[GRAPH_N];
-        int start = (ring->head + GRAPH_N - n) % GRAPH_N;
-        for(int i = 0; i < n; i++) {
-            raw_s[i] = ring->buf[(start + i) % GRAPH_N];
-        }
-        float filt[GRAPH_N];
-        for(int i = 0; i < n; i++) {
-            filt[i] = filtered_sample(raw_s, n, i);
+        const uint32_t ticks_per_notch = 10 * TICK_HZ;
+        float samples_per_notch = (float)ticks_per_notch / (float)div;
+        if(samples_per_notch > 2.0f) {
+            float px_per_sample = (float)(gw - 3) / (float)(n - 2);
+            float px_per_notch = samples_per_notch * px_per_sample;
+            // How many samples ago the newest mark was. The ring's newest
+            // sample was taken at tick (ticks - ticks % div); marks sit on
+            // every 10 s of graph ticks.
+            uint32_t newest_tick = ticks - ticks % div;
+            float age_samples = (float)(newest_tick % ticks_per_notch) / (float)div;
+            // Sample index i sits at x = right + (i - (n - 2) - phase) * px_per_sample,
+            // the same mapping the curve uses below; the newest sample is n - 1.
+            float right = (float)(gx + gw - 2);
+            float xf = right + (1.0f - age_samples - phase) * px_per_sample;
+            int notch_top = gy >= 5 ? gy - 5 : 0;
+            for(; xf > (float)(gx + 2); xf -= px_per_notch) {
+                if(xf > right) continue;  // not scrolled into view yet
+                int x = (int)(xf + 0.5f);
+                canvas.drawFastVLine(x, notch_top, gy - notch_top, TFT_DARKGREY);
+            }
         }
 
-        // Scale to vertical pixels (48 layout units → gh device pixels).
-        const float scale = s->pipeline.zoom.level * ((float)((y1 - y0) / 2 - 2) / 100.0f);
-        const int plot_w = gw - 2;  // pixels gx+1 .. gx+gw-2
+        if(visible) {
+            // Linearise the newest `n` samples from the circular buffer:
+            // raw_s[0] is oldest (left), raw_s[n-1] is newest (right).
+            float raw_s[GRAPH_N];
+            int start = (ring->head + GRAPH_N - n) % GRAPH_N;
+            for(int i = 0; i < n; i++) {
+                raw_s[i] = ring->buf[(start + i) % GRAPH_N];
+            }
+            float filt[GRAPH_N];
+            for(int i = 0; i < n; i++) {
+                filt[i] = filtered_sample(raw_s, n, i);
+            }
 
-        int prev_y = cy;
-        for(int px = 0; px < plot_w; px++) {
-            // Map pixel column `px` into sample index [0 .. n-2], shifted
-            // forward by `phase` so the curve glides left as time advances
-            // toward the next sample arrival.
-            float u = ((float)px / (float)(plot_w - 1)) * (float)(n - 2) + phase;
-            int idx = (int)u;
-            float t = u - (float)idx;
-            if(idx < 0) { idx = 0; t = 0.0f; }
-            if(idx > n - 2) { idx = n - 2; t = 1.0f; }
+            // Zoom 1: a rate of 100 reaches the top or bottom, less 2 px.
+            const float scale = s.pipeline.zoom.level * ((float)((y1 - y0) / 2 - 2) / 100.0f);
+            const int plot_w = gw - 2;  // pixels gx+1 .. gx+gw-2
 
-            float p0 = filt[idx > 0 ? idx - 1 : 0];
-            float p1 = filt[idx];
-            float p2 = filt[idx + 1];
-            float p3 = filt[idx + 2 < n ? idx + 2 : n - 1];
+            int prev_y = cy;
+            for(int px = 0; px < plot_w; px++) {
+                // Map pixel column `px` into sample index [0 .. n-2], shifted
+                // forward by `phase` so the curve glides left as time
+                // advances toward the next sample arrival.
+                float u = ((float)px / (float)(plot_w - 1)) * (float)(n - 2) + phase;
+                int idx = (int)u;
+                float t = u - (float)idx;
+                if(idx < 0) { idx = 0; t = 0.0f; }
+                if(idx > n - 2) { idx = n - 2; t = 1.0f; }
 
-            float val = catmull_rom(p0, p1, p2, p3, t) * scale;
-            int y_cur = clampi((int)lroundf((float)cy - val), y0, y1);
-            int x_cur = gx + 1 + px;
+                float p0 = filt[idx > 0 ? idx - 1 : 0];
+                float p1 = filt[idx];
+                float p2 = filt[idx + 1];
+                float p3 = filt[idx + 2 < n ? idx + 2 : n - 1];
 
-            if(px == 0) prev_y = y_cur;
-            ui_draw_glow_span(canvas, x_cur, prev_y, y_cur, y0, y1, COL_CURVE, COL_GLOW);
-            prev_y = y_cur;
+                float val = catmull_rom(p0, p1, p2, p3, t) * scale;
+                int y_cur = clampi((int)lroundf((float)cy - val), y0, y1);
+                int x_cur = gx + 1 + px;
+
+                if(px == 0) prev_y = y_cur;
+                ui_draw_glow_span(canvas, x_cur, prev_y, y_cur, y0, y1, COL_CURVE, COL_GLOW);
+                prev_y = y_cur;
+            }
         }
     }
 
     // Outer frame drawn over the fill edges.
     canvas.drawRect(gx, gy, gw, gh, UI_COL_FRAME);
+}
 
-    // Zoom label in the bottom-left corner of the graph.
+static void zoom_text(const SessionCore& s, char* buf, size_t size) {
+    snprintf(buf, size, "%.1fx", (double)s.pipeline.zoom.level);
+}
+
+static void reading_text(const SessionCore& s, char* buf, size_t size) {
+    snprintf(buf, size, "%.0f nS", (double)s.pipeline.display.filtered_ns);
+}
+
+// ── Normal screens ────────────────────────────────────────────────────────
+// The graph under a top line: the GPS accuracy (GPS + GSR) or how much
+// time the graph spans (GSR Only) on the left, the reading, and while
+// recording the time and the recording square.
+
+struct NormalLayout {
+    const LayoutBox&  graph;
+    const LayoutText& zoom;
+    const LayoutText& top_left;  // GPS + GSR: gps; GSR Only: span
+    const LayoutText& reading;
+    const LayoutText& time;
+    const LayoutBox&  mark;
+    const LayoutText& cuffs1;
+    const LayoutText& cuffs2;
+    const LayoutBox&  sd_band;
+    const LayoutText& sd_text;
+};
+
+static const NormalLayout GPS_GSR = {
+    LGpsGsr::graph,  LGpsGsr::zoom,   LGpsGsr::gps,    LGpsGsr::reading, LGpsGsr::time,
+    LGpsGsr::mark,   LGpsGsr::cuffs1, LGpsGsr::cuffs2, LGpsGsr::sd_band, LGpsGsr::sd_text,
+};
+
+static const NormalLayout GSR_ONLY = {
+    LGsrOnly::graph, LGsrOnly::zoom,   LGsrOnly::span,   LGsrOnly::reading, LGsrOnly::time,
+    LGsrOnly::mark,  LGsrOnly::cuffs1, LGsrOnly::cuffs2, LGsrOnly::sd_band, LGsrOnly::sd_text,
+};
+
+static void draw_normal(M5Canvas& c, const SessionCore& s, const NormalLayout& L) {
+    const bool visible = cuffs_on(s);
+    char buf[24];
+    draw_graph(c, s, L.graph, visible);
     if(visible) {
-        char zbuf[16];
-        snprintf(zbuf, sizeof(zbuf), "%.1fx", (double)s->pipeline.zoom.level);
-        if(c->large) {
-            large_ui_text(canvas, zbuf, TFT_LIGHTGREY, gx + 5, gy + gh - 12, 9, 80, LargeAlign::Left);
+        zoom_text(s, buf, sizeof(buf));
+        put_text(c, L.zoom, buf, TFT_LIGHTGREY);
+    }
+    if(gsr_board(s)) {
+        if(visible) {
+            if(s.mode == BioMapModeGpsGsr) screen_gps_badge_text(&s, buf, sizeof(buf));
+            else screen_time_span_text(&s, buf, sizeof(buf));
+            put_text(c, L.top_left, buf, TFT_WHITE);
+            reading_text(s, buf, sizeof(buf));
+            put_text(c, L.reading, buf, TFT_WHITE,
+                     s.recording.active ? L.reading.x_rec : L.reading.x, L.reading.max_w);
         } else {
-            canvas.setFont(&fonts::Font2);
-            canvas.setTextColor(TFT_LIGHTGREY);
-            canvas.drawString(zbuf, gx + 5, gy + gh - 18);
+            put_text(c, L.cuffs1, "Finger cuffs", TFT_WHITE);
+            put_text(c, L.cuffs2, "disconnected", TFT_WHITE);
         }
     }
-}
-
-// The strip along the bottom, over the session screen: armed, or hold to
-// stop.
-static const int STRIP_H = 22;
-
-static void draw_strip_text(M5Canvas& canvas, const char* text, uint16_t col) {
-    if(large_ui_on()) {
-        large_ui_centred(canvas, text, col, UI_SCREEN_H - STRIP_H / 2, 9);
-        return;
+    if(s.recording.active) {
+        screen_elapsed_text(&s, buf, sizeof(buf));
+        put_text(c, L.time, buf, TFT_WHITE);
+        // Orange and blinking at about 1 Hz while a card write is being
+        // retried, so a struggling recording looks different.
+        const bool retrying = s.recording.flush_fail_streak > 0;
+        if(!retrying || (s.recording.total_ticks / SCREEN_REDRAW_EVERY) % 2 == 0) {
+            put_box(c, L.mark, retrying ? TFT_ORANGE : TFT_RED);
+        }
     }
-    canvas.setFont(&fonts::Font2);
-    canvas.setTextColor(col);
-    canvas.drawString(text, (UI_SCREEN_W - canvas.textWidth(text)) / 2, UI_SCREEN_H - STRIP_H + 3);
+    // The SD card failed and the recording stopped: over the top of the
+    // rest, which is stale now.
+    if(s.recording.write_stopped) {
+        put_box(c, L.sd_band, TFT_RED);
+        put_text(c, L.sd_text, "REC STOPPED - SD ERROR", TFT_WHITE);
+    }
 }
 
-// ── Large Interface: big GPS + GSR and GSR Only screens ──────────────────
-
-constexpr int BAND_H = 34;  // the coloured band across the top
+// ── Large Interface ───────────────────────────────────────────────────────
 
 // The time recorded so far: "4:05", "12:34", "1:02:03".
 static void format_elapsed(char* out, size_t size, uint32_t total_ticks) {
@@ -294,14 +393,11 @@ static const char* gps_text(const SessionCore& s, char* buf, size_t size, uint16
     return buf;
 }
 
-static bool cuffs_off(const SessionCore& s) {
-    return s.gsr && gsr_sensor_available(s.gsr) && !gsr_sensor_is_connected(s.gsr);
-}
-
 // GPS + GSR: what is happening in a coloured band (RECORDING, ARMED, Not
 // recording), the time recorded so far in big figures, the GPS, and a
 // warning when the finger cuffs are off. No graph.
 static void draw_gps_gsr_large(M5Canvas& c, const SessionCore& s, bool armed) {
+    namespace L = LGpsGsrLarge;
     uint16_t band_bg = UI_COL_HEADER_BG, band_fg = TFT_LIGHTGREY;
     const char* band = "Not recording";
     if(s.recording.write_stopped) {
@@ -318,133 +414,116 @@ static void draw_gps_gsr_large(M5Canvas& c, const SessionCore& s, bool armed) {
         band_fg = TFT_BLACK;
         band = "ARMED";
     }
-    c.fillRect(0, 0, UI_SCREEN_W, BAND_H, band_bg);
-    large_ui_centred(c, band, band_fg, BAND_H / 2, 18);
+    put_box(c, L::band, band_bg);
+    put_text(c, L::status, band, band_fg);
 
     char buf[24];
     if(s.recording.active) {
         format_elapsed(buf, sizeof(buf), s.recording.total_ticks);
-        large_ui_centred(c, buf, TFT_WHITE, 59, 24);
+        put_text(c, L::time, buf, TFT_WHITE);
     } else if(s.recording.write_stopped) {
-        large_ui_centred(c, "Recording stopped", TFT_WHITE, 59, 18);
+        put_text(c, L::message, "Recording stopped", TFT_WHITE);
     } else if(armed) {
-        large_ui_centred(c, "Waiting for GPS", TFT_WHITE, 59, 18);
+        put_text(c, L::message, "Waiting for GPS", TFT_WHITE);
     } else {
-        large_ui_centred(c, "Enter: record", TFT_LIGHTGREY, 59, 18);
+        put_text(c, L::message, "Enter: record", TFT_LIGHTGREY);
     }
 
     uint16_t gps_col;
-    char gps_buf[24];
-    const char* gps = gps_text(s, gps_buf, sizeof(gps_buf), &gps_col);
-    large_ui_centred(c, gps, gps_col, 94, 18);
+    const char* gps = gps_text(s, buf, sizeof(buf), &gps_col);
+    put_text(c, L::gps, gps, gps_col);
 
-    if(cuffs_off(s)) large_ui_centred(c, "Finger cuffs off", TFT_RED, 124, 12);
+    if(gsr_board(s) && !cuffs_on(s)) put_text(c, L::cuffs, "Finger cuffs off", TFT_RED);
 }
 
-// GSR Only: the graph as usual, from y 36 down, with the reading and the
-// time recorded so far in big text above it, and the graph's own labels
-// (zoom, how much time it spans) in bigger letters.
-static void draw_gsr_only_large(M5Canvas& c, const SessionCore& s, DrawCtx* dctx) {
-    const bool visible = s.gsr && gsr_sensor_available(s.gsr) && gsr_sensor_is_connected(s.gsr);
-    const int gy = 17;  // layout units: y 36 on the screen
-    dctx->large = true;
-    cp_draw_graph(dctx, &s, 0, gy, SCREEN_W, SCREEN_H - gy, visible);
-    const int graph_mid = (sy(gy) + UI_SCREEN_H) / 2;
-
+// GSR Only: the graph with the reading and the time recorded so far in big
+// text above it, and the graph's own labels (zoom, how much time it spans)
+// in bigger letters.
+static void draw_gsr_only_large(M5Canvas& c, const SessionCore& s) {
+    namespace L = LGsrOnlyLarge;
+    const bool visible = cuffs_on(s);
+    char buf[24];
+    draw_graph(c, s, L::graph, visible);
     if(visible) {
-        char span[16];
-        screen_time_span_text(&s, span, sizeof(span));
-        large_ui_text(c, span, UI_COL_MUTED, UI_SCREEN_W - 6, UI_SCREEN_H - 12, 9, 80,
-                      LargeAlign::Right);
-    } else if(cuffs_off(s)) {
-        large_ui_centred(c, "Finger cuffs", TFT_YELLOW, graph_mid - 14, 18);
-        large_ui_centred(c, "disconnected", TFT_YELLOW, graph_mid + 16, 18);
+        zoom_text(s, buf, sizeof(buf));
+        put_text(c, L::zoom, buf, TFT_LIGHTGREY);
+        screen_time_span_text(&s, buf, sizeof(buf));
+        put_text(c, L::span, buf, UI_COL_MUTED);
+    } else if(gsr_board(s)) {
+        put_text(c, L::cuffs1, "Finger cuffs", TFT_YELLOW);
+        put_text(c, L::cuffs2, "disconnected", TFT_YELLOW);
     }
 
-    const int row_mid = 16;
     if(s.recording.write_stopped) {
-        c.fillRect(0, 0, UI_SCREEN_W, BAND_H, TFT_RED);
-        large_ui_centred(c, "SD ERROR: stopped", TFT_WHITE, row_mid, 18);
+        put_box(c, L::sd_band, TFT_RED);
+        put_text(c, L::sd_text, "SD ERROR: stopped", TFT_WHITE);
         return;
     }
-    int right = UI_SCREEN_W - 4;
+    // The reading stops short of the recording time and its dot, when it
+    // starts to their left.
+    int stop = L::reading.x + L::reading.max_w;
     if(s.recording.active) {
-        char elapsed[24];
-        format_elapsed(elapsed, sizeof(elapsed), s.recording.total_ticks);
-        int w = large_ui_text(c, elapsed, TFT_WHITE, right, row_mid, 12, 90, LargeAlign::Right);
-        c.fillCircle(right - w - 11, row_mid, 6,
+        format_elapsed(buf, sizeof(buf), s.recording.total_ticks);
+        int left = put_text(c, L::time, buf, TFT_WHITE);
+        c.fillCircle(left - 11, L::time.y, 6,
                      s.recording.flush_fail_streak > 0 ? TFT_ORANGE : TFT_RED);
-        right -= w + 20;
+        if(L::reading.x < left && left - 26 < stop) stop = left - 26;
     }
     if(visible) {
-        char ns[16];
-        snprintf(ns, sizeof(ns), "%.0f nS", (double)s.pipeline.display.filtered_ns);
-        large_ui_text(c, ns, TFT_WHITE, 4, row_mid, 18, right - 10, LargeAlign::Left);
+        reading_text(s, buf, sizeof(buf));
+        put_text(c, L::reading, buf, TFT_WHITE, L::reading.x, stop - L::reading.x);
     }
 }
+
+// ── The screen ────────────────────────────────────────────────────────────
 
 void screen_cardputer_draw_session(M5Canvas& canvas) {
     const bool armed = session_cardputer_armed();
     session_cardputer_lock();
     const SessionCore& s = g_session.core;
 
-    DrawCtx dctx;
-    dctx.canvas = &canvas;
-    dctx.retrying = s.recording.flush_fail_streak > 0;
-    dctx.write_stopped = s.recording.write_stopped;
-    dctx.last_graph_tick_ms = g_session.last_graph_tick_ms;
-
-    if(large_ui_on() && (s.mode == BioMapModeGpsGsr || s.mode == BioMapModeGsrOnly)) {
-        ui_reset_canvas(canvas);
-        if(s.mode == BioMapModeGpsGsr) draw_gps_gsr_large(canvas, s, armed);
-        else draw_gsr_only_large(canvas, s, &dctx);
+    if(s.mode != BioMapModeGpsGsr && s.mode != BioMapModeGsrOnly) {
+        draw_core_screen(canvas, s);
         session_cardputer_unlock();
-        return;  // the band says ARMED: no strip
+        return;
     }
 
-    ScreenExtras extras = {};
-    extras.file_name = g_session.logger ? sd_logger_get_filename(g_session.logger) : nullptr;
-    // rf_dbm stays NULL: the Cardputer has no radio.
-    extras.link = g_session.bt_active ? bt_cardputer_get_link() : ScreenLinkUnavailable;
-    extras.link_dropped = g_session.bt_active ? bt_cardputer_get_drop_count() : 0;
-
-    ScreenDraw draw = {};
-    draw.ctx = &dctx;
-    draw.clear = cp_clear;
-    draw.set_font = cp_set_font;
-    draw.draw_str = cp_draw_str;
-    draw.str_width = cp_str_width;
-    draw.draw_dot = cp_draw_dot;
-    draw.draw_line = cp_draw_line;
-    draw.draw_box = cp_draw_box;
-    draw.draw_frame = cp_draw_frame;
-    draw.invert = cp_invert;
-    draw.draw_graph = cp_draw_graph;
-
-    screen_draw_session(&draw, &s, &extras, &g_session.screen);
+    ui_reset_canvas(canvas);
+    if(large_ui_on()) {
+        // The band says ARMED: no armed bar.
+        if(s.mode == BioMapModeGpsGsr) draw_gps_gsr_large(canvas, s, armed);
+        else draw_gsr_only_large(canvas, s);
+    } else {
+        draw_normal(canvas, s, s.mode == BioMapModeGpsGsr ? GPS_GSR : GSR_ONLY);
+        // Enter was pressed and a recording waits for the GPS
+        // (armed_start.h). Only GPS + GSR arms.
+        if(armed) {
+            put_box(canvas, LGpsGsr::armed_bar, TFT_YELLOW);
+            put_text(canvas, LGpsGsr::armed_text, "ARMED: records when GPS ready", TFT_BLACK);
+        }
+    }
     session_cardputer_unlock();
-
-    // Enter was pressed and a recording waits for the GPS (armed_start.h).
-    // Along the bottom, so the top bar still shows the GPS and the reading.
-    if(armed) {
-        const int y = UI_SCREEN_H - STRIP_H;
-        canvas.fillRect(0, y, UI_SCREEN_W, STRIP_H, TFT_YELLOW);
-        draw_strip_text(canvas, "ARMED: records when GPS ready", TFT_BLACK);
-    }
 }
 
 void screen_cardputer_draw_hold(M5Canvas& canvas, bool holding, float progress, bool hint,
                                 bool live_stream) {
     if(!holding && !hint) return;
-    const int y = UI_SCREEN_H - STRIP_H;
-    canvas.fillRect(0, y, UI_SCREEN_W, STRIP_H, UI_COL_FOOTER_BG);
+    // Live Stream and Diagnostics use GPS + GSR's bar.
+    const bool gsr_only = g_session.core.mode == BioMapModeGsrOnly;
+    const bool large = large_ui_on();
+    const LayoutBox& bar = large ? (gsr_only ? LGsrOnlyLarge::hold_bar : LGpsGsrLarge::hold_bar)
+                                 : (gsr_only ? LGsrOnly::hold_bar : LGpsGsr::hold_bar);
+    const LayoutText& words = large ? (gsr_only ? LGsrOnlyLarge::hold_text : LGpsGsrLarge::hold_text)
+                                    : (gsr_only ? LGsrOnly::hold_text : LGpsGsr::hold_text);
+
+    put_box(canvas, bar, UI_COL_FOOTER_BG);
     if(holding) {
-        int w = clampi((int)lroundf(progress * (float)UI_SCREEN_W), 0, UI_SCREEN_W);
-        canvas.fillRect(0, y, w, STRIP_H, TFT_RED);
+        int w = clampi((int)lroundf(progress * (float)bar.w), 0, bar.w);
+        canvas.fillRect(bar.x, bar.y, w, bar.h, TFT_RED);
     }
-    canvas.drawFastHLine(0, y, UI_SCREEN_W, holding ? TFT_RED : TFT_YELLOW);
+    canvas.drawFastHLine(bar.x, bar.y, bar.w, holding ? TFT_RED : TFT_YELLOW);
     const char* text = holding       ? "Keep holding to stop"
                        : live_stream ? "Hold Esc to stop"
                                      : "Hold Enter or Esc to stop";
-    draw_strip_text(canvas, text, holding ? TFT_WHITE : TFT_YELLOW);
+    put_text(canvas, words, text, holding ? TFT_WHITE : TFT_YELLOW);
 }

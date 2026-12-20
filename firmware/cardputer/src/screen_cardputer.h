@@ -1,13 +1,13 @@
 #pragma once
 
-// The recording screen on the Cardputer: supplies the ScreenDraw calls
-// (core/biomap_screen.h) that stretch the 128 × 64 layout onto the
-// Cardputer's 240 × 135 colour display, its own smooth GSR graph, colour for
-// the recording mark and "REC STOPPED" banner, and the Cardputer's
-// strip saying a recording is armed and waiting for the GPS. With Large
-// Interface on, GPS + GSR and GSR Only have big screens of their own:
-// GPS + GSR shows only whether it is recording, the time recorded and the
-// GPS; GSR Only keeps its graph under bigger text.
+// The recording screen on the Cardputer. GPS + GSR and GSR Only, normal and
+// Large Interface, are drawn here, with every position and size from the
+// layout editor's file (screen_layout.h, layout/README.md): the normal
+// screens show the graph under a line with the reading and the time, the
+// Large Interface's GPS + GSR shows only whether it is recording, the time
+// recorded and the GPS, and its GSR Only keeps the graph under bigger
+// text. Live Stream and Diagnostics come from the shared 128 × 64 screens
+// (core/biomap_screen.h), stretched to the 240 × 135 display.
 
 #include <M5Cardputer.h>
 

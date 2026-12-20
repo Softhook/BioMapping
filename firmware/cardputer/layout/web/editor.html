@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Cardputer screen layout</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #15171c;
+    --panel: #1d2027;
+    --line: #2c303a;
+    --text: #e4e6eb;
+    --muted: #949aa6;
+    --accent: #22d3ee;
+    --warn: #f5b942;
+    --bad: #f26d6d;
+    --good: #5fd38d;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: 210px 1fr 280px;
+    grid-template-areas: "top top top" "left middle right" "bottom bottom bottom";
+  }
+  header {
+    grid-area: top;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  header h1 { font-size: 16px; margin: 0 auto 0 0; font-weight: 600; }
+  #status { color: var(--muted); min-width: 150px; text-align: right; }
+  #status.dirty { color: var(--warn); }
+  #status.saved { color: var(--good); }
+  #status.error { color: var(--bad); }
+  button, select, input {
+    font: inherit;
+    color: var(--text);
+    background: #272b34;
+    border: 1px solid #3a3f4b;
+    border-radius: 6px;
+    padding: 5px 10px;
+  }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button.primary { background: #0e7490; border-color: #0e7490; }
+  button.primary:hover:not(:disabled) { background: #0891b2; }
+  input[type="number"] { width: 72px; padding: 4px 6px; }
+  aside { overflow-y: auto; padding: 14px; background: var(--panel); }
+  #left { grid-area: left; border-right: 1px solid var(--line); }
+  #right { grid-area: right; border-left: 1px solid var(--line); }
+  h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin: 0 0 8px;
+    font-weight: 600;
+  }
+  .group { color: var(--muted); font-size: 12px; margin: 10px 0 4px; }
+  .list button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    margin: 2px 0;
+    background: transparent;
+    border-color: transparent;
+    padding: 5px 8px;
+  }
+  .list button.on { background: #0e3b47; border-color: var(--accent); }
+  .list button.absent { color: #6a707c; }
+  .list button .moved { color: var(--warn); margin-left: 4px; }
+  #elements { margin-top: 18px; }
+  main {
+    grid-area: middle;
+    overflow: auto;
+    padding: 14px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  #states { display: flex; flex-wrap: wrap; gap: 6px; }
+  #states button.on { background: #0e3b47; border-color: var(--accent); }
+  .options { display: flex; gap: 18px; align-items: center; color: var(--muted); flex-wrap: wrap; }
+  .options label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  #stage { position: relative; user-select: none; }
+  #screen { position: absolute; image-rendering: pixelated; box-shadow: 0 0 0 1px #3a3f4b, 0 10px 30px #0008; }
+  #overlay { position: absolute; left: 0; top: 0; }
+  #where { color: var(--muted); font-variant-numeric: tabular-nums; min-height: 20px; }
+  #props .help { color: var(--muted); margin: 0 0 12px; }
+  #props .row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0; gap: 8px; }
+  #props .row label { color: var(--muted); }
+  #props .row.inuse label { color: var(--text); }
+  #props .note { font-size: 13px; margin: 10px 0; padding: 8px 10px; border-radius: 6px; background: #2a2416; color: var(--warn); }
+  #props .info { font-size: 13px; margin: 10px 0; color: var(--muted); }
+  #props .actions { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
+  footer {
+    grid-area: bottom;
+    padding: 7px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 13px;
+  }
+  kbd {
+    font: 12px ui-monospace, Menlo, monospace;
+    background: #272b34;
+    border: 1px solid #3a3f4b;
+    border-radius: 4px;
+    padding: 0 4px;
+  }
+  #error { color: var(--bad); padding: 20px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cardputer screen layout</h1>
+  <button id="undo" title="Undo (⌘Z)">Undo</button>
+  <button id="redo" title="Redo (⇧⌘Z)">Redo</button>
+  <button id="revert" title="Throw away changes since the last save">Back to saved</button>
+  <span id="status"></span>
+  <button id="save" class="primary" title="Save (⌘S)">Save</button>
+</header>
+<aside id="left">
+  <h2>Screens</h2>
+  <div id="screens" class="list"></div>
+  <div id="elements">
+    <h2>On this screen</h2>
+    <div id="element-list" class="list"></div>
+  </div>
+</aside>
+<main>
+  <div id="states"></div>
+  <div class="options">
+    <label><input type="checkbox" id="long"> Longest texts</label>
+    <label><input type="checkbox" id="outlines" checked> Show outlines</label>
+    <label><input type="checkbox" id="grid"> Pixel grid</label>
+    <label>Zoom <select id="zoom"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select></label>
+  </div>
+  <div id="stage"><canvas id="screen" width="240" height="135"></canvas><canvas id="overlay"></canvas></div>
+  <div id="where"></div>
+</main>
+<aside id="right">
+  <h2>Selected</h2>
+  <div id="props"></div>
+</aside>
+<footer>
+  Drag to move. Drag a box's corners or edges to resize. <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> move 1 pixel (with <kbd>⇧</kbd>: 10).
+  <kbd>+</kbd> <kbd>−</kbd> text size. <kbd>⌥</kbd> while dragging: don't snap to the middle.
+  <kbd>⌘Z</kbd> undo, <kbd>⌘S</kbd> save.
+</footer>
+<script type="module" src="editor.js"></script>
+</body>
+</html>

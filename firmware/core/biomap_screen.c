@@ -292,20 +292,24 @@ static void draw_inline_graph_status(const ScreenDraw* d, const char* line1, con
 // ── GPS badge, top-left (GPS+GSR modes) ───────────────────────────────
 // Returns the right edge of the widest badge ("No fix"), not this frame's,
 // so the elapsed time doesn't jitter as the accuracy figure changes.
-static int render_gps_badge(const ScreenDraw* d, const SessionCore* s, ScreenCache* cache) {
+void screen_gps_badge_text(const SessionCore* s, char* out, size_t size) {
     // No GPS module (not set up yet, or it failed): "No fix", rather than
     // asking a missing module for its status.
     GpsStatus g = {0};
     if(s->gps) g = gps_uart_get_status(s->gps);
-    char badge[16];
     float hacc_disp = screen_gps_accuracy_m(&g);
     if(!s->gps || !gps_status_has_fix(&g)) {
-        strcpy(badge, "No fix");
+        snprintf(out, size, "No fix");
     } else if(hacc_disp < SCREEN_GPS_ACCURACY_MAX_M) {
-        snprintf(badge, sizeof(badge), "%.1fm", (double)hacc_disp);
+        snprintf(out, size, "%.1fm", (double)hacc_disp);
     } else {
-        strcpy(badge, "3D Fix");
+        snprintf(out, size, "3D Fix");
     }
+}
+
+static int render_gps_badge(const ScreenDraw* d, const SessionCore* s, ScreenCache* cache) {
+    char badge[16];
+    screen_gps_badge_text(s, badge, sizeof(badge));
     d->draw_str(d->ctx, 1, 10, badge);
     if(cache->no_fix_width == 0) cache->no_fix_width = d->str_width(d->ctx, "No fix");
     return 1 + cache->no_fix_width;
@@ -331,19 +335,23 @@ static int render_time_span(const ScreenDraw* d, const SessionCore* s, ScreenCac
 }
 
 // ── Elapsed recording time (centred, GSR modes) ───────────────────────
+void screen_elapsed_text(const SessionCore* s, char* out, size_t size) {
+    int elapsed_s = (int)(s->recording.total_ticks / TICK_HZ);
+    if(elapsed_s < 60) {
+        snprintf(out, size, "%ds", elapsed_s);
+    } else if(elapsed_s < 3600) {
+        snprintf(out, size, "%dm", elapsed_s / 60);
+    } else {
+        snprintf(out, size, "%dh%02dm", elapsed_s / 3600, (elapsed_s % 3600) / 60);
+    }
+}
+
 // left_edge and right_edge are the fixed edges the pieces either side
 // return, not their widths this frame, so the time stays still.
 static void render_elapsed(const ScreenDraw* d, const SessionCore* s, int left_edge, int right_edge) {
     if(!s->recording.active) return;
     char buf[16];
-    int elapsed_s = (int)(s->recording.total_ticks / TICK_HZ);
-    if(elapsed_s < 60) {
-        snprintf(buf, sizeof(buf), "%ds", elapsed_s);
-    } else if(elapsed_s < 3600) {
-        snprintf(buf, sizeof(buf), "%dm", elapsed_s / 60);
-    } else {
-        snprintf(buf, sizeof(buf), "%dh%02dm", elapsed_s / 3600, (elapsed_s % 3600) / 60);
-    }
+    screen_elapsed_text(s, buf, sizeof(buf));
     int w = d->str_width(d->ctx, buf);
     int gap_left  = left_edge + 3;
     int gap_right = right_edge - 3;
