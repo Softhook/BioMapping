@@ -3,6 +3,7 @@
 #include <atomic>
 #include <math.h>
 #include <new>
+#include <Preferences.h>
 #include <stdint.h>
 
 #include "keys.h"
@@ -13,6 +14,34 @@
 
 static_assert(SPLASH_W == UI_SCREEN_W && SPLASH_H == UI_SCREEN_H,
               "splash dimensions must match UI");
+
+static const char* const NVS_SPACE = "intro";
+static const char* const NVS_ENABLED = "enabled";
+static bool g_enabled = true;
+
+void splash_cardputer_begin(void) {
+    Preferences prefs;
+    if(prefs.begin(NVS_SPACE, false)) {
+        g_enabled = prefs.getBool(NVS_ENABLED, true);
+        prefs.end();
+    }
+    Serial.printf("[UI] Start-up Intro %s\n", g_enabled ? "on" : "off");
+}
+
+bool splash_cardputer_enabled(void) {
+    return g_enabled;
+}
+
+bool splash_cardputer_set_enabled(bool on) {
+    Preferences prefs;
+    if(!prefs.begin(NVS_SPACE, false)) return false;
+    bool saved = prefs.putBool(NVS_ENABLED, on) == sizeof(bool);
+    prefs.end();
+    if(!saved) return false;
+    g_enabled = on;
+    Serial.printf("[UI] Start-up Intro %s\n", on ? "on" : "off");
+    return true;
+}
 
 // Deep-space backdrop (#04060c) shared across every splash stage.
 static constexpr uint8_t BG_R = 4;

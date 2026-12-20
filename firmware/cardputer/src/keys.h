@@ -74,10 +74,10 @@ bool keys_poll_back_escape(void);
 
 // Polls keys_update() and returns true on a fresh keyboard press (ignoring any
 // key already held when *prev_kb_pressed was initialised) or a fresh G0 press.
-// Used by start-up screens (splash animation and battery view) for skip detection.
+// Used by the splash animation for skip detection.
 bool keys_poll_fresh_press(bool* prev_kb_pressed);
 
-// After a start-up screen (animation or battery view) finishes: if it was
-// skipped with a key or G0, waits briefly for that key to be released, then
-// clears the edge state so a still-held key never triggers a menu item.
+// After the splash animation or start-up battery view finishes: optionally
+// waits briefly for a key to be released, then clears the edge state so a
+// key held during start-up never triggers a menu item.
 void keys_drain_skip(bool skipped);

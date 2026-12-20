@@ -42,7 +42,7 @@ void battery_cardputer_begin(void);
 
 // The start-up view, after the animation: a big battery, running tests on a
 // quiet screen until the first answer, then showing the answer for a few
-// seconds (at most 8 s in all, or until a key or G0).
+// seconds (at most 8 s in all). The first check cannot be skipped.
 void battery_cardputer_start_view(M5Canvas& canvas);
 
 // Call every pass of the main loop. `on_menu`: one of the menu screens

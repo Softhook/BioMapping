@@ -33,7 +33,8 @@ UP, DOWN, LEFT, RIGHT, OK, BACK = ";", ".", ",", "/", "\r", "\x1b"
 MAIN_MENU = ["GPS + GSR", "GSR Only", "Live Stream", "Wi-Fi Files", "GSR Audio", "Options"]
 CAL_MENU = ["Start Wizard", "Reset to Default", "Show Current", "Resistor Test"]
 OPTIONS = ["Large Interface", "GPS Profile", "Super-S", "Cold Reset GPS", "Auto-zoom GSR", "GSR Calibration",
-           "Backlight", "Screen Timeout", "Sound", "Diagnostics", "Debug Fields", "Battery Log"]
+           "Backlight", "Screen Timeout", "Sound", "Diagnostics", "Debug Fields", "Battery Log",
+           "Start-up Intro"]
 
 STATUS_RE = re.compile(r"^t=\d+ ")
 BANNER = "BioMapping Cardputer start"

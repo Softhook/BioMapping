@@ -76,6 +76,7 @@ typedef enum {
     WifiFilesOptionSound,
     WifiFilesOptionDebugFields,
     WifiFilesOptionBatteryLog,
+    WifiFilesOptionIntro,
 } WifiFilesOption;
 
 // Resolves an option field sent by the Wi-Fi Files page. Unknown names are

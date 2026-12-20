@@ -22,7 +22,8 @@ export const MENU_DEFAULTS = {
 export const MENU_ITEMS = {
   main: ['GPS + GSR', 'GSR Only', 'Live Stream', 'Wi-Fi Files', 'GSR Audio', 'Options'],
   options: ['Large Interface', 'GPS Profile', 'Super-S', 'Cold Reset GPS', 'Auto-zoom GSR',
-    'GSR Calibration', 'Backlight', 'Screen Timeout', 'Sound', 'Diagnostics', 'Debug Fields', 'Battery Log'],
+    'GSR Calibration', 'Backlight', 'Screen Timeout', 'Sound', 'Diagnostics', 'Debug Fields',
+    'Battery Log', 'Start-up Intro'],
   calibration: ['Start Wizard', 'Reset to Default', 'Show Current', 'Resistor Test'],
 };
 

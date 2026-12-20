@@ -683,6 +683,7 @@ static void test_wifi_option_validation(void) {
         {"sound", WifiFilesOptionSound},
         {"debug_fields", WifiFilesOptionDebugFields},
         {"battery_log", WifiFilesOptionBatteryLog},
+        {"intro", WifiFilesOptionIntro},
     };
     for(size_t i = 0; i < sizeof(OPTIONS) / sizeof(OPTIONS[0]); i++) {
         assert(wifi_files_option_from_name(OPTIONS[i].name) == OPTIONS[i].option);

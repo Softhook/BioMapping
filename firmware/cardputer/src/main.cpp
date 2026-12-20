@@ -256,6 +256,14 @@ static bool gps_boot_done(void) {
     return g_gps_boot_done.load(std::memory_order_acquire);
 }
 
+static void draw_starting_screen(M5Canvas& canvas) {
+    ui_reset_canvas(canvas);
+    canvas.setTextDatum(textdatum_t::middle_center);
+    canvas.setTextColor(TFT_LIGHTGREY);
+    canvas.drawString("Starting GPS...", UI_SCREEN_W / 2, UI_SCREEN_H / 2);
+    canvas.pushSprite(0, 0);
+}
+
 void setup() {
     sleep_cardputer_release_pins();
     auto cfg = M5.config();
@@ -289,6 +297,7 @@ void setup() {
     backlight_cardputer_apply();
     menu_cardputer_begin();
     large_ui_begin();
+    splash_cardputer_begin();
     battery_cardputer_begin();
 
     // The GPS port is opened once and held until power-off; opening it brings
@@ -297,10 +306,18 @@ void setup() {
     // animation finishes, the big battery view runs its clean start-up checks.
     if(xTaskCreatePinnedToCore(gps_boot_task, "gps_boot", 8192, nullptr,
                                uxTaskPriorityGet(nullptr) + 1, nullptr, xPortGetCoreID()) == pdPASS) {
-        splash_cardputer_play(canvas, gps_boot_done, g_settings.sound_enabled);
+        if(splash_cardputer_enabled()) {
+            splash_cardputer_play(canvas, gps_boot_done, g_settings.sound_enabled);
+        } else {
+            draw_starting_screen(canvas);
+            while(!gps_boot_done()) delay(10);
+        }
     } else {
+        if(!splash_cardputer_enabled()) draw_starting_screen(canvas);
         g_boot_utc_ok = gps_cardputer_port_open(&g_boot_utc);
-        splash_cardputer_play(canvas, nullptr, g_settings.sound_enabled);
+        if(splash_cardputer_enabled()) {
+            splash_cardputer_play(canvas, nullptr, g_settings.sound_enabled);
+        }
     }
     if(g_boot_utc_ok) {
         clock_cardputer_set_from_gps_rtc(&g_boot_utc);

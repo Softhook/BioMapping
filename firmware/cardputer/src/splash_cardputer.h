@@ -7,10 +7,16 @@
 // Options > Sound is on).
 //
 // It plays while the GPS module is woken and its backup RTC is polled at
-// power-up. Any key or G0 skips it; a press before GPS start-up finishes
-// takes effect once it is done. Nothing stays in RAM once it returns.
+// power-up, unless the saved intro setting is off. Any key or G0 skips it;
+// a press before GPS start-up finishes takes effect once it is done.
+// Nothing stays in RAM once it returns.
 
 #include <M5Cardputer.h>
+
+// The intro setting is kept in this Cardputer's own memory.
+void splash_cardputer_begin(void);
+bool splash_cardputer_enabled(void);
+bool splash_cardputer_set_enabled(bool on);
 
 // Plays the start-up animation on `canvas`. If `is_background_done` is
 // non-null, the animation holds on its last frame until it returns true.

@@ -225,6 +225,7 @@ WifiFilesOption wifi_files_option_from_name(const char* name) {
         {"sound", WifiFilesOptionSound},
         {"debug_fields", WifiFilesOptionDebugFields},
         {"battery_log", WifiFilesOptionBatteryLog},
+        {"intro", WifiFilesOptionIntro},
     };
     for(size_t i = 0; i < sizeof(OPTIONS) / sizeof(OPTIONS[0]); i++) {
         if(strcmp(name, OPTIONS[i].name) == 0) return OPTIONS[i].option;
@@ -264,6 +265,7 @@ bool wifi_files_option_parse_value(WifiFilesOption option, const char* text, int
     case WifiFilesOptionSound:
     case WifiFilesOptionDebugFields:
     case WifiFilesOptionBatteryLog:
+    case WifiFilesOptionIntro:
         if(!text) return false;
         if(strcmp(text, "1") == 0 || strcmp(text, "true") == 0 || strcmp(text, "on") == 0) {
             *out = 1;

@@ -61,7 +61,7 @@ const fonts = makeFonts(JSON.parse(fs.readFileSync(fontsFile, 'utf8')));
 const menu = new Screen(fonts);
 MENUS[0].draw(menu, MENU_DEFAULTS.menu_normal, {
   menu: 'options', index: 0,
-  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF', 'ON'],
 });
 const originalRow = new Screen(fonts);
 originalRow.fillRect(2, 25, 236, 17, 0x02b3);
@@ -79,12 +79,12 @@ for (let y = 25; y < 42; y++) {
 const largeMain = new Screen(fonts);
 MENUS[1].draw(largeMain, MENU_DEFAULTS.menu_large, {
   menu: 'main', index: 0,
-  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF', 'ON'],
 });
 const normalMain = new Screen(fonts);
 MENUS[0].draw(normalMain, MENU_DEFAULTS.menu_normal, {
   menu: 'main', index: 0,
-  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF', 'ON'],
 });
 if (largeMain.px[36 * W + 120] !== 0x0000 || largeMain.px[121 * W + 120] !== 0x0000) {
   throw new Error('The Large Interface menu still draws its arrows');

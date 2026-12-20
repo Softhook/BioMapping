@@ -21,6 +21,7 @@
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
 #include "speaker_cardputer.h"
+#include "splash_cardputer.h"
 #include "ui_theme.h"
 #include "wifi_files_cardputer.h"
 
@@ -71,6 +72,7 @@ enum {
     OptDiagnostics,
     OptDebugFields,
     OptBatteryLog,
+    OptIntro,
     OPTIONS_COUNT,
 };
 
@@ -87,6 +89,7 @@ static const char* const OPTIONS_LABELS[OPTIONS_COUNT] = {
     "Diagnostics",
     "Debug Fields",
     "Battery Log",
+    "Start-up Intro",
 };
 
 // Calibration submenu items.
@@ -335,6 +338,12 @@ static bool options_key(SessionKey key, M5Canvas& canvas) {
         bool on = !battery_cardputer_logging();
         battery_cardputer_set_logging(on);
         play_cue(on ? BioMapCueToggleOn : BioMapCueToggleOff);
+        return true;
+    }
+    case OptIntro: {
+        bool on = !splash_cardputer_enabled();
+        bool saved = splash_cardputer_set_enabled(on);
+        play_cue(saved ? (on ? BioMapCueToggleOn : BioMapCueToggleOff) : BioMapCueError);
         return true;
     }
     }
@@ -678,6 +687,10 @@ static void option_value(int idx, const char** out_text, uint16_t* out_col) {
     case OptBatteryLog:
         *out_text = battery_cardputer_logging() ? "ON" : "OFF";
         *out_col = battery_cardputer_logging() ? TFT_YELLOW : UI_COL_MUTED;
+        break;
+    case OptIntro:
+        *out_text = splash_cardputer_enabled() ? "ON" : "OFF";
+        *out_col = splash_cardputer_enabled() ? TFT_GREEN : UI_COL_MUTED;
         break;
     case OptDiagnostics:
         *out_text = ">";

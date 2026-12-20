@@ -28,6 +28,7 @@
 #include "sd_cardputer.h"
 #include "settings_cardputer.h"
 #include "speaker_cardputer.h"
+#include "splash_cardputer.h"
 #include "ui_theme.h"
 #include "wifi_files_html.h"
 #include "wifi_files_rules.h"
@@ -366,7 +367,7 @@ static void send_options_json(void) {
         body, sizeof(body),
         "{\"large_ui\":%s,\"gps_profile\":%d,\"super_s\":%s,\"auto_zoom\":%s,"
         "\"backlight\":%s,\"screen_timeout\":%d,\"sound\":%s,\"debug_fields\":%s,"
-        "\"battery_log\":%s}",
+        "\"battery_log\":%s,\"intro\":%s}",
         large_ui_on() ? "true" : "false", (int)g_settings.nav_model,
         g_settings.super_s ? "true" : "false",
         g_settings.zoom_enabled ? "true" : "false",
@@ -374,7 +375,8 @@ static void send_options_json(void) {
         (int)battery_cardputer_screen_timeout(),
         g_settings.sound_enabled ? "true" : "false",
         g_settings.debug_fields_enabled ? "true" : "false",
-        battery_cardputer_logging() ? "true" : "false");
+        battery_cardputer_logging() ? "true" : "false",
+        splash_cardputer_enabled() ? "true" : "false");
     g_wf.server->sendHeader("Cache-Control", "no-store");
     g_wf.server->send(200, "application/json; charset=utf-8", body);
 }
@@ -432,6 +434,10 @@ static bool apply_option(WifiFilesOption option, int value) {
     case WifiFilesOptionBatteryLog:
         battery_cardputer_set_logging(value != 0);
         return true;
+    case WifiFilesOptionIntro:
+        if(splash_cardputer_set_enabled(value != 0)) return true;
+        send_option_error(503, "The Cardputer could not save this option");
+        return false;
     case WifiFilesOptionGpsProfile:
     case WifiFilesOptionSuperS:
     case WifiFilesOptionAutoZoom:

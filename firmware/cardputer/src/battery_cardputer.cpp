@@ -69,10 +69,6 @@ static uint32_t g_screen_since = 0;  // the last key, or the screen coming back 
 static bool g_was_dark = false;
 static uint32_t g_last_draw_ms = 0;
 
-// The start-up view's keys.
-static bool g_skip = false;
-static bool g_prev_pressed = false;
-
 static void (*g_menu_idle)(void) = nullptr;
 
 // ── The chip's own memory ───────────────────────────────────────────────
@@ -203,17 +199,6 @@ void battery_cardputer_begin(void) {
                   screen_timeout_label(g_screen_timeout));
 }
 
-// Any key on the keyboard, or G0, ends the start-up view. A key already
-// down when it starts doesn't: it needs a fresh press.
-static void poll_start_keys(void) {
-    if(keys_poll_fresh_press(&g_prev_pressed)) g_skip = true;
-}
-
-static bool start_view_idle(void) {
-    poll_start_keys();
-    return g_skip;
-}
-
 static void draw_start_view(M5Canvas& canvas, uint32_t now) {
     canvas.fillSprite(TFT_BLACK);
     battery_icon_flash(canvas, current_show(), battery_cardputer_pct(), now);
@@ -226,18 +211,15 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
     bool has_answer = false;
     uint32_t first_answer_ms = 0;
     uint32_t last_frame_ms = t0;
-    g_skip = false;
-    keys_update();
-    g_prev_pressed = keys_is_pressed();
     draw_start_view(canvas, t0);
     // Tests go on while checking; once an answer is in, just hold and
     // animate the view without blocking it for another 1.2 s test.
     for(;;) {
         uint32_t now = millis();
-        if(!g_skip && g_rules.verdict == BatteryChecking &&
+        if(g_rules.verdict == BatteryChecking &&
            now - g_test_due_from_ms >= test_period_ms()) {
             g_test_due_from_ms = now;
-            run_test(now, start_view_idle, next_why());
+            run_test(now, nullptr, next_why());
             now = millis();
             last_frame_ms = now - START_VIEW_FRAME_MS;  // show the answer at once
         }
@@ -245,8 +227,7 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
             has_answer = true;
             first_answer_ms = now;
         }
-        poll_start_keys();
-        if(g_skip || (has_answer && now - first_answer_ms >= START_VIEW_MS) ||
+        if((has_answer && now - first_answer_ms >= START_VIEW_MS) ||
            now - t0 >= START_VIEW_MAX_MS) {
             break;
         }
@@ -256,7 +237,9 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
         }
         delay(10);
     }
-    keys_drain_skip(g_skip);
+    // A key pressed during this mandatory check must not act on the first
+    // menu frame afterwards.
+    keys_drain_skip(true);
     g_on_menu = true;
     uint32_t done_ms = millis();
     g_screen_since = done_ms;

@@ -144,6 +144,7 @@ li+li{border-top:1px solid var(--line)}
     <div class="option-row"><div class="option-copy"><b>Sound</b><small>Play clicks and status sounds.</small></div><label class="switch"><input type="checkbox" data-option="sound"><span></span></label></div>
     <div class="option-row"><div class="option-copy"><b>Debug fields</b><small>Show extra sensor details while recording.</small></div><label class="switch"><input type="checkbox" data-option="debug_fields"><span></span></label></div>
     <div class="option-row"><div class="option-copy"><b>Battery Log</b><small>Write battery tests to the SD card.</small></div><label class="switch"><input type="checkbox" data-option="battery_log"><span></span></label></div>
+    <div class="option-row"><div class="option-copy"><b>Start-up Intro</b><small>Play the animation and chime when the Cardputer starts.</small></div><label class="switch"><input type="checkbox" data-option="intro"><span></span></label></div>
   </div>
 </details>
 <div id="list"></div>

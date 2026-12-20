@@ -42,7 +42,7 @@ const app = {
   drag: null,
   guides: [],
   menuSelection: { main: 0, options: 0, calibration: 0 },
-  menuValues: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+  menuValues: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF', 'ON'],
   journeyMessage: '',
   fromMenu: false,
   mode: 'navigate',
