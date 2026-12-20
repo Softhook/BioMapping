@@ -60,6 +60,39 @@ function drawText(g, out, id, el, str, colour, dy = 0) {
   if (id) out.push({ id, x: r.left, y: r.top, w: r.w, h: r.h, pt: r.pt, anchorY: el.y + dy });
 }
 
+function drawHeaderBattery(g, large) {
+  const pct = 72;
+  const w = large ? 30 : 24;
+  const h = large ? 15 : 12;
+  const line = large ? 2 : 1;
+  const radius = line + 1;
+  const yMid = large ? 14 : 11;
+  const x = 240 - 6 - (line + 1) - w;
+  const y = yMid - Math.trunc(h / 2);
+
+  if (large) {
+    g.fillRoundRect(x, y, w, h, radius, COL.WHITE);
+    g.fillRoundRect(x + line, y + line, w - 2 * line, h - 2 * line, radius - line, COL.BLACK);
+  } else {
+    g.drawRoundRect(x, y, w, h, radius, COL.WHITE);
+  }
+  const nubW = line + 1;
+  g.fillRect(x + w, y + Math.trunc((h - Math.trunc(h / 2)) / 2),
+    nubW, Math.trunc(h / 2), COL.WHITE);
+
+  const gap = line * 2;
+  const inside = { x: x + gap, y: y + gap, w: w - 2 * gap, h: h - 2 * gap };
+  g.fillRect(inside.x, inside.y, Math.trunc(inside.w * pct / 100), inside.h, COL.WHITE);
+
+  const textX = x - 5;
+  if (large) g.largeText(`${pct}%`, COL.WHITE, textX, yMid, 9, textX, 'right');
+  else {
+    const font = g.fonts['0'];
+    g.drawString(`${pct}%`, textX, yMid + 1 - Math.trunc(font.height / 2),
+      'top_right', font, COL.WHITE);
+  }
+}
+
 function drawMenu(g, L, f, large) {
   const out = [];
   const items = MENU_ITEMS[f.menu];
@@ -72,11 +105,7 @@ function drawMenu(g, L, f, large) {
   g.hline(0, large ? 28 : 22, 240, COL.CYAN);
   if (large) {
     g.largeText(title, COL.WHITE, 6, 14, 9, 170, 'left');
-    // The device draws arrows above and below the selected item.
-    for (let y = 0; y < 7; y++) {
-      g.hline(120 - y, 33 + y, y * 2 + 1, COL.CYAN);
-      g.hline(113 + y, 121 + y, 15 - y * 2, COL.CYAN);
-    }
+    if (f.menu === 'main') drawHeaderBattery(g, true);
     // Main menu badges are not shown in Large Interface.
     const shownValue = f.menu === 'main' ? '' : value;
     const key = shownValue ? 'label_with_value' : 'label';
@@ -85,6 +114,7 @@ function drawMenu(g, L, f, large) {
   } else {
     g.drawString(title, 6, 3, 'top_left', font, COL.WHITE);
     g.drawString(title, 7, 3, 'top_left', font, COL.WHITE);
+    if (f.menu === 'main') drawHeaderBattery(g, false);
     if (f.menu === 'options') {
       g.drawString(`${index + 1}/${items.length}`, 210, 3, 'top_left', font, COL.MUTED);
     } else if (f.menu === 'calibration') {

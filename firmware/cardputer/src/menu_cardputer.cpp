@@ -529,16 +529,12 @@ static void draw_list_row(M5Canvas& canvas, int row_vis, bool selected,
 }
 
 // ── Large Interface: one item at a time, in big text ─────────────────────
-// Below the taller header (to y 28), with no footer: a small arrow above
-// and below (the lists wrap round), the item's name as big as it fits, and
-// its value under it when it has one.
+// Below the taller header (to y 28), with no footer: the item's name as
+// big as it fits, and its value under it when it has one.
 
 static void draw_large_item(M5Canvas& canvas, const char* label,
                             const char* value = nullptr, uint16_t value_col = TFT_LIGHTGREY) {
     namespace layout = screen_layout::menu_large;
-    const int mid = UI_SCREEN_W / 2;
-    canvas.fillTriangle(mid - 7, 39, mid + 7, 39, mid, 33, UI_COL_SEL_EDGE);
-    canvas.fillTriangle(mid - 7, 121, mid + 7, 121, mid, 127, UI_COL_SEL_EDGE);
     const bool has_value = value && value[0];
     const LayoutText& label_layout = has_value ? layout::label_with_value : layout::label;
     large_ui_text(canvas, label, TFT_WHITE, label_layout.x, label_layout.y,

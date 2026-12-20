@@ -22,9 +22,9 @@ namespace gps_gsr {
 constexpr LayoutBox  graph      = {0, 34, 240, 101};
 constexpr LayoutText zoom       = {5, 5, 125, LargeAlign::Left, 0, 80};
 constexpr LayoutText gps        = {5, 5, 15, LargeAlign::Left, 0, 80};
-constexpr LayoutText reading    = {235, 216, 15, LargeAlign::Right, 0, 120};
+constexpr LayoutText reading    = {235, 215, 15, LargeAlign::Right, 0, 120};
 constexpr LayoutText time       = {98, 98, 15, LargeAlign::Centre, 0, 80};
-constexpr LayoutBox  mark       = {221, 6, 17, 17};
+constexpr LayoutBox  mark       = {218, 6, 17, 17};
 constexpr LayoutText cuffs1     = {119, 119, 70, LargeAlign::Centre, 0, 232};
 constexpr LayoutText cuffs2     = {120, 120, 89, LargeAlign::Centre, 0, 232};
 constexpr LayoutBox  sd_band    = {0, 0, 240, 23};
@@ -39,9 +39,9 @@ namespace gsr_only {
 constexpr LayoutBox  graph     = {0, 34, 240, 101};
 constexpr LayoutText zoom      = {5, 5, 125, LargeAlign::Left, 0, 80};
 constexpr LayoutText span      = {5, 5, 15, LargeAlign::Left, 0, 80};
-constexpr LayoutText reading   = {235, 216, 15, LargeAlign::Right, 0, 120};
+constexpr LayoutText reading   = {235, 215, 15, LargeAlign::Right, 0, 120};
 constexpr LayoutText time      = {98, 98, 15, LargeAlign::Centre, 0, 80};
-constexpr LayoutBox  mark      = {221, 6, 17, 17};
+constexpr LayoutBox  mark      = {218, 6, 17, 17};
 constexpr LayoutText cuffs1    = {119, 119, 70, LargeAlign::Centre, 0, 232};
 constexpr LayoutText cuffs2    = {120, 120, 89, LargeAlign::Centre, 0, 232};
 constexpr LayoutBox  sd_band   = {0, 0, 240, 23};

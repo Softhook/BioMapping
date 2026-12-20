@@ -76,6 +76,26 @@ for (let y = 25; y < 42; y++) {
   }
 }
 
+const largeMain = new Screen(fonts);
+MENUS[1].draw(largeMain, MENU_DEFAULTS.menu_large, {
+  menu: 'main', index: 0,
+  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+});
+const normalMain = new Screen(fonts);
+MENUS[0].draw(normalMain, MENU_DEFAULTS.menu_normal, {
+  menu: 'main', index: 0,
+  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+});
+if (largeMain.px[36 * W + 120] !== 0x0000 || largeMain.px[121 * W + 120] !== 0x0000) {
+  throw new Error('The Large Interface menu still draws its arrows');
+}
+if (largeMain.px[14 * W + 201] !== 0xffff) {
+  throw new Error('The Large Interface main menu is missing its battery');
+}
+if (normalMain.px[11 * W + 208] !== 0xffff) {
+  throw new Error('The normal main menu is missing its battery');
+}
+
 // ── The two layouts ────────────────────────────────────────────────────────
 
 const SIZES = [0, 9, 12, 18, 24];

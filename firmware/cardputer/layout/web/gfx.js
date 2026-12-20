@@ -193,6 +193,75 @@ export class Screen {
     }
   }
 
+  // LGFXBase::drawRoundRect.
+  drawRoundRect(x, y, w, h, r, col) {
+    if (!w || !h) return;
+    w--;
+    h--;
+    let len = (r << 1) + 1;
+    const y1 = y + h - r;
+    const y0 = y + r;
+    this.vline(x, y0 + 1, h - len, col);
+    this.vline(x + w, y0 + 1, h - len, col);
+    const x1 = x + w - r;
+    const x0 = x + r;
+    this.hline(x0 + 1, y, w - len, col);
+    this.hline(x0 + 1, y + h, w - len, col);
+
+    let f = 1 - r;
+    let ddFy = -(r << 1);
+    let ddFx = 1;
+    len = 0;
+    for (let i = 0; i <= r; i++) {
+      len++;
+      if (f >= 0) {
+        this.hline(x0 - i, y0 - r, len, col);
+        this.hline(x0 - i, y1 + r, len, col);
+        this.hline(x1 + i - len + 1, y1 + r, len, col);
+        this.hline(x1 + i - len + 1, y0 - r, len, col);
+        this.vline(x1 + r, y1 + i - len + 1, len, col);
+        this.vline(x0 - r, y1 + i - len + 1, len, col);
+        this.vline(x1 + r, y0 - i, len, col);
+        this.vline(x0 - r, y0 - i, len, col);
+        len = 0;
+        r--;
+        ddFy += 2;
+        f += ddFy;
+      }
+      ddFx += 2;
+      f += ddFx;
+    }
+  }
+
+  // LGFXBase::fillRoundRect.
+  fillRoundRect(x, y, w, h, r, col) {
+    const y2 = y + r;
+    const y1 = y + h - r - 1;
+    let ddFy = -(r << 1);
+    const delta = w + ddFy;
+    this.fillRect(x, y2, w, h + ddFy, col);
+    const x0 = x + r;
+    let f = 1 - r;
+    let ddFx = 1;
+    let len = 0;
+    for (let i = 0; i <= r; i++) {
+      len++;
+      if (f >= 0) {
+        this.fillRect(x0 - r, y2 - i, (r << 1) + delta, len, col);
+        this.fillRect(x0 - r, y1 + i - len + 1, (r << 1) + delta, len, col);
+        if (i === r) break;
+        len = 0;
+        this.hline(x0 - i, y1 + r, (i << 1) + delta, col);
+        ddFy += 2;
+        f += ddFy;
+        this.hline(x0 - i, y2 - r, (i << 1) + delta, col);
+        r--;
+      }
+      ddFx += 2;
+      f += ddFx;
+    }
+  }
+
   // LGFXBase::fillCircle and fillCircleHelper.
   fillCircle(x, y, r, col) {
     this.hline(x - r, y, (r << 1) + 1, col);
