@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 import { makeFonts, Screen, W, H } from '../web/gfx.js';
 import { SCREENS, factsFor, mergeLayout } from '../web/screens.js';
+import { MENUS, MENU_DEFAULTS } from '../web/menus.js';
 import { browserCheck } from './browser.mjs';
 import { encodePng, readRgb565, rgb565ToRgb, rgb565ToScaledRgb } from './png.mjs';
 
@@ -37,12 +38,36 @@ const SAVED_FILE = path.join(LAYOUT_DIR, 'screens.json');
 
 fs.mkdirSync(OUT, { recursive: true });
 
+execFileSync('python3', [
+  '-m', 'unittest', 'discover', '-s', HERE, '-p', 'test_make_header.py',
+], { stdio: 'inherit' });
+
 // The editor's letters, from the screen library.
 const fontsFile = path.join(BUILD, 'fonts.json');
 execFileSync('python3', [path.join(HERE, '..', 'editor.py'), '--save-fonts', fontsFile], {
   stdio: 'inherit',
 });
 const fonts = makeFonts(JSON.parse(fs.readFileSync(fontsFile, 'utf8')));
+
+// The original normal menu drew its selected row and Font 2 text at these
+// coordinates. Keep the shared menu layout's defaults visually unchanged.
+const menu = new Screen(fonts);
+MENUS[0].draw(menu, MENU_DEFAULTS.menu_normal, {
+  menu: 'options', index: 0,
+  values: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+});
+const originalRow = new Screen(fonts);
+originalRow.fillRect(2, 25, 236, 17, 0x02b3);
+originalRow.fillRect(2, 25, 3, 17, 0x07ff);
+originalRow.drawString('Large Interface', 10, 26, 'top_left', fonts['0'], 0xffff);
+originalRow.drawString('OFF', 234 - originalRow.textWidth('OFF', fonts['0']), 26, 'top_left', fonts['0'], 0x8410);
+for (let y = 25; y < 42; y++) {
+  for (let x = 0; x < W; x++) {
+    if (menu.px[y * W + x] !== originalRow.px[y * W + x]) {
+      throw new Error(`Default menu row differs at ${x}, ${y}`);
+    }
+  }
+}
 
 // ── The two layouts ────────────────────────────────────────────────────────
 
@@ -72,9 +97,15 @@ function movedLayout(layout) {
 }
 
 const saved = mergeLayout(JSON.parse(fs.readFileSync(SAVED_FILE, 'utf8')).screens);
+const separated = structuredClone(saved);
+separated.gsr_only_large.reading.y = 70;
+const markAway = structuredClone(saved);
+markAway.gsr_only_large.mark.y = 70;
 const VARIANTS = [
   { name: 'saved', title: 'Your saved layout (screens.json)', layout: saved },
   { name: 'moved', title: 'A test layout with every position and size changed', layout: movedLayout(saved) },
+  { name: 'separated', title: 'A reading moved away from the recording time and square', layout: separated },
+  { name: 'mark_away', title: 'The recording square moved to another row', layout: markAway },
 ];
 
 // Each layout's header, made by make_header.py as for the firmware, and a
@@ -102,6 +133,20 @@ for (const screen of SCREENS) {
       cases.push({ name, screen, state, long, facts: factsFor(state, long) });
     }
   }
+}
+
+const separatedCase = cases.find((c) => c.name === 'gsr_only_large__rec__long');
+const separatedRegions = separatedCase.screen.draw(new Screen(fonts), separated.gsr_only_large, separatedCase.facts);
+if (separatedRegions.find((r) => r.id === 'reading')?.pt !== 18) {
+  throw new Error('A reading on another row was unnecessarily reduced');
+}
+const markAwayRegions = separatedCase.screen.draw(new Screen(fonts), markAway.gsr_only_large, separatedCase.facts);
+if (markAwayRegions.find((r) => r.id === 'reading')?.pt !== 18) {
+  throw new Error('Moving the square away did not free space for the reading');
+}
+const defaultRegions = separatedCase.screen.draw(new Screen(fonts), saved.gsr_only_large, separatedCase.facts);
+if (defaultRegions.find((r) => r.id === 'reading')?.pt !== 12) {
+  throw new Error('The long reading should shrink to leave room for the square');
 }
 
 function caseLine(c) {
@@ -162,6 +207,22 @@ function compare(a, b) {
     }
   }
   return { n, box: n ? [x0, y0, x1, y1] : null };
+}
+
+// Retry indicators are also checked in the dark half of their blink.
+const blinkCases = cases.filter((c) =>
+  c.screen.mode === 'gsr_only' && c.state.id === 'retry' && !c.long)
+  .map((c) => ({ ...c, name: `${c.name}__blink_off`, facts: { ...c.facts, ticks: c.facts.ticks + 5 } }));
+const blinkFile = path.join(BUILD, 'blink_cases.txt');
+fs.writeFileSync(blinkFile, blinkCases.map(caseLine).join('\n') + '\n');
+for (const v of VARIANTS) {
+  execFileSync(path.join(BUILD, `reference_${v.name}`), [blinkFile, path.join(OUT, v.name)], { stdio: 'inherit' });
+  for (const c of blinkCases) {
+    const ref = readRgb565(fs.readFileSync(path.join(OUT, v.name, `${c.name}.rgb565`)), W, H);
+    if (compare(ref, drawEditor(c, v.layout)).n) throw new Error(`${v.name}: ${c.name} differs`);
+    const regions = c.screen.draw(new Screen(fonts), v.layout[c.screen.id], c.facts);
+    if (regions.some((r) => r.id === 'mark')) throw new Error(`${c.name}: square should be off`);
+  }
 }
 
 // The Cardputer's picture faded, with every differing pixel in pink.

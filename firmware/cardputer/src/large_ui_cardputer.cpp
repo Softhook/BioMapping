@@ -56,8 +56,13 @@ static const LargeFont FONTS[] = {
 };
 static const int FONT2_CAP_H = 10;
 
-int large_ui_text(M5Canvas& c, const char* text, uint16_t col, int x, int y_mid, int biggest_pt,
-                  int max_w, LargeAlign align) {
+struct ChosenFont {
+    const lgfx::IFont* font;
+    int cap_h;
+    int width;
+};
+
+static ChosenFont choose_font(M5Canvas& c, const char* text, int biggest_pt, int max_w) {
     const lgfx::IFont* font = &fonts::Font2;
     int cap_h = FONT2_CAP_H;
     for(const LargeFont& f : FONTS) {
@@ -70,15 +75,31 @@ int large_ui_text(M5Canvas& c, const char* text, uint16_t col, int x, int y_mid,
         }
     }
     c.setFont(font);
-    int w = c.textWidth(text);
+    return {font, cap_h, c.textWidth(text)};
+}
+
+LargeTextBounds large_ui_measure(M5Canvas& c, const char* text, int x, int y_mid,
+                                 int biggest_pt, int max_w, LargeAlign align) {
+    const ChosenFont chosen = choose_font(c, text, biggest_pt, max_w);
+    lgfx::FontMetrics metrics;
+    chosen.font->getDefaultMetric(&metrics);
+    c.setFont(&fonts::Font2);
+    const int left = align == LargeAlign::Left ? x : align == LargeAlign::Right
+                     ? x - chosen.width : x - (chosen.width >> 1);
+    return {left, y_mid + chosen.cap_h / 2 - metrics.baseline, chosen.width, metrics.height};
+}
+
+int large_ui_text(M5Canvas& c, const char* text, uint16_t col, int x, int y_mid, int biggest_pt,
+                  int max_w, LargeAlign align) {
+    const ChosenFont chosen = choose_font(c, text, biggest_pt, max_w);
     c.setTextDatum(align == LargeAlign::Left    ? textdatum_t::baseline_left
                    : align == LargeAlign::Right ? textdatum_t::baseline_right
                                                 : textdatum_t::baseline_center);
     c.setTextColor(col);
-    c.drawString(text, x, y_mid + cap_h / 2);
+    c.drawString(text, x, y_mid + chosen.cap_h / 2);
     c.setFont(&fonts::Font2);
     c.setTextDatum(textdatum_t::top_left);
-    return w;
+    return chosen.width;
 }
 
 int large_ui_centred(M5Canvas& c, const char* text, uint16_t col, int y_mid, int biggest_pt) {

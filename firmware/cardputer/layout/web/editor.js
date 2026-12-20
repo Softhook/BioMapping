@@ -4,13 +4,18 @@
 
 import { makeFonts, Screen, W, H } from './gfx.js';
 import { DEFAULTS, SCREENS, factsFor, mergeLayout } from './screens.js';
+import { MENUS, MENU_ITEMS } from './menus.js';
+import { MARGIN, HANDLE, handlesOf, drawOverlay as paintOverlay } from './overlay.js';
+
+const ALL_SCREENS = [
+  MENUS[0], ...SCREENS.filter((s) => !s.large),
+  MENUS[1], ...SCREENS.filter((s) => s.large),
+];
 
 const SIZES = [0, 9, 12, 18, 24];
 const SIZE_NAMES = { 0: 'Normal', 9: '9 point bold', 12: '12 point bold', 18: '18 point bold', 24: '24 point bold' };
 const ALIGN_NAMES = { left: 'Left end', centre: 'Middle', right: 'Right end' };
-const MARGIN = 28; // room around the screen for handles, in page pixels
 const SNAP = 3; // screen pixels
-const HANDLE = 7; // page pixels
 
 const $ = (id) => document.getElementById(id);
 
@@ -19,7 +24,8 @@ const app = {
   layout: null,
   savedJson: '',
   fileMissing: false,
-  screen: SCREENS[0],
+  fileNeedsUpdate: false,
+  screen: MENUS[0],
   stateByScreen: {},
   long: false,
   zoom: 4,
@@ -34,6 +40,13 @@ const app = {
   lastNudge: null,
   drag: null,
   guides: [],
+  menuSelection: { main: 0, options: 0, calibration: 0 },
+  menuValues: ['OFF', 'PED', 'AUTO', '', 'ON', 'NO >', 'ON', '20s', 'ON', '>', 'OFF', 'OFF'],
+  journeyMessage: '',
+  fromMenu: false,
+  mode: 'navigate',
+  holdTimer: null,
+  saving: false,
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -43,7 +56,10 @@ const defaultsHere = () => DEFAULTS[app.screen.id];
 const kindOf = (eid) => app.screen.elements[eid]?.kind;
 const state = () =>
   app.screen.states.find((s) => s.id === app.stateByScreen[app.screen.id]) || app.screen.states[0];
-const facts = () => factsFor(state(), app.long);
+const facts = () => app.screen.menu ? menuFacts(state()) : factsFor(state(), app.long);
+const menuFacts = (st) => ({
+  menu: st.id, index: app.menuSelection[st.id], values: app.menuValues,
+});
 const dirty = () => JSON.stringify(app.layout) !== app.savedJson;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clampInt = (v, lo, hi) => Math.min(Math.max(Math.round(v), lo), hi);
@@ -56,6 +72,7 @@ function xKey(eid) {
 }
 
 function pushUndo() {
+  if ($('status').className === 'error') $('status').className = '';
   app.undo.push(JSON.stringify(app.layout));
   if (app.undo.length > 300) app.undo.shift();
   app.redo = [];
@@ -63,6 +80,7 @@ function pushUndo() {
 }
 
 function restore(json) {
+  if ($('status').className === 'error') $('status').className = '';
   app.layout = JSON.parse(json);
   render();
 }
@@ -77,14 +95,18 @@ function draw(screen, L, f) {
 function findShownIn() {
   app.shownIn = {};
   for (const st of app.screen.states) {
-    const { regions } = draw(app.screen, layoutHere(), factsFor(st, app.long));
-    for (const r of regions) if (!(r.id in app.shownIn)) app.shownIn[r.id] = st;
+    const indexes = app.screen.menu ? MENU_ITEMS[st.id].map((_, i) => i) : [null];
+    for (const index of indexes) {
+      const f = app.screen.menu ? { ...menuFacts(st), index } : factsFor(st, app.long);
+      const { regions } = draw(app.screen, layoutHere(), f);
+      for (const r of regions) {
+        if (!(r.id in app.shownIn)) app.shownIn[r.id] = { state: st, index };
+      }
+    }
   }
 }
 
 // ── Drawing ───────────────────────────────────────────────────────────────
-
-const toPage = (v) => MARGIN + v * app.zoom;
 
 function drawScreen() {
   const { g, regions } = draw(app.screen, layoutHere(), facts());
@@ -104,114 +126,20 @@ function regionOf(eid) {
   return app.regions.find((r) => r.id === eid);
 }
 
-function handlesOf(r) {
-  const x0 = toPage(r.x);
-  const y0 = toPage(r.y);
-  const x1 = toPage(r.x + r.w);
-  const y1 = toPage(r.y + r.h);
-  const xm = (x0 + x1) / 2;
-  const ym = (y0 + y1) / 2;
-  return [
-    ['nw', x0, y0], ['n', xm, y0], ['ne', x1, y0], ['e', x1, ym],
-    ['se', x1, y1], ['s', xm, y1], ['sw', x0, y1], ['w', x0, ym],
-  ];
-}
-
 function drawOverlay() {
-  const c = $('overlay');
-  const dpr = window.devicePixelRatio || 1;
-  const cw = W * app.zoom + 2 * MARGIN;
-  const ch = H * app.zoom + 2 * MARGIN;
-  c.width = cw * dpr;
-  c.height = ch * dpr;
-  c.style.width = `${cw}px`;
-  c.style.height = `${ch}px`;
-  $('stage').style.width = `${cw}px`;
-  $('stage').style.height = `${ch}px`;
-  const ctx = c.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, cw, ch);
-
-  if (app.grid && app.zoom >= 3) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x++) {
-      ctx.moveTo(toPage(x) + 0.5, toPage(0));
-      ctx.lineTo(toPage(x) + 0.5, toPage(H));
-    }
-    for (let y = 0; y <= H; y++) {
-      ctx.moveTo(toPage(0), toPage(y) + 0.5);
-      ctx.lineTo(toPage(W), toPage(y) + 0.5);
-    }
-    ctx.stroke();
-  }
-
-  const rect = (r) => [toPage(r.x) + 0.5, toPage(r.y) + 0.5, r.w * app.zoom - 1, r.h * app.zoom - 1];
-
-  if (app.outlines) {
-    ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-    ctx.lineWidth = 1;
-    for (const r of app.regions) ctx.strokeRect(...rect(r));
-    ctx.setLineDash([]);
-  }
-
-  if (app.hover && app.hover !== app.selected) {
-    const r = regionOf(app.hover);
-    if (r) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(...rect(r));
-    }
-  }
-
-  const sel = app.selected && regionOf(app.selected);
-  if (sel) {
-    const el = layoutHere()[app.selected];
-    ctx.strokeStyle = '#22d3ee';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(toPage(sel.x), toPage(sel.y), sel.w * app.zoom, sel.h * app.zoom);
-    if (kindOf(app.selected) === 'box') {
-      ctx.fillStyle = '#22d3ee';
-      for (const [, hx, hy] of handlesOf(sel)) {
-        ctx.fillRect(hx - HANDLE / 2, hy - HANDLE / 2, HANDLE, HANDLE);
-      }
-    } else {
-      // The room it has before it gets smaller, and its anchor point.
-      const x = el[xKey(app.selected)];
-      const left = el.align === 'left' ? x : el.align === 'right' ? x - el.maxw : x - Math.floor(el.maxw / 2);
-      ctx.setLineDash([6, 4]);
-      ctx.strokeStyle = 'rgba(34,211,238,0.55)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(toPage(left) + 0.5, toPage(sel.y) - 3.5, el.maxw * app.zoom, sel.h * app.zoom + 6);
-      ctx.setLineDash([]);
-      const ax = toPage(x + 0.5);
-      const ay = toPage(el.y + 0.5);
-      ctx.strokeStyle = '#f5b942';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(ax - 6, ay);
-      ctx.lineTo(ax + 6, ay);
-      ctx.moveTo(ax, ay - 6);
-      ctx.lineTo(ax, ay + 6);
-      ctx.stroke();
-    }
-  }
-
-  ctx.strokeStyle = '#f472b6';
-  ctx.lineWidth = 1;
-  for (const g of app.guides) {
-    ctx.beginPath();
-    if (g.x !== undefined) {
-      ctx.moveTo(toPage(g.x) + 0.5, 0);
-      ctx.lineTo(toPage(g.x) + 0.5, H * app.zoom + 2 * MARGIN);
-    } else {
-      ctx.moveTo(0, toPage(g.y) + 0.5);
-      ctx.lineTo(W * app.zoom + 2 * MARGIN, toPage(g.y) + 0.5);
-    }
-    ctx.stroke();
-  }
+  const editing = app.mode === 'edit';
+  const region = editing && app.selected && regionOf(app.selected);
+  const selection = region && {
+    id: app.selected,
+    region,
+    element: layoutHere()[app.selected],
+    kind: kindOf(app.selected),
+    xKey: xKey(app.selected),
+  };
+  paintOverlay($('overlay'), $('stage'), {
+    zoom: app.zoom, grid: app.grid, outlines: editing && app.outlines,
+    regions: app.regions, hover: editing && app.hover, selection, guides: app.guides,
+  });
 }
 
 // ── The side panels ───────────────────────────────────────────────────────
@@ -232,7 +160,7 @@ function renderScreens() {
   const box = $('screens');
   box.textContent = '';
   let group = null;
-  for (const s of SCREENS) {
+  for (const s of ALL_SCREENS) {
     if (s.group !== group) {
       group = s.group;
       const g = document.createElement('div');
@@ -240,7 +168,12 @@ function renderScreens() {
       g.textContent = group;
       box.append(g);
     }
-    const b = button(s.title, () => chooseScreen(s), s === app.screen ? 'on' : '');
+    const b = button(s.title, () => {
+      chooseScreen(s);
+      if (app.mode === 'navigate') $('stage').focus({ preventScroll: true });
+    }, s === app.screen ? 'on' : '');
+    b.dataset.focusKey = s.id;
+    b.setAttribute('aria-pressed', String(s === app.screen));
     if (screenMoved(s.id)) {
       const m = document.createElement('span');
       m.className = 'moved';
@@ -256,8 +189,36 @@ function renderStates() {
   const box = $('states');
   box.textContent = '';
   for (const st of app.screen.states) {
-    box.append(button(st.label, () => chooseState(st), st === state() ? 'on' : ''));
+    const b = button(st.label, () => {
+      chooseState(st);
+      if (app.mode === 'navigate') $('stage').focus({ preventScroll: true });
+    }, st === state() ? 'on' : '');
+    b.dataset.focusKey = st.id;
+    b.setAttribute('aria-pressed', String(st === state()));
+    box.append(b);
   }
+}
+
+function renderJourney() {
+  const isMenu = app.screen.menu;
+  const navigating = app.mode === 'navigate';
+  $('mode-navigate').setAttribute('aria-pressed', String(navigating));
+  $('mode-edit').setAttribute('aria-pressed', String(!navigating));
+  $('mode-help').textContent = navigating
+    ? 'Use the arrow keys and Enter; Esc goes back.'
+    : 'Select an item, then drag or use the arrow keys.';
+  $('stage').setAttribute('aria-label', navigating ? 'Device preview; use arrow keys and Enter' : 'Screen layout; click an item to edit');
+  $('journey').hidden = !navigating || (!isMenu && !app.fromMenu);
+  for (const id of ['nav-up', 'nav-down', 'nav-left', 'nav-right']) $(id).disabled = !isMenu;
+  $('nav-enter').disabled = !isMenu && !app.fromMenu;
+  $('nav-hold').hidden = isMenu || !app.fromMenu || !facts().recording;
+  $('long').disabled = isMenu;
+  const menu = isMenu && state().id;
+  const index = isMenu && app.menuSelection[menu];
+  const optionValue = menu === 'options' ? app.menuValues[index] : '';
+  $('journey-info').textContent = app.journeyMessage || (isMenu
+    ? `${state().label}: ${MENU_ITEMS[menu][index]}${optionValue ? ` — ${optionValue}` : ''}. Preview only.`
+    : 'Enter starts a sample recording. Back returns to the menu.');
 }
 
 function renderElementList() {
@@ -267,7 +228,12 @@ function renderElementList() {
   for (const [eid, meta] of Object.entries(app.screen.elements)) {
     const cls = [eid === app.selected ? 'on' : '', shown.has(eid) ? '' : 'absent'].join(' ').trim();
     const b = button(meta.label, () => selectFromList(eid), cls);
-    if (!shown.has(eid)) b.title = 'Not shown in this state';
+    b.dataset.focusKey = eid;
+    b.setAttribute('aria-pressed', String(eid === app.selected));
+    if (!shown.has(eid)) {
+      b.title = 'Not shown in this state; select to show it';
+      b.setAttribute('aria-label', `${meta.label}, not shown in this state`);
+    }
     if (!same(layoutHere()[eid], defaultsHere()[eid])) {
       const m = document.createElement('span');
       m.className = 'moved';
@@ -286,6 +252,7 @@ function numberRow(label, eid, key, lo, hi, inUse = true) {
   l.textContent = label;
   const input = document.createElement('input');
   input.type = 'number';
+  l.append(input);
   input.min = lo;
   input.max = hi;
   input.step = 1;
@@ -304,7 +271,7 @@ function numberRow(label, eid, key, lo, hi, inUse = true) {
     render({ keepPanel: true });
   });
   input.addEventListener('change', () => (input.value = layoutHere()[eid][key]));
-  row.append(l, input);
+  row.append(l);
   return row;
 }
 
@@ -314,6 +281,7 @@ function selectRow(label, eid, key, options) {
   const l = document.createElement('label');
   l.textContent = label;
   const sel = document.createElement('select');
+  sel.dataset.key = key;
   for (const [value, name] of options) {
     const o = document.createElement('option');
     o.value = value;
@@ -327,7 +295,8 @@ function selectRow(label, eid, key, options) {
     layoutHere()[eid][key] = typeof layoutHere()[eid][key] === 'number' ? Number(v) : v;
     render();
   });
-  row.append(l, sel);
+  l.append(sel);
+  row.append(l);
   return row;
 }
 
@@ -356,10 +325,11 @@ function renderProps() {
   box.append(title, para('help', meta.help));
 
   if (!r) {
-    const st = app.shownIn[eid];
+    const target = app.shownIn[eid];
+    const st = target?.state;
     const note = para('note', st ? `Not shown in this state. It shows in “${st.label}”.` : 'Not shown in any of the sample states.');
     box.append(note);
-    if (st) box.append(button(`Show “${st.label}”`, () => chooseState(st)));
+    if (st) box.append(button(`Show “${st.label}”`, () => selectFromList(eid)));
     return;
   }
 
@@ -386,14 +356,11 @@ function renderProps() {
       selectRow('Biggest size', eid, 'size', SIZES.map((s) => [String(s), SIZE_NAMES[s]])),
       numberRow('Gets smaller if wider than', eid, 'maxw', 1, 240),
     );
-    box.append(para('info', `Here it is ${SIZE_NAMES[r.pt].toLowerCase()} and ${r.w} pixels wide.`));
-    if (r.pt < el.size) {
-      box.append(para('note', `Too wide for ${SIZE_NAMES[el.size].toLowerCase()} here, so the Cardputer shows it smaller.`));
-    }
   }
-  if (r.x < 0 || r.y < 0 || r.x + r.w > W || r.y + r.h > H) {
-    box.append(para('note', 'Part of it is off the edge of the screen.'));
-  }
+  const feedback = document.createElement('div');
+  feedback.id = 'props-feedback';
+  box.append(feedback);
+  renderFeedback();
   const actions = document.createElement('div');
   actions.className = 'actions';
   const def = defaultsHere()[eid];
@@ -402,9 +369,36 @@ function renderProps() {
     layoutHere()[eid] = structuredClone(def);
     render();
   });
+  reset.id = 'reset-element';
   reset.disabled = same(el, def);
   actions.append(reset);
   box.append(actions);
+}
+
+function renderFeedback() {
+  const box = $('props-feedback');
+  const eid = app.selected;
+  const r = eid && regionOf(eid);
+  if (!box || !r) return;
+  const el = layoutHere()[eid];
+  box.textContent = '';
+  if (kindOf(eid) === 'text') {
+    box.append(para('info', `Here it is ${SIZE_NAMES[r.pt].toLowerCase()} and ${r.w} pixels wide.`));
+    if (r.pt < el.size) {
+      box.append(para('note', `Too wide for ${SIZE_NAMES[el.size].toLowerCase()} here, so the Cardputer shows it smaller.`));
+    }
+  }
+  if (r.x < 0 || r.y < 0 || r.x + r.w > W || r.y + r.h > H) {
+    box.append(para('note', 'Part of it is off the edge of the screen.'));
+  }
+  if (app.screen.id === 'gsr_only_large' && ['reading', 'time', 'mark'].includes(eid)) {
+    for (const other of ['reading', 'time', 'mark']) {
+      const o = other !== eid && regionOf(other);
+      if (o && r.x < o.x + o.w && o.x < r.x + r.w && r.y < o.y + o.h && o.y < r.y + r.h) {
+        box.append(para('note', `Overlaps ${app.screen.elements[other].label.toLowerCase()} in this state.`));
+      }
+    }
+  }
 }
 
 // Only the numbers, while one of them is being typed in.
@@ -414,16 +408,27 @@ function refreshPropValues() {
   for (const input of $('props').querySelectorAll('input[data-key]')) {
     if (input !== document.activeElement) input.value = layoutHere()[eid][input.dataset.key];
   }
+  const reset = $('reset-element');
+  if (reset) reset.disabled = same(layoutHere()[eid], defaultsHere()[eid]);
+  renderFeedback();
 }
 
 function renderStatus() {
   const s = $('status');
-  if (dirty()) {
+  if (app.saving) {
+    s.textContent = 'Saving…';
+    s.className = '';
+  } else if (s.className === 'error') {
+    // Keep a failed save visible until the next save attempt.
+  } else if (dirty()) {
     s.textContent = 'Not saved';
     s.className = 'dirty';
   } else if (app.fileMissing) {
     s.textContent = 'No screens.json yet';
     s.className = '';
+  } else if (app.fileNeedsUpdate) {
+    s.textContent = 'Save to add new layout items';
+    s.className = 'dirty';
   } else if (s.className !== 'saved' && s.className !== 'error') {
     s.textContent = 'Saved';
     s.className = '';
@@ -431,22 +436,40 @@ function renderStatus() {
   $('undo').disabled = !app.undo.length;
   $('redo').disabled = !app.redo.length;
   $('revert').disabled = !dirty();
+  $('save').disabled = app.saving;
 }
 
 function render({ keepPanel = false } = {}) {
+  const focused = document.activeElement;
+  const list = focused?.closest('#screens, #states, #element-list');
+  const key = focused?.dataset?.focusKey;
+  const propKey = focused?.closest('#props') ? focused.dataset.key : null;
   drawScreen();
   drawOverlay();
   renderScreens();
   renderStates();
+  renderJourney();
   renderElementList();
   if (keepPanel) refreshPropValues();
   else renderProps();
   renderStatus();
+  if (list && key) {
+    [...list.querySelectorAll('button')].find((b) => b.dataset.focusKey === key)?.focus({ preventScroll: true });
+  } else if (propKey && !keepPanel) {
+    [...$('props').querySelectorAll('[data-key]')]
+      .find((el) => el.dataset.key === propKey)?.focus({ preventScroll: true });
+  }
 }
 
 // ── Choosing ──────────────────────────────────────────────────────────────
 
-function chooseScreen(s) {
+function chooseScreen(s, journey = false) {
+  if (!s) return;
+  if (!journey) {
+    app.fromMenu = false;
+    app.mode = s.menu ? 'navigate' : 'edit';
+  }
+  if (s.menu) app.menuValues[0] = s.large ? 'ON' : 'OFF';
   app.screen = s;
   app.selected = null;
   app.hover = null;
@@ -455,16 +478,111 @@ function chooseScreen(s) {
   render();
 }
 
+function setMode(mode) {
+  clearTimeout(app.holdTimer);
+  app.holdTimer = null;
+  if (mode === 'navigate' && !app.screen.menu && !app.fromMenu) {
+    const menu = MENUS[app.screen.large ? 1 : 0];
+    app.stateByScreen[menu.id] = 'main';
+    chooseScreen(menu, true);
+  }
+  app.mode = mode;
+  app.hover = null;
+  $('where').textContent = '';
+  render();
+  $('stage').focus({ preventScroll: true });
+}
+
 function chooseState(st) {
   app.stateByScreen[app.screen.id] = st.id;
+  app.journeyMessage = '';
+  findShownIn();
+  render();
+}
+
+function navigate(action) {
+  if (!app.screen.menu) {
+    if (action === 'back' && app.fromMenu) {
+      if (facts().recording) {
+        app.stateByScreen[app.screen.id] = 'hint';
+        app.journeyMessage = 'A recording must be stopped before going back. Hold Enter or Esc on the device.';
+        render();
+      } else {
+        app.fromMenu = false;
+        app.journeyMessage = '';
+        chooseScreen(MENUS[app.screen.large ? 1 : 0], true);
+      }
+    } else if (action === 'enter' && app.fromMenu) {
+      const recording = facts().recording;
+      app.stateByScreen[app.screen.id] = recording ? 'hint' : 'rec';
+      app.journeyMessage = recording ? 'Hold Enter to stop the sample recording.' : '';
+      findShownIn();
+      render();
+    } else if (action === 'hold' && app.fromMenu && facts().recording) {
+      app.stateByScreen[app.screen.id] = 'idle';
+      app.journeyMessage = 'Sample recording stopped.';
+      findShownIn();
+      render();
+    }
+    return;
+  }
+  const menu = state().id;
+  const items = MENU_ITEMS[menu];
+  const i = app.menuSelection[menu];
+  app.journeyMessage = '';
+  if (action === 'up' || action === 'down') {
+    app.menuSelection[menu] = (i + (action === 'up' ? -1 : 1) + items.length) % items.length;
+  } else if (action === 'back') {
+    if (menu === 'calibration') app.stateByScreen[app.screen.id] = 'options';
+    else if (menu === 'options') app.stateByScreen[app.screen.id] = 'main';
+    else app.journeyMessage = 'Already at the main menu.';
+  } else if (action === 'enter' && menu === 'main') {
+    if (i === 5) app.stateByScreen[app.screen.id] = 'options';
+    else if (i < 2) {
+      app.fromMenu = true;
+      const id = (i === 0 ? 'gps_gsr' : 'gsr_only') + (app.screen.large ? '_large' : '');
+      app.stateByScreen[id] = 'idle';
+      chooseScreen(SCREENS.find((s) => s.id === id), true);
+      return;
+    } else app.journeyMessage = `${items[i]} is not simulated in this editor.`;
+  } else if (['enter', 'left', 'right'].includes(action) && menu === 'options') {
+    if (i === 5) {
+      if (action !== 'enter') return;
+      app.menuSelection.calibration = 0;
+      app.stateByScreen[app.screen.id] = 'calibration';
+    } else if (i === 0) {
+      const target = MENUS[app.screen.large ? 0 : 1];
+      app.menuValues[0] = target.large ? 'ON' : 'OFF';
+      app.stateByScreen[target.id] = 'options';
+      chooseScreen(target, true);
+      return;
+    } else {
+      const choices = {
+        1: ['PED', 'WRIST', 'VEHICLE', 'STATION', 'SEA', 'BIKE', 'FLIGHT'],
+        2: ['AUTO', 'OFF'], 4: ['ON', 'OFF'], 6: ['ON', 'DIM'],
+        7: ['20s', '60s', 'OFF'], 8: ['ON', 'OFF'], 10: ['OFF', 'ON'], 11: ['OFF', 'ON'],
+      }[i];
+      if (choices) {
+        const direction = action === 'left' ? -1 : 1;
+        app.menuValues[i] = choices[(choices.indexOf(app.menuValues[i]) + direction + choices.length) % choices.length];
+      } else if (action === 'enter') app.journeyMessage = `${items[i]} is not simulated in this editor.`;
+    }
+  } else if (action === 'enter') {
+    app.journeyMessage = `${items[i]} is not simulated in this editor.`;
+  }
+  findShownIn();
   render();
 }
 
 function selectFromList(eid) {
+  app.mode = 'edit';
   app.selected = eid;
   const shown = new Set(app.regions.map((r) => r.id));
-  if (!shown.has(eid) && app.shownIn[eid]) chooseState(app.shownIn[eid]);
-  else render();
+  const target = app.shownIn[eid];
+  if (!shown.has(eid) && target) {
+    if (target.index !== null) app.menuSelection[target.state.id] = target.index;
+    chooseState(target.state);
+  } else render();
 }
 
 // ── Mouse ─────────────────────────────────────────────────────────────────
@@ -494,7 +612,7 @@ function hitHandle(pageX, pageY) {
   if (!app.selected || kindOf(app.selected) !== 'box') return null;
   const r = regionOf(app.selected);
   if (!r) return null;
-  for (const [name, hx, hy] of handlesOf(r)) {
+  for (const [name, hx, hy] of handlesOf(r, app.zoom)) {
     if (Math.abs(pageX - hx) <= HANDLE && Math.abs(pageY - hy) <= HANDLE) return name;
   }
   return null;
@@ -504,6 +622,8 @@ const CURSORS = { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: '
 
 function onMouseDown(e) {
   if (e.button !== 0) return;
+  app.mode = 'edit';
+  $('stage').focus({ preventScroll: true });
   const p = screenPoint(e);
   const handle = hitHandle(p.pageX, p.pageY);
   const eid = handle ? app.selected : hitElement(p.px, p.py);
@@ -563,6 +683,10 @@ function onMouseMove(e) {
   const inScreen = p.px >= 0 && p.py >= 0 && p.px < W && p.py < H;
   const d = app.drag;
   if (!d) {
+    if (app.mode !== 'edit') {
+      $('overlay').style.cursor = 'pointer';
+      return;
+    }
     const handle = hitHandle(p.pageX, p.pageY);
     const over = handle ? app.selected : hitElement(p.px, p.py);
     $('overlay').style.cursor = handle ? CURSORS[handle] : over ? 'move' : 'default';
@@ -588,18 +712,18 @@ function onMouseMove(e) {
   } else {
     let { x, y, w, h } = s;
     if (d.handle.includes('w')) {
-      const nx = Math.min(x + dx, x + w - 1);
-      w += x - nx;
-      x = nx;
+      const right = x + w;
+      x = clampInt(x + dx, Math.max(-100, right - 240), Math.min(340, right - 1));
+      w = right - x;
     }
-    if (d.handle.includes('e')) w = Math.max(1, w + dx);
+    if (d.handle.includes('e')) w = clampInt(w + dx, 1, 240);
     if (d.handle.includes('n')) {
-      const ny = Math.min(y + dy, y + h - 1);
-      h += y - ny;
-      y = ny;
+      const bottom = y + h;
+      y = clampInt(y + dy, Math.max(-100, bottom - 135), Math.min(235, bottom - 1));
+      h = bottom - y;
     }
-    if (d.handle.includes('s')) h = Math.max(1, h + dy);
-    Object.assign(el, { x, y, w: Math.min(w, 340), h: Math.min(h, 235) });
+    if (d.handle.includes('s')) h = clampInt(h + dy, 1, 135);
+    Object.assign(el, { x, y, w, h });
   }
   if (JSON.stringify(el) !== before) {
     if (!d.pushed) {
@@ -635,13 +759,16 @@ function nudge(dx, dy) {
   const el = layoutHere()[eid];
   const xk = xKey(eid);
   const now = Date.now();
-  const key = `${app.screen.id}.${eid}`;
+  const key = `${app.screen.id}.${eid}.${xk}`;
+  const x = clampInt(el[xk] + dx, -100, 340);
+  const y = clampInt(el.y + dy, -100, 235);
+  if (x === el[xk] && y === el.y) return;
   // A run of presses on the same thing is one step to undo.
   if (!app.lastNudge || app.lastNudge.key !== key || now - app.lastNudge.at > 1500) {
     pushUndo();
   }
-  el[xk] = clampInt(el[xk] + dx, -100, 340);
-  el.y = clampInt(el.y + dy, -100, 235);
+  el[xk] = x;
+  el.y = y;
   app.lastNudge = { key, at: now };
   render();
 }
@@ -677,24 +804,42 @@ function onKey(e) {
     return;
   }
   if (typing || mod) return;
+  if (app.mode === 'navigate') {
+    const actions = {
+      ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+      Enter: 'enter', Escape: 'back', Backspace: 'back',
+    };
+    const action = actions[e.key];
+    if (!action) return;
+    const focused = document.activeElement;
+    if (focused?.tagName === 'BUTTON' && (e.key === 'Enter' || !$('journey').contains(focused))) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    const recording = !app.screen.menu && app.fromMenu && facts().recording;
+    navigate(action);
+    if (recording && (action === 'enter' || action === 'back')) {
+      clearTimeout(app.holdTimer);
+      app.holdTimer = setTimeout(() => {
+        app.holdTimer = null;
+        if (app.mode !== 'navigate' || app.screen.menu || !app.fromMenu || !facts().recording) return;
+        navigate('hold');
+        if (action === 'back') navigate('back');
+      }, 2000);
+    }
+    return;
+  }
   const step = e.shiftKey ? 10 : 1;
   const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-  if (moves[e.key]) {
+  const canEdit = document.activeElement?.tagName !== 'BUTTON' || $('element-list').contains(document.activeElement);
+  if (moves[e.key] && app.selected && regionOf(app.selected) && canEdit) {
     e.preventDefault();
     nudge(...moves[e.key]);
-  } else if (e.key === '+' || e.key === '=') {
+  } else if ((e.key === '+' || e.key === '=') && canEdit) {
     stepSize(1);
-  } else if (e.key === '-' || e.key === '_') {
+  } else if ((e.key === '-' || e.key === '_') && canEdit) {
     stepSize(-1);
   } else if (e.key === 'Escape') {
     app.selected = null;
-    render();
-  } else if (e.key === 'Tab') {
-    e.preventDefault();
-    const ids = app.regions.map((r) => r.id);
-    if (!ids.length) return;
-    const i = ids.indexOf(app.selected);
-    app.selected = ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length];
     render();
   }
 }
@@ -716,25 +861,31 @@ function doRedo() {
 }
 
 async function save() {
+  if (app.saving) return;
   const s = $('status');
+  const snapshot = JSON.stringify(app.layout);
+  app.saving = true;
   s.textContent = 'Saving…';
   s.className = '';
+  $('save').disabled = true;
   try {
     const res = await fetch('/api/layout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ screens: app.layout }),
+      body: `{"screens":${snapshot}}`,
     });
     const reply = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(reply.error || `the editor said ${res.status}`);
-    app.savedJson = JSON.stringify(app.layout);
+    app.savedJson = snapshot;
     app.fileMissing = false;
+    app.fileNeedsUpdate = false;
     s.textContent = 'Saved to screens.json';
     s.className = 'saved';
   } catch (err) {
     s.textContent = `Not saved: ${err.message.includes('fetch') ? 'is editor.py still running?' : err.message}`;
     s.className = 'error';
   }
+  app.saving = false;
   renderStatus();
 }
 
@@ -751,26 +902,49 @@ async function start() {
   let fontsJson;
   let file;
   try {
+    const get = async (url) => {
+      const response = await fetch(url);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      return data;
+    };
     [fontsJson, file] = await Promise.all([
-      fetch('/api/fonts').then((r) => r.json()),
-      fetch('/api/layout').then((r) => r.json()),
+      get('/api/fonts'),
+      get('/api/layout'),
     ]);
   } catch (err) {
-    document.body.innerHTML = `<p id="error">Couldn't load the editor: ${err.message}. Is editor.py running?</p>`;
+    const message = document.createElement('p');
+    message.id = 'error';
+    message.textContent = `Couldn't load the editor: ${err.message}. Is editor.py running?`;
+    document.body.replaceChildren(message);
     return;
   }
   app.fonts = makeFonts(fontsJson);
   app.fileMissing = !file.screens || !Object.keys(file.screens).length;
   app.layout = mergeLayout(file.screens);
+  app.fileNeedsUpdate = !app.fileMissing && Object.entries(DEFAULTS).some(([sid, elements]) =>
+    Object.entries(elements).some(([eid, fields]) =>
+      Object.keys(fields).some((key) => !Object.hasOwn(file.screens?.[sid]?.[eid] || {}, key))));
   app.savedJson = JSON.stringify(app.layout);
-  app.zoom = Number(localStorage.getItem('layout-editor-zoom')) || 4;
+  const fitZoom = () => clampInt(Math.floor((document.querySelector('main').clientWidth - 40 - 2 * MARGIN) / W), 1, 6);
+  app.zoom = Number(localStorage.getItem('layout-editor-zoom')) || Math.min(fitZoom(), 4);
   $('zoom').value = String(app.zoom);
-  app.screen = SCREENS.find((s) => s.id === localStorage.getItem('layout-editor-screen')) || SCREENS[0];
+  app.screen = ALL_SCREENS.find((s) => s.id === localStorage.getItem('layout-editor-screen')) || MENUS[0];
+  app.mode = app.screen.menu ? 'navigate' : 'edit';
 
   $('undo').addEventListener('click', doUndo);
   $('redo').addEventListener('click', doRedo);
   $('save').addEventListener('click', save);
   $('revert').addEventListener('click', revert);
+  for (const mode of ['navigate', 'edit']) {
+    $(`mode-${mode}`).addEventListener('click', () => setMode(mode));
+  }
+  for (const action of ['up', 'down', 'left', 'right', 'enter', 'hold', 'back']) {
+    $(`nav-${action}`).addEventListener('click', () => {
+      navigate(action);
+      $('stage').focus({ preventScroll: true });
+    });
+  }
   $('long').addEventListener('change', (e) => {
     app.long = e.target.checked;
     findShownIn();
@@ -789,6 +963,12 @@ async function start() {
     localStorage.setItem('layout-editor-zoom', String(app.zoom));
     render({ keepPanel: true });
   });
+  $('zoom-fit').addEventListener('click', () => {
+    app.zoom = fitZoom();
+    $('zoom').value = String(app.zoom);
+    localStorage.setItem('layout-editor-zoom', String(app.zoom));
+    render({ keepPanel: true });
+  });
   const ov = $('overlay');
   ov.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mousemove', onMouseMove);
@@ -800,6 +980,16 @@ async function start() {
     drawOverlay();
   });
   document.addEventListener('keydown', onKey);
+  document.addEventListener('keyup', (e) => {
+    if (['Enter', 'Escape', 'Backspace'].includes(e.key)) {
+      clearTimeout(app.holdTimer);
+      app.holdTimer = null;
+    }
+  });
+  window.addEventListener('blur', () => {
+    clearTimeout(app.holdTimer);
+    app.holdTimer = null;
+  });
   window.addEventListener('beforeunload', (e) => {
     if (dirty()) e.preventDefault();
   });
@@ -814,7 +1004,7 @@ window.layoutEditor = {
     app.long = long;
     $('long').checked = long;
     app.stateByScreen[screenId] = stateId;
-    const s = SCREENS.find((x) => x.id === screenId);
+    const s = ALL_SCREENS.find((x) => x.id === screenId);
     if (s !== app.screen) chooseScreen(s);
     else {
       findShownIn();

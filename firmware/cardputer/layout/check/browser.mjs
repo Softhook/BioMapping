@@ -105,6 +105,27 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     const expect = (what, got, want) => {
       if (got !== want) problems.push(`${what}: got ${got}, expected ${want}`);
     };
+    fs.copyFileSync(layoutFile, scratch);
+    const originalFile = fs.readFileSync(scratch, 'utf8');
+    const originalScreens = JSON.parse(originalFile).screens;
+    for (const [label, change, error] of [
+      ['missing screen', (screens) => { delete screens.menu_large; }, 'missing screen menu_large'],
+      ['missing item', (screens) => { delete screens.gsr_only_large.mark; }, 'missing layout item gsr_only_large.mark'],
+      ['wrong item kind', (screens) => { screens.menu_normal.row = screens.menu_normal.label; }, 'menu_normal.row must be a box'],
+    ]) {
+      const screens = structuredClone(originalScreens);
+      change(screens);
+      const result = await page.evaluate(async (data) => {
+        const response = await fetch('/api/layout', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ screens: data }),
+        });
+        return { status: response.status, body: await response.json() };
+      }, screens);
+      expect(`${label} is rejected`, result.status, 400);
+      expect(`${label} is explained`, result.body.error, error);
+      expect(`${label} leaves the layout unchanged`, fs.readFileSync(scratch, 'utf8'), originalFile);
+    }
+    fs.rmSync(scratch);
     // Page position of a point on the Cardputer's screen.
     const at = async (x, y) => {
       const { left, top, zoom, margin } = await page.evaluate(() => window.layoutEditor.geometry());
@@ -155,11 +176,58 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     const [bx, by] = await at(120, 34);
     await drag([bx, by - 1], [bx, by - 1 + 8 * zoom]);
     expect('band height after dragging its edge', (await L()).gps_gsr_large.band.h, 42);
+    await drag(await at(0, 21), await at(10, 21));
+    expect('band left edge moves when resized', (await L()).gps_gsr_large.band.x, 10);
+    await drag(await at(10, 21), await at(-20, 21));
+    expect('left resize stops at maximum width', (await L()).gps_gsr_large.band.x, 0);
+    expect('left resize keeps the opposite edge fixed', (await L()).gps_gsr_large.band.w, 240);
     // The reading's second position: dragged while recording, only it moves.
     await page.evaluate(() => window.layoutEditor.show('gps_gsr', 'rec', false));
     await drag(await at(200, 15), await at(190, 15));
     expect('reading while recording', (await L()).gps_gsr.reading.x_rec, 206);
     expect('reading when not recording, untouched', (await L()).gps_gsr.reading.x, 235);
+
+    // The large GSR recording indicator is a separate editable square.
+    await page.evaluate(() => window.layoutEditor.show('gsr_only_large', 'idle', false));
+    await page.click('#element-list button[data-focus-key="mark"]');
+    expect('selecting the hidden square shows recording',
+      await page.$eval('#states button.on', (e) => e.textContent), 'Recording');
+    expect('recording square is selected', await page.evaluate(() => window.layoutEditor.selected()), 'mark');
+    const colourAt = (x, y) => page.evaluate((x, y) =>
+      [...document.getElementById('screen').getContext('2d').getImageData(x, y, 1, 1).data].slice(0, 3).join(','), x, y);
+    expect('recording square is red', await colourAt(148, 16), '255,0,0');
+    await drag(await at(148, 16), await at(153, 16));
+    expect('recording square moves independently', (await L()).gsr_only_large.mark.x, 145);
+    expect('moving the square leaves the time alone', (await L()).gsr_only_large.time.x, 236);
+    const markWidth = await page.$('#props input[data-key="w"]');
+    await markWidth.click({ clickCount: 3 });
+    await markWidth.press('Backspace');
+    await markWidth.type('19');
+    expect('recording square resizes', (await L()).gsr_only_large.mark.w, 19);
+    await markWidth.click({ clickCount: 3 });
+    await markWidth.press('Backspace');
+    await markWidth.type('40');
+    expect('overlap warning updates while editing', await page.$eval('#props-feedback', (e) => e.textContent.includes('Overlaps recording time')), true);
+    await markWidth.click({ clickCount: 3 });
+    await markWidth.press('Backspace');
+    await markWidth.type('19');
+    expect('overlap warning clears when corrected', await page.$eval('#props-feedback', (e) => e.textContent.includes('Overlaps recording time')), false);
+    await page.focus('#stage');
+    await page.keyboard.down('Meta');
+    await page.keyboard.press('z');
+    await page.keyboard.up('Meta');
+    expect('square resize can be undone', (await L()).gsr_only_large.mark.w, 17);
+    await page.keyboard.down('Meta');
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('z');
+    await page.keyboard.up('Shift');
+    await page.keyboard.up('Meta');
+    expect('square resize can be redone', (await L()).gsr_only_large.mark.w, 19);
+    await page.evaluate(() => window.layoutEditor.show('gsr_only_large', 'retry', false));
+    expect('retry square is orange', await colourAt(148, 16), '255,182,0');
+    await page.evaluate(() => window.layoutEditor.show('gsr_only_large', 'idle', false));
+    expect('recording square is hidden when idle', await colourAt(148, 16), '0,0,0');
+
     // Save with Cmd+S.
     await page.keyboard.down('Meta');
     await page.keyboard.press('s');
@@ -170,7 +238,168 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     expect('saved band height', saved.gps_gsr_large.band.h, 42);
     expect('saved reading while recording', saved.gps_gsr.reading.x_rec, 206);
     expect('saved untouched time', saved.gps_gsr.time.x, 95);
+    expect('saved large recording square position', saved.gsr_only_large.mark.x, 145);
+    expect('saved large recording square width', saved.gsr_only_large.mark.w, 19);
+    await page.reload({ waitUntil: 'networkidle0' });
+    await page.evaluate(() => window.layoutEditor.ready);
+    await page.evaluate(() => window.layoutEditor.show('gsr_only_large', 'rec', false));
+    expect('square position survives reload', (await L()).gsr_only_large.mark.x, 145);
+    expect('saved square is visible after reload', await colourAt(148, 16), '255,0,0');
+
+    // Walk through the menu hierarchy with the keyboard. Navigation must
+    // not move the editable items underneath the preview.
+    await page.evaluate(() => window.layoutEditor.show('menu_normal', 'main', false));
+    const menuBefore = JSON.stringify((await L()).menu_normal);
+    await page.focus('#nav-up');
+    await page.keyboard.press('Tab');
+    expect('Tab moves to the next control', await page.evaluate(() => document.activeElement.id), 'nav-down');
+    await page.focus('#screens button');
+    await page.keyboard.press('Enter');
+    expect('choosing a menu gives the preview keyboard focus', await page.evaluate(() => document.activeElement.id), 'stage');
+    await page.keyboard.press('ArrowUp'); // wraps from GPS + GSR to Options
+    await page.keyboard.press('Enter');
+    expect('Options opens from main menu', await page.$eval('#states button.on', (e) => e.textContent), 'Options');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    expect('right changes an option', await page.$eval('#journey-info', (e) => e.textContent.includes('WRIST')), true);
+    await page.keyboard.press('ArrowLeft');
+    expect('left reverses an option', await page.$eval('#journey-info', (e) => e.textContent.includes('PED')), true);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter'); // turn Large Interface on
+    expect('Large Interface opens large menu', await page.$eval('#element-list button', (e) => e.textContent), 'Item without a value');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    expect('calibration submenu opens', await page.$eval('#states button.on', (e) => e.textContent), 'GSR Calibration');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    expect('back returns to main menu', await page.$eval('#states button.on', (e) => e.textContent), 'Main menu');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    expect('GSR Only opens idle', await page.$eval('#states button.on', (e) => e.textContent), 'Not recording');
+    await page.keyboard.press('Enter');
+    expect('Enter starts sample recording', await page.$eval('#states button.on', (e) => e.textContent), 'Recording');
+    await page.keyboard.press('Escape');
+    expect('back while recording shows hold hint', await page.$eval('#states button.on', (e) => e.textContent), 'Stop hint');
+    await page.keyboard.down('Enter');
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    await page.keyboard.up('Enter');
+    expect('hold stops sample recording', await page.$eval('#states button.on', (e) => e.textContent), 'Not recording');
+    await page.keyboard.press('Enter');
+    await page.keyboard.down('Escape');
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    await page.keyboard.up('Escape');
+    expect('holding Escape stops and returns to menu', await page.$eval('#states button.on', (e) => e.textContent), 'Main menu');
+    expect('navigation does not move menu items', JSON.stringify((await L()).menu_normal), menuBefore);
+
+    // A selected menu label is shared by the device's list screens.
+    await page.evaluate(() => window.layoutEditor.show('menu_normal', 'main', false));
+    await page.click('#element-list button:nth-child(3)');
+    expect('hidden menu value opens a state where it is visible',
+      await page.$eval('#props .help', (e) => e.textContent.includes('Settings and badges')), true);
+    expect('hidden menu value is editable', await page.$eval('#props input[data-key="x"]', (e) => e.value), '234');
+    await page.click('#element-list button:nth-child(2)');
+    expect('selecting an item enters edit mode', await page.$eval('#mode-edit', (e) => e.getAttribute('aria-pressed')), 'true');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    expect('arrows move the selected item in edit mode', (await L()).menu_normal.label.x, 12);
+    expect('item list keeps keyboard focus', await page.evaluate(() => document.activeElement.textContent.startsWith('Item labels')), true);
+    await page.focus('#props select[data-key="align"]');
+    await page.select('#props select[data-key="align"]', 'right');
+    expect('changing a setting keeps keyboard focus', await page.evaluate(() => document.activeElement.dataset.key), 'align');
+    await page.select('#props select[data-key="align"]', 'left');
+    const across = await page.$('#props input[data-key="x"]');
+    await across.click({ clickCount: 3 });
+    await across.press('Backspace');
+    await across.type('15');
+    expect('menu label is editable', (await L()).menu_normal.label.x, 15);
+    await page.click('#save');
+    await page.waitForFunction(() => document.getElementById('status').textContent.startsWith('Saved'));
+    expect('menu edit is saved', JSON.parse(fs.readFileSync(scratch, 'utf8')).screens.menu_normal.label.x, 15);
+
+    // Saving a snapshot must not mark edits made while the request is in
+    // flight as saved.
+    await across.click({ clickCount: 3 });
+    await across.press('Backspace');
+    await across.type('16');
+    await page.evaluate(() => {
+      window.originalFetch = window.fetch;
+      window.fetch = (...args) => args[0] === '/api/layout' && args[1]?.method === 'POST'
+        ? Promise.resolve(new Response(JSON.stringify({ error: 'Test failure' }), { status: 500 }))
+        : window.originalFetch(...args);
+    });
+    await page.click('#save');
+    await page.waitForFunction(() => document.getElementById('status').className === 'error');
+    expect('failed save stays visible', await page.$eval('#status', (e) => e.textContent), 'Not saved: Test failure');
+    await across.click({ clickCount: 3 });
+    await across.press('Backspace');
+    await across.type('17');
+    expect('editing clears an outdated save error', await page.$eval('#status', (e) => e.textContent), 'Not saved');
+    await across.click({ clickCount: 3 });
+    await across.press('Backspace');
+    await across.type('16');
+    await page.evaluate(() => { window.fetch = window.originalFetch; });
+    await page.evaluate(() => {
+      const originalFetch = window.fetch;
+      window.fetch = (...args) => args[0] === '/api/layout' && args[1]?.method === 'POST'
+        ? new Promise((resolve, reject) => {
+          window.releaseSave = () => originalFetch(...args).then(resolve, reject);
+        })
+        : originalFetch(...args);
+    });
+    await page.click('#save');
+    await across.click({ clickCount: 3 });
+    await across.press('Backspace');
+    await across.type('17');
+    await page.evaluate(() => window.releaseSave());
+    await page.waitForFunction(() => !document.getElementById('save').disabled);
+    expect('edit during save remains unsaved', await page.$eval('#status', (e) => e.textContent), 'Not saved');
+    expect('only snapshot was saved', JSON.parse(fs.readFileSync(scratch, 'utf8')).screens.menu_normal.label.x, 16);
     await page.screenshot({ path: path.join(buildDir, 'editor_after_test.png') });
+
+    // A small screen starts with a fitting zoom, and navigation stays usable.
+    const small = await browser.newPage();
+    try {
+      await small.setViewport({ width: 375, height: 800 });
+      await small.goto(editor.url, { waitUntil: 'networkidle0' });
+      await small.evaluate(() => window.layoutEditor.ready);
+      expect('small screen starts at a fitting zoom', await small.$eval('#zoom', (e) => e.value), '1');
+      expect('small screen has no page-wide horizontal overflow',
+        await small.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      await small.select('#zoom', '6');
+      await small.click('#zoom-fit');
+      expect('fit width restores a usable zoom', await small.$eval('#zoom', (e) => e.value), '1');
+      await small.click('#mode-navigate');
+      await small.keyboard.press('ArrowUp');
+      await small.keyboard.press('Enter');
+      expect('keyboard navigation works on a small screen',
+        await small.$eval('#states button.on', (e) => e.textContent), 'Options');
+    } finally {
+      await small.close();
+    }
+
+    // Older layouts need an explicit save before the new firmware can use
+    // the square; keep their other positions intact.
+    const legacy = JSON.parse(fs.readFileSync(scratch, 'utf8'));
+    delete legacy.screens.gsr_only_large.mark;
+    legacy.screens.future_screen = { future_box: { x: 1, y: 2, w: 3, h: 4 } };
+    legacy.screens.menu_normal.future_item = { x: 5, y: 6, w: 7, h: 8 };
+    fs.writeFileSync(scratch, JSON.stringify(legacy));
+    const legacyPage = await browser.newPage();
+    try {
+      await legacyPage.goto(editor.url, { waitUntil: 'networkidle0' });
+      await legacyPage.evaluate(() => window.layoutEditor.ready);
+      expect('older layout requests a save', await legacyPage.$eval('#status', (e) => e.textContent), 'Save to add new layout items');
+      await legacyPage.click('#save');
+      await legacyPage.waitForFunction(() => document.getElementById('status').textContent.startsWith('Saved'));
+      const upgraded = JSON.parse(fs.readFileSync(scratch, 'utf8')).screens;
+      expect('saving adds the square to an older layout', upgraded.gsr_only_large.mark.x, 140);
+      expect('saving keeps the older menu layout', upgraded.menu_normal.label.x, 16);
+      expect('saving keeps an unfamiliar screen', upgraded.future_screen.future_box.x, 1);
+      expect('saving keeps an unfamiliar item', upgraded.menu_normal.future_item.x, 5);
+    } finally {
+      await legacyPage.close();
+    }
   } finally {
     await browser.close();
     editor.stop();

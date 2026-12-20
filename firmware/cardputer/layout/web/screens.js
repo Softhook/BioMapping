@@ -13,9 +13,11 @@
 // them.
 
 import { COL } from './gfx.js';
+import { MENU_DEFAULTS } from './menus.js';
 
 const GRAPH_N = 126; // samples across the graph (core/biomap_types.h)
 const TICK_HZ = 10;
+const SCREEN_REDRAW_EVERY = 5;
 const ARMED_START_HACC_M = 10; // armed_start.h: green at this accuracy or better
 const GPS_ACCURACY_MAX_M = 50; // biomap_screen.h: no usable figure at or above this
 
@@ -137,6 +139,12 @@ function text(g, out, id, el, str, col, extra = {}) {
 function box(g, out, id, el, col) {
   g.fillRect(el.x, el.y, el.w, el.h, col);
   out.push({ id, x: el.x, y: el.y, w: el.w, h: el.h });
+}
+
+function recordingMark(g, out, L, f) {
+  if (!f.retrying || Math.floor(f.ticks / SCREEN_REDRAW_EVERY) % 2 === 0) {
+    box(g, out, 'mark', L.mark, f.retrying ? COL.ORANGE : COL.RED);
+  }
 }
 
 // draw_graph(): the frame, faint lines, 10-second marks above it, and the
@@ -269,8 +277,7 @@ function drawNormal(g, L, f, gpsMode) {
   }
   if (f.recording) {
     text(g, out, 'time', L.time, elapsedShort(f), COL.WHITE);
-    // Blinks while retrying: shown here in its "on" half.
-    box(g, out, 'mark', L.mark, f.retrying ? COL.ORANGE : COL.RED);
+    recordingMark(g, out, L, f);
   }
   if (f.sd_error) {
     box(g, out, 'sd_band', L.sd_band, COL.RED);
@@ -338,19 +345,26 @@ function drawGsrOnlyLarge(g, L, f) {
     box(g, out, 'sd_band', L.sd_band, COL.RED);
     text(g, out, 'sd_text', L.sd_text, 'SD ERROR: stopped', COL.WHITE);
   } else {
-    // The reading stops short of the recording time and its dot.
-    let stop = L.reading.x + L.reading.maxw;
+    let time;
     if (f.recording) {
-      const t = text(g, out, 'time', L.time, elapsedLong(f), COL.WHITE);
-      const dotX = t.left - 11;
-      g.fillCircle(dotX, L.time.y, 6, f.retrying ? COL.ORANGE : COL.RED);
-      const last = out[out.length - 1];
-      last.w += last.x - (dotX - 6);
-      last.x = dotX - 6;
-      if (L.reading.x < t.left) stop = Math.min(stop, t.left - 26);
+      time = text(g, out, 'time', L.time, elapsedLong(f), COL.WHITE);
+      recordingMark(g, out, L, f);
     }
     if (visible) {
-      text(g, out, 'reading', L.reading, nsText(f), COL.WHITE, { maxw: stop - L.reading.x });
+      let maxw = L.reading.maxw;
+      if (f.recording && L.reading.align === 'left') {
+        const r = g.measureLargeText(nsText(f), L.reading.x, L.reading.y,
+          L.reading.size, maxw, L.reading.align);
+        for (const obstacle of [
+          { x: time.left, y: time.top, h: time.h },
+          L.mark,
+        ]) {
+          if (r.top < obstacle.y + obstacle.h && obstacle.y < r.top + r.h && obstacle.x > L.reading.x) {
+            maxw = Math.min(maxw, obstacle.x - L.reading.x - 4);
+          }
+        }
+      }
+      text(g, out, 'reading', L.reading, nsText(f), COL.WHITE, { maxw });
     }
   }
   holdBar(g, out, L, f);
@@ -449,8 +463,9 @@ export const SCREENS = [
       graph: B('GSR graph', 'The live graph. Its 10-second marks sit just above it.'),
       zoom: T('Zoom', 'How far the graph is zoomed in.'),
       span: T('Graph time span', 'How much time the graph shows, side to side.'),
-      reading: T('Skin reading', 'The reading in nS. While recording it gets smaller rather than run into the recording time.'),
-      time: T('Recording time', 'How long it has been recording, with the red dot just to its left.'),
+      reading: T('Skin reading', 'The reading in nS. Left-aligned text shrinks when needed to make room for the recording time and square.'),
+      time: T('Recording time', 'How long it has been recording.'),
+      mark: B('Recording square', 'Red while recording. Orange and blinking while a card write is retried.'),
       cuffs1: T('Cuffs off, line 1', 'Shown instead of the graph when the finger cuffs are off.'),
       cuffs2: T('Cuffs off, line 2', 'Shown instead of the graph when the finger cuffs are off.'),
       sd_band: B('SD error band', 'Covers the top when the card fails and the recording stops.'),
@@ -469,6 +484,7 @@ const HOLD_NORMAL = { hold_bar: b(0, 113, 240, 22), hold_text: t(120, 124, 'cent
 const HOLD_LARGE = { hold_bar: b(0, 113, 240, 22), hold_text: t(120, 124, 'centre', 9, 232) };
 
 export const DEFAULTS = {
+  ...MENU_DEFAULTS,
   gps_gsr: {
     graph: b(0, 34, 240, 101),
     zoom: t(5, 125, 'left', 0, 80),
@@ -512,6 +528,7 @@ export const DEFAULTS = {
     span: t(234, 123, 'right', 9, 80),
     reading: t(4, 16, 'left', 18, 226),
     time: t(236, 16, 'right', 12, 90),
+    mark: b(140, 8, 17, 17),
     cuffs1: t(120, 71, 'centre', 18, 232),
     cuffs2: t(120, 101, 'centre', 18, 232),
     sd_band: b(0, 0, 240, 34),
@@ -521,15 +538,14 @@ export const DEFAULTS = {
 };
 
 // The layout file's numbers over the defaults: anything missing from the
-// file keeps its original value, and anything the editor doesn't know is
-// left out.
+// file keeps its original value. Keep unfamiliar items when saving.
 export function mergeLayout(file) {
-  const out = {};
+  const out = structuredClone(file || {});
   for (const [sid, els] of Object.entries(DEFAULTS)) {
-    out[sid] = {};
+    out[sid] = { ...out[sid] };
     for (const [eid, def] of Object.entries(els)) {
       const saved = file?.[sid]?.[eid] || {};
-      out[sid][eid] = {};
+      out[sid][eid] = { ...saved };
       for (const k of Object.keys(def)) {
         const v = saved[k];
         out[sid][eid][k] = typeof v === typeof def[k] ? v : def[k];

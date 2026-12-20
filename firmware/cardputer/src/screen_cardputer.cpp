@@ -152,6 +152,13 @@ static void put_box(M5Canvas& c, const LayoutBox& b, uint16_t col) {
     c.fillRect(b.x, b.y, b.w, b.h, col);
 }
 
+static void put_recording_mark(M5Canvas& c, const LayoutBox& b, const SessionCore& s) {
+    const bool retrying = s.recording.flush_fail_streak > 0;
+    if(!retrying || (s.recording.total_ticks / SCREEN_REDRAW_EVERY) % 2 == 0) {
+        put_box(c, b, retrying ? TFT_ORANGE : TFT_RED);
+    }
+}
+
 static bool gsr_board(const SessionCore& s) {
     return s.gsr && gsr_sensor_available(s.gsr);
 }
@@ -354,12 +361,7 @@ static void draw_normal(M5Canvas& c, const SessionCore& s, const NormalLayout& L
     if(s.recording.active) {
         screen_elapsed_text(&s, buf, sizeof(buf));
         put_text(c, L.time, buf, TFT_WHITE);
-        // Orange and blinking at about 1 Hz while a card write is being
-        // retried, so a struggling recording looks different.
-        const bool retrying = s.recording.flush_fail_streak > 0;
-        if(!retrying || (s.recording.total_ticks / SCREEN_REDRAW_EVERY) % 2 == 0) {
-            put_box(c, L.mark, retrying ? TFT_ORANGE : TFT_RED);
-        }
+        put_recording_mark(c, L.mark, s);
     }
     // The SD card failed and the recording stopped: over the top of the
     // rest, which is stale now.
@@ -459,19 +461,32 @@ static void draw_gsr_only_large(M5Canvas& c, const SessionCore& s) {
         put_text(c, L::sd_text, "SD ERROR: stopped", TFT_WHITE);
         return;
     }
-    // The reading stops short of the recording time and its dot, when it
-    // starts to their left.
-    int stop = L::reading.x + L::reading.max_w;
+    LargeTextBounds time_bounds = {};
     if(s.recording.active) {
         format_elapsed(buf, sizeof(buf), s.recording.total_ticks);
-        int left = put_text(c, L::time, buf, TFT_WHITE);
-        c.fillCircle(left - 11, L::time.y, 6,
-                     s.recording.flush_fail_streak > 0 ? TFT_ORANGE : TFT_RED);
-        if(L::reading.x < left && left - 26 < stop) stop = left - 26;
+        time_bounds = large_ui_measure(c, buf, L::time.x, L::time.y, L::time.size,
+                                       L::time.max_w, L::time.align);
+        put_text(c, L::time, buf, TFT_WHITE);
+        put_recording_mark(c, L::mark, s);
     }
     if(visible) {
         reading_text(s, buf, sizeof(buf));
-        put_text(c, L::reading, buf, TFT_WHITE, L::reading.x, stop - L::reading.x);
+        int max_w = L::reading.max_w;
+        if(s.recording.active && L::reading.align == LargeAlign::Left) {
+            const LargeTextBounds reading = large_ui_measure(c, buf, L::reading.x, L::reading.y,
+                L::reading.size, max_w, L::reading.align);
+            const LargeTextBounds obstacles[] = {
+                time_bounds, {L::mark.x, L::mark.y, L::mark.w, L::mark.h},
+            };
+            for(const LargeTextBounds& obstacle : obstacles) {
+                if(reading.y < obstacle.y + obstacle.h && obstacle.y < reading.y + reading.h &&
+                   obstacle.x > L::reading.x) {
+                    int available = obstacle.x - L::reading.x - 4;
+                    if(available < max_w) max_w = available;
+                }
+            }
+        }
+        put_text(c, L::reading, buf, TFT_WHITE, L::reading.x, max_w);
     }
 }
 

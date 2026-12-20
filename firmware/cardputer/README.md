@@ -28,7 +28,7 @@ Add `-v` to see every line the Cardputer prints. The tests put back any settings
 
 ## Screen layout editor
 
-[`layout/`](layout/README.md) has a page for laying out the recording screens on the computer, drawn exactly as the Cardputer draws them: `python3 layout/editor.py` from this folder. The firmware takes its positions and sizes for those screens from the layout file, `layout/screens.json`, at every build.
+[`layout/`](layout/README.md) has a page for laying out the list menus and recording screens on the computer: `python3 layout/editor.py` from this folder. You can step through a preview of the menus and recording screens. The firmware takes their editable positions and sizes from `layout/screens.json` at every build.
 
 ## Keys
 
@@ -64,7 +64,7 @@ The GPS stays asleep on the menu and after every session so it draws no power wh
   - **Large Interface** (`ON` / `OFF`): bigger text for anyone who finds the normal screens hard to read. It belongs to this Cardputer, not the SD card: it is kept in the Cardputer's own memory, through power-offs and flashing.
     - The main menu, Options, the GSR Calibration menu and the `Battery low` question show one item at a time in big text, with an arrow above and below and no bar along the bottom. Up and Down move through the same items as before (all of them are still there), and Enter does the same. Under an item it shows its setting (in Options), `No SD card` in red under the items that need the card, and `Unplug USB first` under the wizard and the Resistor Test. The top bar is a little taller, with the name and battery in bigger letters; it leaves out the time, which often doesn't fit beside them at that size.
     - `GPS + GSR` shows only what matters on a walk, with no graph: a band across the top (red `RECORDING`, yellow `ARMED`, or grey `Not recording`), the time recorded so far in big figures (`12:34`), the GPS (`GPS 4 m` in green at 10 m or better, yellow when worse, `No GPS fix` in red), and `Finger cuffs off` in red when they are.
-    - `GSR Only` keeps its graph, with the reading (`4321 nS`) in big letters above it, a red dot and the time recorded so far at the top right, and the graph's zoom and time span in bigger letters.
+    - `GSR Only` keeps its graph, with the reading (`4321 nS`) in big letters above it, a red square and the time recorded so far at the top right, and the graph's zoom and time span in bigger letters. The square blinks orange while a card write is being retried.
     - Live Stream, Diagnostics and the other screens don't change.
   - **GPS Profile** (`PED`, `WRIST`, `VEHICLE`, `STATION`, `SEA`, `BIKE`, `FLIGHT`)
   - **Super-S** (`AUTO` / `OFF`)

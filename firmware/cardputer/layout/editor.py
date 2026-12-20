@@ -25,7 +25,6 @@ import os
 import re
 import socketserver
 import sys
-import tempfile
 import threading
 import webbrowser
 
@@ -176,11 +175,7 @@ def save_layout(screens):
     (screen_layout_values.h, made by make_header.py). Checks first that the
     header can be made, so a layout the firmware can't use isn't saved."""
     make_header.header_text(screens)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(LAYOUT), prefix=".screens-", suffix=".json")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(format_layout(screens))
-    os.chmod(tmp, 0o644)  # mkstemp makes it readable by its owner only
-    os.replace(tmp, LAYOUT)
+    make_header.write_atomic(LAYOUT, format_layout(screens))
     if LAYOUT == make_header.LAYOUT:  # not a test's scratch copy
         make_header.write_header()
 
@@ -241,7 +236,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except ValueError as e:
             return self._error(400, str(e))
         except OSError as e:
-            return self._error(500, f"couldn't write screens.json: {e}")
+            return self._error(500, f"couldn't save the layout: {e}")
         self._send(200, b'{"saved": true}')
 
 

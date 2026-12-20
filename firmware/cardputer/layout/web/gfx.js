@@ -253,10 +253,8 @@ export class Screen {
     return { left: x, top, w, h: m.height };
   }
 
-  // large_ui_text(): the biggest size from biggestPt down that is at most
-  // maxW wide (else Font 2), placed by the middle of its capitals.
-  // align: 'left', 'centre' or 'right'. Returns { w, left, top, h, pt }.
-  largeText(text, col, x, yMid, biggestPt, maxW, align = 'centre') {
+  // The font and bounds used by large_ui_text().
+  measureLargeText(text, x, yMid, biggestPt, maxW, align = 'centre') {
     let font = this.fonts['0'];
     let cap = FONT2_CAP_H;
     let pt = 0;
@@ -269,10 +267,20 @@ export class Screen {
         break;
       }
     }
+    const w = this.textWidth(text, font);
+    const m = font.metrics();
+    const left = align === 'left' ? x : align === 'right' ? x - w : x - (w >> 1);
+    return { left, top: yMid + Math.trunc(cap / 2) - m.baseline, w, h: m.height, pt };
+  }
+
+  // Draw at the middle of the capitals, shrinking to fit maxW.
+  largeText(text, col, x, yMid, biggestPt, maxW, align = 'centre') {
+    const r = this.measureLargeText(text, x, yMid, biggestPt, maxW, align);
+    const cap = LARGE_SIZES.find((s) => s.pt === r.pt)?.cap ?? FONT2_CAP_H;
     const datum =
       align === 'left' ? 'baseline_left' : align === 'right' ? 'baseline_right' : 'baseline_center';
-    const r = this.drawString(text, x, yMid + Math.trunc(cap / 2), datum, font, col);
-    return { ...r, pt };
+    this.drawString(text, x, yMid + Math.trunc(cap / 2), datum, this.fonts[String(r.pt)], col);
+    return r;
   }
 
   // ui_draw_dashed_hline().

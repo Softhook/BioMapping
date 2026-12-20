@@ -27,6 +27,14 @@ constexpr int LARGE_HEADER_H = 28;
 
 enum class LargeAlign { Left, Centre, Right };
 
+struct LargeTextBounds {
+    int x, y, w, h;
+};
+
+// Measures the same font and placement used by large_ui_text().
+LargeTextBounds large_ui_measure(M5Canvas& c, const char* text, int x, int y_mid,
+                                 int biggest_pt, int max_w, LargeAlign align);
+
 // Draws `text` at x (its left end, middle or right end, by align) with its
 // capital letters' middle at y_mid, in bold: in the biggest size from
 // biggest_pt down (24, 18, 12 or 9 point; capitals 34, 26, 18 and 13 px

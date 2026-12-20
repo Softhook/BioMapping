@@ -16,6 +16,7 @@
 #include "large_ui_cardputer.h"
 #include "recording_number.h"
 #include "resistor_test_cardputer.h"
+#include "screen_layout.h"
 #include "sd_cardputer.h"
 #include "session_cardputer.h"
 #include "settings_cardputer.h"
@@ -509,19 +510,21 @@ bool menu_cardputer_char(int ch) {
 static void draw_list_row(M5Canvas& canvas, int row_vis, bool selected,
                           const char* label, const char* value = nullptr,
                           uint16_t value_col = TFT_LIGHTGREY) {
-    int y = 25 + row_vis * 18;
+    namespace layout = screen_layout::menu_normal;
+    const int offset = row_vis * (layout::row.h + 1);
+    const int y = layout::row.y + offset;
     if(selected) {
-        canvas.fillRect(2, y, UI_SCREEN_W - 4, 17, UI_COL_SEL_BG);
-        canvas.fillRect(2, y, 3, 17, UI_COL_SEL_EDGE);
-        canvas.setTextColor(TFT_WHITE);
-    } else {
-        canvas.setTextColor(TFT_LIGHTGREY);
+        canvas.fillRect(layout::row.x, y, layout::row.w, layout::row.h, UI_COL_SEL_BG);
+        canvas.fillRect(layout::row.x, y, 3, layout::row.h, UI_COL_SEL_EDGE);
     }
-    canvas.drawString(label, 10, y + 1);
+    const LayoutText& label_layout = layout::label;
+    large_ui_text(canvas, label, selected ? TFT_WHITE : TFT_LIGHTGREY,
+                  label_layout.x, label_layout.y + offset, label_layout.size,
+                  label_layout.max_w, label_layout.align);
     if(value && value[0]) {
-        canvas.setTextColor(value_col);
-        int w = canvas.textWidth(value);
-        canvas.drawString(value, UI_SCREEN_W - 6 - w, y + 1);
+        const LayoutText& value_layout = layout::value;
+        large_ui_text(canvas, value, value_col, value_layout.x, value_layout.y + offset,
+                      value_layout.size, value_layout.max_w, value_layout.align);
     }
 }
 
@@ -532,14 +535,18 @@ static void draw_list_row(M5Canvas& canvas, int row_vis, bool selected,
 
 static void draw_large_item(M5Canvas& canvas, const char* label,
                             const char* value = nullptr, uint16_t value_col = TFT_LIGHTGREY) {
+    namespace layout = screen_layout::menu_large;
     const int mid = UI_SCREEN_W / 2;
     canvas.fillTriangle(mid - 7, 39, mid + 7, 39, mid, 33, UI_COL_SEL_EDGE);
     canvas.fillTriangle(mid - 7, 121, mid + 7, 121, mid, 127, UI_COL_SEL_EDGE);
-    if(value && value[0]) {
-        large_ui_centred(canvas, label, TFT_WHITE, 66, 18);
-        large_ui_centred(canvas, value, value_col, 100, 12);
-    } else {
-        large_ui_centred(canvas, label, TFT_WHITE, 80, 18);
+    const bool has_value = value && value[0];
+    const LayoutText& label_layout = has_value ? layout::label_with_value : layout::label;
+    large_ui_text(canvas, label, TFT_WHITE, label_layout.x, label_layout.y,
+                  label_layout.size, label_layout.max_w, label_layout.align);
+    if(has_value) {
+        const LayoutText& value_layout = layout::value;
+        large_ui_text(canvas, value, value_col, value_layout.x, value_layout.y,
+                      value_layout.size, value_layout.max_w, value_layout.align);
     }
 }
 

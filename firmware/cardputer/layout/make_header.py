@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT = os.path.join(HERE, "screens.json")
@@ -31,6 +32,28 @@ BOX = {"x", "y", "w", "h"}
 TEXT = {"x", "y", "align", "size", "maxw"}
 NAME = re.compile(r"^[a-z_][a-z0-9_]*$")
 
+# Each pair lists the boxes and texts referenced by the Cardputer firmware.
+REQUIRED = {
+    "menu_normal": (("row",), ("label", "value")),
+    "menu_large": ((), ("label", "label_with_value", "value")),
+    "gps_gsr": (
+        ("graph", "mark", "sd_band", "armed_bar", "hold_bar"),
+        ("zoom", "gps", "reading", "time", "cuffs1", "cuffs2", "sd_text", "armed_text", "hold_text"),
+    ),
+    "gsr_only": (
+        ("graph", "mark", "sd_band", "hold_bar"),
+        ("zoom", "span", "reading", "time", "cuffs1", "cuffs2", "sd_text", "hold_text"),
+    ),
+    "gps_gsr_large": (
+        ("band", "hold_bar"),
+        ("status", "time", "message", "gps", "cuffs", "hold_text"),
+    ),
+    "gsr_only_large": (
+        ("graph", "mark", "sd_band", "hold_bar"),
+        ("zoom", "span", "reading", "time", "cuffs1", "cuffs2", "sd_text", "hold_text"),
+    ),
+}
+
 
 def _int(where, v):
     if isinstance(v, bool) or not isinstance(v, int) or not -1000 <= v <= 1000:
@@ -39,6 +62,18 @@ def _int(where, v):
 
 
 def header_text(screens):
+    if not isinstance(screens, dict):
+        raise ValueError("screens must be a list of screens")
+    for sid, (boxes, texts) in REQUIRED.items():
+        if not isinstance(screens.get(sid), dict):
+            raise ValueError(f"missing screen {sid}")
+        for eid in boxes + texts:
+            if not isinstance(screens[sid].get(eid), dict):
+                raise ValueError(f"missing layout item {sid}.{eid}")
+            keys = set(screens[sid][eid])
+            if (eid in boxes and keys != BOX) or (
+                    eid in texts and not TEXT <= keys <= TEXT | {"x_rec"}):
+                raise ValueError(f"{sid}.{eid} must be a {'box' if eid in boxes else 'text'}")
     out = [
         "// The recording screens' layout, made from screens.json by make_header.py",
         "// at every firmware build and whenever the layout editor saves: don't change",
@@ -83,6 +118,18 @@ def header_text(screens):
     return "\n".join(out)
 
 
+def write_atomic(path, text):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".layout-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
 def write_header(layout=LAYOUT, out=HEADER):
     """Writes the header if it would change. Returns True if it did."""
     with open(layout, encoding="utf-8") as f:
@@ -92,8 +139,7 @@ def write_header(layout=LAYOUT, out=HEADER):
         with open(out, encoding="utf-8") as f:
             if f.read() == text:
                 return False
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(text)
+    write_atomic(out, text)
     return True
 
 
