@@ -18,7 +18,7 @@ export function handlesOf(r, zoom) {
   ];
 }
 
-export function drawOverlay(canvas, stage, { zoom, grid, outlines, regions, hover, selection, guides }) {
+export function drawOverlay(canvas, stage, { zoom, outlines, regions, hover, selection, guides }) {
   const dpr = window.devicePixelRatio || 1;
   const cw = W * zoom + 2 * MARGIN;
   const ch = H * zoom + 2 * MARGIN;
@@ -32,21 +32,6 @@ export function drawOverlay(canvas, stage, { zoom, grid, outlines, regions, hove
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cw, ch);
   const page = (v) => toPage(v, zoom);
-
-  if (grid && zoom >= 3) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 0; x <= W; x++) {
-      ctx.moveTo(page(x) + 0.5, page(0));
-      ctx.lineTo(page(x) + 0.5, page(H));
-    }
-    for (let y = 0; y <= H; y++) {
-      ctx.moveTo(page(0), page(y) + 0.5);
-      ctx.lineTo(page(W), page(y) + 0.5);
-    }
-    ctx.stroke();
-  }
 
   const rect = (r) => [page(r.x) + 0.5, page(r.y) + 0.5, r.w * zoom - 1, r.h * zoom - 1];
   if (outlines) {

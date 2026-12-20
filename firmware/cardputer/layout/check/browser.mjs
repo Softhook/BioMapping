@@ -191,7 +191,7 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     await page.evaluate(() => window.layoutEditor.show('gsr_only_large', 'idle', false));
     await page.click('#element-list button[data-focus-key="mark"]');
     expect('selecting the hidden square shows recording',
-      await page.$eval('#states button.on', (e) => e.textContent), 'Recording');
+      await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Recording');
     expect('recording square is selected', await page.evaluate(() => window.layoutEditor.selected()), 'mark');
     const colourAt = (x, y) => page.evaluate((x, y) =>
       [...document.getElementById('screen').getContext('2d').getImageData(x, y, 1, 1).data].slice(0, 3).join(','), x, y);
@@ -258,7 +258,7 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     expect('choosing a menu gives the preview keyboard focus', await page.evaluate(() => document.activeElement.id), 'stage');
     await page.keyboard.press('ArrowUp'); // wraps from GPS + GSR to Options
     await page.keyboard.press('Enter');
-    expect('Options opens from main menu', await page.$eval('#states button.on', (e) => e.textContent), 'Options');
+    expect('Options opens from main menu', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Options');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowRight');
     expect('right changes an option', await page.$eval('#journey-info', (e) => e.textContent.includes('WRIST')), true);
@@ -269,31 +269,32 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     expect('Large Interface opens large menu', await page.$eval('#element-list button', (e) => e.textContent), 'Item without a value');
     for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    expect('calibration submenu opens', await page.$eval('#states button.on', (e) => e.textContent), 'GSR Calibration');
+    expect('calibration submenu opens', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'GSR Calibration');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
-    expect('back returns to main menu', await page.$eval('#states button.on', (e) => e.textContent), 'Main menu');
+    expect('back returns to main menu', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Main menu');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
-    expect('GSR Only opens idle', await page.$eval('#states button.on', (e) => e.textContent), 'Not recording');
+    expect('GSR Only opens idle', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Not recording');
     await page.keyboard.press('Enter');
-    expect('Enter starts sample recording', await page.$eval('#states button.on', (e) => e.textContent), 'Recording');
+    expect('Enter starts sample recording', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Recording');
     await page.keyboard.press('Escape');
-    expect('back while recording shows hold hint', await page.$eval('#states button.on', (e) => e.textContent), 'Stop hint');
+    expect('back while recording shows hold hint', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Stop hint');
     await page.keyboard.down('Enter');
     await new Promise((resolve) => setTimeout(resolve, 2100));
     await page.keyboard.up('Enter');
-    expect('hold stops sample recording', await page.$eval('#states button.on', (e) => e.textContent), 'Not recording');
+    expect('hold stops sample recording', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Not recording');
     await page.keyboard.press('Enter');
     await page.keyboard.down('Escape');
     await new Promise((resolve) => setTimeout(resolve, 2100));
     await page.keyboard.up('Escape');
-    expect('holding Escape stops and returns to menu', await page.$eval('#states button.on', (e) => e.textContent), 'Main menu');
+    expect('holding Escape stops and returns to menu', await page.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Main menu');
     expect('navigation does not move menu items', JSON.stringify((await L()).menu_normal), menuBefore);
 
     // A selected menu label is shared by the device's list screens.
     await page.evaluate(() => window.layoutEditor.show('menu_normal', 'main', false));
+    await page.click('#mode-edit');
     await page.click('#element-list button:nth-child(3)');
     expect('hidden menu value opens a state where it is visible',
       await page.$eval('#props .help', (e) => e.textContent.includes('Settings and badges')), true);
@@ -373,7 +374,7 @@ export async function browserCheck(cases, buildDir, layoutFile) {
       await small.keyboard.press('ArrowUp');
       await small.keyboard.press('Enter');
       expect('keyboard navigation works on a small screen',
-        await small.$eval('#states button.on', (e) => e.textContent), 'Options');
+        await small.$eval('#states', (e) => e.selectedOptions[0].textContent), 'Options');
     } finally {
       await small.close();
     }
@@ -389,7 +390,7 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     try {
       await legacyPage.goto(editor.url, { waitUntil: 'networkidle0' });
       await legacyPage.evaluate(() => window.layoutEditor.ready);
-      expect('older layout requests a save', await legacyPage.$eval('#status', (e) => e.textContent), 'Save to add new layout items');
+      expect('older layout requests a save', await legacyPage.$eval('#status', (e) => e.textContent), 'Save to update layout items');
       await legacyPage.click('#save');
       await legacyPage.waitForFunction(() => document.getElementById('status').textContent.startsWith('Saved'));
       const upgraded = JSON.parse(fs.readFileSync(scratch, 'utf8')).screens;
@@ -399,6 +400,23 @@ export async function browserCheck(cases, buildDir, layoutFile) {
       expect('saving keeps an unfamiliar item', upgraded.menu_normal.future_item.x, 5);
     } finally {
       await legacyPage.close();
+    }
+
+    const malformed = JSON.parse(fs.readFileSync(scratch, 'utf8'));
+    malformed.screens.gps_gsr.graph.x = 'bad';
+    fs.writeFileSync(scratch, JSON.stringify(malformed));
+    const malformedPage = await browser.newPage();
+    try {
+      await malformedPage.goto(editor.url, { waitUntil: 'networkidle0' });
+      await malformedPage.evaluate(() => window.layoutEditor.ready);
+      expect('wrong saved value type requests a save',
+        await malformedPage.$eval('#status', (e) => e.textContent), 'Save to update layout items');
+      await malformedPage.click('#save');
+      await malformedPage.waitForFunction(() => document.getElementById('status').textContent.startsWith('Saved'));
+      expect('saving repairs a wrong saved value type',
+        JSON.parse(fs.readFileSync(scratch, 'utf8')).screens.gps_gsr.graph.x, 0);
+    } finally {
+      await malformedPage.close();
     }
   } finally {
     await browser.close();

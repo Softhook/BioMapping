@@ -12,7 +12,7 @@
 // layout the page must show exactly the pictures compared here, and
 // dragging, nudging, undoing and saving must do what they should.
 //
-//   node firmware/cardputer/layout/check/check.mjs
+//   node firmware/cardputer/layout/check/check.mjs [--skip-browser]
 //
 // Writes build/report.html: each case side by side (Cardputer code,
 // editor, and the differences in pink). Exits with 1 if anything differs.
@@ -32,6 +32,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BUILD = path.join(HERE, 'build');
 const OUT = path.join(BUILD, 'out');
 const SCALE = 3;
+const args = process.argv.slice(2);
+if (args.some((arg) => arg !== '--skip-browser')) {
+  console.error('Usage: node firmware/cardputer/layout/check/check.mjs [--skip-browser]');
+  process.exit(2);
+}
+const skipBrowser = args.includes('--skip-browser');
 
 const LAYOUT_DIR = path.join(HERE, '..');
 const SAVED_FILE = path.join(LAYOUT_DIR, 'screens.json');
@@ -274,11 +280,14 @@ savePng('noticed__diff.png', diffPicture(probeRef, drawEditor(probe, nudged)));
 
 // ── In Chrome ──────────────────────────────────────────────────────────────
 
-const inBrowser = await browserCheck(cases, BUILD, SAVED_FILE);
+const inBrowser = skipBrowser ? null : await browserCheck(cases, BUILD, SAVED_FILE);
 let browserLine;
 let browserBad = 0;
-if (!inBrowser) {
-  browserLine = "Didn't open the page in Chrome: Google Chrome or the visualiser's node_modules isn't there.";
+if (skipBrowser) {
+  browserLine = 'Chrome checks were explicitly skipped with --skip-browser.';
+} else if (!inBrowser) {
+  browserLine = "Couldn't check the page in Chrome: Google Chrome or the visualiser's node_modules isn't there.";
+  browserBad = 1;
 } else {
   const differ = VARIANTS[0].results.filter((r) => compare(inBrowser.pixels[r.c.name], r.ed).n !== 0);
   browserBad = differ.length + inBrowser.problems.length;

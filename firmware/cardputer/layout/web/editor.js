@@ -3,7 +3,7 @@
 // through editor.py.
 
 import { makeFonts, Screen, W, H } from './gfx.js';
-import { DEFAULTS, SCREENS, factsFor, mergeLayout } from './screens.js';
+import { DEFAULTS, SCREENS, factsFor, layoutNeedsUpdate, mergeLayout } from './screens.js';
 import { MENUS, MENU_ITEMS } from './menus.js';
 import { MARGIN, HANDLE, handlesOf, drawOverlay as paintOverlay } from './overlay.js';
 
@@ -30,7 +30,6 @@ const app = {
   long: false,
   zoom: 4,
   outlines: true,
-  grid: false,
   selected: null,
   hover: null,
   regions: [],
@@ -137,7 +136,7 @@ function drawOverlay() {
     xKey: xKey(app.selected),
   };
   paintOverlay($('overlay'), $('stage'), {
-    zoom: app.zoom, grid: app.grid, outlines: editing && app.outlines,
+    zoom: app.zoom, outlines: editing && app.outlines,
     regions: app.regions, hover: editing && app.hover, selection, guides: app.guides,
   });
 }
@@ -186,22 +185,25 @@ function renderScreens() {
 }
 
 function renderStates() {
-  const box = $('states');
-  box.textContent = '';
+  const select = $('states');
+  select.textContent = '';
   for (const st of app.screen.states) {
-    const b = button(st.label, () => {
-      chooseState(st);
-      if (app.mode === 'navigate') $('stage').focus({ preventScroll: true });
-    }, st === state() ? 'on' : '');
-    b.dataset.focusKey = st.id;
-    b.setAttribute('aria-pressed', String(st === state()));
-    box.append(b);
+    const option = document.createElement('option');
+    option.value = st.id;
+    option.textContent = st.label;
+    option.selected = st === state();
+    select.append(option);
   }
+  select.onchange = () => {
+    chooseState(app.screen.states.find((st) => st.id === select.value));
+    if (app.mode === 'navigate') $('stage').focus({ preventScroll: true });
+  };
 }
 
 function renderJourney() {
   const isMenu = app.screen.menu;
   const navigating = app.mode === 'navigate';
+  document.body.dataset.mode = app.mode;
   $('mode-navigate').setAttribute('aria-pressed', String(navigating));
   $('mode-edit').setAttribute('aria-pressed', String(!navigating));
   $('mode-help').textContent = navigating
@@ -213,6 +215,8 @@ function renderJourney() {
   $('nav-enter').disabled = !isMenu && !app.fromMenu;
   $('nav-hold').hidden = isMenu || !app.fromMenu || !facts().recording;
   $('long').disabled = isMenu;
+  $('long-option').hidden = isMenu;
+  $('outlines-option').hidden = navigating;
   const menu = isMenu && state().id;
   const index = isMenu && app.menuSelection[menu];
   const optionValue = menu === 'options' ? app.menuValues[index] : '';
@@ -313,7 +317,7 @@ function renderProps() {
   if (app.selected && !app.screen.elements[app.selected]) app.selected = null;
   const eid = app.selected;
   if (!eid) {
-    box.append(para('help', 'Click something on the screen, or in the list on the left, to change it.'));
+    box.append(para('help', 'Choose an item on the screen or from the list.'));
     return;
   }
   const meta = app.screen.elements[eid];
@@ -335,8 +339,8 @@ function renderProps() {
 
   if (meta.kind === 'box') {
     box.append(
-      numberRow('Across (from the left)', eid, 'x', -100, 340),
-      numberRow('Down (from the top)', eid, 'y', -100, 235),
+      numberRow('Across', eid, 'x', -100, 340),
+      numberRow('Down', eid, 'y', -100, 235),
       numberRow('Width', eid, 'w', 1, 240),
       numberRow('Height', eid, 'h', 1, 135),
     );
@@ -344,17 +348,17 @@ function renderProps() {
     const k = xKey(eid);
     if ('x_rec' in el) {
       box.append(
-        numberRow('Across, not recording', eid, 'x', -100, 340, k === 'x'),
-        numberRow('Across, while recording', eid, 'x_rec', -100, 340, k === 'x_rec'),
+        numberRow('Across when idle', eid, 'x', -100, 340, k === 'x'),
+        numberRow('Across when recording', eid, 'x_rec', -100, 340, k === 'x_rec'),
       );
     } else {
-      box.append(numberRow('Across (from the left)', eid, 'x', -100, 340));
+      box.append(numberRow('Across', eid, 'x', -100, 340));
     }
     box.append(
-      numberRow('Down (middle of the letters)', eid, 'y', -100, 235),
-      selectRow('Lined up by its', eid, 'align', Object.entries(ALIGN_NAMES)),
-      selectRow('Biggest size', eid, 'size', SIZES.map((s) => [String(s), SIZE_NAMES[s]])),
-      numberRow('Gets smaller if wider than', eid, 'maxw', 1, 240),
+      numberRow('Down', eid, 'y', -100, 235),
+      selectRow('Text alignment', eid, 'align', Object.entries(ALIGN_NAMES)),
+      selectRow('Text size', eid, 'size', SIZES.map((s) => [String(s), SIZE_NAMES[s]])),
+      numberRow('Maximum width', eid, 'maxw', 1, 240),
     );
   }
   const feedback = document.createElement('div');
@@ -364,7 +368,7 @@ function renderProps() {
   const actions = document.createElement('div');
   actions.className = 'actions';
   const def = defaultsHere()[eid];
-  const reset = button('Back to the original layout', () => {
+  const reset = button('Reset this item', () => {
     pushUndo();
     layoutHere()[eid] = structuredClone(def);
     render();
@@ -427,16 +431,16 @@ function renderStatus() {
     s.textContent = 'No screens.json yet';
     s.className = '';
   } else if (app.fileNeedsUpdate) {
-    s.textContent = 'Save to add new layout items';
+    s.textContent = 'Save to update layout items';
     s.className = 'dirty';
   } else if (s.className !== 'saved' && s.className !== 'error') {
     s.textContent = 'Saved';
     s.className = '';
   }
-  $('undo').disabled = !app.undo.length;
-  $('redo').disabled = !app.redo.length;
-  $('revert').disabled = !dirty();
-  $('save').disabled = app.saving;
+  $('undo').hidden = !app.undo.length;
+  $('redo').hidden = !app.redo.length;
+  $('revert').hidden = !dirty();
+  $('save').disabled = app.saving || (!dirty() && !app.fileMissing && !app.fileNeedsUpdate);
 }
 
 function render({ keepPanel = false } = {}) {
@@ -922,9 +926,7 @@ async function start() {
   app.fonts = makeFonts(fontsJson);
   app.fileMissing = !file.screens || !Object.keys(file.screens).length;
   app.layout = mergeLayout(file.screens);
-  app.fileNeedsUpdate = !app.fileMissing && Object.entries(DEFAULTS).some(([sid, elements]) =>
-    Object.entries(elements).some(([eid, fields]) =>
-      Object.keys(fields).some((key) => !Object.hasOwn(file.screens?.[sid]?.[eid] || {}, key))));
+  app.fileNeedsUpdate = !app.fileMissing && layoutNeedsUpdate(file.screens);
   app.savedJson = JSON.stringify(app.layout);
   const fitZoom = () => clampInt(Math.floor((document.querySelector('main').clientWidth - 40 - 2 * MARGIN) / W), 1, 6);
   app.zoom = Number(localStorage.getItem('layout-editor-zoom')) || Math.min(fitZoom(), 4);
@@ -952,10 +954,6 @@ async function start() {
   });
   $('outlines').addEventListener('change', (e) => {
     app.outlines = e.target.checked;
-    drawOverlay();
-  });
-  $('grid').addEventListener('change', (e) => {
-    app.grid = e.target.checked;
     drawOverlay();
   });
   $('zoom').addEventListener('change', (e) => {

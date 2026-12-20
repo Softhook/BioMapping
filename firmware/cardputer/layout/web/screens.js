@@ -554,3 +554,16 @@ export function mergeLayout(file) {
   }
   return out;
 }
+
+export function layoutNeedsUpdate(file) {
+  for (const [sid, els] of Object.entries(DEFAULTS)) {
+    for (const [eid, def] of Object.entries(els)) {
+      const saved = file?.[sid]?.[eid];
+      if (!saved || typeof saved !== 'object') return true;
+      for (const [key, value] of Object.entries(def)) {
+        if (!Object.hasOwn(saved, key) || typeof saved[key] !== typeof value) return true;
+      }
+    }
+  }
+  return false;
+}

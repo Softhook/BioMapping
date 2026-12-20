@@ -24,7 +24,7 @@ It opens in your browser. To stop it, press Ctrl+C in the terminal. It needs not
 - Drag a selected item to move it. Drag a box's corners or edges to resize it.
 - The large GSR Only screen's recording square has its own position and size, separate from the time. Select it from the item list even when not recording; the editor switches to a state where it is visible. The editor warns if it overlaps the time or reading.
 - The arrow keys move the selected item 1 pixel, or 10 with Shift. Hold Option while dragging to turn off snapping. `+` and `−` change the text size. ⌘Z undoes, ⌘S saves.
-- **Longest texts** shows the widest each changing text gets ("1:02:03", "45210 nS"), so you can check they still fit. **Fit width** adjusts the preview zoom to the available space.
+- **Check longest text** shows the widest each changing text gets ("1:02:03", "45210 nS"), so you can check it still fits. **Fit width** adjusts the preview zoom to the available space.
 - For text, **Down** is the middle of the capital letters. **Lined up by its** sets what **Across** measures: the text's left end, middle or right end. When the text is wider than **Gets smaller if wider than**, the Cardputer uses the next size down, as far as the normal size.
 - On the normal screens, the skin reading has two positions across: one while recording (to make room for the red square), one when not.
 - On the large GSR Only screen, a left-aligned reading gets smaller when the time or recording square is on the same row and there is not enough room. Moving them to another row leaves the reading at its chosen size.
@@ -40,6 +40,8 @@ open firmware/cardputer/layout/check/build/report.html
 ```
 
 This tests safe file replacement and builds the Cardputer's real recording-screen code for the Mac. It draws every recording screen in every state, with normal and longest texts (64 pictures), and compares each one with the editor, pixel by pixel. To show that it would notice a change, it moves one thing by a single pixel. It also opens the editor in Chrome: it checks the pictures, edits and saves a layout, and steps through the menu preview (into a scratch file, never `screens.json`). The pictures, side by side with any differences in pink, are in `check/build/report.html`. Menu previews are not part of the pixel comparison.
+
+The command fails if its Chrome checks cannot run. On a machine where those checks are intentionally unavailable, use `--skip-browser`; the report then makes the omission explicit.
 
 All 64 pictures are checked with the saved layout, with every position and size changed, and with the large reading or recording square moved to another row. The dark half of the retry blink is checked too.
 
