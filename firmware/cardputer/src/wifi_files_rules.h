@@ -8,6 +8,7 @@
 //   - Wi-Fi QR code formatting (the hotspot name is core/device_name.c)
 //   - human-readable byte sizes and JSON string escaping
 //   - parsing MS-DOS date/time from biomap_NNNN_YYYY-MM-DD_HH-MM-SS.csv filenames
+//   - validating the names and values of options changed from the web page
 //   - telling Apple's sign-in check and pop-up apart, and which devices'
 //     checks to answer "Success"
 
@@ -63,6 +64,28 @@ size_t wifi_files_json_escape(const char* src, char* out, size_t out_sz);
 void wifi_files_dos_datetime_from_name(const char* name,
                                        uint16_t* dos_date,
                                        uint16_t* dos_time);
+
+typedef enum {
+    WifiFilesOptionUnknown = 0,
+    WifiFilesOptionLargeUi,
+    WifiFilesOptionGpsProfile,
+    WifiFilesOptionSuperS,
+    WifiFilesOptionAutoZoom,
+    WifiFilesOptionBacklight,
+    WifiFilesOptionScreenTimeout,
+    WifiFilesOptionSound,
+    WifiFilesOptionDebugFields,
+    WifiFilesOptionBatteryLog,
+} WifiFilesOption;
+
+// Resolves an option field sent by the Wi-Fi Files page. Unknown names are
+// WifiFilesOptionUnknown.
+WifiFilesOption wifi_files_option_from_name(const char* name);
+
+// Parses a web value for a known option. Boolean values are accepted as
+// 0/1, false/true, or off/on and become 0/1; selectors must be a valid
+// enum value. Returns false for an unknown option or an invalid value.
+bool wifi_files_option_parse_value(WifiFilesOption option, const char* text, int* out);
 
 // ── Apple's Wi-Fi sign-in pop-up ─────────────────────────────────────────
 // On joining a network, Macs, iPhones and iPads fetch a page from Apple

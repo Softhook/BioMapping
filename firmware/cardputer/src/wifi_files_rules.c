@@ -4,6 +4,8 @@
 #include <string.h>
 
 #include "biomap_types.h"
+#include "biomap_config.h"
+#include "battery_rules.h"
 
 static char ascii_lower(char c) {
     return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
@@ -206,6 +208,76 @@ void wifi_files_dos_datetime_from_name(const char* name,
         }
         return;
     }
+}
+
+WifiFilesOption wifi_files_option_from_name(const char* name) {
+    if(!name) return WifiFilesOptionUnknown;
+    static const struct {
+        const char* name;
+        WifiFilesOption option;
+    } OPTIONS[] = {
+        {"large_ui", WifiFilesOptionLargeUi},
+        {"gps_profile", WifiFilesOptionGpsProfile},
+        {"super_s", WifiFilesOptionSuperS},
+        {"auto_zoom", WifiFilesOptionAutoZoom},
+        {"backlight", WifiFilesOptionBacklight},
+        {"screen_timeout", WifiFilesOptionScreenTimeout},
+        {"sound", WifiFilesOptionSound},
+        {"debug_fields", WifiFilesOptionDebugFields},
+        {"battery_log", WifiFilesOptionBatteryLog},
+    };
+    for(size_t i = 0; i < sizeof(OPTIONS) / sizeof(OPTIONS[0]); i++) {
+        if(strcmp(name, OPTIONS[i].name) == 0) return OPTIONS[i].option;
+    }
+    return WifiFilesOptionUnknown;
+}
+
+static bool parse_web_int(const char* text, int min, int max, int* out) {
+    if(!text || !out || text[0] == '\0') return false;
+    bool negative = text[0] == '-';
+    const char* p = negative ? text + 1 : text;
+    if(*p == '\0') return false;
+    int value = 0;
+    for(; *p; p++) {
+        if(*p < '0' || *p > '9') return false;
+        int digit = *p - '0';
+        if(value > (INT32_MAX - digit) / 10) return false;
+        value = value * 10 + digit;
+    }
+    if(negative) value = -value;
+    if(value < min || value > max) return false;
+    *out = value;
+    return true;
+}
+
+bool wifi_files_option_parse_value(WifiFilesOption option, const char* text, int* out) {
+    if(!out) return false;
+    switch(option) {
+    case WifiFilesOptionGpsProfile:
+        return parse_web_int(text, GpsNavModelPedestrian, GpsNavModelCount - 1, out);
+    case WifiFilesOptionScreenTimeout:
+        return parse_web_int(text, ScreenTimeout20s, ScreenTimeoutCount - 1, out);
+    case WifiFilesOptionLargeUi:
+    case WifiFilesOptionSuperS:
+    case WifiFilesOptionAutoZoom:
+    case WifiFilesOptionBacklight:
+    case WifiFilesOptionSound:
+    case WifiFilesOptionDebugFields:
+    case WifiFilesOptionBatteryLog:
+        if(!text) return false;
+        if(strcmp(text, "1") == 0 || strcmp(text, "true") == 0 || strcmp(text, "on") == 0) {
+            *out = 1;
+            return true;
+        }
+        if(strcmp(text, "0") == 0 || strcmp(text, "false") == 0 || strcmp(text, "off") == 0) {
+            *out = 0;
+            return true;
+        }
+        return false;
+    case WifiFilesOptionUnknown:
+        break;
+    }
+    return false;
 }
 
 // True when `host` (any letter case, any ":port" ignored) is `name`.

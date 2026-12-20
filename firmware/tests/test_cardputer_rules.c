@@ -36,6 +36,8 @@
 #include "cardputer/src/tca8418_keys.h"
 #include "cardputer/src/speaker_dsp.h"
 #include "cardputer/src/wifi_files_rules.h"
+#include "cardputer/src/battery_rules.h"
+#include "core/biomap_config.h"
 #include "core/device_name.h"
 #include "core/eff_short_wordlist.h"
 #include "cardputer/src/zip_stream.h"
@@ -664,6 +666,57 @@ static void test_wifi_filename_validation(void) {
     memcpy(long_name + WIFI_FILES_MAX_NAME - 4, ".csv", 5);
     assert(!wifi_files_name_valid(long_name));
     printf("  CSV filename validation: ok\n");
+}
+
+static void test_wifi_option_validation(void) {
+    int value = -1;
+    static const struct {
+        const char* name;
+        WifiFilesOption option;
+    } OPTIONS[] = {
+        {"large_ui", WifiFilesOptionLargeUi},
+        {"gps_profile", WifiFilesOptionGpsProfile},
+        {"super_s", WifiFilesOptionSuperS},
+        {"auto_zoom", WifiFilesOptionAutoZoom},
+        {"backlight", WifiFilesOptionBacklight},
+        {"screen_timeout", WifiFilesOptionScreenTimeout},
+        {"sound", WifiFilesOptionSound},
+        {"debug_fields", WifiFilesOptionDebugFields},
+        {"battery_log", WifiFilesOptionBatteryLog},
+    };
+    for(size_t i = 0; i < sizeof(OPTIONS) / sizeof(OPTIONS[0]); i++) {
+        assert(wifi_files_option_from_name(OPTIONS[i].name) == OPTIONS[i].option);
+    }
+    assert(wifi_files_option_from_name("missing") == WifiFilesOptionUnknown);
+    assert(wifi_files_option_from_name(NULL) == WifiFilesOptionUnknown);
+
+    for(int i = 0; i <= 1; i++) {
+        char digit[2] = {(char)('0' + i), '\0'};
+        assert(wifi_files_option_parse_value(WifiFilesOptionLargeUi, digit, &value));
+        assert(value == i);
+    }
+    assert(wifi_files_option_parse_value(WifiFilesOptionSound, "true", &value) && value == 1);
+    assert(wifi_files_option_parse_value(WifiFilesOptionSound, "off", &value) && value == 0);
+    assert(!wifi_files_option_parse_value(WifiFilesOptionSound, "yes", &value));
+    assert(!wifi_files_option_parse_value(WifiFilesOptionSound, "", &value));
+    assert(!wifi_files_option_parse_value(WifiFilesOptionUnknown, "1", &value));
+    assert(!wifi_files_option_parse_value(WifiFilesOptionLargeUi, "1", NULL));
+
+    assert(wifi_files_option_parse_value(WifiFilesOptionGpsProfile, "0", &value) &&
+           value == GpsNavModelPedestrian);
+    assert(wifi_files_option_parse_value(WifiFilesOptionGpsProfile, "6", &value) &&
+           value == GpsNavModelFlight);
+    assert(!wifi_files_option_parse_value(WifiFilesOptionGpsProfile, "7", &value));
+    assert(!wifi_files_option_parse_value(WifiFilesOptionGpsProfile, "-1", &value));
+    assert(!wifi_files_option_parse_value(WifiFilesOptionGpsProfile, "1x", &value));
+    assert(!wifi_files_option_parse_value(WifiFilesOptionGpsProfile, "999999999999", &value));
+
+    assert(wifi_files_option_parse_value(WifiFilesOptionScreenTimeout, "0", &value) &&
+           value == ScreenTimeout20s);
+    assert(wifi_files_option_parse_value(WifiFilesOptionScreenTimeout, "2", &value) &&
+           value == ScreenTimeoutOff);
+    assert(!wifi_files_option_parse_value(WifiFilesOptionScreenTimeout, "3", &value));
+    printf("  web option names and values: ok\n");
 }
 
 static int cmp_newest_first(const void* a, const void* b) {
@@ -2647,6 +2700,7 @@ int main(void) {
     test_clock_not_set();
     printf("Wi-Fi Files & ZIP stream:\n");
     test_wifi_filename_validation();
+    test_wifi_option_validation();
     test_wifi_name_order();
     test_device_name();
     test_wifi_qr_size_json();

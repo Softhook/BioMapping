@@ -23,9 +23,11 @@
 #include "cues_cardputer.h"
 #include "device_cardputer.h"
 #include "keys.h"
+#include "large_ui_cardputer.h"
 #include "recording_list.h"
 #include "sd_cardputer.h"
 #include "settings_cardputer.h"
+#include "speaker_cardputer.h"
 #include "ui_theme.h"
 #include "wifi_files_html.h"
 #include "wifi_files_rules.h"
@@ -358,6 +360,127 @@ static void handle_api_files(void) {
     delete[] body;
 }
 
+static void send_options_json(void) {
+    char body[320];
+    snprintf(
+        body, sizeof(body),
+        "{\"large_ui\":%s,\"gps_profile\":%d,\"super_s\":%s,\"auto_zoom\":%s,"
+        "\"backlight\":%s,\"screen_timeout\":%d,\"sound\":%s,\"debug_fields\":%s,"
+        "\"battery_log\":%s}",
+        large_ui_on() ? "true" : "false", (int)g_settings.nav_model,
+        g_settings.super_s ? "true" : "false",
+        g_settings.zoom_enabled ? "true" : "false",
+        g_settings.backlight_on ? "true" : "false",
+        (int)battery_cardputer_screen_timeout(),
+        g_settings.sound_enabled ? "true" : "false",
+        g_settings.debug_fields_enabled ? "true" : "false",
+        battery_cardputer_logging() ? "true" : "false");
+    g_wf.server->sendHeader("Cache-Control", "no-store");
+    g_wf.server->send(200, "application/json; charset=utf-8", body);
+}
+
+static void handle_api_options(void) {
+    log_request("device options");
+    send_options_json();
+}
+
+static void send_option_error(int code, const char* message) {
+    char body[160];
+    snprintf(body, sizeof(body), "{\"error\":\"%s\"}", message);
+    g_wf.server->sendHeader("Cache-Control", "no-store");
+    g_wf.server->send(code, "application/json", body);
+}
+
+static bool apply_sd_option(WifiFilesOption option, int value) {
+    const CardputerSettings before = g_settings;
+    switch(option) {
+    case WifiFilesOptionGpsProfile:
+        g_settings.nav_model = (GpsNavModel)value;
+        break;
+    case WifiFilesOptionSuperS:
+        g_settings.super_s = value != 0;
+        break;
+    case WifiFilesOptionAutoZoom:
+        g_settings.zoom_enabled = value != 0;
+        break;
+    case WifiFilesOptionBacklight:
+        g_settings.backlight_on = value != 0;
+        break;
+    case WifiFilesOptionSound:
+        g_settings.sound_enabled = value != 0;
+        break;
+    case WifiFilesOptionDebugFields:
+        g_settings.debug_fields_enabled = value != 0;
+        break;
+    default:
+        return false;
+    }
+    if(settings_cardputer_save()) return true;
+    g_settings = before;
+    backlight_cardputer_apply();
+    return false;
+}
+
+static bool apply_option(WifiFilesOption option, int value) {
+    switch(option) {
+    case WifiFilesOptionLargeUi:
+        large_ui_set(value != 0);
+        return true;
+    case WifiFilesOptionScreenTimeout:
+        battery_cardputer_set_screen_timeout((ScreenTimeout)value);
+        return true;
+    case WifiFilesOptionBatteryLog:
+        battery_cardputer_set_logging(value != 0);
+        return true;
+    case WifiFilesOptionGpsProfile:
+    case WifiFilesOptionSuperS:
+    case WifiFilesOptionAutoZoom:
+    case WifiFilesOptionBacklight:
+    case WifiFilesOptionSound:
+    case WifiFilesOptionDebugFields:
+        if(!apply_sd_option(option, value)) {
+            send_option_error(503, "The SD card could not save this option");
+            return false;
+        }
+        if(option == WifiFilesOptionBacklight) backlight_cardputer_apply();
+        if(option == WifiFilesOptionSound && !g_settings.sound_enabled) {
+            speaker_cardputer_power_down();
+        }
+        return true;
+    case WifiFilesOptionUnknown:
+        break;
+    }
+    return false;
+}
+
+static bool page_request_allowed(void) {
+    if(g_wf.server->header("X-BioMapping-Request") == "wifi-files") return true;
+    log_request("request rejected");
+    send_option_error(403, "Open this request from the Wi-Fi Files page");
+    return false;
+}
+
+static void handle_api_set_option(void) {
+    if(!page_request_allowed()) return;
+    const String name = g_wf.server->arg("name");
+    const String value = g_wf.server->arg("value");
+    WifiFilesOption option = wifi_files_option_from_name(name.c_str());
+    int parsed = 0;
+    if(option == WifiFilesOptionUnknown) {
+        send_option_error(400, "Unknown option");
+        return;
+    }
+    if(!wifi_files_option_parse_value(option, value.c_str(), &parsed)) {
+        send_option_error(400, "Invalid option value");
+        return;
+    }
+    if(!apply_option(option, parsed)) return;
+
+    set_flash_status("Option saved", TFT_GREEN);
+    Serial.printf("[WiFi] saved option %.24s\n", name.c_str());
+    send_options_json();
+}
+
 static bool write_client_chunk(void* ctx, const uint8_t* data, size_t len) {
     return client_write_all(*static_cast<NetworkClient*>(ctx), data, len);
 }
@@ -534,6 +657,7 @@ static void handle_download_all_zip(void) {
 }
 
 static void handle_delete(void) {
+    if(!page_request_allowed()) return;
     if(!sd_card_ready()) {
         g_wf.server->send(503, "application/json", "{\"error\":\"SD card unavailable\"}");
         return;
@@ -563,6 +687,7 @@ static void handle_delete(void) {
 // none if the card couldn't be read to the end: the list on the page was
 // probably short too, so nobody has seen all that would go.
 static void handle_delete_all(void) {
+    if(!page_request_allowed()) return;
     if(!sd_card_ready()) {
         g_wf.server->send(503, "application/json", "{\"error\":\"SD card unavailable\"}");
         return;
@@ -675,13 +800,15 @@ bool wifi_files_start(M5Canvas& canvas) {
         return false;
     }
 
-    static const char* LOGGED_HEADERS[] = {"User-Agent"};
-    g_wf.server->collectHeaders(LOGGED_HEADERS, 1);
+    static const char* LOGGED_HEADERS[] = {"User-Agent", "X-BioMapping-Request"};
+    g_wf.server->collectHeaders(LOGGED_HEADERS, 2);
     g_wf.server->on("/", HTTP_GET, handle_index);
     g_wf.server->on("/favicon.ico", HTTP_GET, handle_no_content);
     g_wf.server->on("/apple-touch-icon.png", HTTP_GET, handle_no_content);
     g_wf.server->on("/apple-touch-icon-precomposed.png", HTTP_GET, handle_no_content);
     g_wf.server->on("/api/files", HTTP_GET, handle_api_files);
+    g_wf.server->on("/api/options", HTTP_GET, handle_api_options);
+    g_wf.server->on("/api/options", HTTP_POST, handle_api_set_option);
     g_wf.server->on("/download", HTTP_GET, handle_download_single);
     g_wf.server->on("/download-all.zip", HTTP_GET, handle_download_all_zip);
     g_wf.server->on("/api/delete", HTTP_POST, handle_delete);

@@ -52,6 +52,29 @@ h1 .id{color:var(--accent)}
 .btn-del.armed,.btn-del-all.armed{background:var(--danger-solid);color:#fff}
 .bar{display:flex;gap:10px;margin-bottom:6px}
 
+/* Device options */
+.options{margin:20px 0;padding:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.options summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 16px;font-weight:700;cursor:pointer;list-style:none}
+.options summary::-webkit-details-marker{display:none}
+.options summary::after{content:"+";font-size:1.25rem;color:var(--muted)}
+.options[open] summary::after{content:"\2212"}
+.option-status{font-size:.78rem;font-weight:500;color:var(--muted)}
+.option-list{border-top:1px solid var(--line)}
+.option-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:62px;padding:10px 16px}
+.option-row+.option-row{border-top:1px solid var(--line)}
+.option-copy{min-width:0}
+.option-copy b{display:block;font-size:.94rem}
+.option-copy small{display:block;margin-top:2px;font-size:.78rem;color:var(--muted)}
+.option-row select{max-width:142px;min-height:38px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:var(--text);font:600 .88rem var(--sans)}
+.switch{position:relative;flex:none;width:46px;height:28px}
+.switch input{position:absolute;opacity:0}
+.switch span{position:absolute;inset:0;border-radius:16px;background:#34415a;transition:background .15s}
+.switch span::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .15s}
+.switch input:checked+span{background:var(--accent)}
+.switch input:checked+span::after{transform:translateX(18px);background:var(--accent-ink)}
+.switch input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.switch input:disabled+span,.option-row select:disabled{opacity:.45}
+
 /* Messages and the Apple pop-up box */
 .msg{display:none;margin:14px 0 0;padding:10px 12px;border-radius:10px;font-size:.9rem;background:var(--danger-bg);color:#fecaca}
 .msg.warn{background:#33270f;color:#fde68a}
@@ -109,6 +132,20 @@ li+li{border-top:1px solid var(--line)}
 </div>
 <div class="msg warn" id="warnBox"></div>
 <div class="msg" id="errBox"></div>
+<details class="options" id="optionsBox">
+  <summary><span>Device options</span><span class="option-status" id="optionStatus">Loading&hellip;</span></summary>
+  <div class="option-list">
+    <div class="option-row"><div class="option-copy"><b>Large Interface</b><small>Use larger text on device screens.</small></div><label class="switch"><input type="checkbox" data-option="large_ui"><span></span></label></div>
+    <div class="option-row"><div class="option-copy"><b>GPS profile</b><small>Movement type used for GPS fixes.</small></div><select data-option="gps_profile"><option value="0">Pedestrian</option><option value="1">Wrist</option><option value="2">Vehicle</option><option value="3">Stationary</option><option value="4">Sea</option><option value="5">Bike</option><option value="6">Flight</option></select></div>
+    <div class="option-row"><div class="option-copy"><b>Super-S</b><small>Compensate automatically for weak GPS signals.</small></div><label class="switch"><input type="checkbox" data-option="super_s"><span></span></label></div>
+    <div class="option-row"><div class="option-copy"><b>Auto-zoom GSR</b><small>Adjust the graph scale automatically.</small></div><label class="switch"><input type="checkbox" data-option="auto_zoom"><span></span></label></div>
+    <div class="option-row"><div class="option-copy"><b>Backlight</b><small>Bright instead of dim after leaving Wi-Fi Files.</small></div><label class="switch"><input type="checkbox" data-option="backlight"><span></span></label></div>
+    <div class="option-row"><div class="option-copy"><b>Screen timeout</b><small>Turn the menu screen off when idle.</small></div><select data-option="screen_timeout"><option value="0">20 seconds</option><option value="1">60 seconds</option><option value="2">Off</option></select></div>
+    <div class="option-row"><div class="option-copy"><b>Sound</b><small>Play clicks and status sounds.</small></div><label class="switch"><input type="checkbox" data-option="sound"><span></span></label></div>
+    <div class="option-row"><div class="option-copy"><b>Debug fields</b><small>Show extra sensor details while recording.</small></div><label class="switch"><input type="checkbox" data-option="debug_fields"><span></span></label></div>
+    <div class="option-row"><div class="option-copy"><b>Battery Log</b><small>Write battery tests to the SD card.</small></div><label class="switch"><input type="checkbox" data-option="battery_log"><span></span></label></div>
+  </div>
+</details>
 <div id="list"></div>
 <div class="foot">
   <button class="btn btn-del-all" id="delAllBtn" type="button" hidden>Delete all recordings</button>
@@ -134,6 +171,8 @@ const refreshBtn = document.getElementById('refreshBtn');
 const errBox = document.getElementById('errBox');
 const warnBox = document.getElementById('warnBox');
 const delAllBtn = document.getElementById('delAllBtn');
+const optionsBox = document.getElementById('optionsBox');
+const optionStatus = document.getElementById('optionStatus');
 const DEL_ALL_LABEL = delAllBtn.textContent;
 let fileTotal = 0;
 
@@ -234,7 +273,9 @@ async function deleteFile(name, btn) {
   btn.disabled = true;
   btn.textContent = '...';
   try {
-    const r = await fetch('/api/delete?name=' + encodeURIComponent(name), { method: 'POST' });
+    const r = await fetch('/api/delete?name=' + encodeURIComponent(name), {
+      method: 'POST', headers: { 'X-BioMapping-Request': 'wifi-files' }
+    });
     if (!r.ok) throw new Error('Delete failed (' + r.status + ')');
     await loadFiles();
   } catch (e) {
@@ -253,7 +294,9 @@ async function deleteAll() {
   delAllBtn.textContent = 'Deleting...';
   let problem = '';
   try {
-    const r = await fetch('/api/delete-all', { method: 'POST' });
+    const r = await fetch('/api/delete-all', {
+      method: 'POST', headers: { 'X-BioMapping-Request': 'wifi-files' }
+    });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) problem = data.error || 'Could not delete files (' + r.status + ').';
     else if (data.failed) problem = data.failed + ' file(s) could not be deleted.';
@@ -421,6 +464,56 @@ async function loadFiles() {
   refreshBtn.disabled = false;
 }
 
+function optionControls(disabled) {
+  optionsBox.querySelectorAll('[data-option]').forEach(el => { el.disabled = disabled; });
+}
+
+function showOptions(data, status) {
+  optionsBox.querySelectorAll('[data-option]').forEach(el => {
+    const value = data[el.dataset.option];
+    if (el.type === 'checkbox') el.checked = !!value;
+    else el.value = String(value);
+  });
+  optionStatus.textContent = status;
+  optionControls(false);
+}
+
+async function loadOptions() {
+  optionStatus.textContent = 'Loading\u2026';
+  optionControls(true);
+  try {
+    const r = await fetch('/api/options', { cache: 'no-store' });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Could not load options');
+    showOptions(data, 'Loaded from Cardputer');
+  } catch (e) {
+    optionStatus.textContent = 'Unavailable';
+    showErr(e.message || 'Could not load device options.');
+  }
+}
+
+async function saveOption(control) {
+  const name = control.dataset.option;
+  const value = control.type === 'checkbox' ? (control.checked ? 1 : 0) : control.value;
+  optionControls(true);
+  optionStatus.textContent = 'Saving\u2026';
+  showErr('');
+  try {
+    const r = await fetch('/api/options?name=' + encodeURIComponent(name) +
+      '&value=' + encodeURIComponent(value), {
+      method: 'POST', headers: { 'X-BioMapping-Request': 'wifi-files' }
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || 'Could not save option (' + r.status + ')');
+    showOptions(data, 'Saved on Cardputer');
+  } catch (e) {
+    const problem = e.message || 'Could not save this option.';
+    await loadOptions();
+    optionStatus.textContent = 'Not saved';
+    showErr(problem);
+  }
+}
+
 if (inSignIn) {
   const openBtn = document.getElementById('openBtn');
   const openLabel = openBtn.textContent;
@@ -428,6 +521,7 @@ if (inSignIn) {
   openBtn.href = location.origin + '/';
   document.getElementById('addr').textContent = location.host;
   zipBtn.hidden = true;
+  optionsBox.hidden = true;
   // The browser can take half a minute to show the page (on a Mac set to
   // find its proxy settings by itself, it does that first), and each press
   // opens another tab. So a press shows it worked and is ignored for 30 s.
@@ -442,9 +536,13 @@ if (inSignIn) {
     }, 30000);
   });
 }
-refreshBtn.onclick = loadFiles;
+refreshBtn.onclick = () => { loadFiles(); if (!inSignIn) loadOptions(); };
 delAllBtn.onclick = deleteAll;
+optionsBox.querySelectorAll('[data-option]').forEach(el => {
+  el.addEventListener('change', () => saveOption(el));
+});
 loadFiles();
+if (!inSignIn) loadOptions();
 </script>
 </body>
 </html>
