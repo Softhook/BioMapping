@@ -1,4 +1,6 @@
 import os
+import copy
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -38,6 +40,34 @@ class AtomicWriteTest(unittest.TestCase):
                     make_header.write_atomic(str(target), "new layout")
             self.assertEqual(target.read_text(encoding="utf-8"), "old layout")
             self.assertEqual(list(Path(directory).iterdir()), [target])
+
+    def test_recording_marks_must_stay_square(self):
+        with open(make_header.LAYOUT, encoding="utf-8") as f:
+            screens = json.load(f)["screens"]
+        for sid, eid in make_header.SQUARE_BOXES:
+            changed = copy.deepcopy(screens)
+            changed[sid][eid]["w"] += 1
+            with self.subTest(screen=sid):
+                with self.assertRaisesRegex(ValueError, "must stay square"):
+                    make_header.header_text(changed)
+
+    def test_shared_layout_rules_are_enforced(self):
+        with open(make_header.LAYOUT, encoding="utf-8") as f:
+            screens = json.load(f)["screens"]
+        for group in make_header.SHARED_GROUPS:
+            first, second = group["items"][:2]
+            changed = copy.deepcopy(screens)
+            field = group.get("fields", ["y"])[0]
+            if field in ("w", "h", "x_rec", "size", "maxw"):
+                changed[second[0]][second[1]][field] += 1
+            else:
+                if field == "align":
+                    changed[second[0]][second[1]][field] = "right"
+                else:
+                    changed[second[0]][second[1]][field] += 1
+            with self.subTest(rule=group["id"], first=first, second=second):
+                with self.assertRaisesRegex(ValueError, group["id"]):
+                    make_header.header_text(changed)
 
 
 if __name__ == "__main__":

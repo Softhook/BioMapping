@@ -23,7 +23,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { makeFonts, Screen, W, H } from '../web/gfx.js';
-import { SCREENS, factsFor, mergeLayout } from '../web/screens.js';
+import { SCREENS, configureLayoutRules, factsFor, mergeLayout } from '../web/screens.js';
 import { MENUS, MENU_DEFAULTS } from '../web/menus.js';
 import { browserCheck } from './browser.mjs';
 import { encodePng, readRgb565, rgb565ToRgb, rgb565ToScaledRgb } from './png.mjs';
@@ -41,6 +41,7 @@ const skipBrowser = args.includes('--skip-browser');
 
 const LAYOUT_DIR = path.join(HERE, '..');
 const SAVED_FILE = path.join(LAYOUT_DIR, 'screens.json');
+configureLayoutRules(JSON.parse(fs.readFileSync(path.join(LAYOUT_DIR, 'rules.json'), 'utf8')));
 
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -84,13 +85,16 @@ const NEXT_ALIGN = { left: 'centre', centre: 'right', right: 'left' };
 // differently.
 function movedLayout(layout) {
   const out = structuredClone(layout);
-  for (const els of Object.values(out)) {
-    for (const el of Object.values(els)) {
+  for (const [sid, els] of Object.entries(out)) {
+    for (const [eid, el] of Object.entries(els)) {
       el.x += 3;
       el.y += 2;
       if ('w' in el) {
         el.w -= 4;
-        el.h -= 3;
+        el.h = eid === 'mark' ? el.w : el.h - 3;
+        if (eid === 'mark' && !['gps_gsr', 'gsr_only', 'gsr_only_large'].includes(sid)) {
+          throw new Error(`Unexpected square shape ${sid}.${eid}`);
+        }
       } else {
         el.size = SIZES[(SIZES.indexOf(el.size) + 1) % SIZES.length];
         el.align = NEXT_ALIGN[el.align];
@@ -99,7 +103,7 @@ function movedLayout(layout) {
       }
     }
   }
-  return out;
+  return mergeLayout(out);
 }
 
 const saved = mergeLayout(JSON.parse(fs.readFileSync(SAVED_FILE, 'utf8')).screens);

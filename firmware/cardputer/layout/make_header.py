@@ -25,6 +25,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT = os.path.join(HERE, "screens.json")
 HEADER = os.path.join(HERE, "screen_layout_values.h")
+RULES = os.path.join(HERE, "rules.json")
 
 ALIGN = {"left": "LargeAlign::Left", "centre": "LargeAlign::Centre", "right": "LargeAlign::Right"}
 SIZES = (0, 9, 12, 18, 24)
@@ -54,6 +55,15 @@ REQUIRED = {
     ),
 }
 
+SQUARE_BOXES = {
+    ("gps_gsr", "mark"),
+    ("gsr_only", "mark"),
+    ("gsr_only_large", "mark"),
+}
+
+with open(RULES, encoding="utf-8") as _rules_file:
+    SHARED_GROUPS = json.load(_rules_file)["groups"]
+
 
 def _int(where, v):
     if isinstance(v, bool) or not isinstance(v, int) or not -1000 <= v <= 1000:
@@ -74,6 +84,24 @@ def header_text(screens):
             if (eid in boxes and keys != BOX) or (
                     eid in texts and not TEXT <= keys <= TEXT | {"x_rec"}):
                 raise ValueError(f"{sid}.{eid} must be a {'box' if eid in boxes else 'text'}")
+            if (sid, eid) in SQUARE_BOXES:
+                if _int(f"{sid}.{eid}.w", screens[sid][eid]["w"]) != _int(
+                        f"{sid}.{eid}.h", screens[sid][eid]["h"]):
+                    raise ValueError(f"{sid}.{eid} must stay square (width and height must match)")
+    for group in SHARED_GROUPS:
+        source_sid, source_eid = group["items"][0]
+        fields = group.get("fields")
+        source = screens[source_sid][source_eid]
+        for sid, eid in group["items"][1:]:
+            current = screens[sid][eid]
+            if fields:
+                mismatch = any(source.get(field) != current.get(field) for field in fields)
+            else:
+                mismatch = source != current
+            if mismatch:
+                raise ValueError(
+                    f"{sid}.{eid} must match {source_sid}.{source_eid} for "
+                    f"the shared rule '{group['id']}'")
     out = [
         "// The recording screens' layout, made from screens.json by make_header.py",
         "// at every firmware build and whenever the layout editor saves: don't change",

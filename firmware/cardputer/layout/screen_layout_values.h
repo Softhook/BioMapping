@@ -22,15 +22,15 @@ namespace gps_gsr {
 constexpr LayoutBox  graph      = {0, 34, 240, 101};
 constexpr LayoutText zoom       = {5, 5, 125, LargeAlign::Left, 0, 80};
 constexpr LayoutText gps        = {5, 5, 15, LargeAlign::Left, 0, 80};
-constexpr LayoutText reading    = {235, 213, 15, LargeAlign::Right, 0, 120};
-constexpr LayoutText time       = {95, 95, 15, LargeAlign::Centre, 0, 80};
-constexpr LayoutBox  mark       = {219, 6, 17, 17};
+constexpr LayoutText reading    = {235, 216, 15, LargeAlign::Right, 0, 120};
+constexpr LayoutText time       = {98, 98, 15, LargeAlign::Centre, 0, 80};
+constexpr LayoutBox  mark       = {221, 6, 17, 17};
 constexpr LayoutText cuffs1     = {119, 119, 70, LargeAlign::Centre, 0, 232};
 constexpr LayoutText cuffs2     = {120, 120, 89, LargeAlign::Centre, 0, 232};
 constexpr LayoutBox  sd_band    = {0, 0, 240, 23};
 constexpr LayoutText sd_text    = {4, 4, 13, LargeAlign::Left, 0, 232};
 constexpr LayoutBox  armed_bar  = {0, 113, 240, 22};
-constexpr LayoutText armed_text = {119, 119, 124, LargeAlign::Centre, 0, 232};
+constexpr LayoutText armed_text = {120, 120, 124, LargeAlign::Centre, 0, 232};
 constexpr LayoutBox  hold_bar   = {0, 113, 240, 22};
 constexpr LayoutText hold_text  = {120, 120, 124, LargeAlign::Centre, 0, 232};
 }  // namespace gps_gsr
@@ -41,7 +41,7 @@ constexpr LayoutText zoom      = {5, 5, 125, LargeAlign::Left, 0, 80};
 constexpr LayoutText span      = {5, 5, 15, LargeAlign::Left, 0, 80};
 constexpr LayoutText reading   = {235, 216, 15, LargeAlign::Right, 0, 120};
 constexpr LayoutText time      = {98, 98, 15, LargeAlign::Centre, 0, 80};
-constexpr LayoutBox  mark      = {221, 6, 15, 17};
+constexpr LayoutBox  mark      = {221, 6, 17, 17};
 constexpr LayoutText cuffs1    = {119, 119, 70, LargeAlign::Centre, 0, 232};
 constexpr LayoutText cuffs2    = {120, 120, 89, LargeAlign::Centre, 0, 232};
 constexpr LayoutBox  sd_band   = {0, 0, 240, 23};
@@ -54,7 +54,7 @@ namespace gps_gsr_large {
 constexpr LayoutBox  band      = {0, 0, 240, 36};
 constexpr LayoutText status    = {120, 120, 17, LargeAlign::Centre, 18, 232};
 constexpr LayoutText time      = {120, 120, 57, LargeAlign::Centre, 18, 232};
-constexpr LayoutText message   = {120, 120, 59, LargeAlign::Centre, 18, 232};
+constexpr LayoutText message   = {120, 120, 57, LargeAlign::Centre, 18, 232};
 constexpr LayoutText gps       = {120, 120, 92, LargeAlign::Centre, 18, 232};
 constexpr LayoutText cuffs     = {120, 120, 119, LargeAlign::Centre, 12, 232};
 constexpr LayoutBox  hold_bar  = {0, 113, 240, 22};

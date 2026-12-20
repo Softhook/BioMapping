@@ -1,0 +1,101 @@
+{
+  "groups": [
+    {
+      "id": "normal_top_left",
+      "label": "Normal top-left slot: GPS accuracy and graph time span",
+      "items": [["gps_gsr", "gps"], ["gsr_only", "span"]]
+    },
+    {
+      "id": "normal_graph",
+      "label": "Normal graph frame",
+      "items": [["gps_gsr", "graph"], ["gsr_only", "graph"]]
+    },
+    {
+      "id": "normal_zoom",
+      "label": "Normal graph zoom label",
+      "items": [["gps_gsr", "zoom"], ["gsr_only", "zoom"]]
+    },
+    {
+      "id": "normal_reading",
+      "label": "Normal skin reading",
+      "items": [["gps_gsr", "reading"], ["gsr_only", "reading"]]
+    },
+    {
+      "id": "normal_time",
+      "label": "Normal recording time",
+      "items": [["gps_gsr", "time"], ["gsr_only", "time"]]
+    },
+    {
+      "id": "normal_mark",
+      "label": "Normal recording square",
+      "items": [["gps_gsr", "mark"], ["gsr_only", "mark"]]
+    },
+    {
+      "id": "normal_cuffs_first",
+      "label": "Normal cuffs warning, first line",
+      "items": [["gps_gsr", "cuffs1"], ["gsr_only", "cuffs1"]]
+    },
+    {
+      "id": "normal_cuffs_second",
+      "label": "Normal cuffs warning, second line",
+      "items": [["gps_gsr", "cuffs2"], ["gsr_only", "cuffs2"]]
+    },
+    {
+      "id": "normal_sd_band",
+      "label": "Normal SD error band",
+      "items": [["gps_gsr", "sd_band"], ["gsr_only", "sd_band"]]
+    },
+    {
+      "id": "normal_sd_text",
+      "label": "Normal SD error words",
+      "items": [["gps_gsr", "sd_text"], ["gsr_only", "sd_text"]]
+    },
+    {
+      "id": "large_primary",
+      "label": "Large GPS primary slot: time and message",
+      "items": [["gps_gsr_large", "time"], ["gps_gsr_large", "message"]]
+    },
+    {
+      "id": "bottom_bar",
+      "label": "Bottom status bar: armed and hold-to-stop",
+      "items": [
+        ["gps_gsr", "armed_bar"],
+        ["gps_gsr", "hold_bar"],
+        ["gsr_only", "hold_bar"],
+        ["gps_gsr_large", "hold_bar"],
+        ["gsr_only_large", "hold_bar"]
+      ]
+    },
+    {
+      "id": "bottom_text_geometry",
+      "label": "Bottom status words geometry: armed and hold-to-stop",
+      "fields": ["x", "y", "align", "maxw"],
+      "items": [
+        ["gps_gsr", "hold_text"],
+        ["gsr_only", "hold_text"],
+        ["gps_gsr", "armed_text"],
+        ["gps_gsr_large", "hold_text"],
+        ["gsr_only_large", "hold_text"]
+      ]
+    },
+    {
+      "id": "bottom_text_normal_size",
+      "label": "Normal bottom status text size",
+      "fields": ["size"],
+      "items": [
+        ["gps_gsr", "hold_text"],
+        ["gsr_only", "hold_text"],
+        ["gps_gsr", "armed_text"]
+      ]
+    },
+    {
+      "id": "bottom_text_large_size",
+      "label": "Large bottom status text size",
+      "fields": ["size"],
+      "items": [
+        ["gps_gsr_large", "hold_text"],
+        ["gsr_only_large", "hold_text"]
+      ]
+    }
+  ]
+}

@@ -33,6 +33,7 @@ import make_header
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 LAYOUT = os.path.join(HERE, "screens.json")
+RULES = os.path.join(HERE, "rules.json")
 FONTS_DIR = os.path.join(
     HERE, "..", ".pio", "libdeps", "cardputer", "M5GFX", "src", "lgfx", "Fonts")
 
@@ -207,6 +208,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/fonts":
             return self._send(200, self.fonts_json)
+        if path == "/api/rules":
+            with open(RULES, "rb") as f:
+                return self._send(200, f.read())
         if path == "/api/layout":
             if not os.path.exists(LAYOUT):
                 return self._send(200, b'{"screens": {}}')

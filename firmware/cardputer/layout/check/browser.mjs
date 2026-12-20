@@ -112,6 +112,8 @@ export async function browserCheck(cases, buildDir, layoutFile) {
       ['missing screen', (screens) => { delete screens.menu_large; }, 'missing screen menu_large'],
       ['missing item', (screens) => { delete screens.gsr_only_large.mark; }, 'missing layout item gsr_only_large.mark'],
       ['wrong item kind', (screens) => { screens.menu_normal.row = screens.menu_normal.label; }, 'menu_normal.row must be a box'],
+      ['square aspect ratio', (screens) => { screens.gsr_only.mark.w -= 1; }, 'gsr_only.mark must stay square (width and height must match)'],
+      ['shared layout rule', (screens) => { screens.gsr_only.time.x -= 1; }, 'gsr_only.time must match gps_gsr.time for the shared rule \'normal_time\''],
     ]) {
       const screens = structuredClone(originalScreens);
       change(screens);
@@ -186,6 +188,13 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     await drag(await at(200, 15), await at(190, 15));
     expect('reading while recording', (await L()).gps_gsr.reading.x_rec, 206);
     expect('reading when not recording, untouched', (await L()).gps_gsr.reading.x, 235);
+    expect('reading slot follows in GSR Only', (await L()).gsr_only.reading.x_rec, 206);
+    await page.evaluate(() => window.layoutEditor.show('gsr_only', 'rec', false));
+    expect('shared normal rule is explained',
+      await page.$eval('#element-list button[data-focus-key="reading"]', (e) => e.textContent.includes('↔')), true);
+    await page.click('#element-list button[data-focus-key="reading"]');
+    expect('shared normal rule is shown in properties',
+      await page.$eval('#props .rule', (e) => e.textContent.includes('Normal skin reading')), true);
 
     // The large GSR recording indicator is a separate editable square.
     await page.evaluate(() => window.layoutEditor.show('gsr_only_large', 'idle', false));
@@ -204,10 +213,12 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     await markWidth.press('Backspace');
     await markWidth.type('19');
     expect('recording square resizes', (await L()).gsr_only_large.mark.w, 19);
+    expect('recording square height follows width', (await L()).gsr_only_large.mark.h, 19);
     await markWidth.click({ clickCount: 3 });
     await markWidth.press('Backspace');
     await markWidth.type('40');
     expect('overlap warning updates while editing', await page.$eval('#props-feedback', (e) => e.textContent.includes('Overlaps recording time')), true);
+    expect('large square still has a 1:1 ratio', (await L()).gsr_only_large.mark.h, 40);
     await markWidth.click({ clickCount: 3 });
     await markWidth.press('Backspace');
     await markWidth.type('19');
@@ -237,7 +248,7 @@ export async function browserCheck(cases, buildDir, layoutFile) {
     expect('saved GPS line down', saved.gps_gsr_large.gps.y, 104);
     expect('saved band height', saved.gps_gsr_large.band.h, 42);
     expect('saved reading while recording', saved.gps_gsr.reading.x_rec, 206);
-    expect('saved untouched time', saved.gps_gsr.time.x, 95);
+    expect('saved untouched time', saved.gps_gsr.time.x, 98);
     expect('saved large recording square position', saved.gsr_only_large.mark.x, 145);
     expect('saved large recording square width', saved.gsr_only_large.mark.w, 19);
     await page.reload({ waitUntil: 'networkidle0' });
@@ -398,6 +409,7 @@ export async function browserCheck(cases, buildDir, layoutFile) {
       expect('saving keeps the older menu layout', upgraded.menu_normal.label.x, 16);
       expect('saving keeps an unfamiliar screen', upgraded.future_screen.future_box.x, 1);
       expect('saving keeps an unfamiliar item', upgraded.menu_normal.future_item.x, 5);
+      expect('saving aligns the normal top bar', upgraded.gps_gsr.time.x, upgraded.gsr_only.time.x);
     } finally {
       await legacyPage.close();
     }

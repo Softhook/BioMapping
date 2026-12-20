@@ -3,7 +3,9 @@
 // through editor.py.
 
 import { makeFonts, Screen, W, H } from './gfx.js';
-import { DEFAULTS, SCREENS, factsFor, layoutNeedsUpdate, mergeLayout } from './screens.js';
+import {
+  DEFAULTS, SCREENS, configureLayoutRules, factsFor, layoutNeedsUpdate, mergeLayout, sharedRulesFor,
+} from './screens.js';
 import { MENUS, MENU_ITEMS } from './menus.js';
 import { MARGIN, HANDLE, handlesOf, drawOverlay as paintOverlay } from './overlay.js';
 
@@ -53,6 +55,8 @@ const app = {
 const layoutHere = () => app.layout[app.screen.id];
 const defaultsHere = () => DEFAULTS[app.screen.id];
 const kindOf = (eid) => app.screen.elements[eid]?.kind;
+const metaOf = (eid) => app.screen.elements[eid];
+const aspectOf = (eid) => metaOf(eid)?.aspect || null;
 const state = () =>
   app.screen.states.find((s) => s.id === app.stateByScreen[app.screen.id]) || app.screen.states[0];
 const facts = () => app.screen.menu ? menuFacts(state()) : factsFor(state(), app.long);
@@ -62,6 +66,44 @@ const menuFacts = (st) => ({
 const dirty = () => JSON.stringify(app.layout) !== app.savedJson;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const clampInt = (v, lo, hi) => Math.min(Math.max(Math.round(v), lo), hi);
+
+function sharedRules(eid) {
+  return sharedRulesFor(app.screen.id, eid);
+}
+
+function setElementFields(eid, fields) {
+  const rules = sharedRules(eid);
+  if (!rules.length) rules.push({ items: [[app.screen.id, eid]] });
+  const changed = new Map();
+  for (const rule of rules) {
+    const allowed = rule.fields ? new Set(rule.fields) : new Set(Object.keys(fields));
+    for (const [screenId, itemId] of rule.items) {
+      for (const [key, value] of Object.entries(fields)) {
+        if (allowed.has(key) && Object.hasOwn(app.layout[screenId][itemId], key)) {
+          changed.set(`${screenId}.${itemId}.${key}`, { screenId, itemId, key, value });
+        }
+      }
+    }
+  }
+  for (const { screenId, itemId, key, value } of changed.values()) {
+    app.layout[screenId][itemId][key] = value;
+  }
+}
+
+function replaceElement(eid, source) {
+  const rules = sharedRules(eid);
+  if (!rules.length) rules.push({ items: [[app.screen.id, eid]] });
+  for (const rule of rules) {
+    const keys = rule.fields || Object.keys(source);
+    for (const [screenId, itemId] of rule.items) {
+      for (const key of keys) {
+        if (Object.hasOwn(app.layout[screenId][itemId], key) && Object.hasOwn(source, key)) {
+          app.layout[screenId][itemId][key] = source[key];
+        }
+      }
+    }
+  }
+}
 
 // Which x a drag or nudge changes: the reading's second position while
 // recording, else x.
@@ -245,11 +287,18 @@ function renderElementList() {
       m.title = 'Changed from the original layout';
       b.append(m);
     }
+    if (sharedRulesFor(app.screen.id, eid).length) {
+      const linked = document.createElement('span');
+      linked.className = 'linked';
+      linked.textContent = '↔';
+      linked.title = sharedRulesFor(app.screen.id, eid).map((rule) => rule.label).join('\n');
+      b.append(linked);
+    }
     box.append(b);
   }
 }
 
-function numberRow(label, eid, key, lo, hi, inUse = true) {
+function numberRow(label, eid, key, lo, hi, inUse = true, linkedKeys = []) {
   const row = document.createElement('div');
   row.className = 'row' + (inUse ? ' inuse' : '');
   const l = document.createElement('label');
@@ -271,7 +320,10 @@ function numberRow(label, eid, key, lo, hi, inUse = true) {
       pushUndo();
       pushed = true;
     }
-    layoutHere()[eid][key] = clampInt(v, lo, hi);
+    const next = clampInt(v, lo, hi);
+    const fields = { [key]: next };
+    for (const linkedKey of linkedKeys) fields[linkedKey] = next;
+    setElementFields(eid, fields);
     render({ keepPanel: true });
   });
   input.addEventListener('change', () => (input.value = layoutHere()[eid][key]));
@@ -296,7 +348,7 @@ function selectRow(label, eid, key, options) {
   sel.addEventListener('change', () => {
     pushUndo();
     const v = sel.value;
-    layoutHere()[eid][key] = typeof layoutHere()[eid][key] === 'number' ? Number(v) : v;
+    setElementFields(eid, { [key]: typeof layoutHere()[eid][key] === 'number' ? Number(v) : v });
     render();
   });
   l.append(sel);
@@ -327,6 +379,14 @@ function renderProps() {
   title.textContent = meta.label;
   title.style.margin = '0 0 4px';
   box.append(title, para('help', meta.help));
+  const rules = sharedRules(eid);
+  if (rules.length) {
+    const labels = rules.map((rule) => rule.label);
+    box.append(para(
+      'rule',
+      `Shared rules: ${labels.join('; ')}. Editing a shared field changes every listed slot together.`,
+    ));
+  }
 
   if (!r) {
     const target = app.shownIn[eid];
@@ -341,9 +401,16 @@ function renderProps() {
     box.append(
       numberRow('Across', eid, 'x', -100, 340),
       numberRow('Down', eid, 'y', -100, 235),
-      numberRow('Width', eid, 'w', 1, 240),
-      numberRow('Height', eid, 'h', 1, 135),
     );
+    if (meta.aspect === 1) {
+      box.append(numberRow('Square size', eid, 'w', 1, 135, true, ['h']));
+      box.append(para('ratio', `Always 1:1 — ${el.w} × ${el.h} pixels.`));
+    } else {
+      box.append(
+        numberRow('Width', eid, 'w', 1, 240),
+        numberRow('Height', eid, 'h', 1, 135),
+      );
+    }
   } else {
     const k = xKey(eid);
     if ('x_rec' in el) {
@@ -370,7 +437,7 @@ function renderProps() {
   const def = defaultsHere()[eid];
   const reset = button('Reset this item', () => {
     pushUndo();
-    layoutHere()[eid] = structuredClone(def);
+    replaceElement(eid, def);
     render();
   });
   reset.id = 'reset-element';
@@ -391,6 +458,8 @@ function renderFeedback() {
     if (r.pt < el.size) {
       box.append(para('note', `Too wide for ${SIZE_NAMES[el.size].toLowerCase()} here, so the Cardputer shows it smaller.`));
     }
+  } else if (aspectOf(eid) === 1) {
+    box.append(para('info', `This shape stays square at ${el.w} × ${el.h} Cardputer pixels.`));
   }
   if (r.x < 0 || r.y < 0 || r.x + r.w > W || r.y + r.h > H) {
     box.append(para('note', 'Part of it is off the edge of the screen.'));
@@ -644,6 +713,7 @@ function onMouseDown(e) {
     startX: p.px,
     startY: p.py,
     start: structuredClone(el),
+    startLayout: JSON.stringify(app.layout),
     xKey: xKey(eid),
     pushed: false,
   };
@@ -727,15 +797,35 @@ function onMouseMove(e) {
       h = bottom - y;
     }
     if (d.handle.includes('s')) h = clampInt(h + dy, 1, 135);
+    const aspect = aspectOf(d.eid);
+    if (aspect) {
+      const horizontalOnly = 'ew'.includes(d.handle);
+      const verticalOnly = 'ns'.includes(d.handle);
+      const useWidth = horizontalOnly
+        || (!verticalOnly && Math.abs(w - s.w) / s.w >= Math.abs(h - s.h) / s.h);
+      const maxW = Math.min(240, Math.floor(135 * aspect));
+      const maxH = Math.min(135, Math.floor(240 / aspect));
+      if (useWidth) {
+        w = clampInt(w, 1, maxW);
+        h = clampInt(Math.round(w / aspect), 1, maxH);
+        w = clampInt(Math.round(h * aspect), 1, maxW);
+      } else {
+        h = clampInt(h, 1, maxH);
+        w = clampInt(Math.round(h * aspect), 1, maxW);
+        h = clampInt(Math.round(w / aspect), 1, maxH);
+      }
+      x = d.handle.includes('w') ? s.x + s.w - w : x;
+      y = d.handle.includes('n') ? s.y + s.h - h : y;
+    }
     Object.assign(el, { x, y, w, h });
   }
+  replaceElement(d.eid, el);
   if (JSON.stringify(el) !== before) {
     if (!d.pushed) {
-      // The undo point is the element as it was when the drag started.
-      const now = structuredClone(el);
-      layoutHere()[d.eid] = structuredClone(d.start);
+      const now = JSON.stringify(app.layout);
+      app.layout = JSON.parse(d.startLayout);
       pushUndo();
-      layoutHere()[d.eid] = now;
+      app.layout = JSON.parse(now);
       d.pushed = true;
     }
     render({ keepPanel: true });
@@ -771,8 +861,7 @@ function nudge(dx, dy) {
   if (!app.lastNudge || app.lastNudge.key !== key || now - app.lastNudge.at > 1500) {
     pushUndo();
   }
-  el[xk] = x;
-  el.y = y;
+  setElementFields(eid, { [xk]: x, y });
   app.lastNudge = { key, at: now };
   render();
 }
@@ -784,7 +873,7 @@ function stepSize(dir) {
   const i = SIZES.indexOf(el.size) + dir;
   if (i < 0 || i >= SIZES.length) return;
   pushUndo();
-  el.size = SIZES[i];
+  setElementFields(eid, { size: SIZES[i] });
   render();
 }
 
@@ -904,6 +993,7 @@ function revert() {
 
 async function start() {
   let fontsJson;
+  let rules;
   let file;
   try {
     const get = async (url) => {
@@ -912,8 +1002,9 @@ async function start() {
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       return data;
     };
-    [fontsJson, file] = await Promise.all([
+    [fontsJson, rules, file] = await Promise.all([
       get('/api/fonts'),
+      get('/api/rules'),
       get('/api/layout'),
     ]);
   } catch (err) {
@@ -923,12 +1014,18 @@ async function start() {
     document.body.replaceChildren(message);
     return;
   }
+  configureLayoutRules(rules);
   app.fonts = makeFonts(fontsJson);
   app.fileMissing = !file.screens || !Object.keys(file.screens).length;
   app.layout = mergeLayout(file.screens);
   app.fileNeedsUpdate = !app.fileMissing && layoutNeedsUpdate(file.screens);
   app.savedJson = JSON.stringify(app.layout);
-  const fitZoom = () => clampInt(Math.floor((document.querySelector('main').clientWidth - 40 - 2 * MARGIN) / W), 1, 6);
+  const fitZoom = () => {
+    const main = document.querySelector('main');
+    const style = getComputedStyle(main);
+    const gutter = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    return clampInt(Math.floor((main.clientWidth - gutter - 2 * MARGIN) / W), 1, 6);
+  };
   app.zoom = Number(localStorage.getItem('layout-editor-zoom')) || Math.min(fitZoom(), 4);
   $('zoom').value = String(app.zoom);
   app.screen = ALL_SCREENS.find((s) => s.id === localStorage.getItem('layout-editor-screen')) || MENUS[0];

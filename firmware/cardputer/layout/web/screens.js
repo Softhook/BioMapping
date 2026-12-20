@@ -378,8 +378,20 @@ function drawGsrOnlyLarge(g, L, f) {
 // 9, 12, 18 or 24 point bold; it drops a size, down to normal, when the
 // text is wider than maxw) and maxw.
 
-const T = (label, help) => ({ kind: 'text', label, help });
-const B = (label, help) => ({ kind: 'box', label, help });
+const T = (label, help, extra = {}) => ({ kind: 'text', label, help, ...extra });
+const B = (label, help, aspect = null, extra = {}) => ({ kind: 'box', label, help, aspect, ...extra });
+const SQUARE = (label, help, extra = {}) => B(label, help, 1, extra);
+let sharedRules = [];
+
+export function configureLayoutRules(data) {
+  if (!Array.isArray(data?.groups)) throw new Error('layout rules have no groups');
+  sharedRules = data.groups;
+}
+
+export function sharedRulesFor(screenId, eid) {
+  return sharedRules.filter((rule) =>
+    rule.items.some(([sid, itemId]) => sid === screenId && itemId === eid));
+}
 
 const HOLD_ELEMENTS = {
   hold_bar: B('Stop bar', 'The bar along the bottom while stopping a recording.'),
@@ -398,10 +410,10 @@ export const SCREENS = [
     elements: {
       graph: B('GSR graph', 'The live graph. Its 10-second marks sit just above it.'),
       zoom: T('Zoom', 'How far the graph is zoomed in.'),
-      gps: T('GPS accuracy', 'How close the GPS position is, in metres.'),
+      gps: T('GPS accuracy', 'How close the GPS position is, in metres. It shares its slot with Graph time span.'),
       reading: T('Skin reading', 'The reading in nS. It has a second position while recording, to make room for the red square.'),
       time: T('Recording time', 'How long it has been recording.'),
-      mark: B('Recording square', 'Red while recording. Orange and blinking while a card write is retried.'),
+      mark: SQUARE('Recording square', 'Red while recording. Orange and blinking while a card write is retried.'),
       cuffs1: T('Cuffs off, line 1', 'Shown instead of the graph when the finger cuffs are off.'),
       cuffs2: T('Cuffs off, line 2', 'Shown instead of the graph when the finger cuffs are off.'),
       sd_band: B('SD error band', 'Covers the top when the card fails and the recording stops.'),
@@ -422,10 +434,10 @@ export const SCREENS = [
     elements: {
       graph: B('GSR graph', 'The live graph. Its 10-second marks sit just above it.'),
       zoom: T('Zoom', 'How far the graph is zoomed in.'),
-      span: T('Graph time span', 'How much time the graph shows, side to side.'),
+      span: T('Graph time span', 'How much time the graph shows, side to side. It shares its slot with GPS accuracy.'),
       reading: T('Skin reading', 'The reading in nS. It has a second position while recording, to make room for the red square.'),
       time: T('Recording time', 'How long it has been recording.'),
-      mark: B('Recording square', 'Red while recording. Orange and blinking while a card write is retried.'),
+      mark: SQUARE('Recording square', 'Red while recording. Orange and blinking while a card write is retried.'),
       cuffs1: T('Cuffs off, line 1', 'Shown instead of the graph when the finger cuffs are off.'),
       cuffs2: T('Cuffs off, line 2', 'Shown instead of the graph when the finger cuffs are off.'),
       sd_band: B('SD error band', 'Covers the top when the card fails and the recording stops.'),
@@ -465,7 +477,7 @@ export const SCREENS = [
       span: T('Graph time span', 'How much time the graph shows, side to side.'),
       reading: T('Skin reading', 'The reading in nS. Left-aligned text shrinks when needed to make room for the recording time and square.'),
       time: T('Recording time', 'How long it has been recording.'),
-      mark: B('Recording square', 'Red while recording. Orange and blinking while a card write is retried.'),
+      mark: SQUARE('Recording square', 'Red while recording. Orange and blinking while a card write is retried.'),
       cuffs1: T('Cuffs off, line 1', 'Shown instead of the graph when the finger cuffs are off.'),
       cuffs2: T('Cuffs off, line 2', 'Shown instead of the graph when the finger cuffs are off.'),
       sd_band: B('SD error band', 'Covers the top when the card fails and the recording stops.'),
@@ -490,8 +502,8 @@ export const DEFAULTS = {
     zoom: t(5, 125, 'left', 0, 80),
     gps: t(2, 15, 'left', 0, 80),
     reading: { ...t(235, 15, 'right', 0, 120), x_rec: 216 },
-    time: t(95, 15, 'centre', 0, 80),
-    mark: b(221, 2, 15, 17),
+    time: t(98, 15, 'centre', 0, 80),
+    mark: b(221, 2, 17, 17),
     cuffs1: t(119, 70, 'centre', 0, 232),
     cuffs2: t(120, 89, 'centre', 0, 232),
     sd_band: b(0, 0, 240, 23),
@@ -506,7 +518,7 @@ export const DEFAULTS = {
     span: t(2, 15, 'left', 0, 80),
     reading: { ...t(235, 15, 'right', 0, 120), x_rec: 216 },
     time: t(98, 15, 'centre', 0, 80),
-    mark: b(221, 2, 15, 17),
+    mark: b(221, 2, 17, 17),
     cuffs1: t(119, 70, 'centre', 0, 232),
     cuffs2: t(120, 89, 'centre', 0, 232),
     sd_band: b(0, 0, 240, 23),
@@ -537,6 +549,21 @@ export const DEFAULTS = {
   },
 };
 
+function alignSharedLayout(layout) {
+  for (const rule of sharedRules) {
+    const [sourceScreen, sourceId] = rule.items[0];
+    const source = layout[sourceScreen][sourceId];
+    for (const [screenId, eid] of rule.items.slice(1)) {
+      if (rule.fields) {
+        for (const field of rule.fields) layout[screenId][eid][field] = source[field];
+      } else {
+        layout[screenId][eid] = structuredClone(source);
+      }
+    }
+  }
+  return layout;
+}
+
 // The layout file's numbers over the defaults: anything missing from the
 // file keeps its original value. Keep unfamiliar items when saving.
 export function mergeLayout(file) {
@@ -552,7 +579,7 @@ export function mergeLayout(file) {
       }
     }
   }
-  return out;
+  return alignSharedLayout(out);
 }
 
 export function layoutNeedsUpdate(file) {
@@ -565,5 +592,5 @@ export function layoutNeedsUpdate(file) {
       }
     }
   }
-  return false;
+  return JSON.stringify(file) !== JSON.stringify(mergeLayout(file));
 }
