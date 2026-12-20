@@ -396,28 +396,18 @@ bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool
     return r->verdict == BatteryChecking && r->off == BatteryOffNone && level_low;
 }
 
-void battery_low_text(int pct, char* line1_out, size_t size, const char** line2) {
+void battery_low_text(int pct, bool large, char* line1_out, size_t size, const char** line2) {
     if(pct < 0) {
-        snprintf(line1_out, size, "It may run out during the");
-        *line2 = "recording. Charge it first.";
+        snprintf(line1_out, size, large ? "It may run out" : "It may run out during the");
+        *line2 = large ? "Charge it first." : "recording. Charge it first.";
         return;
     }
+    const char* left = large ? "left" : "of recording left.";
     int hours = pct * BATTERY_FULL_RECORDING_H / 100;
-    if(hours == 0) snprintf(line1_out, size, "Under an hour of recording left.");
-    else snprintf(line1_out, size, "About %d hour%s of recording left.", hours, hours == 1 ? "" : "s");
-    *line2 = hours >= 2 ? "Charge it before a long walk." : "Charge it first.";
-}
-
-void battery_low_text_large(int pct, char* line1_out, size_t size, const char** line2) {
-    if(pct < 0) {
-        snprintf(line1_out, size, "It may run out");
-        *line2 = "Charge it first.";
-        return;
-    }
-    int hours = pct * BATTERY_FULL_RECORDING_H / 100;
-    if(hours == 0) snprintf(line1_out, size, "Under an hour left");
-    else snprintf(line1_out, size, "About %d hour%s left", hours, hours == 1 ? "" : "s");
-    *line2 = hours >= 2 ? "Charge it soon." : "Charge it first.";
+    if(hours == 0) snprintf(line1_out, size, "Under an hour %s", left);
+    else snprintf(line1_out, size, "About %d hour%s %s", hours, hours == 1 ? "" : "s", left);
+    if(hours < 2) *line2 = "Charge it first.";
+    else *line2 = large ? "Charge it soon." : "Charge it before a long walk.";
 }
 
 bool battery_rules_sleep_due(const BatteryRules* r, uint32_t idle_ms, bool on_usb, bool logging) {

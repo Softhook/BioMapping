@@ -130,7 +130,7 @@ static void show_busy_banner(M5Canvas& canvas, const char* title, const char* su
     ui_reset_canvas(canvas);
     if(large_ui_on()) {
         large_ui_draw_header(canvas, title);
-        large_ui_text(canvas, subtitle, subtitle_col, UI_SCREEN_W / 2, 80, 18, UI_SCREEN_W - 8);
+        large_ui_centred(canvas, subtitle, subtitle_col, 80, 18);
     } else {
         ui_draw_header(canvas, title);
         canvas.setTextColor(subtitle_col);
@@ -340,6 +340,11 @@ static bool options_key(SessionKey key, M5Canvas& canvas) {
     return false;
 }
 
+// The wizard and Resistor Test don't start on USB power: the menu says so.
+static bool cal_item_blocked_by_usb(int32_t sel) {
+    return (sel == CalSubStartWizard || sel == CalSubResistorTest) && battery_cardputer_on_usb();
+}
+
 static bool cal_menu_key(SessionKey key, M5Canvas& canvas) {
     switch(key) {
     case SessionKeyBack:
@@ -355,8 +360,7 @@ static bool cal_menu_key(SessionKey key, M5Canvas& canvas) {
     default:
         return false;
     }
-    if((g_cal_sel == CalSubStartWizard || g_cal_sel == CalSubResistorTest) &&
-       battery_cardputer_on_usb()) {
+    if(cal_item_blocked_by_usb(g_cal_sel)) {
         Serial.println("[Cal] On USB power: not started");
         play_cue(BioMapCueError);  // the menu says why
         return true;
@@ -526,18 +530,16 @@ static void draw_list_row(M5Canvas& canvas, int row_vis, bool selected,
 // and below (the lists wrap round), the item's name as big as it fits, and
 // its value under it when it has one.
 
-constexpr int LARGE_TEXT_W = UI_SCREEN_W - 8;
-
 static void draw_large_item(M5Canvas& canvas, const char* label,
                             const char* value = nullptr, uint16_t value_col = TFT_LIGHTGREY) {
     const int mid = UI_SCREEN_W / 2;
     canvas.fillTriangle(mid - 7, 39, mid + 7, 39, mid, 33, UI_COL_SEL_EDGE);
     canvas.fillTriangle(mid - 7, 121, mid + 7, 121, mid, 127, UI_COL_SEL_EDGE);
     if(value && value[0]) {
-        large_ui_text(canvas, label, TFT_WHITE, mid, 66, 18, LARGE_TEXT_W);
-        large_ui_text(canvas, value, value_col, mid, 100, 12, LARGE_TEXT_W);
+        large_ui_centred(canvas, label, TFT_WHITE, 66, 18);
+        large_ui_centred(canvas, value, value_col, 100, 12);
     } else {
-        large_ui_text(canvas, label, TFT_WHITE, mid, 80, 18, LARGE_TEXT_W);
+        large_ui_centred(canvas, label, TFT_WHITE, 80, 18);
     }
 }
 
@@ -713,11 +715,7 @@ static void draw_cal_submenu(M5Canvas& canvas) {
     const uint16_t state_col = g_settings.cal_active ? TFT_GREEN : UI_COL_MUTED;
     if(large_ui_on()) {
         large_ui_draw_header(canvas, "GSR Calibration", state, state_col);
-        const char* val = nullptr;
-        if((g_cal_sel == CalSubStartWizard || g_cal_sel == CalSubResistorTest) &&
-           battery_cardputer_on_usb()) {
-            val = "Unplug USB first";
-        }
+        const char* val = cal_item_blocked_by_usb(g_cal_sel) ? "Unplug USB first" : nullptr;
         draw_large_item(canvas, CAL_SUB_LABELS[g_cal_sel], val, TFT_RED);
         return;
     }
@@ -782,13 +780,12 @@ static void draw_battery_low(M5Canvas& canvas) {
     const char* line2 = "";
     if(large_ui_on()) {
         large_ui_draw_header(canvas, biomap_mode_name(g_low_mode), nullptr, TFT_LIGHTGREY, true);
-        battery_low_text_large(battery_cardputer_pct(), line1, sizeof(line1), &line2);
+        battery_low_text(battery_cardputer_pct(), true, line1, sizeof(line1), &line2);
         // No footer: what the keys do goes on the last line.
-        const int mid = UI_SCREEN_W / 2;
-        large_ui_text(canvas, "Battery low", TFT_RED, mid, 46, 18, LARGE_TEXT_W);
-        large_ui_text(canvas, line1, TFT_WHITE, mid, 76, 12, LARGE_TEXT_W);
-        large_ui_text(canvas, line2, TFT_WHITE, mid, 99, 12, LARGE_TEXT_W);
-        large_ui_text(canvas, "Enter: start  Esc: back", TFT_LIGHTGREY, mid, 124, 9, LARGE_TEXT_W);
+        large_ui_centred(canvas, "Battery low", TFT_RED, 46, 18);
+        large_ui_centred(canvas, line1, TFT_WHITE, 76, 12);
+        large_ui_centred(canvas, line2, TFT_WHITE, 99, 12);
+        large_ui_centred(canvas, "Enter: start  Esc: back", TFT_LIGHTGREY, 124, 9);
         return;
     }
     ui_draw_header(canvas, biomap_mode_name(g_low_mode));
@@ -798,7 +795,7 @@ static void draw_battery_low(M5Canvas& canvas) {
     canvas.drawString("Battery low", 8, 34);
     canvas.setFont(&fonts::Font2);
     canvas.setTextColor(TFT_WHITE);
-    battery_low_text(battery_cardputer_pct(), line1, sizeof(line1), &line2);
+    battery_low_text(battery_cardputer_pct(), false, line1, sizeof(line1), &line2);
     canvas.drawString(line1, 8, 70);
     canvas.drawString(line2, 8, 88);
     ui_draw_footer(canvas, "Enter: Start anyway  Esc: Back");

@@ -581,14 +581,23 @@ static void test_low_for_recording(void) {
     printf("  low before a recording: red picture or the newest reading: ok\n");
 }
 
-static void check_low_text(int pct, const char* want1, const char* want2) {
+static void check_low_text_as(bool large, int pct, const char* want1, const char* want2) {
     char line1[40];
     const char* line2 = NULL;
-    battery_low_text(pct, line1, sizeof(line1), &line2);
+    battery_low_text(pct, large, line1, sizeof(line1), &line2);
     if(strcmp(line1, want1) || strcmp(line2, want2)) {
-        printf("battery_low_text(%d): \"%s\" / \"%s\"\n", pct, line1, line2);
+        printf("battery_low_text(%d, %s): \"%s\" / \"%s\"\n", pct, large ? "large" : "normal",
+               line1, line2);
         assert(0);
     }
+}
+
+static void check_low_text(int pct, const char* want1, const char* want2) {
+    check_low_text_as(false, pct, want1, want2);
+}
+
+static void check_low_text_large(int pct, const char* want1, const char* want2) {
+    check_low_text_as(true, pct, want1, want2);
 }
 
 static void test_low_text(void) {
@@ -606,16 +615,6 @@ static void test_low_text(void) {
     // The low edge, through the table: 3.50 V is 19%, about 5 hours.
     check_low_text(battery_pct(3500), "About 5 hours of recording left.", "Charge it before a long walk.");
     printf("  Battery low text: hours left from the percentage: ok\n");
-}
-
-static void check_low_text_large(int pct, const char* want1, const char* want2) {
-    char line1[40];
-    const char* line2 = NULL;
-    battery_low_text_large(pct, line1, sizeof(line1), &line2);
-    if(strcmp(line1, want1) || strcmp(line2, want2)) {
-        printf("battery_low_text_large(%d): \"%s\" / \"%s\"\n", pct, line1, line2);
-        assert(0);
-    }
 }
 
 static void test_low_text_large(void) {

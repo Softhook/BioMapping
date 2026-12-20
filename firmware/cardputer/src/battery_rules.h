@@ -334,13 +334,10 @@ bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool
 // The two lines under "Battery low" before a recording, for pct
 // (battery_pct(), -1 if not known): about how many whole hours of face-down
 // recording are left (rounded down, from BATTERY_FULL_RECORDING_H), and
-// what to do. line1 is written into line1_out; line2 is a fixed string.
-void battery_low_text(int pct, char* line1_out, size_t size, const char** line2);
-
-// The same, shorter, for Large Interface's bigger text: "About 5 hours
-// left" / "Charge it soon.", with the same hours and the same turn to
-// "Charge it first." under two hours.
-void battery_low_text_large(int pct, char* line1_out, size_t size, const char** line2);
+// what to do: "Charge it first." under two hours. large: shorter lines for
+// Large Interface's bigger text ("About 5 hours left" / "Charge it soon.").
+// line1 is written into line1_out; line2 is a fixed string.
+void battery_low_text(int pct, bool large, char* line1_out, size_t size, const char** line2);
 
 // Untouched for idle_ms on a screen that may sleep: time to sleep? Only
 // on its battery: not on_usb, and the answer "battery", or still "checking"

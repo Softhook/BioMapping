@@ -2,6 +2,8 @@
 
 #include <stdio.h>
 
+#include "large_ui_cardputer.h"
+
 static const uint16_t COL_GREY = 0x8410;  // the main firmware's muted grey
 static const int CHARGE_STEPS = 4;        // segments the charging picture fills
 
@@ -187,21 +189,17 @@ int battery_icon_header(M5Canvas& c, BatteryShow show, int pct, int y_mid, uint3
     }
     const int right = x - 5;
     if(!text[0]) return right;
-    c.setTextColor(show_colour(show));
     if(large) {
-        // Letters 13 px tall, their middle on y_mid.
-        c.setFont(&fonts::FreeSansBold9pt7b);
-        c.setTextDatum(textdatum_t::baseline_right);
-        c.drawString(text, right, y_mid + 7);
-    } else {
-        c.setFont(&fonts::Font2);
-        c.setTextDatum(textdatum_t::middle_right);
-        c.drawString(text, right, y_mid + 1);
+        // The same 9 point bold as the title beside it.
+        return right - large_ui_text(c, text, show_colour(show), right, y_mid, 9, right,
+                                     LargeAlign::Right);
     }
-    int left = right - c.textWidth(text);
     c.setFont(&fonts::Font2);
+    c.setTextDatum(textdatum_t::middle_right);
+    c.setTextColor(show_colour(show));
+    c.drawString(text, right, y_mid + 1);
     c.setTextDatum(textdatum_t::top_left);
-    return left;
+    return right - c.textWidth(text);
 }
 
 void battery_icon_flash(M5Canvas& c, BatteryShow show, int pct, uint32_t now_ms) {

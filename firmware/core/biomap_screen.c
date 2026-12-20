@@ -312,15 +312,19 @@ static int render_gps_badge(const ScreenDraw* d, const SessionCore* s, ScreenCac
 }
 
 // ── Time-span label, top-left (GSR Only) ──────────────────────────────
+void screen_time_span_text(const SessionCore* s, char* out, size_t size) {
+    int t_span = (GRAPH_N * graph_divider(&s->pipeline.graph)) / TICK_HZ;
+    if(t_span >= 60) {
+        snprintf(out, size, "%dm%ds", t_span / 60, t_span % 60);
+    } else {
+        snprintf(out, size, "%ds", t_span);
+    }
+}
+
 // Returns the right edge of the widest label, as above.
 static int render_time_span(const ScreenDraw* d, const SessionCore* s, ScreenCache* cache) {
     char buf[32];
-    int t_span = (GRAPH_N * graph_divider(&s->pipeline.graph)) / TICK_HZ;
-    if(t_span >= 60) {
-        snprintf(buf, sizeof(buf), "%dm%ds", t_span / 60, t_span % 60);
-    } else {
-        snprintf(buf, sizeof(buf), "%ds", t_span);
-    }
+    screen_time_span_text(s, buf, sizeof(buf));
     d->draw_str(d->ctx, 1, 10, buf);
     if(cache->span_worst_width == 0) cache->span_worst_width = d->str_width(d->ctx, "59m59s");
     return 1 + cache->span_worst_width;

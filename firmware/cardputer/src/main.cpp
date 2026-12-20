@@ -153,13 +153,19 @@ static bool keys_poll(void) {
 
 // ── Sleep when forgotten ────────────────────────────────────────────────
 
+// On one of the menu's quiet screens (menu_cardputer_quiet()), with no
+// session open.
+static bool on_quiet_menu(void) {
+    return !g_session.open && menu_cardputer_quiet();
+}
+
 // Screens it may go to sleep from when left alone (sleep_cardputer.h): the
 // quiet menu screens, and a session that isn't recording or sending to a
 // phone. Not GSR Audio (someone may be listening), the calibration wizard
 // or Resistor Test, or Wi-Fi Files (it turns itself off after 10 minutes
 // with no device, back to the menu).
-static bool sleep_allowed(bool on_menu) {
-    if(on_menu) return true;
+static bool sleep_allowed(void) {
+    if(on_quiet_menu()) return true;
     if(!session_cardputer_running() || g_session.core.recording.active) return false;
     return g_session.core.mode != BioMapModeLiveStream || !bt_cardputer_is_connected();
 }
@@ -192,7 +198,7 @@ static bool serial_keys_poll(void) {
     int ch = 0;
     while(keys_serial_read_char(&ch)) {
         if(ch == SLEEP_TEST_CHAR) {
-            if(sleep_allowed(!g_session.open && menu_cardputer_quiet())) go_to_sleep(5000);
+            if(sleep_allowed()) go_to_sleep(5000);
             else Serial.println("[Sleep] Not on this screen");
             continue;
         }
@@ -329,12 +335,11 @@ void loop() {
     if(backlight_cardputer_poll()) redraw = true;  // face up again, or woken
     // Battery tests only on the quiet menu screens, and never ahead of a
     // pending redraw or panel sleep/wake transition (battery_cardputer.h).
-    bool on_menu = !g_session.open && menu_cardputer_quiet();
     bool can_test = !redraw && !backlight_cardputer_transitioning();
-    if(battery_cardputer_poll(on_menu, can_test, battery_test_idle)) redraw = true;
+    if(battery_cardputer_poll(on_quiet_menu(), can_test, battery_test_idle)) redraw = true;
     // Left switched on and forgotten: sleep rather than run the battery
     // flat.
-    if(!sleep_allowed(on_menu)) {
+    if(!sleep_allowed()) {
         g_may_sleep_since = millis();
     } else if(battery_cardputer_sleep_due(g_may_sleep_since)) {
         go_to_sleep(0);

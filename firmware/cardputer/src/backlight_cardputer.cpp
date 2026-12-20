@@ -59,7 +59,7 @@ bool backlight_cardputer_poll(void) {
 
 void backlight_cardputer_off_for_sleep(void) {
     g_dark = true;
-    M5Cardputer.Display.setBrightness(0);
+    backlight_cardputer_apply();
     M5Cardputer.Display.waitDisplay();
     if(g_chip_asleep) return;
     uint32_t since = millis() - g_chip_switched_ms;

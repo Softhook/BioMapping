@@ -144,6 +144,9 @@ void screen_cache_init(ScreenCache* cache);
 #define SCREEN_GPS_ACCURACY_MAX_M 50.0f
 float screen_gps_accuracy_m(const GpsStatus* g);
 
+// How much time the GSR graph spans: "40s", "1m20s".
+void screen_time_span_text(const SessionCore* s, char* out, size_t size);
+
 // Draws one frame of the session's screen. The caller holds the lock (see
 // the top of this file).
 void screen_draw_session(const ScreenDraw* d, const SessionCore* s, const ScreenExtras* extras,

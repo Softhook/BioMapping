@@ -81,6 +81,10 @@ int large_ui_text(M5Canvas& c, const char* text, uint16_t col, int x, int y_mid,
     return w;
 }
 
+int large_ui_centred(M5Canvas& c, const char* text, uint16_t col, int y_mid, int biggest_pt) {
+    return large_ui_text(c, text, col, UI_SCREEN_W / 2, y_mid, biggest_pt, UI_SCREEN_W - 8);
+}
+
 void large_ui_draw_header(M5Canvas& c, const char* title, const char* right_text,
                           uint16_t right_col, bool battery) {
     const int mid = LARGE_HEADER_H / 2;

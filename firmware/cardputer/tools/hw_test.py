@@ -740,24 +740,30 @@ def test_settings_persist(dev):
             check(read_settings_line(dev)["zoom"] == before, "could not put Auto-zoom back")
 
 
-def large_ui_line(dev, mark=0):
-    for l in dev.since(mark):
+def large_ui_is_on(dev):
+    """What the start-up's '[UI] Large Interface' line says."""
+    for l in dev.since(0):
         if l.startswith("[UI] Large Interface "):
-            return l
+            return l.endswith(" on")
     raise Fail("no '[UI] Large Interface' line")
+
+
+def toggle_large_ui(dev, to_on):
+    """From the main menu: Options > Large Interface, Enter."""
+    open_options_item(dev, "Large Interface")
+    dev.press(OK)
+    dev.wait_for(r"\[UI\] Large Interface " + ("on" if to_on else "off"), 2)
 
 
 def test_large_ui(dev):
     """Large Interface: turned on in Options it survives a restart, the big menus and recording screens work; then put back."""
     dev.restart()
-    was_on = large_ui_line(dev).endswith(" on")
+    was_on = large_ui_is_on(dev)
     try:
         if not was_on:
-            open_options_item(dev, "Large Interface")
-            dev.press(OK)
-            dev.wait_for(r"\[UI\] Large Interface on", 2)
+            toggle_large_ui(dev, True)
             dev.restart()
-        check(large_ui_line(dev).endswith(" on"), "Large Interface did not stay on after a restart")
+        check(large_ui_is_on(dev), "Large Interface did not stay on after a restart")
         # The big recording screens: a short GSR Only recording, then GPS + GSR.
         open_main(dev, "GSR Only")
         dev.wait_for(r"\[GSR\] I2C Probe OK", 3)
@@ -778,20 +784,14 @@ def test_large_ui(dev):
         dev.restart()
         # The same keys reach the same items in the big menus: down the main
         # menu to Options, Enter, and Enter on its first item turns it off.
-        open_options_item(dev, "Large Interface")
-        mark = dev.mark()
-        dev.press(OK)
-        dev.wait_for(r"\[UI\] Large Interface off", 2)
-        check(large_ui_line(dev, mark).endswith(" off"), "Large Interface did not turn off")
+        toggle_large_ui(dev, False)
         dev.no_faults()
     finally:
         dev.restart()
-        if large_ui_line(dev).endswith(" on") != was_on:
-            open_options_item(dev, "Large Interface")
-            dev.press(OK)
-            dev.pump(0.5)
+        if large_ui_is_on(dev) != was_on:
+            toggle_large_ui(dev, was_on)
             dev.restart()
-            check(large_ui_line(dev).endswith(" on") == was_on, "could not put Large Interface back")
+            check(large_ui_is_on(dev) == was_on, "could not put Large Interface back")
 
 
 def _stalled_request(path):
@@ -864,9 +864,9 @@ def test_wifi_stalled_client(dev):
 
 def sleep_and_wake(dev, before=None):
     """Ctrl-Z: 5 s of sleep. Checks the motion sensor went into suspend, the
-    USB port goes and comes back, the timer woke it, the GPS slept through,
-    the sensors came back. `before`:
-    a line that must come first (from the screen being left)."""
+    USB port goes and comes back, the timer woke it, the GPS slept through
+    and the sensors came back. `before`: a line that must come first (from
+    the screen being left)."""
     # Sent by hand: the port can vanish before press() has read the reply.
     mark = dev.mark()
     dev.ser.write(b"\x1a")

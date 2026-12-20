@@ -35,6 +35,9 @@ enum class LargeAlign { Left, Centre, Right };
 int large_ui_text(M5Canvas& c, const char* text, uint16_t col, int x, int y_mid, int biggest_pt,
                   int max_w, LargeAlign align = LargeAlign::Centre);
 
+// large_ui_text() centred across the screen, with 4 px either side.
+int large_ui_centred(M5Canvas& c, const char* text, uint16_t col, int y_mid, int biggest_pt);
+
 // The taller top bar: `title` on the left and `right_text` on the right, in
 // 9 point bold, and the battery at the far right if `battery`. The title
 // drops to a smaller size, or is cut short, rather than run into the rest.
