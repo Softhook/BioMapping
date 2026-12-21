@@ -13,7 +13,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 | [A different GPS module (DAN-F10N)](#a-different-gps-module-dan-f10n) | Idea: test on walks first |
 | [Protection on the cuff socket](#protection-on-the-cuff-socket) | Small, low priority |
 | [A clock chip that keeps time while switched off](#a-clock-chip-that-keeps-time-while-switched-off) | To investigate |
-| [Flip the cuff current's direction](#flip-the-cuff-currents-direction) | Test first: unplug-and-replug test |
+| [Flip the cuff current's direction](#flip-the-cuff-currents-direction) | Test first: salty paper strip test |
 
 ## Leave out the GPS backup cell and its parts
 
@@ -131,7 +131,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 ## Flip the cuff current's direction
 
-**Status:** test first. Only worth adding if the unplug-and-replug test finds real polarisation.
+**Status:** test first. Only worth adding if the salty paper strip test finds real polarisation.
 
 **What.** A small switch chip between the circuit and the cuff socket that swaps the two cuffs over every few readings, worked by one control wire from the Cardputer. The skin then gets the current one way, then the other. The amplifier and the converter still see it one way, so they stay as they are.
 
@@ -144,7 +144,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 - Most of the work is firmware: flip, skip the readings just after each flip while the switch and the skin settle, then average both directions. The calibration and the resistor tests need redoing.
 - Fewer readings per row are usable, so each row is slightly noisier.
 
-**Test first:** our recordings show no sign of polarisation, but only a large one would show, and every recording is from one person (see [docs/findings/cuff_drift_2026_12_04.md](../docs/findings/cuff_drift_2026_12_04.md)). The slow rise during walks looks like the body, and flipping the current wouldn't change that. The unplug-and-replug test needs no new hardware: leave the cuffs on, unplug them for 3 minutes, and plug them back in. With polarisation, the reading comes back higher than before and sinks back within about a minute. The plan is in [docs/findings/cuff_unplug_test_plan.md](../docs/findings/cuff_unplug_test_plan.md): two breaks in all, one on a damp sponge and one on the fingers, made at an extension lead so the board's socket isn't strained. Silver/silver chloride gel electrodes, the research standard, would also cut polarisation without any board change.
+**Test first:** our recordings show no sign of polarisation, but only a large one would show, and every recording is from one person (see [docs/findings/cuff_drift_2026_12_04.md](../docs/findings/cuff_drift_2026_12_04.md)). The slow rise during walks looks like the body, and flipping the current wouldn't change that. The salty paper strip test needs no new hardware and no unplugging: start a recording, close the cuffs round the ends of a strip of kitchen paper soaked in water about as salty as sweat, and leave it for an hour. With no body involved, a reading that falls from the start, fastest in the first minutes, is the cuffs polarising. The plan is in [docs/findings/cuff_salt_strip_test_plan.md](../docs/findings/cuff_salt_strip_test_plan.md). Silver/silver chloride gel electrodes, the research standard, would also cut polarisation without any board change.
 
 **What others have done, and how it could work on a walk:** see [Flipping the current](../docs/findings/cuff_drift_2026_12_04.md#flipping-the-current-what-others-do-and-how-it-could-work-on-a-walk-21-december) in the cuff drift note. Two patents (Qualcomm, Thought Technology) flip the current through bare metal electrodes; Qualcomm's uses the same 0.5 V, flips every 100 ms and has nearly the same filter as ours. After each flip our board needs about 40 ms to settle (an estimate), mostly because of its own filter (R5 and C2).
 

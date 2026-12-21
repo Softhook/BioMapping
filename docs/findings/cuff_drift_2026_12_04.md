@@ -198,8 +198,8 @@ pressing the buttons, setting off. These recordings can't tell those apart.
 - **On a walk it should behave the same as standing still,** because steps
   and skin responses are much slower than 10 flips a second. Unknown: how
   the nickel cuffs behave between flips, and what a jolt does.
-- **Test first.** The unplug-and-replug test
-  ([plan](cuff_unplug_test_plan.md)) shows whether
+- **Test first.** The salty paper strip test
+  ([plan](cuff_salt_strip_test_plan.md)) shows whether
   polarisation is worth fixing at all.
 
 ### What others have done
@@ -322,8 +322,8 @@ must stay far below 1 nA, because 1 nA reads as 2 nS.
 
 ### How to test it before any new board
 
-1. **The unplug-and-replug test first.** Without a sign of polarisation,
-   flipping only adds work.
+1. **The salty paper strip test first** ([plan](cuff_salt_strip_test_plan.md)).
+   Without a sign of polarisation, flipping only adds work.
 2. **If it shows polarisation, a bench trial:** a switch chip on a small
    breakout board between the cuff socket and the cuffs, worked by a spare
    Cardputer pin (the Grove socket, if it is free), with a test firmware.
