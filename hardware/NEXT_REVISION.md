@@ -12,6 +12,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 | [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Idea: try snipping two legs first |
 | [A different GPS module (DAN-F10N)](#a-different-gps-module-dan-f10n) | Idea: test on walks first |
 | [Protection on the cuff socket](#protection-on-the-cuff-socket) | Small, low priority |
+| [A clock chip that keeps time while switched off](#a-clock-chip-that-keeps-time-while-switched-off) | To investigate |
 
 ## Leave out the GPS backup cell and its parts
 
@@ -105,6 +106,27 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 **Why.** Static from a person's fingers reaches the op-amp through the cuffs. Nothing has gone wrong from this so far.
 
 **Check first:** any protection part leaks a tiny current, and the GSR reading depends on every nanoamp at the skin. A leak of 1 nA reads as about 2 nS, so choose one whose leakage is far below that.
+
+## A clock chip that keeps time while switched off
+
+**Status:** to investigate.
+
+**What.** A small real-time clock chip on our board, with its own tiny power store, so the Cardputer knows the date and time the moment it is switched on. For example Micro Crystal's RV-3028-C7 (3.2 × 1.5 mm, I2C). It could join the GSR converter's I2C wires (G3 and G5), so it needs no extra pin on the cable.
+
+**Why.** Today the time comes only from the GPS: after a switch-off there is none until the GPS hears a satellite. So a `GSR Only` recording started indoors is named `nodate` and has no start time, and the menu has no time.
+
+**Why this can work when the GPS backup cell didn't.** The GPS draws 28 µA from its backup, which empties a coin cell in a day or two. A clock chip like the RV-3028-C7 draws well under 1 µA (its datasheet gives about 45 nA). So a small store lasts weeks, and a coin cell years.
+
+**To find out:**
+
+- **What keeps it running while switched off.** Choices: a non-rechargeable coin cell in a holder (for example CR1220: years, but a holder stands about 3–4 mm tall, so it must go well away from the GPS), or a small rechargeable capacitor that the chip charges itself (no cell to buy or change, but it lasts days to weeks, depending on its size).
+- **Whether it can be bought in the UK** and by the factory, the chip and its power store both. The GPS backup cell couldn't.
+- **Where it fits** on the board, and whether a coin cell holder clears the case.
+- **That it doesn't disturb the GSR.** The converter is read about 1,000 times a second on the same two wires. The clock would only be read at start-up and set from the GPS now and then, ideally not during a recording. A 47k test recording with the chip fitted would show whether it adds noise.
+- **How it fits with [letting the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off):** the chip must keep running from its own store while our board is off, and must not be fed through the I2C wires.
+- **Firmware:** read the time at start-up, set it from GPS time, and write the source in the log. It could also hand the time to the GPS at start-up, which may help it find satellites a little sooner.
+
+**Other ways to get the time, without a chip:** the Wi-Fi Files page runs on a phone or laptop that knows the time, so it could send the time to the Cardputer when it connects. That only helps once someone connects, but needs no board change.
 
 ## Looked at and not needed
 
