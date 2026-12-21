@@ -1528,7 +1528,7 @@ pulling it to off, means our board is only on while the ESP32 holds it
 on. Whenever the ESP32 isn't running (deep sleep, a reset, a sudden
 death) the GPS and GSR switch off by themselves. That covers the sudden
 cases the firmware can't, and roughly halves the sleep drain. Price: the
-GPS loses its stored data each time unless the backup cell is fitted, and
+GPS loses its stored data each time (the backup cell isn't fitted), and
 G4 is the hard-to-reach leg (no wire fitted yet). On rev G boards it is a
 fiddly modification: lift the regulator's on/off leg, add the resistor,
 wire it to G4.

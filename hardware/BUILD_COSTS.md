@@ -12,7 +12,7 @@ Almost every part is surface-mount (soldered onto the face of the board):
 | U1 op-amp (OPA2333) | SOIC-8 | Easy with an iron |
 | U2 ADC (ADS1115) | MSOP-10 | Pins 0.5 mm apart: fiddly by hand, fine with flux and a fine tip |
 | U3 regulator (Cardputer only) | SOT-23-5 | |
-| BT1 backup cell (MS421R) | Reflow-solderable, 4.8 mm | Goes through the oven like any other part |
+| BT1 backup cell (MS421R) | Reflow-solderable, 4.8 mm | Left empty: the cell can't be bought in the UK (see the hardware README) |
 | D1 diode | SOD-323 | |
 | U4 GPS (SAM-M10Q) | Pads underneath | Needs an oven or hotplate; u-blox advises against hot air |
 | J2 cuff socket | Surface-mount JST PH | |
@@ -62,7 +62,7 @@ The GPS chip is the main cost, and stock is patchy: several suppliers show none,
 
 ## Things to raise with an assembler
 
-- **Backup cell (BT1).** The MS421R is made to go through the soldering oven, but LCSC doesn't stock it, so for JLCPCB buy it yourself (Farnell 3534555) and send it with the GPS modules. Without it the GPS still works, but takes longer to find its position after power-up.
+- **Backup cell (BT1).** Leave it empty: mark it "do not fit" if the assembler's parts list includes it. The MS421R can't be bought in the UK and LCSC doesn't stock it. Without it the GPS works, but takes about 25–30 s to find its position after each switch-on, and the time isn't known until it hears a satellite.
 - **GPS module soldering.** u-blox gives a soldering profile and warns against washing the board with water, alcohol or an ultrasonic cleaner afterwards. Pass this on (see `docs/datasheets/sam-m10q_integrationmanual.pdf`).
 - **Through-hole headers.** Usually soldered by hand and charged by the minute.
 - **Cardputer board: every part is on the bottom face.** The top face lies against the Cardputer and is kept bare as the GPS's ground plane, so in KiCad all parts sit on the bottom (B) face. The board still has parts on one face only and goes through the oven once, parts facing up, so the GPS is soldered upright as u-blox asks. When ordering, choose **bottom** as the assembly side. At JLCPCB, check whether the cheaper Economic service accepts a bottom-only board; if not, it needs Standard, which has a higher setup fee. Check every part's rotation in the placement preview before paying: turned parts on the bottom face are a common source of mistakes.

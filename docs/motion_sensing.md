@@ -549,8 +549,8 @@ case's posts under them.
 - A good spot is about (33.5, 38.5). That leaves about 12 mm to both long
   screws, 5.8 mm to the nearest GSR part and 2.8 mm to the keyboard edge of
   the board.
-- **The backup cell has to move.** It sits below the GPS now, where the
-  bigger module would go. There's room on the left, between the module and
+- **The backup cell's pads have to move.** They sit below the GPS now
+  (the cell itself isn't fitted), where the bigger module would go. There's room on the left, between the module and
   the board's end (about 20 × 28 mm free), for the cell, its charger and
   the test pads.
 - **The module sits off-centre in its ground.** u-blox wants the module in
