@@ -218,8 +218,8 @@ regained contact happened while they were still being put on (`biomap_009`,
 A short script can measure the jump and how fast it fades from the
 recording.
 
-The full plan, with a timetable, a resistor check and a sponge session, is
-in [cuff_unplug_test_plan.md](cuff_unplug_test_plan.md).
+A simpler version, with only two breaks (one on a damp sponge, one on the
+fingers), is the plan in [cuff_unplug_test_plan.md](cuff_unplug_test_plan.md).
 
 ## Limitations
 
