@@ -115,7 +115,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 **Why.** Today the time comes only from the GPS: after a switch-off there is none until the GPS hears a satellite. So a `GSR Only` recording started indoors is named `nodate` and has no start time, and the menu has no time.
 
-**Why this can work when the GPS backup cell didn't.** The GPS draws 28 µA from its backup, which empties a coin cell in a day or two. A clock chip like the RV-3028-C7 draws well under 1 µA (its datasheet gives about 45 nA). So a small store lasts weeks, and a coin cell years.
+**Why this can work when the GPS backup cell didn't.** The GPS draws 28 µA from its backup, which empties a coin cell in a day or two. A clock chip like the RV-3028-C7 draws well under 1 µA (about 45 nA; check this in its datasheet, which isn't in `docs/datasheets/` yet). So a small store lasts weeks, and a coin cell years.
 
 **To find out:**
 
