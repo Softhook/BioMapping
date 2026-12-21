@@ -2,7 +2,20 @@
 
 Changes to make the next time the board layout changes. Today's Cardputer board is rev G. Nothing on this list has been done yet. Take an item off the list once it is in the board.
 
+Only the first item is decided. The others are ideas from earlier notes, each with what to check before choosing it. Some of them affect each other; each item says how.
+
+| Item | Status |
+|---|---|
+| [Leave out the GPS backup cell and its parts](#leave-out-the-gps-backup-cell-and-its-parts) | Decided |
+| [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Idea |
+| [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Idea |
+| [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Idea: try snipping two legs first |
+| [A different GPS module (DAN-F10N)](#a-different-gps-module-dan-f10n) | Idea: test on walks first |
+| [Protection on the cuff socket](#protection-on-the-cuff-socket) | Small, low priority |
+
 ## Leave out the GPS backup cell and its parts
+
+**Status:** decided.
 
 **What.** Remove four parts: BT1 (the backup cell), D1 (the diode that charges it), R8 (the 3.3 kΩ resistor that limits the charge) and C8 (the 1 µF capacitor on the GPS's backup pin). All four are there only for the backup cell. Leave the GPS's backup pin (V_BCKP, pin 3) unconnected.
 
@@ -21,3 +34,78 @@ Changes to make the next time the board layout changes. Today's Cardputer board 
 - `README.md` (in this folder): the "GPS half" paragraph, the list of the module's own circuit, the C8 paragraph, "Backup cell" under "Parts", and the oven limits.
 - `BUILD_COSTS.md`: the BT1 row in the parts table and the backup cell note for the assembler.
 - Then run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py`.
+
+## Let the Cardputer switch our board off
+
+**Status:** idea, not decided. From the battery plan in [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Plan: stop before the battery is flat", point 5).
+
+**What.** Our board's regulator (U3, TLV75533) has an on/off pin, tied on rev G to its input so it is always on. Wire it instead to the cable's 8th pin and on to the Cardputer's G4, with a resistor that holds it off. Then our board only runs while the ESP32 holds it on.
+
+**Why.** The Cardputer's 5 V supply to our board can't be switched off by the firmware. So today the GPS and the GSR circuit stay powered whenever the power switch is on: in deep sleep, after a reset, and after the ESP32 stops because the battery is nearly flat. After that last case the GPS keeps draining the battery. With this change our board switches off by itself whenever the ESP32 isn't running, and the drain while asleep roughly halves.
+
+**What it costs:**
+
+- The 8th pin carries the GSR converter's ready line today. The firmware doesn't use it, but this change takes it away. Test pad TP8 can stay on the ready line.
+- G4 is in the middle of the EXT socket's hidden row of legs, the hardest place to solder a wire. [Plugging straight onto the Cardputer](#plug-straight-onto-the-cardputer-no-cable) would make it easy.
+- With no backup cell, the GPS forgets its satellites every time the board is switched off. Each wake from sleep would then be a fresh start: no time until it hears a satellite, and about 25–30 s to its first position in open sky.
+- The firmware needs to switch the board on at start-up and wait for it before talking to the GPS and the converter.
+
+**Check first:** on a rev G board it can be tried by hand: lift the regulator's on/off leg, add the resistor, and run a wire to G4.
+
+## Measure the battery with the GSR converter's spare input
+
+**Status:** idea, not decided. From [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Closing the gap: a wire").
+
+**What.** The GSR converter (U2, ADS1115) has a spare input, AIN2, unused on rev G. Join it to the battery's + pad inside the Cardputer, which sits on the battery's side of the power switch, with one wire.
+
+**Why.** The firmware can't tell a full battery from a power switch that is off, because the Cardputer's own battery reading is taken after the switch. A reading from the battery's side shows the real battery voltage all the time. The two readings match when the switch is on and differ when it is off.
+
+**What it costs.** One more wire inside the Cardputer. The cable's eight pins are all in use, so it needs a larger cable socket, or the header if the cable goes.
+
+**Check first:**
+
+- The battery reaches 4.2 V, more than the converter's 3.3 V supply, so the input needs a divider of two resistors. Put the top resistor right at the battery's + pad, so the wire never carries the battery's full current.
+- The battery is there even when our board is off. The divider must not feed the board through the converter's input then. Use high-value resistors, and check what the converter's datasheet allows on an input while it has no power.
+- The divider drains the battery all the time. 470 kΩ + 470 kΩ draws about 4.5 µA, about 2 % of the battery a year.
+
+## Plug straight onto the Cardputer, no cable
+
+**Status:** idea, not decided. The whole plan is in [docs/cardputer_ext_replacement.md](../docs/cardputer_ext_replacement.md).
+
+**What.** Take the Cardputer's EXT socket off, solder an upright pin header on its pads, and let our board slot onto the pins. The cable goes, and so does its socket on our board (J1).
+
+**Why.** Soldering the six wires to the EXT socket's legs is the hardest step in building a Bio Mapping Cardputer.
+
+**What it costs.** It may not be less work: 14 legs to take off, pads to clean, and 12 joints to make with the header held straight. A pad can tear when the socket comes off, and a torn pad can't easily be repaired.
+
+**Check first:** snip the two legs that cover G3 and G5 and keep the cable (see [Try this first: snip two legs](../docs/cardputer_ext_replacement.md#try-this-first-snip-two-legs)). That works with rev G. Only if it is still too fiddly is the header worth it. Then try the header on one Cardputer, and measure the pads and the gap between the boards, before drawing the new board.
+
+## A different GPS module (DAN-F10N)
+
+**Status:** idea, not decided. From [docs/motion_sensing.md](../docs/motion_sensing.md) ("A different GPS chip: the DAN-F10N").
+
+**What.** Swap the SAM-M10Q for u-blox's DAN-F10N, which listens on two frequencies (L1 and L5) and has its antenna built in.
+
+**Why.** Two frequencies can tell a reflected signal from a direct one, so positions should be better between buildings, though our small ground plane may take some of that away.
+
+**What it costs:**
+
+- It is larger (20 × 20 × 11.6 mm), so the case gets about 5.6 mm thicker, or gains a raised square on the back.
+- It wants a 70 × 70 mm ground plane. Our board gives the GPS about 48 × 50 mm, and the module would sit off-centre in it.
+- It would sit where the backup cell's pads are now, so [leaving out the backup cell](#leave-out-the-gps-backup-cell-and-its-parts) helps here.
+
+**Check first:** carry a DAN-F10N breakout next to the Cardputer on the same walks, once on its full-size board and once on a ground plane the size of ours. If it only wins with the large ground plane, it isn't worth changing.
+
+## Protection on the cuff socket
+
+**Status:** small, low priority. From a full review of the rev G board.
+
+**What.** A small part that protects against static on the cuff socket's two pins (an ESD protection diode).
+
+**Why.** Static from a person's fingers reaches the op-amp through the cuffs. Nothing has gone wrong from this so far.
+
+**Check first:** any protection part leaks a tiny current, and the GSR reading depends on every nanoamp at the skin. A leak of 1 nA reads as about 2 nS, so choose one whose leakage is far below that.
+
+## Looked at and not needed
+
+- **A second regulator for the GSR side.** The GPS and the 0.5 V bias share one regulator (U3), so a change in the GPS's current moves the bias very slightly. Worked out in a review of the rev G board: the biggest real step, when the GPS gets its first position, is about 1 nS on a 47k resistor, and the GPS is never woken during a recording. A second regulator wouldn't help the regulator's drift with temperature either.
