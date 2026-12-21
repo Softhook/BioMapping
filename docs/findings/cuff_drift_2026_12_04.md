@@ -174,6 +174,167 @@ pressing the buttons, setting off. These recordings can't tell those apart.
   and drift less. They need only a lead with a JST PH plug, no board change.
 - Switching the current back and forth (AC) would remove polarisation, but
   it needs a board change. Rev G has nothing that can flip the current.
+  See [Flipping the current](#flipping-the-current-what-others-do-and-how-it-could-work-on-a-walk-21-december)
+  below.
+
+## Flipping the current: what others do, and how it could work on a walk (21 December)
+
+### The short version
+
+- **It has been done, with bare metal electrodes like our nickel cuffs.**
+  Two patents describe almost exactly the idea, and the Empatica E4 research
+  wristband measures with AC. No open-source or hobby design was found that
+  does it.
+- **The closest is a Qualcomm patent with the same 0.5 V and nearly the same
+  filter as ours.** Its stainless steel electrodes flip direction every 100
+  ms. Without flipping, its reading fell sharply soon after the electrodes
+  were gripped; with flipping, the signal was clear.
+- **After each flip, the reading needs about 40 ms to settle on our board.**
+  This is an estimate. Most of it comes from our own amplifier's filter, not
+  from the skin.
+- **A scheme that fits our 10 rows a second:** flip at the start of every
+  row, ignore the first 40 ms, average the last 60 ms, and combine each row
+  with the one before.
+- **On a walk it should behave the same as standing still,** because steps
+  and skin responses are much slower than 10 flips a second. Unknown: how
+  the nickel cuffs behave between flips, and what a jolt does.
+- **Test first.** The unplug-and-replug test
+  ([steps](cuff_polarisation_shape_test_2026_12_04.md#proposed-test-no-new-hardware)) shows whether
+  polarisation is worth fixing at all.
+
+### What others have done
+
+- **Qualcomm patent** (US20130317318, also JP2015520656; filed 2012; the US
+  application was abandoned and the Japanese patent lapsed in 2020).
+  Stainless steel electrodes on a hand-held device. "The polarity of the
+  pair of stainless steel electrodes may be switched every 100 msec",
+  "between +0.5 v and −0.5 v", using "a 50% nominal duty cycle square wave
+  generator" and "an analog switch circuit". The signal passes "a 32 Hz low
+  pass filter", and only the +0.5 V half is read: "5 samples per second". On
+  why: "Electrode polarization on stainless steel begins very quickly and
+  progressively increases", and without switching the reading drops sharply;
+  with switching it "shows a clear skin conductance signal with no drop in
+  conductance level". The text gives no settle time and no numbers for the
+  drift.
+- **Thought Technology patent** (US 9833192, finger sensor, priority 2013).
+  Thought Technology makes biofeedback equipment. It applies "a low
+  frequency AC square wave" and measures "at the end of each half cycle",
+  "after the maximum amount of settling time has elapsed, such as just
+  before the next voltage reversal". Its reasons: DC polarisation, where
+  "the electrodes charge up like a battery and oppose the flow of current",
+  and that AC "facilitates the nulling of amplifier offset". It gives no
+  frequency and no settle time.
+- **A US patent on remote monitoring of fear and distress** (US 7297110)
+  flips the direction for each measurement and waits for the electrodes to
+  settle before reading. It warns that "simple low frequency AC drivers
+  would likely give poor results due to electrolytic voltage settling with
+  each polarity reversal". Read only through a search summary.
+- **Empatica E4 wristband:** "alternating current (8Hz frequency) with a max
+  peak to peak value of 100 µAmps" (its manual). Whether that is a square or
+  smooth wave isn't stated.
+- **Pabst and others (Oslo, 2017):** a 20 Hz AC method agreed very well with
+  the standard DC method. Abstract only.
+- **Romero-Ante and others (2025):** full-wave AC at 5–100 Hz drifted less
+  than DC. Weak evidence: 10 people, 3-minute recordings, gel electrodes,
+  and no drift numbers. The AC was made from a processor pin, not a switch
+  chip.
+- **The 2012 research guidelines** (Boucsein and others), according to
+  search summaries, say AC almost removes polarisation and suggest a switch
+  that reverses the DC during a session. The report itself couldn't be
+  opened, so this is unconfirmed.
+
+### What has to settle after each flip
+
+The switch would sit between our circuit and the cuff socket. The skin gets
+the current one way, then the other; the amplifier always sees it the same
+way. After each flip, three things settle, fastest first.
+
+1. **The skin's own capacitance.** Skin stores a little charge, like a
+   capacitor: about 10–50 nF per cm² for skin samples in the lab, and about
+   1.5 times more when the skin is moist (Björklund and others, 2013).
+   Before a flip it is charged one way; after, it has to charge the other
+   way. Through our two 4.7 kΩ resistors that takes well under 1 ms. But it
+   sends a short burst of charge into the amplifier.
+2. **Our amplifier's filter.** R5 (47 kΩ) and C2 (100 nF) smooth the output
+   with a time constant of 4.7 ms (the "34 Hz" filter). The burst lifts the
+   output, and the lift dies away over several time constants. A rough sum,
+   with a guessed 2 cm² of skin under each cuff at 30 nF per cm²: the burst
+   lifts the output by about 0.3 V. The real reading at 5 µS is only 0.11 V.
+   Getting within 0.1 % of it takes about 8 time constants, so about 40 ms.
+   Moist skin or a bigger contact takes a little longer. So the settle time
+   is set mainly by our board, not by the body. Qualcomm's 32 Hz filter is
+   almost the same as ours, and they flipped every 100 ms.
+   - A new board could make C2 smaller (10 nF settles in about 4 ms) and
+     leave the noise smoothing to the firmware's averaging. That needs its
+     own test.
+   - During the burst the reading can go out of the converter's range, so
+     the firmware must not change range during the time it ignores.
+3. **The cuffs' contact with the skin.** Bare metal touching sweat stores
+   charge too, like a large capacitor: this is the polarisation itself.
+   Flipping often keeps it small, but it can still build a little within
+   each half, so the reading may sag slightly until the next flip. How much
+   for nickel cuffs isn't known; only a measurement will tell.
+
+**Flipping slowly is worse.** If the direction only changed every few
+minutes, the charge built up in that time would have to unwind after each
+flip, and that takes minutes. That is the slow settling the fear-monitoring
+patent warns about. So flip fast, many times a second.
+
+### How it could work on a walk
+
+A sketch, not tested. The firmware already reads the converter about 1,000
+times a second and writes a row every 100 ms.
+
+- **Flip at the start of every row,** so the rows take turns: one direction,
+  then the other.
+- **In each row, ignore the first 40 ms and average the last 60 ms.** 60 ms
+  is exactly three cycles of the 50 Hz mains, so hum still averages out, as
+  it does now over the whole 100 ms.
+- **Write each row as the average of itself and the row before,** one of
+  each direction. That cancels the cuffs' own small voltage. Two metal cuffs
+  make a few millivolts between them, like a weak battery, and 5 mV is
+  already 1 % of the 0.5 V. Today that is a hidden error; without the
+  pairing it would show as a 5 Hz zig-zag.
+- **The difference between the two directions measures that voltage.** It
+  could go in the file as a new column, and a sudden change in it may show a
+  cuff losing contact.
+- **The file stays at 10 rows a second,** and the visualiser needs no
+  change. A skin response takes 1–3 s to rise, so pairing rows loses
+  nothing.
+- **Noise goes up about 30 %,** because only 60 % of the readings are used.
+  A smaller C2 would win most of that back.
+
+On the move:
+
+- **Steps come about 1.8 times a second,** much slower than 10 flips a
+  second. So each step is seen the same in both directions, and movement
+  shows up just as it does now.
+- **A jolt that shifts a cuff changes its contact.** With flipping, any
+  charge the jolt disturbs unwinds within a few flips, instead of drifting.
+  How that looks in the data isn't known.
+- **The flips must come from the same task that reads the converter,** so
+  the ignored time lines up exactly with each flip.
+
+The hardware is one switch chip and one Cardputer pin; G4 is also wanted for
+the regulator's on/off line (see `hardware/NEXT_REVISION.md`). The chip
+draws a few microamps, too little to matter for the battery. Its leakage
+must stay far below 1 nA, because 1 nA reads as 2 nS.
+
+### How to test it before any new board
+
+1. **The unplug-and-replug test first.** Without a sign of polarisation,
+   flipping only adds work.
+2. **If it shows polarisation, a bench trial:** a switch chip on a small
+   breakout board between the cuff socket and the cuffs, worked by a spare
+   Cardputer pin (the Grove socket, if it is free), with a test firmware.
+   Watch TP3 with a scope:
+   - a 47k resistor in the cuff socket: our own settle time, with no skin;
+   - a resistor with a capacitor across it, for example 220k with 33 nF: a
+     stand-in for skin;
+   - the cuffs on a damp sponge, then on fingers: how the nickel contact
+     behaves, how much the reading sags in each half, and the voltage
+     between the two directions.
+3. **Then a walk** with the trial setup, compared with a normal recording.
 
 ## Tests still worth doing
 
@@ -206,3 +367,30 @@ pressing the buttons, setting off. These recordings can't tell those apart.
   recording across electrode materials (2026, *IEEE Sensors Journal*).
   [Author manuscript](https://pmc.ncbi.nlm.nih.gov/articles/PMC13441226/).
   A computer model only, with no recordings on real skin.
+- Qualcomm patent US20130317318A1, Methods and devices for acquiring
+  electrodermal activity (filed 2012).
+  [Google Patents](https://patents.google.com/patent/US20130317318A1/en);
+  the same family as [JP2015520656A](https://patents.google.com/patent/JP2015520656A/en).
+  Flipping every 100 ms at ±0.5 V, 32 Hz filter, stainless steel.
+- Thought Technology patent US 9833192, Finger mounted physiology sensor
+  (filed 2014, priority 2013).
+  [Google Patents](https://patents.google.com/patent/US9833192B2/en).
+  Square wave, read at the end of each half.
+- US 7297110, Systems and methods for remote monitoring of fear and distress
+  responses. [USPTO](https://image-ppubs.uspto.gov/dirsearch-public/print/downloadPdf/7297110).
+  Settling after each reversal. Read only through a search summary.
+- Empatica E4 user manual, technical specifications.
+  [Manual](https://www.manualslib.com/manual/1318955/Empatica-E4.html?page=17).
+- Pabst O, Tronstad C, Grimnes S, Fowles D, Martinsen ØG (2017). Comparison
+  between the AC and DC measurement of electrodermal activity.
+  *Psychophysiology* 54, 374–385.
+  [Thesis record](https://www.duo.uio.no/handle/10852/92721). Abstract only.
+- Romero-Ante and others (2025). Feasibility study of using alternating
+  current excitation to obtain electrodermal activity with a wearable
+  system. *Sensors* 25, 3603.
+  [Article](https://pmc.ncbi.nlm.nih.gov/articles/PMC12197030/).
+- Björklund S and others (2013). Skin membrane electrical impedance
+  properties under the influence of a varying water gradient.
+  *Biophysical Journal*.
+  [Article](https://pmc.ncbi.nlm.nih.gov/articles/PMC3686338/). Skin
+  capacitance of 10–50 nF per cm², from search summaries of the article.
