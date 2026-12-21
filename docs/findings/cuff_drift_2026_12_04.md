@@ -199,7 +199,7 @@ pressing the buttons, setting off. These recordings can't tell those apart.
   and skin responses are much slower than 10 flips a second. Unknown: how
   the nickel cuffs behave between flips, and what a jolt does.
 - **Test first.** The unplug-and-replug test
-  ([steps](cuff_polarisation_shape_test_2026_12_04.md#proposed-test-no-new-hardware)) shows whether
+  ([plan](cuff_unplug_test_plan.md)) shows whether
   polarisation is worth fixing at all.
 
 ### What others have done
