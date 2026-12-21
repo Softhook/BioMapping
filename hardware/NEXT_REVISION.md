@@ -13,6 +13,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 | [A different GPS module (DAN-F10N)](#a-different-gps-module-dan-f10n) | Idea: test on walks first |
 | [Protection on the cuff socket](#protection-on-the-cuff-socket) | Small, low priority |
 | [A clock chip that keeps time while switched off](#a-clock-chip-that-keeps-time-while-switched-off) | To investigate |
+| [Flip the cuff current's direction](#flip-the-cuff-currents-direction) | Test first: unplug-and-replug test |
 
 ## Leave out the GPS backup cell and its parts
 
@@ -127,6 +128,25 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 - **Firmware:** read the time at start-up, set it from GPS time, and write the source in the log. It could also hand the time to the GPS at start-up, which may help it find satellites a little sooner.
 
 **Other ways to get the time, without a chip:** the Wi-Fi Files page runs on a phone or laptop that knows the time, so it could send the time to the Cardputer when it connects. That only helps once someone connects, but needs no board change.
+
+## Flip the cuff current's direction
+
+**Status:** test first. Only worth adding if the unplug-and-replug test finds real polarisation.
+
+**What.** A small switch chip between the circuit and the cuff socket that swaps the two cuffs over every few readings, worked by one control wire from the Cardputer. The skin then gets the current one way, then the other. The amplifier and the converter still see it one way, so they stay as they are.
+
+**Why.** A steady current in one direction can slowly build up a charge where bare metal touches the skin ("polarisation"), which pulls the reading down. Flipping the direction stops it building up. Averaging the two directions also cancels the tiny voltage the two metal cuffs make on their own, like a weak battery.
+
+**What it costs:**
+
+- One control pin from the Cardputer. All eight cable pins are in use, and G4 is also wanted for [letting the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off).
+- The switch leaks a tiny current, and 1 nA reads as about 2 nS, so it must be chosen for very low leakage.
+- Most of the work is firmware: flip, skip the readings just after each flip while the switch and the skin settle, then average both directions. The calibration and the resistor tests need redoing.
+- Fewer readings per row are usable, so each row is slightly noisier.
+
+**Test first:** our recordings show no sign of polarisation, but only a large one would show, and every recording is from one person (see [docs/findings/cuff_drift_2026_12_04.md](../docs/findings/cuff_drift_2026_12_04.md)). The slow rise during walks looks like the body, and flipping the current wouldn't change that. The unplug-and-replug test needs no new hardware: leave the cuffs on, unplug the cuff plug for a minute, and plug it back in. With polarisation, the reading comes back higher than before and sinks back within about a minute. The steps are in [Proposed test (no new hardware)](../docs/findings/cuff_polarisation_shape_test_2026_12_04.md#proposed-test-no-new-hardware). They include a damp sponge at higher readings, standing in for people with sweatier hands, because polarisation grows with the current. Silver/silver chloride gel electrodes, the research standard, would also cut polarisation without any board change.
+
+**Not this:** a smooth AC wave, as some research meters use. That needs a wave generator, a faster converter and new firmware maths, and it measures something slightly different, so the numbers wouldn't compare with the usual research figures.
 
 ## Looked at and not needed
 
