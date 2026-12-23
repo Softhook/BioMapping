@@ -243,6 +243,12 @@ export function windowResized() {
 }
 
 export function draw() {
+  if (
+    typeof document !== 'undefined' &&
+    document.getElementById('gsrPanel')?.classList?.contains('collapsed')
+  ) {
+    return;
+  }
   if (!AppState.analyzer?.raw || AppState.analyzer.raw.length === 0) {
     GSRRenderer.drawPlaceholder();
     return;

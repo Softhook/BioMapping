@@ -211,6 +211,14 @@ export class GSRMapLayers extends GSRMapBase {
    */
   clearMap() {
     if (!this.map) return;
+    if (this._arousalSettleTimer) {
+      clearTimeout(this._arousalSettleTimer);
+      this._arousalSettleTimer = null;
+    }
+    if (this._pathRefreshTimer) {
+      clearTimeout(this._pathRefreshTimer);
+      this._pathRefreshTimer = null;
+    }
 
     // Clear exactly what THIS manager rendered. Iterating
     // _renderedTrackGroups — rather than re-reading AppState.collectiveManager

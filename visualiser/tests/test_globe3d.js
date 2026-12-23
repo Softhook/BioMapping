@@ -3376,3 +3376,56 @@ test('a hotspot tour waits for the voice note at a stop, and only that stop', (t
   mgr.stopTour();
   mgr.destroy();
 });
+
+test('Group B regressions: clear on <2 points, building style guard, replay toggle reveal, negative clockTime', async () => {
+  const { AnalyzerTimeFormat } = await import(
+    '../src/signal/analyzer_time_format.mjs'
+  );
+  assert.strictEqual(AnalyzerTimeFormat.clockTime(0, -2), '−0:02');
+  assert.strictEqual(AnalyzerTimeFormat.clockTime(0, -65), '−1:05');
+
+  freshEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('g', { keyboardFlight: false });
+  let cleared = 0;
+  mgr.clearAll = () => {
+    cleared++;
+  };
+  mgr.currentPeaks = [{ index: 0 }];
+  mgr.renderData({ peaks: [{ index: 0 }] }, {}, { drawPoints: [] });
+  assert.strictEqual(cleared, 1);
+  assert.deepStrictEqual(mgr.currentPeaks, []);
+
+  // Building style change while buildings are off does not draw buildings.
+  let built = 0;
+  mgr.show3DBuildings = false;
+  mgr.cachedOsmJson = { elements: [] };
+  mgr.renderOsm3DBuildings = () => {
+    built++;
+  };
+  mgr.apply3DBuildingStyle('realistic');
+  assert.strictEqual(built, 0);
+
+  // Toggles re-apply replay reveal during replay and hide clusters.
+  let reveals = 0;
+  let clusters = 0;
+  mgr._replay = { time: 5 };
+  mgr._applyReplayReveal = () => {
+    reveals++;
+  };
+  mgr.currentAnalyzer = { raw: [] };
+  mgr.currentPeaks = [];
+  mgr._renderPeakSpires = () => {};
+  mgr._renderHotspots = () => {};
+  mgr._renderClusterBlobs = () => {
+    clusters++;
+  };
+  mgr.clearPeakEntities = () => {};
+  mgr.clearHotspotEntities = () => {};
+  mgr.clearClusterEntities = () => {};
+  mgr.togglePeaks(true);
+  mgr.toggleHotspots(true);
+  mgr.toggleClusters(true);
+  assert.strictEqual(reveals, 2);
+  assert.strictEqual(clusters, 0);
+});

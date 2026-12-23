@@ -168,6 +168,12 @@ export const GSRGlobe3DView = {
    */
   _onKeyDown(e) {
     if (!GSRGlobe3DView.isActive) return;
+    if (
+      typeof document !== 'undefined' &&
+      document.getElementById('mapPanel')?.classList?.contains('collapsed')
+    ) {
+      return;
+    }
     const tag = e.target?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const mgr = GSRGlobe3DView.manager;
@@ -1082,9 +1088,13 @@ export const GSRGlobe3DView = {
           s.src = `${CESIUM_BASE}Cesium.js`;
           s.async = true;
           s.onload = () => resolve();
-          s.onerror = () => reject(new Error('Failed to load CesiumJS'));
+          s.onerror = () => {
+            GSRGlobe3DView._cesiumPromise = null;
+            reject(new Error('Failed to load CesiumJS'));
+          };
           document.head.appendChild(s);
         } catch (e) {
+          GSRGlobe3DView._cesiumPromise = null;
           reject(e);
         }
       })
@@ -1106,6 +1116,7 @@ export const GSRGlobe3DView = {
       );
       return;
     }
+    if (!GSRGlobe3DView.isActive) return;
 
     if (!GSRGlobe3DView.manager) {
       const mm = AppState.mapManager;
@@ -1212,6 +1223,7 @@ export const GSRGlobe3DView = {
     const mgr = GSRGlobe3DView.manager;
     if (mgr) {
       if (typeof mgr.stopTour === 'function') mgr.stopTour();
+      if (typeof mgr.stopOrbit === 'function') mgr.stopOrbit();
       if (typeof mgr.setScrubPosition === 'function')
         mgr.setScrubPosition(NaN, NaN);
       if (typeof mgr.releaseFollowScrub === 'function')
@@ -1224,6 +1236,22 @@ export const GSRGlobe3DView = {
     // Hand cursor ownership back to the graph if the 3D track had it.
     GSRGlobe3DView._releaseScrubSource('globe', true);
     if (mgr?.viewer) mgr.viewer.useDefaultRenderLoop = false; // keep warm, stop rendering
+  },
+
+  /** Pause/resume the 3D viewer and tours when `#mapPanel` collapses or expands. */
+  onMapCollapseChange(collapsed) {
+    const mgr = GSRGlobe3DView.manager;
+    if (!mgr) return;
+    if (collapsed) {
+      mgr.stopTour?.();
+      mgr.stopOrbit?.();
+      GSRGlobe3DView._updateTourBtn(false);
+      GSRGlobe3DView.els?.btnOrbit?.classList?.remove('active');
+      if (mgr.viewer) mgr.viewer.useDefaultRenderLoop = false;
+    } else if (GSRGlobe3DView.isActive && mgr.viewer) {
+      mgr.viewer.useDefaultRenderLoop = true;
+      GSRGlobe3DView.onResize();
+    }
   },
 
   // ── Data push (2D → 3D) ──────────────────────────────────────────────────

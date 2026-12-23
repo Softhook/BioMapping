@@ -198,8 +198,9 @@ export const GSRMediaUI = {
     });
   },
 
-  /** Stop hidden map/globe media audio when the map panel is collapsed. */
+  /** Stop hidden map/globe media audio and pause 3D loop when the map panel collapses. */
   onMapCollapseChange(collapsed) {
+    GSRGlobe3DView.onMapCollapseChange?.(collapsed);
     if (!collapsed) return;
     closeMediaPopups(AppState.mapManager);
     GSRGlobe3DMedia.onTourEnd();

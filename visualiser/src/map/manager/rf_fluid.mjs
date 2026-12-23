@@ -47,6 +47,9 @@ export class GSRMapRfFluid extends GSRMapOsm {
         btnToggleRFFluid.classList.remove('active');
         btnToggleRFFluid.setAttribute('disabled', 'disabled');
         btnToggleRFFluid.title = 'No radio frequency data in active track';
+        if (this.rfFluidRenderer) {
+          this.rfFluidRenderer.setVisible(false);
+        }
       } else {
         btnToggleRFFluid.removeAttribute('disabled');
         btnToggleRFFluid.title =

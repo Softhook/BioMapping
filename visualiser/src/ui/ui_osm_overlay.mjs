@@ -112,10 +112,8 @@ export const OsmOverlayUI = {
         const staleJson = !!(
           on &&
           shown &&
-          mgr &&
-          AppState.analyzer?.osmJson &&
-          mgr.cachedOsmJson &&
-          mgr.cachedOsmJson !== AppState.analyzer.osmJson
+          mgr?.cachedOsmJson &&
+          mgr.cachedOsmJson !== AppState.analyzer?.osmJson
         );
         if (shown !== on || staleJson) GSRGlobe3DView.applyBuildings(on);
         return;

@@ -164,8 +164,7 @@ export const RendererMarkers = {
         : getQualityColor(qScore);
       if (
         !isExcluded &&
-        (AppState.graphView === 'responseDynamics' ||
-          AppState.lowerGraphMode === 'responseDynamics') &&
+        AppState.graphView === 'responseDynamics' &&
         p.speedLabel
       ) {
         peakColor = ResponseDynamics.getSpeedColor(p.speedLabel);
@@ -210,26 +209,29 @@ export const RendererMarkers = {
         circle(xOnset, yOnset, 6);
       }
 
-      // Minor resting dot: small, visibly-coloured fill; solid + larger
-      // only when hovered/active (exclusion state stays legible via its
-      // own grey hollow treatment even at rest).
-      stroke(
-        isEmphasized
-          ? isExcluded
-            ? color(lineClr)
-            : color(peakColor)
-          : restStroke,
-      );
-      strokeWeight(markerWt);
-      fill(
-        isActive ? (isExcluded ? color(lineClr) : color(peakColor)) : restFill,
-      );
-      circle(xPeak, yPeak, isEmphasized ? 7 : 4);
-
-      if (
+      const peakInPlot =
         xPeak >= GSR_CONST.MARGIN.left &&
-        xPeak <= width - GSR_CONST.MARGIN.right
-      ) {
+        xPeak <= width - GSR_CONST.MARGIN.right;
+      if (peakInPlot) {
+        stroke(
+          isEmphasized
+            ? isExcluded
+              ? color(lineClr)
+              : color(peakColor)
+            : restStroke,
+        );
+        strokeWeight(markerWt);
+        fill(
+          isActive
+            ? isExcluded
+              ? color(lineClr)
+              : color(peakColor)
+            : restFill,
+        );
+        circle(xPeak, yPeak, isEmphasized ? 7 : 4);
+      }
+
+      if (peakInPlot) {
         AppState._peakClickTargets.push({
           idx: pIdx,
           x: xPeak,
@@ -470,25 +472,26 @@ export const RendererMarkers = {
         circle(xOnset, yOnset, isActive ? 8 : 5);
       }
 
-      const ringKey = `${realIdx}:${showPhasicRegion ? 'lower' : 'upper'}`;
-      this._syncPulseRing(
-        ringKey,
-        xPeak,
-        yPeak,
-        isActive ? 9 : 6,
-        hotspotColor,
-      );
-      seenPulseKeys.add(ringKey);
-      stroke(hotspotColor);
-      strokeWeight(2);
-      fill(isActive ? color(hotspotColor) : color(canvasBg));
-      circle(xPeak, yPeak, isActive ? 9 : 6);
-
-      if (
+      const hotspotInPlot =
         xPeak >= GSR_CONST.MARGIN.left &&
-        xPeak <= width - GSR_CONST.MARGIN.right &&
-        realIdx !== -1
-      ) {
+        xPeak <= width - GSR_CONST.MARGIN.right;
+      if (hotspotInPlot) {
+        const ringKey = `${realIdx}:${showPhasicRegion ? 'lower' : 'upper'}`;
+        this._syncPulseRing(
+          ringKey,
+          xPeak,
+          yPeak,
+          isActive ? 9 : 6,
+          hotspotColor,
+        );
+        seenPulseKeys.add(ringKey);
+        stroke(hotspotColor);
+        strokeWeight(2);
+        fill(isActive ? color(hotspotColor) : color(canvasBg));
+        circle(xPeak, yPeak, isActive ? 9 : 6);
+      }
+
+      if (hotspotInPlot && realIdx !== -1) {
         AppState._peakClickTargets.push({
           idx: realIdx,
           x: xPeak,

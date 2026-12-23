@@ -239,11 +239,9 @@ export const RendererInteraction = {
     // series on a track switch — bail rather than throw on the .val reads.
     if (!dFilt || !dTonic || !dPhasic) return;
 
-    // Lower graph may be showing phasic or one of the continuous alternatives
-    // (peak density / phasic AUC / arousal index) — track the scrubber dot
-    // and tooltip row against whichever series is actually plotted.
-    const lowerMode =
-      (GSR_CONST.LOWER_GRAPH_MODES && AppState.lowerGraphMode) || 'phasic';
+    // When in Signal view, don't read a stale lowerGraphMode (avoids stray
+    // tooltip rows and lazy heartRate/stepRate computation).
+    const lowerMode = view !== 'signal' ? view : 'phasic';
     let lowerCfg = GSR_CONST.LOWER_GRAPH_MODES?.[lowerMode] || {
       label: 'Phasic (SCR)',
       unit: 'μS',
@@ -423,7 +421,7 @@ export const RendererInteraction = {
         : 'no clear pulse or steps';
     }
     const extraMetric =
-      lowerMode !== 'phasic'
+      view !== 'signal' && lowerMode !== 'phasic'
         ? {
             label: lowerLabel,
             color: extraColor,

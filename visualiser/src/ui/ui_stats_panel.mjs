@@ -431,6 +431,7 @@ export const StatsPanelUI = {
     } else if (mapPanel.dataset.autoCollapsedNoSpatial === 'true') {
       mapPanel.classList.remove('collapsed');
       delete mapPanel.dataset.autoCollapsedNoSpatial;
+      Controllers.mediaUi?.onMapCollapseChange?.(false);
     }
   },
 };

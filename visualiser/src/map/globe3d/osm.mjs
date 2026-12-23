@@ -135,6 +135,7 @@ export class GSRGlobeOsm extends GSRGlobeBase {
    */
   apply3DBuildingStyle(style) {
     this.buildingStyle = style;
+    if (!this.show3DBuildings) return;
 
     // Re-render local OSM extruded buildings if active
     if (this.cachedOsmJson) {

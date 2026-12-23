@@ -43,7 +43,7 @@ export class GSRMapOsm extends GSRMapLegend {
       }
     }
 
-    if (this.rfFluidRenderer) {
+    if (this.rfFluidRenderer && AppState.viewMode !== 'collective') {
       this.rfFluidRenderer.setData(points, geoms);
     }
 

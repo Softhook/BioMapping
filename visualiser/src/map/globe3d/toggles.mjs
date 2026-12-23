@@ -15,6 +15,7 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
     this.clearPeakEntities();
     if ((this.showPeaks || this.showLabels) && this.currentAnalyzer) {
       this._renderPeakSpires(this.currentAnalyzer, this.currentPeaks);
+      if (this._replay) this._applyReplayReveal();
     }
     this._requestRender();
   }
@@ -45,6 +46,7 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
     this.clearHotspotEntities();
     if (visible && this.currentAnalyzer) {
       this._renderHotspots(this.currentAnalyzer);
+      if (this._replay) this._applyReplayReveal();
     }
     this._requestRender();
   }
@@ -56,7 +58,7 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
   toggleClusters(visible) {
     this.showClusters = visible;
     this.clearClusterEntities();
-    if (visible) this._renderClusterBlobs();
+    if (visible && !this._replay) this._renderClusterBlobs();
     this._clusterBlobSig = this._clusterBlobSignature(); // keep _syncClusterBlobs in step
     this._requestRender();
   }

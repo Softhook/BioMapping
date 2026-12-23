@@ -209,9 +209,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       this._renderCollectiveTrackHotspots(track);
     });
 
-    if (collectiveDrawPoints.length > 0) {
-      this._lastDrawPoints = collectiveDrawPoints;
-    }
+    this._lastDrawPoints = collectiveDrawPoints;
     this._lastCollectiveSignature = trackSetSignature;
     if (this.rfFluidRenderer && rfTracksData.length > 0) {
       this.rfFluidRenderer.setDataForTracks(rfTracksData);

@@ -247,6 +247,11 @@ export class GlobeCameraControls {
     // The pointer leaving the canvas entirely fires no MOUSE_MOVE — clear the
     // hover explicitly so the graph scrubber doesn't stick and restore default cursor.
     this._scrubHoverLeaveHandler = () => {
+      if (this._hoverRaf && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this._hoverRaf);
+      }
+      this._hoverRaf = 0;
+      this._pendingHoverPos = null;
       this._isDraggingGlobe = false;
       if (scene.canvas?.style) scene.canvas.style.cursor = 'default';
       if (globe._scrubHoverCb) globe._scrubHoverCb(null);

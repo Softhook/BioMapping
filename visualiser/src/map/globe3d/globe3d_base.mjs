@@ -1022,9 +1022,16 @@ export class GSRGlobeBase {
     this.currentDrawPoints = drawPoints;
 
     if (drawPoints.length < 2) {
-      this._notifyWarn(
-        'Track contains insufficient GPS coordinates to render in 3D.',
-      );
+      this.currentPeaks = [];
+      this.clearAll();
+      if (
+        typeof document?.getElementById !== 'function' ||
+        !document.getElementById('mapPanel')?.classList?.contains('collapsed')
+      ) {
+        this._notifyWarn(
+          'Track contains insufficient GPS coordinates to render in 3D.',
+        );
+      }
       return;
     }
 

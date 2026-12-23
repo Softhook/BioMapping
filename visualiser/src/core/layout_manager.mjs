@@ -107,7 +107,11 @@ export const GSRLayoutManager = {
     if (globeElement) {
       this._globeObserver = new ResizeObserver((entries) => {
         const e = entries[entries.length - 1];
-        this._scheduleResize('map', e.contentRect.width, e.contentRect.height);
+        this._scheduleResize(
+          'globe',
+          e.contentRect.width,
+          e.contentRect.height,
+        );
       });
       this._globeObserver.observe(globeElement);
     }
@@ -155,7 +159,9 @@ export const GSRLayoutManager = {
       for (const [r, dims] of pending.entries()) {
         if (r === 'canvas') this.resizeCanvas(dims.w, dims.h);
         else if (r === 'map') this.resizeMap(dims.w, dims.h);
-        else if (r === 'regression') {
+        else if (r === 'globe' && dims.w > 0 && dims.h > 0) {
+          GSRGlobe3DView.onResize();
+        } else if (r === 'regression') {
           GSRUI.drawRegressionScatterPlot();
         }
       }
@@ -197,7 +203,7 @@ export const GSRLayoutManager = {
       if (map && map.getContainer?.().clientWidth > 0) {
         map.invalidateSize();
       }
-      GSRGlobe3DView.onResize();
+      if (GSRGlobe3DView.isActive) GSRGlobe3DView.onResize();
     }
   },
 

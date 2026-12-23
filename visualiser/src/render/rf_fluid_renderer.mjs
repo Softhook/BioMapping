@@ -290,6 +290,7 @@ export class RFFluidRenderer {
   clear() {
     this.cachedNodes = [];
     this.buildingPolygons = [];
+    this._lastTracksData = null;
     // Blank until the next setData(): data passed while hidden isn't built
     // on showing any more.
     this._buildWhenShown = false;

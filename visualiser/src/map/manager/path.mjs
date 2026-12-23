@@ -387,7 +387,7 @@ export class GSRMapPath extends GSRMapRfFluid {
     // such as motionEffort / emFog where sensor readings were dropped or absent);
     // the point where one ends starts the next, so the line stays joined.
     const splitMissing =
-      isBody || metric === 'motionEffort' || metric === 'emFog';
+      isBody || metric === 'motionEffort' || metric === 'em_fog';
     const isMissingVal = (v) =>
       v == null || (typeof v === 'number' && Number.isNaN(v));
     if (splitMissing) {

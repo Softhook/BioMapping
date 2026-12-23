@@ -63,10 +63,14 @@ export const AnalyzerTimeFormat = {
   clockTime(recordingStartTime, relativeSeconds) {
     if (AnalyzerTimeFormat.isRelative(recordingStartTime)) {
       const totalSec = Math.round(relativeSeconds);
-      const h = Math.floor(totalSec / 3600);
-      const m = Math.floor((totalSec % 3600) / 60);
-      const s = totalSec % 60;
-      return h > 0 ? `${h}:${pad2(m)}:${pad2(s)}` : `${m}:${pad2(s)}`;
+      const sign = totalSec < 0 ? '−' : '';
+      const absSec = Math.abs(totalSec);
+      const h = Math.floor(absSec / 3600);
+      const m = Math.floor((absSec % 3600) / 60);
+      const s = absSec % 60;
+      return h > 0
+        ? `${sign}${h}:${pad2(m)}:${pad2(s)}`
+        : `${sign}${m}:${pad2(s)}`;
     }
 
     const d = new Date((recordingStartTime + relativeSeconds) * 1000);
