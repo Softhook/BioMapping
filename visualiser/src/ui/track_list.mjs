@@ -61,6 +61,7 @@ export const TrackList = {
       Controllers.ui.updatePeaksTable();
       Controllers.ui.updateStatsPanel();
       Controllers.ui.updateDeconvTruncationWarning();
+      Controllers.ui?.syncMapPanelForSpatialData?.();
 
       TM.EXPORT_BUTTON_IDS.forEach((id) => {
         const el = document.getElementById(id);

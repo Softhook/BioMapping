@@ -134,3 +134,182 @@ test('Esc while drawing a street stops the drawing and leaves the map full scree
     street._drawing = false;
   }
 });
+
+function gpsCsv(seconds = 20) {
+  const lines = [
+    '# RecordingStartTime:1797245700',
+    'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
+  ];
+  for (let t = 0; t <= seconds; t++) {
+    lines.push(
+      `${t.toFixed(2)},${(51.5 + t * 0.00002).toFixed(7)},-0.1000000,1.0,1.5,8,3,1.5,0.0,2.5,3.0`,
+    );
+  }
+  return lines.join('\n');
+}
+
+function gsrOnlyCsv(seconds = 20) {
+  const lines = [
+    '# RecordingStartTime:1797245700',
+    '# Mode:GSR Only',
+    'timestamp,gsr_raw',
+  ];
+  for (let t = 0; t <= seconds; t++) {
+    lines.push(`${t.toFixed(2)},${(2.5 + Math.sin(t / 3) * 0.5).toFixed(2)}`);
+  }
+  return lines.join('\n');
+}
+
+test('manual #mapPanel collapse survives GPS -> GSR-only -> GPS switch', async () => {
+  const { window, $, click } = await boot();
+  const tm = window.GSRTrackManager;
+  const gps = tm._addTrackFromCsv(gpsCsv(), 'gps_1', 'gps.csv');
+  const gsrOnly = tm._addTrackFromCsv(gsrOnlyCsv(), 'gsr_1', 'gsr.csv');
+
+  tm.switchActiveTrack(gps.id);
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), false);
+
+  // Manually collapse the map panel.
+  click($('btnMapCollapse'));
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), true);
+
+  tm.switchActiveTrack(gsrOnly.id);
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), true);
+
+  // Switching back to GPS must respect the user's manual collapse.
+  tm.switchActiveTrack(gps.id);
+  assert.strictEqual(
+    $('mapPanel').classList.contains('collapsed'),
+    true,
+    'manual collapse must not be overridden by GSR-only detour',
+  );
+});
+
+test('deleting last GSR-only track uncollapses #mapPanel; deleting last GPS track in Collective collapses it', async () => {
+  const { window, $ } = await boot();
+  const tm = window.GSRTrackManager;
+  const gsrOnly = tm._addTrackFromCsv(gsrOnlyCsv(), 'gsr_1', 'gsr.csv');
+  tm.switchActiveTrack(gsrOnly.id);
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), true);
+
+  tm.deleteTrack(gsrOnly.id);
+  assert.strictEqual(
+    $('mapPanel').classList.contains('collapsed'),
+    false,
+    'empty state must not leave map stuck collapsed',
+  );
+
+  // Collective mode with one GPS + one GSR-only track.
+  const gps = tm._addTrackFromCsv(gpsCsv(), 'gps_1', 'gps.csv');
+  const gsr2 = tm._addTrackFromCsv(gsrOnlyCsv(), 'gsr_2', 'gsr2.csv');
+  tm.switchActiveTrack(gsr2.id);
+  window.GSREvents.showView('collective');
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), false);
+
+  tm.deleteTrack(gps.id);
+  assert.strictEqual(
+    $('mapPanel').classList.contains('collapsed'),
+    true,
+    'deleting the last GPS walk in Collective collapses the map',
+  );
+});
+
+test('GSR-only track exits fullscreen #mapPanel and hidden #environmentalPanel exits fullscreen', async () => {
+  const { window, $, click, fullScreenPanel } = await boot();
+  const tm = window.GSRTrackManager;
+  const gps = tm._addTrackFromCsv(gpsCsv(), 'gps_1', 'gps.csv');
+  tm.switchActiveTrack(gps.id);
+
+  click($('btnMapFullscreen'));
+  assert.strictEqual(fullScreenPanel(), 'mapPanel');
+
+  const gsrOnly = tm._addTrackFromCsv(gsrOnlyCsv(), 'gsr_1', 'gsr.csv');
+  tm.switchActiveTrack(gsrOnly.id);
+  assert.strictEqual(fullScreenPanel(), null, 'exited map fullscreen');
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), true);
+
+  // #environmentalPanel fullscreen exits when refreshOsmControls hides it.
+  $('environmentalPanel').hidden = false;
+  click($('btnEnvFullscreen'));
+  assert.strictEqual(fullScreenPanel(), 'environmentalPanel');
+  window.GSRUI.refreshOsmControls();
+  assert.strictEqual(fullScreenPanel(), null, 'exited env fullscreen');
+  assert.strictEqual($('environmentalPanel').hidden, true);
+});
+
+test('map PNG/SVG exports warn on GSR-only walks, collapsed map, or 3D SVG', async () => {
+  const { window, $, click } = await boot();
+  const tm = window.GSRTrackManager;
+  const warnings = [];
+  const origWarn = window.GSRNotices.warn;
+  window.GSRNotices.warn = (msg) => warnings.push(msg);
+  try {
+    const gsrOnly = tm._addTrackFromCsv(gsrOnlyCsv(), 'gsr_1', 'gsr.csv');
+    tm.switchActiveTrack(gsrOnly.id);
+
+    await window.GSRUI.saveMapImage();
+    click($('exportSvgBtn'));
+    assert.ok(warnings.some((w) => /GPS data/i.test(w)));
+
+    warnings.length = 0;
+    const gps = tm._addTrackFromCsv(gpsCsv(), 'gps_1', 'gps.csv');
+    tm.switchActiveTrack(gps.id);
+    $('mapPanel').classList.add('collapsed');
+    await window.GSRUI.saveMapImage();
+    click($('exportSvgBtn'));
+    assert.strictEqual(warnings.length, 2, 'both exports warn while collapsed');
+
+    $('mapPanel').classList.remove('collapsed');
+    window.AppState.surfaceView = 'globe';
+    warnings.length = 0;
+    click($('exportSvgBtn'));
+    assert.ok(warnings.some((w) => /2D Map/i.test(w)));
+  } finally {
+    window.GSRNotices.warn = origWarn;
+  }
+});
+
+test('focusOnPeak opens #gsrPanel from table, exits #eventsPanel fullscreen, and opens #eventsPanel from graph on GSR-only', async () => {
+  const { window, $, click, fullScreenPanel } = await boot();
+  const tm = window.GSRTrackManager;
+  const gsrOnly = tm._addTrackFromCsv(gsrOnlyCsv(40), 'gsr_1', 'gsr.csv');
+  tm.switchActiveTrack(gsrOnly.id);
+  window.AppState.analyzer.peaks = [
+    { index: 10, onsetIndex: 5, time: 10, onsetTime: 5, amplitude: 0.5 },
+  ];
+
+  // Table click while #eventsPanel is fullscreen and #gsrPanel is collapsed.
+  $('gsrPanel').classList.add('collapsed');
+  click($('btnEventsFullscreen'));
+  assert.strictEqual(fullScreenPanel(), 'eventsPanel');
+  window.GSRUI.focusOnPeak(0, 'table');
+  assert.strictEqual(fullScreenPanel(), null, 'exited events fullscreen');
+  assert.strictEqual($('gsrPanel').classList.contains('collapsed'), false);
+
+  // Graph click on GSR-only walk expands #eventsPanel.
+  $('eventsPanel').classList.add('collapsed');
+  window.GSRUI.focusOnPeak(0, 'graph');
+  assert.strictEqual($('eventsPanel').classList.contains('collapsed'), false);
+});
+
+test('OSM button warns visibly on GSR-only walk; Track Quality says Not recorded for GSR Only', async () => {
+  const { window } = await boot();
+  const tm = window.GSRTrackManager;
+  const warnings = [];
+  const origWarn = window.GSRNotices.warn;
+  window.GSRNotices.warn = (msg) => warnings.push(msg);
+  try {
+    const gsrOnly = tm._addTrackFromCsv(gsrOnlyCsv(), 'gsr_1', 'gsr.csv');
+    tm.switchActiveTrack(gsrOnly.id);
+
+    await window.GSRUI.setOsmOverlay(true);
+    assert.ok(warnings.some((w) => /No GPS fixes/i.test(w)));
+
+    const summary = window.GSRTrackQualityPopup.computeSummary(gsrOnly);
+    assert.strictEqual(summary.gps.notRecorded, true);
+    const html = window.GSRTrackQualityPopup.renderCardHtml(summary);
+    assert.ok(html.includes('Not recorded'));
+  } finally {
+    window.GSRNotices.warn = origWarn;
+  }
+});

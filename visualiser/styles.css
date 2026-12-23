@@ -2365,6 +2365,7 @@ input[type="range"]:focus-visible,
 .visualization-panel.collapsed .fullscreen-btn,
 .map-panel.collapsed .canvas-controls,
 .map-panel.collapsed .fullscreen-btn,
+.map-panel.collapsed .surface-switcher,
 .peaks-table-panel.collapsed .canvas-controls,
 .peaks-table-panel.collapsed .view-switcher {
   display: none !important;

@@ -558,10 +558,10 @@ test('GSRUI.syncMapPanelForSpatialData collapses map window for tracks with no s
     GSRUI.syncMapPanelForSpatialData(spatialTrack);
     assert.strictEqual(mockMapPanel.classList.contains('collapsed'), true);
 
-    // 5. Switching back to non-spatial track marks it auto-collapsed
+    // 5. Switching back to non-spatial track preserves manual collapse (does not mark auto-collapsed)
     GSRUI.syncMapPanelForSpatialData(nonSpatialTrack);
     assert.strictEqual(mockMapPanel.classList.contains('collapsed'), true);
-    assert.strictEqual(mockMapPanel.dataset.autoCollapsedNoSpatial, 'true');
+    assert.strictEqual(mockMapPanel.dataset.autoCollapsedNoSpatial, undefined);
   } finally {
     global.document = origDocument;
     AppState.collectiveManager = origManager;

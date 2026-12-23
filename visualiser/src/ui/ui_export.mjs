@@ -6,6 +6,7 @@
  * filename-sanitising helper they all use.
  */
 import { AppState } from '../core/app_state.mjs';
+import { Controllers } from '../core/controllers.mjs';
 import { GSRFileSaver } from '../core/file_saver.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
@@ -165,6 +166,20 @@ export const ExportUI = {
    */
   async saveMapImage() {
     if (AppState.analyzer.raw.length === 0) return;
+    if (!Controllers.ui?.hasActiveSpatialData?.()) {
+      GSRNotices.warn(
+        'Load a walk with GPS data to export the map.',
+        'exportMap',
+      );
+      return;
+    }
+    if (document.getElementById('mapPanel')?.classList.contains('collapsed')) {
+      GSRNotices.warn(
+        'Expand the map panel before exporting the map image.',
+        'exportMap',
+      );
+      return;
+    }
 
     const btn = document.getElementById('exportMapBtn');
     const originalText = btn ? btn.innerHTML : '';

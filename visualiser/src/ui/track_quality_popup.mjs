@@ -419,6 +419,7 @@ export const GSRTrackQualityPopup = {
       },
       gps: {
         hasGps: a.hasGpsData,
+        notRecorded: a.recordingMode === GSR_CONST.GSR_ONLY_MODE,
         fixCount: validGpsFixes,
         retentionPct: gpsRetentionPct,
         medianHacc: scan.medianHacc ? +scan.medianHacc.toFixed(1) : null,
@@ -508,7 +509,9 @@ export const GSRTrackQualityPopup = {
 
     // GPS sensor status
     let gpsContentHtml = '';
-    if (s.gps.hasGps && s.gps.fixCount > 0) {
+    if (s.gps.notRecorded) {
+      gpsContentHtml = `<span class="tq-tag tq-tag-muted">Not recorded</span>`;
+    } else if (s.gps.hasGps && s.gps.fixCount > 0) {
       const accStr = s.gps.medianHacc
         ? `±${s.gps.medianHacc}m acc`
         : s.gps.medianHdop

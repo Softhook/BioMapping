@@ -10,6 +10,8 @@
  * ensureOsmGeoms() for the on-demand fetch.
  */
 import { AppState } from '../core/app_state.mjs';
+import { Controllers } from '../core/controllers.mjs';
+import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 
 export const OsmOverlayUI = {
@@ -195,6 +197,7 @@ export const OsmOverlayUI = {
               ? 'Track area too large (> 12 km²) to fetch OpenStreetMap shapes.'
               : 'Could not retrieve OpenStreetMap data.';
         this.setSpatialProgress(true, msg, 100, 'var(--danger)');
+        GSRNotices.warn(msg, 'osm-overlay');
         setTimeout(() => this.setSpatialProgress(false), 6000);
         return;
       }
@@ -269,6 +272,9 @@ export const OsmOverlayUI = {
         select.value = 'gsr';
         if (AppState.mapManager)
           AppState.mapManager.activeColoringMetric = 'gsr';
+      }
+      if (envPanel?.closest('.panel-fullscreen-overlay')) {
+        Controllers.layoutManager?.exitAllPanelFullscreen?.();
       }
       envPanel.hidden = true;
     }

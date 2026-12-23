@@ -359,9 +359,13 @@ export const StatsPanelUI = {
 
     const tooltip = allEnriched
       ? 'Spatial data retrieved'
-      : AppState.viewMode === 'collective'
-        ? 'Spatial data missing for one or more active tracks'
-        : 'Spatial data not retrieved';
+      : !this.hasActiveSpatialData()
+        ? AppState.viewMode === 'collective'
+          ? 'No GPS data in active walks'
+          : 'No GPS data in this recording'
+        : AppState.viewMode === 'collective'
+          ? 'Spatial data missing for one or more active tracks'
+          : 'Spatial data not retrieved';
 
     // Put the title on the whole card, not just the dot glyph — the dot
     // is only a few pixels wide, so hovering it precisely enough to see
@@ -372,6 +376,23 @@ export const StatsPanelUI = {
     } else {
       el.title = tooltip; // fallback if the card element isn't wired up
     }
+  },
+
+  /**
+   * True when the open walk (Single view) or at least one active walk
+   * (Collective / Street) has GPS coordinates.
+   * @param {object} [track]
+   */
+  hasActiveSpatialData(track) {
+    const hasGps = (a) =>
+      !!a && (a.hasSpatialData || a.raw?.some((d) => d.hasGps));
+    const allWalks =
+      AppState.viewMode === 'collective' || AppState.viewMode === 'street';
+    return allWalks
+      ? (AppState.collectiveManager?.getActiveTracks() ?? []).some((t) =>
+          hasGps(t.analyzer),
+        )
+      : hasGps((track || AppState.activeTrack)?.analyzer ?? AppState.analyzer);
   },
 
   /**
@@ -387,21 +408,26 @@ export const StatsPanelUI = {
    */
   syncMapPanelForSpatialData(track) {
     const mapPanel = document.getElementById('mapPanel');
-    if (!mapPanel || !AppState.collectiveManager?.tracks.length) return;
+    if (!mapPanel) return;
+    if (!AppState.collectiveManager?.tracks.length) {
+      if (mapPanel.dataset.autoCollapsedNoSpatial === 'true') {
+        mapPanel.classList.remove('collapsed');
+        delete mapPanel.dataset.autoCollapsedNoSpatial;
+      }
+      return;
+    }
 
-    const hasGps = (a) =>
-      !!a && (a.hasSpatialData || a.raw?.some((d) => d.hasGps));
-    const allWalks =
-      AppState.viewMode === 'collective' || AppState.viewMode === 'street';
-    const hasSpatial = allWalks
-      ? (AppState.collectiveManager?.getActiveTracks() ?? []).some((t) =>
-          hasGps(t.analyzer),
-        )
-      : hasGps((track || AppState.activeTrack)?.analyzer ?? AppState.analyzer);
+    const hasSpatial = this.hasActiveSpatialData(track);
 
     if (!hasSpatial) {
-      mapPanel.dataset.autoCollapsedNoSpatial = 'true';
-      mapPanel.classList.add('collapsed');
+      if (mapPanel.closest?.('.panel-fullscreen-overlay')) {
+        Controllers.layoutManager?.exitAllPanelFullscreen?.();
+      }
+      if (!mapPanel.classList.contains('collapsed')) {
+        mapPanel.dataset.autoCollapsedNoSpatial = 'true';
+        mapPanel.classList.add('collapsed');
+      }
+      Controllers.mediaUi?.onMapCollapseChange?.(true);
     } else if (mapPanel.dataset.autoCollapsedNoSpatial === 'true') {
       mapPanel.classList.remove('collapsed');
       delete mapPanel.dataset.autoCollapsedNoSpatial;

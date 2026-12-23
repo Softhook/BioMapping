@@ -82,11 +82,15 @@ export class GSRMapLegend extends GSRMapViewport {
     const el = this._legendControl.getContainer();
     if (!el) return;
     el.innerHTML = this.buildLegendHtml();
-    // Nothing to explain on an empty map (no track loaded / none active).
+    // Nothing to explain on an empty map or when active walk(s) have no GPS.
+    const hasGps = (a) =>
+      !!a && (a.hasSpatialData || a.raw?.some((d) => d.hasGps));
     const hasData =
       AppState.viewMode === 'collective'
-        ? (AppState.collectiveManager?.getActiveTracks?.().length ?? 0) > 0
-        : (AppState.analyzer?.raw?.length ?? 0) > 0;
+        ? (AppState.collectiveManager?.getActiveTracks?.() ?? []).some((t) =>
+            hasGps(t.analyzer),
+          )
+        : hasGps(AppState.analyzer);
     el.style.display = hasData ? '' : 'none';
   }
 

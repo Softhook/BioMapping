@@ -121,10 +121,10 @@ export const GSRTrackManager = {
     GSRTrackManager.loadActiveTrackParams(track);
     GSRTrackManager.loadActiveGpsParams(track);
     Controllers.events.initializeLabels();
+    GSRTrackManager.syncMapPanelForSpatialData(track);
     Controllers.ui.resetView({ draw: false }); // runAnalysis() draws it
     Controllers.ui.runAnalysis();
     Controllers.ui.refreshOsmControls();
-    GSRTrackManager.syncMapPanelForSpatialData(track);
 
     GSRTrackManager.EXPORT_BUTTON_IDS.forEach((id) => {
       const el = document.getElementById(id);
@@ -215,6 +215,7 @@ export const GSRTrackManager = {
       // view) each subscribe to 'trackRemoved' independently — see the
       // AppState.on(...) registrations in sketch.mjs's setup().
       AppState.emit('trackRemoved', trackId);
+      GSRTrackManager.syncMapPanelForSpatialData();
       Controllers.ui?.refreshOsmControls?.();
       Controllers.ui?.updateEnvironmentalDashboard?.();
     };

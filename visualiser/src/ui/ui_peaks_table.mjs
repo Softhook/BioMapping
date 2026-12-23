@@ -6,6 +6,7 @@
  * toggling, and building/sorting the #peaksTable rows.
  */
 import { AppState } from '../core/app_state.mjs';
+import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { getQualityColor, getQualityLabel } from '../render/renderer.mjs';
@@ -181,7 +182,20 @@ export const PeaksTableUI = {
 
     // 1. Expand relevant panels first so a collapsed events table builds its
     //    rows before we try to highlight and scroll to peakRow-${idx}.
-    if (source === 'map') {
+    if (source === 'table') {
+      if (
+        document
+          .getElementById('eventsPanel')
+          ?.closest('.panel-fullscreen-overlay')
+      ) {
+        Controllers.layoutManager?.exitAllPanelFullscreen?.();
+      }
+      const gsrPanel = document.getElementById('gsrPanel');
+      if (gsrPanel?.classList.contains('collapsed')) {
+        gsrPanel.classList.remove('collapsed');
+      }
+    }
+    if (source === 'map' || (source === 'graph' && !hasGps)) {
       const eventsPanel = document.getElementById('eventsPanel');
       if (eventsPanel?.classList.contains('collapsed')) {
         eventsPanel.classList.remove('collapsed');

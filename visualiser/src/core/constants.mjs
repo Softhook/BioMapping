@@ -270,6 +270,7 @@ export const GSR_CONST = {
   // GSR (firmware biomap_mode_name(), BioMapModeGpsOnly; checked by
   // test_firmware_csv_contract.js).
   GPS_RF_MODE: 'GPS + RF',
+  GSR_ONLY_MODE: 'GSR Only',
   // Hard ceiling for a single SCR amplitude, used by the prominence detector's
   // artefact guard (see PeakDetectors.prominenceNMS). Real SCRs in even the most
   // reactive subjects rarely exceed ~5 µS; 20 µS is 4× that and gives

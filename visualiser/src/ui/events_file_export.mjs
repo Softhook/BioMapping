@@ -64,6 +64,29 @@ export const FileExportEvents = {
     document
       .getElementById('exportSvgBtn')
       .addEventListener('click', async () => {
+        if (!Controllers.ui?.hasActiveSpatialData?.()) {
+          GSRNotices.warn(
+            'Load a walk with GPS data to export the map SVG.',
+            'exportSvg',
+          );
+          return;
+        }
+        if (AppState.surfaceView === 'globe') {
+          GSRNotices.warn(
+            'Switch to 2D Map view to export the map as SVG.',
+            'exportSvg',
+          );
+          return;
+        }
+        if (
+          document.getElementById('mapPanel')?.classList.contains('collapsed')
+        ) {
+          GSRNotices.warn(
+            'Expand the map panel before exporting the map SVG.',
+            'exportSvg',
+          );
+          return;
+        }
         if (AppState.mapManager)
           await GSRMapExporter.exportToSvg(AppState.mapManager);
       });
