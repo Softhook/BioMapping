@@ -372,7 +372,7 @@ export async function exportCsv() {
   const name = `biomap_live_${new Date().toISOString().replace(/[:.]/g, '-')}.csv`;
   const count = LiveState.packets.length;
   const saved = await GSRFileSaver.saveFile(
-    buildLiveCsv(LiveState.packets, Date.now()),
+    buildLiveCsv(LiveState.packets, lastPacketArrivalTime || Date.now()),
     name,
   );
   if (saved !== false) savedPacketCount = count;
@@ -979,7 +979,7 @@ function bindLiveStateListeners() {
 }
 
 function bindLiveConnectionControls() {
-  connectBtn.addEventListener('click', attemptConnect);
+  connectBtn.addEventListener('click', () => attemptConnect(false));
 
   // Lets the map be shown, panned, and cached before (or without)
   // connecting to a device — the whole reason toggleMapBtn/locationBar
@@ -1087,6 +1087,7 @@ function bindLiveResizeHandling(container) {
   // transitions take ~150-300ms to complete and update clientWidth/clientHeight,
   // so delayed invalidations ensure Leaflet and Canvas rescale to final geometry.
   const handleResize = () => {
+    if (!viewActive) return;
     if (
       typeof window !== 'undefined' &&
       typeof window.scrollTo === 'function'
@@ -1099,22 +1100,26 @@ function bindLiveResizeHandling(container) {
     drawGraph();
   };
 
-  window.addEventListener('resize', handleResize);
-  window.addEventListener('orientationchange', () => {
+  let orientationTimers = [];
+  const handleOrientationChange = () => {
+    if (!viewActive) return;
+    for (const id of orientationTimers) clearTimeout(id);
+    orientationTimers = [];
     handleResize();
-    setTimeout(handleResize, 100);
-    setTimeout(handleResize, 300);
-  });
+    orientationTimers.push(
+      setTimeout(handleResize, 100),
+      setTimeout(handleResize, 300),
+    );
+  };
+
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', handleOrientationChange);
   if (
     typeof screen !== 'undefined' &&
     screen.orientation &&
     typeof screen.orientation.addEventListener === 'function'
   ) {
-    screen.orientation.addEventListener('change', () => {
-      handleResize();
-      setTimeout(handleResize, 100);
-      setTimeout(handleResize, 300);
-    });
+    screen.orientation.addEventListener('change', handleOrientationChange);
   }
 
   if (typeof ResizeObserver !== 'undefined' && container) {

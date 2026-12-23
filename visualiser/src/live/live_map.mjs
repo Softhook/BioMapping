@@ -49,6 +49,7 @@ export const LIVE_MAX_HDOP = GSR_CONST.GPS_DEFAULT.maxHdop;
 // ==========================================================================
 export let liveMap = null;
 export let liveLastLatLng = null;
+let liveMapCenteredOnFix = false;
 export let liveMarker = null;
 export let gsrMin = Infinity,
   gsrMax = -Infinity;
@@ -313,6 +314,7 @@ export async function cacheCurrentMapArea() {
 }
 
 function initLiveMap() {
+  liveMapCenteredOnFix = false;
   liveMap = L.map('liveMap', {
     zoomControl: true,
     ...SMOOTH_ZOOM_MAP_OPTIONS,
@@ -399,6 +401,7 @@ export function resetLiveMapSession() {
   allTrackSegments.length = 0;
   clearLiveMapMarkers();
   liveLastLatLng = null;
+  liveMapCenteredOnFix = false;
   gsrMin = Infinity;
   gsrMax = -Infinity;
   tonicMin = Infinity;
@@ -479,6 +482,10 @@ export function showMap() {
   } else {
     liveMap.invalidateSize();
   }
+  if (liveMap && liveLastLatLng && !liveMapCenteredOnFix) {
+    liveMap.setView(liveLastLatLng, LIVE_ZOOM);
+    liveMapCenteredOnFix = true;
+  }
   drawGraph();
   renderLiveMapMarkers();
 }
@@ -528,8 +535,9 @@ export function updateLiveMap(pkt) {
     gsrMin = Math.min(gsrMin, pkt.gsrRaw);
     gsrMax = Math.max(gsrMax, pkt.gsrRaw);
 
-    if (!liveLastLatLng) {
+    if (!liveMapCenteredOnFix) {
       liveMap.setView(latlng, LIVE_ZOOM);
+      liveMapCenteredOnFix = true;
     }
 
     const metric = Controllers.liveView.liveGsrView.graphView;

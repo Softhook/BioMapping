@@ -3999,3 +3999,90 @@ test('orientation change resets window scroll position to (0, 0)', async () => {
     'orientation change resets scroll drift to origin',
   );
 });
+
+test('showMap centers at LIVE_ZOOM when GPS fixes arrived while the map was hidden', async () => {
+  const { context } = await bootLive();
+  run(context, `updateLiveMap(${FIX({ lat: 51.51, lon: -0.13 })})`);
+  assert.strictEqual(run(context, 'liveMap'), null, 'map still hidden');
+
+  run(context, 'showMap()');
+  const view = runJSON(context, 'liveMap.calls.setView.at(-1)');
+  assert.deepStrictEqual(view.latlng, [51.51, -0.13]);
+  assert.strictEqual(view.zoom, run(context, 'LIVE_ZOOM'));
+});
+
+test('exportCsv uses lastPacketArrivalTime rather than a later Date.now()', async () => {
+  const { context } = await bootLive();
+  const csv = captureCsvExport(context);
+  run(context, 'Date.now = () => 1_700_000_010_000');
+  run(
+    context,
+    'LiveState.addPacket({ timestamp: 10.0, valid: false, lat: NaN, lon: NaN, hdop: 99.9, pdop: 99.9, sats: 0, fixType: 0, speedKts: 0, courseDeg: 0, hacc: 1.5, gsrRaw: 1 })',
+  );
+  run(context, 'Date.now = () => 1_700_000_610_000'); // 10 min later
+
+  run(context, 'exportCsv()');
+  assert.match(
+    csv.text,
+    /# RecordingStartTime:1700000000\n/,
+    'RecordingStartTime stays anchored to last packet arrival',
+  );
+  assert.match(
+    csv.text,
+    /end_time:1700000010 /,
+    'trailer end_time matches last packet arrival',
+  );
+});
+
+test('clicking #connectBtn does not pass the MouseEvent as forceNewChooser', async () => {
+  const { context, window } = await bootLive();
+  const fakeBle = makeFakeBle(context);
+  let getDevicesCalls = 0;
+  window.navigator.bluetooth = {
+    async requestDevice() {
+      return fakeBle.device;
+    },
+    async getDevices() {
+      getDevicesCalls++;
+      return [fakeBle.device];
+    },
+  };
+  window.GSRLiveView._setBleManagerForTest({
+    device: fakeBle.device,
+    abandon() {},
+    disconnect() {},
+  });
+  window.document
+    .getElementById('connectBtn')
+    .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  run(context, "LiveState.setStatus('disconnected')");
+  assert.strictEqual(
+    getDevicesCalls,
+    1,
+    'connectBtn click keeps previousDevice and calls tryResumeDevice() -> getDevices()',
+  );
+});
+
+test('drawGraph updates numeric readouts even when #graphWrap is 0x0 without painting canvas', async () => {
+  const { window, context } = await bootLive();
+  const strokes = recordStrokes(window);
+  const wrap = window.document.getElementById('graphWrap');
+  Object.defineProperty(wrap, 'clientWidth', { value: 0, configurable: true });
+  Object.defineProperty(wrap, 'clientHeight', { value: 0, configurable: true });
+  run(
+    context,
+    `
+    for (let i = 0; i < 40; i++) LiveState.addPacket({ valid: true, lat: 51.5, lon: -0.12,
+      gsrRaw: 1000 + i * 5, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: i * 0.3 });
+    drawGraph();
+  `,
+  );
+  assert.strictEqual(strokes.length, 0, 'no canvas strokes when hidden (0x0)');
+  assert.match(
+    window.document.getElementById('graphValue').textContent,
+    /\d+\.\d{2} μS$/,
+    'readout still updates when graph is hidden',
+  );
+});

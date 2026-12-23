@@ -571,3 +571,22 @@ test('opening Live stops a running 3D tour (the replay clock would otherwise run
   click(btnLive);
   assert.strictEqual(stops, 1);
 });
+
+test('hidden Live view ignores window resize events without scrolling', async () => {
+  const { window, click, btnLive, btnSingle } = await boot();
+  let scrollCalls = 0;
+  window.scrollTo = () => {
+    scrollCalls++;
+  };
+  click(btnLive);
+  click(btnSingle);
+  assert.strictEqual(window.GSRLiveView.isViewActive(), false);
+
+  window.dispatchEvent(new window.Event('resize'));
+  window.dispatchEvent(new window.Event('orientationchange'));
+  assert.strictEqual(
+    scrollCalls,
+    0,
+    'hidden Live view must not call window.scrollTo on resize/orientationchange',
+  );
+});

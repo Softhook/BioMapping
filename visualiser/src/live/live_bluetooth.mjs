@@ -94,8 +94,10 @@ export class GSRLiveBluetoothManager {
     this._onBgAdvertisement = null;
     // Bound once so _subscribe() can removeEventListener the previous
     // subscription before re-adding on a reconnect (see there).
-    this._onCharValue = (e) =>
+    this._onCharValue = (e) => {
+      if (this._abandoned || this._userDisconnected) return;
       this.parser.append(new Uint8Array(e.target.value.buffer));
+    };
     // Bound once so connect() / tryResumeDevice() / disconnect() don't stack
     // duplicate 'gattserverdisconnected' listeners.
     this._onDisconnected = () => this._handleDisconnect();
@@ -249,14 +251,40 @@ export class GSRLiveBluetoothManager {
   }
 
   async _doSubscribe() {
-    const server = await this.device.gatt.connect();
+    const dev = this.device;
+    let char = null;
+    const isStale = () =>
+      this._abandoned || this._userDisconnected || this.device !== dev;
+    const abortStale = () => {
+      if (char) {
+        try {
+          char.removeEventListener(
+            'characteristicvaluechanged',
+            this._onCharValue,
+          );
+          if (typeof char.stopNotifications === 'function') {
+            char.stopNotifications().catch(() => {});
+          }
+        } catch (_e) {}
+      }
+      if (this.characteristic === char) this.characteristic = null;
+      try {
+        dev?.gatt?.disconnect?.();
+      } catch (_e) {}
+      throw new Error('BLE subscribe cancelled');
+    };
+
+    const server = await dev.gatt.connect();
+    if (isStale()) abortStale();
     let service;
     try {
       service = await server.getPrimaryService(BLE_SERVICE_UUID);
     } catch (e) {
+      if (isStale()) abortStale();
       await this._logDiscoveredServices(server);
       throw e;
     }
+    if (isStale()) abortStale();
     // Drop the listener from whatever we were subscribed to before re-adding
     // it. On a reconnect getCharacteristic() hands back the SAME object, so
     // without this each reconnect would stack another live listener and every
@@ -269,12 +297,12 @@ export class GSRLiveBluetoothManager {
         this._onCharValue,
       );
     }
-    this.characteristic = await service.getCharacteristic(BLE_RX_CHAR_UUID);
-    this.characteristic.addEventListener(
-      'characteristicvaluechanged',
-      this._onCharValue,
-    );
-    await this.characteristic.startNotifications();
+    char = await service.getCharacteristic(BLE_RX_CHAR_UUID);
+    if (isStale()) abortStale();
+    this.characteristic = char;
+    char.addEventListener('characteristicvaluechanged', this._onCharValue);
+    await char.startNotifications();
+    if (isStale()) abortStale();
     // A live link again — arm auto-reconnect for the next unexpected drop.
     this._intentionalClose = false;
   }

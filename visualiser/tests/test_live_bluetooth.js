@@ -293,3 +293,81 @@ test('after a reconnect that needed a retry, the next drop is still recovered on
   await advance(t, 600);
   assert.strictEqual(m.statuses.at(-1), 'connected');
 });
+
+// ── Notifications and in-flight subscribe after disconnect/abandon ──────
+
+test('_onCharValue ignores notifications after disconnect() or abandon()', () => {
+  const m = manager();
+  const appended = [];
+  m.parser = { append: (bytes) => appended.push(bytes) };
+
+  const evt = {
+    target: { value: new DataView(new Uint8Array([1, 2]).buffer) },
+  };
+  m._onCharValue(evt);
+  assert.strictEqual(appended.length, 1);
+
+  m.disconnect();
+  m._onCharValue(evt);
+  assert.strictEqual(appended.length, 1, 'ignored after disconnect');
+
+  const m2 = manager();
+  const appended2 = [];
+  m2.parser = { append: (bytes) => appended2.push(bytes) };
+  m2.abandon();
+  m2._onCharValue(evt);
+  assert.strictEqual(appended2.length, 0, 'ignored after abandon');
+});
+
+test('abandon() mid-_doSubscribe aborts cleanly, stops notifications, and does not report connected', async () => {
+  let releaseNotifications;
+  let stopCalled = 0;
+  let removeCalled = 0;
+  const char = {
+    addEventListener() {},
+    removeEventListener() {
+      removeCalled++;
+    },
+    startNotifications: () =>
+      new Promise((resolve) => {
+        releaseNotifications = resolve;
+      }),
+    stopNotifications: async () => {
+      stopCalled++;
+    },
+  };
+  const dev = {
+    id: 'dev-mid-sub',
+    addEventListener() {},
+    removeEventListener() {},
+    gatt: {
+      connected: true,
+      connect: async () => ({
+        getPrimaryService: async () => ({
+          getCharacteristic: async () => char,
+        }),
+      }),
+      disconnect() {
+        this.connected = false;
+      },
+    },
+  };
+  useBluetooth(dev);
+  const m = manager();
+  const connectPromise = watchPromise(m.connect());
+  await flush();
+  assert.strictEqual(typeof releaseNotifications, 'function');
+
+  m.abandon();
+  releaseNotifications(char);
+  await flush();
+
+  assert.ok(connectPromise.settled, 'connect settles instead of hanging');
+  assert.ok(connectPromise.error, 'connect rejects as cancelled');
+  assert.ok(!m.statuses.includes('connected'), 'never reports connected');
+  assert.ok(removeCalled >= 1, 'notification listener removed');
+  assert.ok(
+    stopCalled >= 1,
+    'stopNotifications called on stale characteristic',
+  );
+});

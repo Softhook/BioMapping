@@ -62,11 +62,24 @@ export const LIVE_GRAPH_VIEWS = {
 // reads the same custom properties via getThemeColor) so the two graphs
 // stay visually identical. Falls back to the light-theme defaults when no
 // stylesheet is in scope (the unit-test jsdom).
+const graphThemeCache = new Map();
+let graphThemeKey = null;
+
 function graphThemeColor(name, fallback) {
   try {
+    const themeKey =
+      document.documentElement?.getAttribute?.('data-theme') || '';
+    if (themeKey !== graphThemeKey) {
+      graphThemeCache.clear();
+      graphThemeKey = themeKey;
+    }
+    if (graphThemeCache.has(name)) {
+      return graphThemeCache.get(name) || fallback;
+    }
     const v = getComputedStyle(document.documentElement)
       .getPropertyValue(name)
       .trim();
+    graphThemeCache.set(name, v);
     return v || fallback;
   } catch (_e) {
     return fallback;
@@ -84,22 +97,50 @@ export function niceStep(span) {
   return (norm >= 5 ? 5 : norm >= 2 ? 2 : 1) * mag;
 }
 
+function updateGraphReadouts(view, cfg, layers, pkts) {
+  // 'signal' shows the latest raw GSR reading; a metric view shows that
+  // metric's latest value.
+  const primary = layers.find((L) => L.primary) || layers[layers.length - 1];
+  const readVal =
+    view === 'signal' && pkts.length
+      ? pkts[pkts.length - 1].gsrRaw * NS_TO_US
+      : primary.data[primary.data.length - 1].val;
+  document.getElementById('graphValue').textContent =
+    readVal.toFixed(cfg.decimals) + cfg.unit;
+  document.getElementById('graphLabel').textContent =
+    `${cfg.label} — last 2 min`;
+
+  // Peaks/min + Mean SCL — cached numbers from the last feedLiveAnalyzer()
+  // pass (src/live/live_view.mjs), not recomputed here. This draw loop runs
+  // at 60fps; the underlying analysis only changes once per throttled
+  // analyze() call, so scanning A.tonic/A.peakDensity again on every frame
+  // would be pure waste for a number that hasn't moved.
+  const peakRate = Controllers.liveView.livePeakRatePerMin || 0;
+  const meanScl = Controllers.liveView.liveMeanScl;
+  const meanSclText = meanScl != null ? `${meanScl.toFixed(2)} μS` : '--';
+  document.getElementById('graphSecondaryStats').textContent =
+    `Peaks/min: ${peakRate.toFixed(1)} · Mean SCL: ${meanSclText}`;
+}
+
 export function drawGraph() {
   const canvas = /** @type {HTMLCanvasElement} */ (
     document.getElementById('graph')
   );
   const wrap = document.getElementById('graphWrap');
+  if (!canvas || !wrap) return;
   const dpr = window.devicePixelRatio || 1;
   const w = wrap.clientWidth,
     h = wrap.clientHeight;
-  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+  const hasSize = w > 0 && h > 0;
+  if (hasSize && (canvas.width !== w * dpr || canvas.height !== h * dpr)) {
     canvas.width = w * dpr;
     canvas.height = h * dpr;
   }
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
+  const ctx = hasSize ? canvas.getContext('2d') : null;
+  if (ctx) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+  }
 
   const A = Controllers.liveView.liveAnalyzer;
   const pkts = LiveState.packets;
@@ -160,6 +201,11 @@ export function drawGraph() {
       });
   }
   if (layers.length === 0) return;
+
+  // Keep numeric readouts current even when the graph canvas is collapsed (0x0)
+  // in mobile Map mode, then skip all canvas painting when hidden.
+  updateGraphReadouts(view, cfg, layers, pkts);
+  if (!ctx) return;
 
   // ── Y-range across the visible slice of every drawn layer ────────────────
   let minV = Infinity,
@@ -342,27 +388,4 @@ export function drawGraph() {
     }
     ctx.stroke();
   }
-
-  // ── Readouts. 'signal' shows the latest raw GSR reading; a metric view
-  //    shows that metric's latest value. ──────────────────────────────────
-  const primary = layers.find((L) => L.primary) || layers[layers.length - 1];
-  const readVal =
-    view === 'signal' && pkts.length
-      ? pkts[pkts.length - 1].gsrRaw * NS_TO_US
-      : primary.data[primary.data.length - 1].val;
-  document.getElementById('graphValue').textContent =
-    readVal.toFixed(cfg.decimals) + cfg.unit;
-  document.getElementById('graphLabel').textContent =
-    `${cfg.label} — last 2 min`;
-
-  // Peaks/min + Mean SCL — cached numbers from the last feedLiveAnalyzer()
-  // pass (src/live/live_view.mjs), not recomputed here. This draw loop runs
-  // at 60fps; the underlying analysis only changes once per throttled
-  // analyze() call, so scanning A.tonic/A.peakDensity again on every frame
-  // would be pure waste for a number that hasn't moved.
-  const peakRate = Controllers.liveView.livePeakRatePerMin || 0;
-  const meanScl = Controllers.liveView.liveMeanScl;
-  const meanSclText = meanScl != null ? `${meanScl.toFixed(2)} μS` : '--';
-  document.getElementById('graphSecondaryStats').textContent =
-    `Peaks/min: ${peakRate.toFixed(1)} · Mean SCL: ${meanSclText}`;
 }

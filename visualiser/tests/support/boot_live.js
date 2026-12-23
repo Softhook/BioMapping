@@ -362,6 +362,18 @@ async function bootLive({ compact = false } = {}) {
 
   await loadEntryModule(APP_DIR, 'src/live_entry.mjs', window);
 
+  const graphWrap = window.document.getElementById('graphWrap');
+  if (graphWrap) {
+    Object.defineProperty(graphWrap, 'clientWidth', {
+      value: 640,
+      configurable: true,
+    });
+    Object.defineProperty(graphWrap, 'clientHeight', {
+      value: 240,
+      configurable: true,
+    });
+  }
+
   return { window, document: window.document };
 }
 
