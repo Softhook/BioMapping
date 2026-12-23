@@ -55,17 +55,21 @@ async function collectFromDirectory(dirHandle, files, handles, depth = 0) {
   if (depth >= MAX_DROP_DIR_DEPTH || typeof dirHandle?.values !== 'function') {
     return;
   }
-  for await (const entry of dirHandle.values()) {
-    if (!entry?.name || entry.name.startsWith('.')) continue;
-    if (entry.kind === 'file') {
-      const file = await entry.getFile().catch(() => null);
-      if (file) {
-        files.push(file);
-        handles.set(file, entry);
+  try {
+    for await (const entry of dirHandle.values()) {
+      if (!entry?.name || entry.name.startsWith('.')) continue;
+      if (entry.kind === 'file') {
+        const file = await entry.getFile().catch(() => null);
+        if (file) {
+          files.push(file);
+          handles.set(file, entry);
+        }
+      } else if (entry.kind === 'directory') {
+        await collectFromDirectory(entry, files, handles, depth + 1);
       }
-    } else if (entry.kind === 'directory') {
-      await collectFromDirectory(entry, files, handles, depth + 1);
     }
+  } catch (err) {
+    console.warn('Could not read dropped folder:', err);
   }
 }
 
@@ -161,7 +165,11 @@ export function installFileDrop(onFiles) {
     if (ours) e.preventDefault();
     end();
     if (!wanted) return;
-    const { files, handles } = await readDrop(e.dataTransfer);
-    if (files.length) onFiles(files, handles);
+    try {
+      const { files, handles } = await readDrop(e.dataTransfer);
+      if (files.length) onFiles(files, handles);
+    } catch (err) {
+      console.warn('Could not read dropped files:', err);
+    }
   });
 }

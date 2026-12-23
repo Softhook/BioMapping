@@ -514,3 +514,59 @@ test('importProject: prompts for confirmation before replacing an existing non-e
   delete global.AppState;
   delete global.GSRNotices;
 });
+
+test('exportProject: fails cleanly instead of writing a 0-byte CSV when exportToCSV returns empty', async () => {
+  let saveCalled = false;
+  global.JSZip = class {
+    file() {}
+    async generateAsync() {
+      return new Blob(['zip']);
+    }
+  };
+  global.GSRFileSaver = setSingletonShape(
+    require('../src/core/file_saver.mjs').GSRFileSaver,
+    {
+      saveFile: async () => {
+        saveCalled = true;
+        return true;
+      },
+    },
+  );
+  const track = {
+    id: 't1',
+    name: 'Empty Track',
+    color: '#000',
+    enabled: true,
+    hasUnsavedLabels: true,
+    hasUnsavedMedia: false,
+    analyzer: {
+      filtered: [1],
+      exportToCSV: () => '',
+    },
+  };
+  global.AppState = setSingletonShape(RealAppState, {
+    collectiveManager: { tracks: [track] },
+  });
+  let reported = null;
+  global.alert = (msg) => {
+    reported = msg;
+  };
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    const ok = await GSRCollectiveProject.exportProject();
+    assert.strictEqual(ok, false);
+    assert.strictEqual(saveCalled, false, 'zip is not saved with empty CSV');
+    assert.strictEqual(
+      track.hasUnsavedLabels,
+      true,
+      'unsaved flag is not cleared on failure',
+    );
+    assert.ok(reported?.includes('no exportable data'));
+  } finally {
+    console.error = origError;
+    delete global.JSZip;
+    delete global.AppState;
+    global.alert = () => {};
+  }
+});

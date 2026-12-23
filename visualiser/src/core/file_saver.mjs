@@ -58,12 +58,14 @@ export const GSRFileSaver = {
     }
     if (typeof content === 'string') {
       if (content.startsWith('data:')) {
-        const parts = content.split(',');
-        const mimeMatch = parts[0].match(/^data:([^;]*)/);
+        const commaIdx = content.indexOf(',');
+        const header = commaIdx === -1 ? content : content.slice(0, commaIdx);
+        const payload = commaIdx === -1 ? '' : content.slice(commaIdx + 1);
+        const mimeMatch = header.match(/^data:([^;]*)/);
         const mime = mimeMatch ? mimeMatch[1] : format.mimeType;
-        const isBase64 = parts[0].includes(';base64');
+        const isBase64 = header.includes(';base64');
         if (isBase64) {
-          const bstr = atob(parts[1]);
+          const bstr = atob(payload);
           let n = bstr.length;
           const u8arr = new Uint8Array(n);
           while (n--) {
@@ -71,7 +73,7 @@ export const GSRFileSaver = {
           }
           return new Blob([u8arr], { type: mime });
         }
-        const text = decodeURIComponent(parts[1]);
+        const text = decodeURIComponent(payload);
         return new Blob([text], { type: mime });
       }
       const mime =
@@ -155,13 +157,13 @@ export const GSRFileSaver = {
       typeof window !== 'undefined' &&
       typeof window.showSaveFilePicker === 'function'
     ) {
+      let handle = null;
       try {
         const pickerOptions = {
           suggestedName: suggestedName,
           types: types,
           ...(options?.startIn ? { startIn: options.startIn } : {}),
         };
-        let handle;
         try {
           handle = await window.showSaveFilePicker(pickerOptions);
         } catch (err) {
@@ -172,10 +174,6 @@ export const GSRFileSaver = {
           delete pickerOptions.startIn;
           handle = await window.showSaveFilePicker(pickerOptions);
         }
-        const writable = await handle.createWritable();
-        await writable.write(blob);
-        await writable.close();
-        return true;
       } catch (err) {
         if (err.name === 'AbortError') {
           // User explicitly cancelled the save location dialog box
@@ -185,6 +183,20 @@ export const GSRFileSaver = {
           'showSaveFilePicker failed or restricted, using direct download fallback:',
           err,
         );
+      }
+
+      if (handle) {
+        let writable = null;
+        try {
+          writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          return true;
+        } catch (err) {
+          await writable?.abort?.().catch(() => {});
+          console.error('Failed to write file:', err);
+          return false;
+        }
       }
     }
 
@@ -198,7 +210,7 @@ export const GSRFileSaver = {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
     }
     return true;
   },

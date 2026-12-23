@@ -399,6 +399,10 @@ export const GSRStorage = {
         if (callback) callback(false, null);
       }
     };
+    reader.onerror = () => {
+      GSRNotices.report('Could not read preset file.');
+      if (callback) callback(false, null);
+    };
     reader.readAsText(file);
   },
 
@@ -414,7 +418,7 @@ export const GSRStorage = {
    * Apply a parsed preset object to the UI sliders and active track.
    */
   applyPreset(preset) {
-    if (!preset) {
+    if (!preset || typeof preset !== 'object' || Array.isArray(preset)) {
       GSRNotices.report('Invalid preset file.');
       return false;
     }

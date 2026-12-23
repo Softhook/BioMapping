@@ -91,3 +91,36 @@ test('the "# End" trailer line is not kept as a device line', () => {
   const m = meta('# End rows:1 bytes:10 crc32:00000000\n# DeviceName:X\n');
   assert.deepStrictEqual(m.deviceHeaderLines, ['# DeviceName:X']);
 });
+
+test('parse() strips a leading UTF-8 BOM before reading metadata and headers', () => {
+  const csv =
+    '\uFEFF# RecordingStartTime:1789208751\n' +
+    '# DeviceName:BomDevice\n' +
+    'timestamp,gsr_raw\n' +
+    '0.0,1500\n' +
+    '0.1,1520\n';
+  const parsed = GSRCSVParser.parse(csv);
+  assert.strictEqual(parsed.recordingStartTime, 1789208751);
+  assert.deepStrictEqual(parsed.deviceHeaderLines, ['# DeviceName:BomDevice']);
+  assert.strictEqual(parsed.raw.length, 2);
+});
+
+test('parse() throws a clean error for a comment-only CSV without headers', () => {
+  assert.throws(
+    () => GSRCSVParser.parse('# comment 1\n# comment 2'),
+    /no column header/i,
+  );
+});
+
+test('parse() does not treat Latitude as GSR in a standalone GPS+RF CSV', () => {
+  const csv =
+    'timestamp,lat,lon,rssi_868\n' +
+    '0.0,51.5074,-0.1278,-80\n' +
+    '1.0,51.5075,-0.1277,-79\n';
+  const parsed = GSRCSVParser.parse(csv);
+  assert.strictEqual(parsed.hasGsrData, false);
+  assert.strictEqual(parsed.hasGpsData, true);
+  assert.strictEqual(parsed.hasRfData, true);
+  assert.strictEqual(parsed.raw[0].lat, 51.5074);
+  assert.strictEqual(parsed.raw[0].val, 1.0);
+});

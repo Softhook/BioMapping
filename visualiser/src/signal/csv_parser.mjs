@@ -336,6 +336,10 @@ export const GSRCSVParser = {
     // CRC / byte count / row count describe the bytes the device wrote;
     // genuine content edits still fail the check. parse() already reads the
     // data itself newline-agnostically (it splits on /\r?\n/).
+    const trailerIdxBeforeNorm = csvText.lastIndexOf('\n# End ');
+    if (!hasMarker && trailerIdxBeforeNorm === -1) {
+      return { status: 'none', detail: 'This file carries no integrity data.' };
+    }
     if (csvText.charCodeAt(0) === 0xfeff) {
       csvText = csvText.slice(1);
     }
@@ -344,10 +348,6 @@ export const GSRCSVParser = {
     }
 
     const trailerIdx = csvText.lastIndexOf('\n# End ');
-
-    if (!hasMarker && trailerIdx === -1) {
-      return { status: 'none', detail: 'This file carries no integrity data.' };
-    }
     if (trailerIdx === -1) {
       return {
         status: 'incomplete',
@@ -776,8 +776,6 @@ export const GSRCSVParser = {
       colIndices.lon = preKalmanLon;
     }
     if (colIndices.timestamp === -1) colIndices.timestamp = 0;
-    if (colIndices.gsr_raw === -1)
-      colIndices.gsr_raw = headers.length > 1 ? 1 : 0;
 
     let peakLabelColIndex = -1;
     let isPeakColIndex = -1;
@@ -825,6 +823,35 @@ export const GSRCSVParser = {
     ]
       .map((c) => ({ ...c, idx: headers.indexOf(c.field) }))
       .filter((c) => c.idx !== -1);
+
+    // Only fall back to column 1 (or 0) for GSR when that slot is not already
+    // claimed by GPS, RF, motion, peak, or environment columns — otherwise a
+    // standalone GPS+RF CSV would misparse Latitude as GSR.
+    if (colIndices.gsr_raw === -1) {
+      const claimed = new Set();
+      for (const idx of Object.values(colIndices)) {
+        if (idx !== -1) claimed.add(idx);
+      }
+      for (const idx of [
+        peakLabelColIndex,
+        isPeakColIndex,
+        peakExcludedColIndex,
+        isGpsFixColIdx,
+        tickDtColIdx,
+        emFogColIdx,
+      ]) {
+        if (idx !== -1) claimed.add(idx);
+      }
+      for (const idx of Object.values(rfColIdx)) {
+        if (idx !== -1) claimed.add(idx);
+      }
+      for (const idx of Object.values(motionColIdx)) {
+        if (idx !== -1) claimed.add(idx);
+      }
+      for (const c of presentEnvCols) claimed.add(c.idx);
+      const fallbackIdx = headers.length > 1 ? 1 : 0;
+      if (!claimed.has(fallbackIdx)) colIndices.gsr_raw = fallbackIdx;
+    }
 
     return {
       colIndices,
@@ -920,14 +947,16 @@ export const GSRCSVParser = {
     // mode. Said once, in place of the near-zero and flat warnings, which
     // would blame the electrodes.
     const gsrNotRecorded = recordingMode === GSR_CONST.GPS_RF_MODE;
-    const noGsr = gsrNotRecorded || (gsrMin === 0 && gsrMax === 0);
-    if (!gsrNotRecorded && noGsr) {
+    const allMissingGsr = gsrMissing === nRows && nRows > 0;
+    const noGsr =
+      gsrNotRecorded || allMissingGsr || (gsrMin === 0 && gsrMax === 0);
+    if (!gsrNotRecorded && !allMissingGsr && gsrMin === 0 && gsrMax === 0) {
       warnings.push(
         recordingMode
           ? "This recording has no GSR readings (every value is 0): the GSR sensor wasn't found."
           : "This recording has no GSR readings (every value is 0). It was made in GPS + RF mode, or the GSR sensor wasn't found.",
       );
-    } else if (!gsrNotRecorded && gsrMin < 0.0001) {
+    } else if (!noGsr && gsrMin < 0.0001) {
       warnings.push(
         `GSR contains near-zero values (min ${(gsrMin * 1000).toFixed(1)} nS). Sensor may have been disconnected.`,
       );
@@ -1006,6 +1035,16 @@ export const GSRCSVParser = {
       }
     }
 
+    return { noGsr, warnings };
+  },
+
+  /**
+   * Append a plain-language warning for flat open-circuit disconnect stretches
+   * after rows have been sorted and duplicate timestamps spread.
+   * @private
+   */
+  _validateDisconnects(rawDataList, warnings) {
+    const nRows = rawDataList.length;
     // Stretches where the sensor read its flat open-circuit value (cuffs off
     // or a lead unplugged). Found by shape, not by a level: with a device
     // calibration the open-circuit reading sits at the calibration offset,
@@ -1019,50 +1058,49 @@ export const GSRCSVParser = {
     const offSpans = detectAndRepairGsrDisconnects(rawDataList).spans.filter(
       (sp) => !(sp.startIdx === 0 && sp.endIdx >= nRows - 1),
     );
-    if (offSpans.length > 0) {
-      const spanS = (sp) =>
-        rawDataList[sp.endIdx].time - rawDataList[sp.startIdx].time;
-      const fmt = (s) => {
-        const sec = Math.max(1, Math.round(s));
-        if (sec < 60) return `${sec} s`;
-        return sec % 60 === 0
-          ? `${sec / 60} min`
-          : `${Math.floor(sec / 60)} min ${sec % 60} s`;
-      };
-      const head = offSpans.find((sp) => sp.startIdx === 0);
-      const tail = offSpans.find((sp) => sp !== head && sp.endIdx >= nRows - 1);
-      const middle = offSpans.filter((sp) => sp !== head && sp !== tail);
+    if (offSpans.length === 0) return;
+    const spanS = (sp) =>
+      rawDataList[sp.endIdx].time - rawDataList[sp.startIdx].time;
+    const fmt = (s) => {
+      const sec = Math.max(1, Math.round(s));
+      if (sec < 60) return `${sec} s`;
+      return sec % 60 === 0
+        ? `${sec / 60} min`
+        : `${Math.floor(sec / 60)} min ${sec % 60} s`;
+    };
+    const head = offSpans.find((sp) => sp.startIdx === 0);
+    const tail = offSpans.find((sp) => sp !== head && sp.endIdx >= nRows - 1);
+    const middle = offSpans.filter((sp) => sp !== head && sp !== tail);
 
-      const parts = [];
-      if (head) parts.push(`the first ${fmt(spanS(head))}`);
-      if (middle.length > 0) {
-        const midS = middle.reduce((acc, sp) => acc + spanS(sp), 0);
-        const n = middle.length;
-        parts.push(
-          `${fmt(midS)} in the middle (${n} stretch${n === 1 ? '' : 'es'})`,
-        );
-      }
-      if (tail) parts.push(`the last ${fmt(spanS(tail))}`);
-      const list =
-        parts.length === 1
-          ? parts[0]
-          : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
-
-      let msg = `The sensor looks disconnected for about ${list} of this recording.`;
-      if (middle.length > 0) {
-        const one = middle.length === 1;
-        msg +=
-          ` Peaks next to the middle ${one ? 'stretch' : 'stretches'} may not be real;` +
-          ` "Repair Sensor Disconnects" bridges ${one ? 'it' : 'them'}.`;
-      }
-      warnings.push(msg);
+    const parts = [];
+    if (head) parts.push(`the first ${fmt(spanS(head))}`);
+    if (middle.length > 0) {
+      const midS = middle.reduce((acc, sp) => acc + spanS(sp), 0);
+      const n = middle.length;
+      parts.push(
+        `${fmt(midS)} in the middle (${n} stretch${n === 1 ? '' : 'es'})`,
+      );
     }
+    if (tail) parts.push(`the last ${fmt(spanS(tail))}`);
+    const list =
+      parts.length === 1
+        ? parts[0]
+        : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 
-    if (warnings.length > 0) console.warn('CSV validation warnings:', warnings);
-    return { noGsr, warnings: warnings.length > 0 ? warnings : null };
+    let msg = `The sensor looks disconnected for about ${list} of this recording.`;
+    if (middle.length > 0) {
+      const one = middle.length === 1;
+      msg +=
+        ` Peaks next to the middle ${one ? 'stretch' : 'stretches'} may not be real;` +
+        ` "Repair Sensor Disconnects" bridges ${one ? 'it' : 'them'}.`;
+    }
+    warnings.push(msg);
   },
 
   parse(csvText) {
+    if (csvText.charCodeAt(0) === 0xfeff) {
+      csvText = csvText.slice(1);
+    }
     const lines = csvText.split(/\r?\n/);
     if (lines.length < 2) {
       throw new Error('CSV file is empty or has too few lines.');
@@ -1083,6 +1121,9 @@ export const GSRCSVParser = {
     let { recordingStartTime } = meta;
 
     const headerLine = lines[dataStartLine];
+    if (!headerLine) {
+      throw new Error('CSV file has no column header or data rows.');
+    }
     const headers = GSRCSVParser._parseCsvLine(headerLine).map((h) =>
       h.trim().toLowerCase(),
     );
@@ -1361,7 +1402,7 @@ export const GSRCSVParser = {
       rawDataList,
       headers[colIndices.gsr_raw] || '',
     );
-    const { noGsr, warnings: csvWarnings } = GSRCSVParser._validateRows(
+    const { noGsr, warnings } = GSRCSVParser._validateRows(
       rawDataList,
       tickDts,
       { cutOffLastRow, recordingMode, gsrMissing },
@@ -1382,6 +1423,12 @@ export const GSRCSVParser = {
     if (hasDuplicates) {
       GSRCSVParser._spreadSharedTimes(rawDataList);
     }
+
+    if (!noGsr) {
+      GSRCSVParser._validateDisconnects(rawDataList, warnings);
+    }
+    if (warnings.length > 0) console.warn('CSV validation warnings:', warnings);
+    const csvWarnings = warnings.length > 0 ? warnings : null;
 
     // Store the recording start clock time (Unix epoch seconds).
     // If already restored from a metadata line (re-import), don't overwrite it.

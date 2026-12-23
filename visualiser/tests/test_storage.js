@@ -894,3 +894,41 @@ test('writeGpsSliderValues: sets GPS slider values and handles mapped keys', () 
   assert.strictEqual(S.placeMergeDistance.value, 40);
   assert.strictEqual(S.maxArousalPlaces.value, 15);
 });
+
+test('applyPreset: rejects primitive values and arrays', () => {
+  resetGlobals();
+  global.AppState.sliders = {
+    medianSize: el(0),
+    lpfWindow: el(0),
+    tonicMethod: el('lpf'),
+    tonicWindow: el(0),
+    peakThreshold: el(0),
+  };
+  for (const bad of ['preset', 42, true, []]) {
+    assert.strictEqual(GSRStorage.applyPreset(bad), false);
+  }
+  assert.ok(alertCalls.length === 4);
+});
+
+test('importPresetFile: reports read errors cleanly via callback', () => {
+  resetGlobals();
+  const OrigFileReader = global.FileReader;
+  global.FileReader = class {
+    readAsText() {
+      this.onerror?.();
+    }
+  };
+  try {
+    let result = null;
+    GSRStorage.importPresetFile({ name: 'bad.json' }, (ok, preset) => {
+      result = { ok, preset };
+    });
+    assert.deepStrictEqual(result, { ok: false, preset: null });
+    assert.ok(
+      alertCalls.some((m) => m.includes('Could not read preset file')),
+      'reports plain-language error',
+    );
+  } finally {
+    global.FileReader = OrigFileReader;
+  }
+});

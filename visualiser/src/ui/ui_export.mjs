@@ -106,7 +106,18 @@ export const ExportUI = {
     const gpsParams = track
       ? track.gpsFilterParams
       : GSRStorage.readGpsSliderValues();
+    if (!analyzer.filtered || analyzer.filtered.length === 0) {
+      try {
+        analyzer.analyze(params);
+      } catch (e) {
+        console.warn('Could not analyze track for CSV export:', e);
+      }
+    }
     const csvContent = analyzer.exportToCSV(params, gpsParams);
+    if (!csvContent) {
+      GSRNotices.warn('Could not export CSV — no analysed data available.');
+      return false;
+    }
     let saved;
     if (overwriteInPlace) {
       let fellBack = false;

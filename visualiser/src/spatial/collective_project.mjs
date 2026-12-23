@@ -183,6 +183,11 @@ export const GSRCollectiveProject = {
     const failedTrackIds = new Set();
 
     try {
+      const canPaint =
+        typeof window !== 'undefined' &&
+        typeof window.HTMLCanvasElement === 'function';
+      if (canPaint) await BusyOverlay.nextPaint();
+
       const zip = new JSZip();
       const manifestTracks = [];
 
@@ -209,6 +214,9 @@ export const GSRCollectiveProject = {
             track.filterParams,
             track.gpsFilterParams,
           ) || '';
+        if (!csvText) {
+          throw new Error(`Track "${track.name}" has no exportable data.`);
+        }
         const slug = `${String(i + 1).padStart(2, '0')}_${this._sanitizeName(track.name)}`;
         const filename = `${slug}.csv`;
         zip.file(filename, csvText, {
@@ -463,6 +471,8 @@ export const GSRCollectiveProject = {
 
       if (AppState.viewMode === 'collective') {
         Controllers.ui.updateCollectiveMap();
+      } else {
+        Controllers.mediaUi?.sync?.();
       }
       Controllers.ui?.refreshOsmControls?.();
       Controllers.ui?.updateEnvironmentalDashboard?.();

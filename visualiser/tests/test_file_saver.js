@@ -253,3 +253,59 @@ test('saveFile: falls back to a temporary <a download> link when no File System 
 
   delete global.document;
 });
+
+test('saveFile: preserves commas inside non-base64 data URL payload', async () => {
+  let written = null;
+  global.window = {
+    showSaveFilePicker: async () => ({
+      createWritable: async () => ({
+        write: async (blob) => {
+          written = blob;
+        },
+        close: async () => {},
+      }),
+    }),
+  };
+  const dataUrl = 'data:text/csv,a,b\n1,2';
+  const ok = await GSRFileSaver.saveFile(dataUrl, 'comma.csv');
+  assert.strictEqual(ok, true);
+  assert.strictEqual(await written.text(), 'a,b\n1,2');
+  delete global.window;
+});
+
+test('saveFile: write failure after picker aborts writable and returns false without download fallback', async () => {
+  let aborted = false;
+  let linkCreated = false;
+  global.window = {
+    showSaveFilePicker: async () => ({
+      createWritable: async () => ({
+        write: async () => {
+          throw new Error('disk full');
+        },
+        close: async () => {},
+        abort: async () => {
+          aborted = true;
+        },
+      }),
+    }),
+  };
+  global.document = {
+    createElement: () => {
+      linkCreated = true;
+      return { style: {}, click() {} };
+    },
+    body: { appendChild() {}, removeChild() {} },
+  };
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    const ok = await GSRFileSaver.saveFile('data', 'fail.csv');
+    assert.strictEqual(ok, false);
+    assert.strictEqual(aborted, true, 'writable.abort() called on write error');
+    assert.strictEqual(linkCreated, false, 'no fallback download attempted');
+  } finally {
+    console.error = origError;
+    delete global.window;
+    delete global.document;
+  }
+});
