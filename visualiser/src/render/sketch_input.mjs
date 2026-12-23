@@ -57,16 +57,13 @@ export function installCanvasInputListeners(canvasEl) {
   });
 
   window.addEventListener('mouseup', () => {
-    if (
-      AppState.isDragging ||
-      AppState.isDraggingTimeline ||
-      GSRMediaGraph.dragging
-    ) {
+    const wasGraphDrag = AppState.isDragging || AppState.isDraggingTimeline;
+    if (wasGraphDrag || GSRMediaGraph.dragging) {
       AppState.isDragging = false;
       AppState.isDraggingTimeline = false;
       GSRMediaGraph.release();
       updateCanvasCursor();
-      redraw();
+      if (wasGraphDrag) redraw();
     }
   });
 }

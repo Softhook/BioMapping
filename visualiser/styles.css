@@ -5890,6 +5890,7 @@ body:has(.live-mode) {
 .media-popup-btn[hidden],
 .media-row-btn[hidden],
 .g3d-tour-media-card[hidden],
+.gsr-media-card[hidden],
 .file-drop-overlay[hidden] {
   display: none;
 }
@@ -6497,6 +6498,73 @@ span.media-row-icon {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Non-blocking photo/voice card docked on the GSR graph (GSR-only mode or
+   when the map panel is hidden) */
+.gsr-media-card {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 20;
+  width: 276px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 20px);
+  padding: 10px;
+  overflow-y: auto;
+  border: 1px solid var(--border-glass);
+  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+.gsr-media-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gsr-media-card-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border-glass);
+  border-radius: 50%;
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.gsr-media-card-close:hover {
+  background: rgba(128, 128, 128, 0.14);
+}
+
+.gsr-media-card-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 26px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+}
+
+.gsr-media-card-counter {
+  font-variant-numeric: tabular-nums;
+}
+
+.media-load-error {
+  padding: 6px 8px;
+  border: 1px solid var(--warning);
+  border-radius: 4px;
+  background: rgba(207, 121, 0, 0.1);
+  color: var(--text-primary);
+  font-size: 0.72rem;
 }
 
 /* Files dragged over the page: above full-screen panels (9999) */

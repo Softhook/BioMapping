@@ -16,7 +16,12 @@ import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRFullscreen } from '../core/fullscreen.mjs';
 import { GSRNotices } from '../core/notices.mjs';
-import { isMediaFile, isUnsupportedHeicFile } from '../media/media_files.mjs';
+import {
+  AUDIO_EXTENSIONS,
+  isMediaFile,
+  isUnsupportedHeicFile,
+  PHOTO_EXTENSIONS,
+} from '../media/media_files.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 
 /** A recording. The CSV reader makes a walk out of almost anything it is
@@ -72,20 +77,10 @@ export const TrackLoading = {
           {
             description: 'Walks, projects, photos and voice notes',
             accept: {
-              'text/csv': ['.csv'],
+              'text/csv': ['.csv', '.txt'],
               'application/zip': ['.zip'],
-              'image/*': ['.jpg', '.jpeg', '.png', '.webp'],
-              'audio/*': [
-                '.m4a',
-                '.mp4',
-                '.mp3',
-                '.ogg',
-                '.oga',
-                '.aac',
-                '.wav',
-                '.webm',
-                '.3gp',
-              ],
+              'image/*': PHOTO_EXTENSIONS,
+              'audio/*': AUDIO_EXTENSIONS,
             },
           },
         ],

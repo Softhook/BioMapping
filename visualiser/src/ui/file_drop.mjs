@@ -18,7 +18,7 @@ function overlayText(transfer) {
     .filter((i) => i.kind === 'file')
     .map((i) => i.type);
   const allMedia =
-    types.length > 0 && types.every((t) => /^(image|audio|video)\//.test(t));
+    types.length > 0 && types.every((t) => /^(image|audio)\//.test(t));
   if (!allMedia) return 'Drop to open';
   if (
     AppState.viewMode === 'collective' &&
@@ -48,6 +48,27 @@ function hideOverlay() {
   if (overlay) overlay.hidden = true;
 }
 
+const MAX_DROP_DIR_DEPTH = 3;
+
+/** Collect files inside a dropped folder, skipping dotfiles and deep trees. */
+async function collectFromDirectory(dirHandle, files, handles, depth = 0) {
+  if (depth >= MAX_DROP_DIR_DEPTH || typeof dirHandle?.values !== 'function') {
+    return;
+  }
+  for await (const entry of dirHandle.values()) {
+    if (!entry?.name || entry.name.startsWith('.')) continue;
+    if (entry.kind === 'file') {
+      const file = await entry.getFile().catch(() => null);
+      if (file) {
+        files.push(file);
+        handles.set(file, entry);
+      }
+    } else if (entry.kind === 'directory') {
+      await collectFromDirectory(entry, files, handles, depth + 1);
+    }
+  }
+}
+
 /**
  * The dropped files and, where the browser gives them, their handles (so a
  * walk can be saved back where it came from). Everything must be taken from
@@ -67,6 +88,10 @@ async function readDrop(transfer) {
   const handles = new Map();
   for (const entry of entries) {
     const handle = await entry.handle;
+    if (handle?.kind === 'directory') {
+      await collectFromDirectory(handle, files, handles);
+      continue;
+    }
     let file = null;
     if (handle?.kind === 'file') {
       const fileHandle = /** @type {FileSystemFileHandle} */ (handle);

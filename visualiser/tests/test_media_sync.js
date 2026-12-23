@@ -3,24 +3,24 @@ const assert = require('node:assert/strict');
 
 /**
  * Build a minimal valid JPEG ArrayBuffer containing an EXIF APP1 block with
- * DateTimeOriginal and optional OffsetTimeOriginal.
+ * DateTimeOriginal, optional OffsetTimeOriginal, and optional GPS `{ lat, lon }`.
  */
-function buildSyntheticJpegExif(dateStr, offsetStr = null) {
+function buildSyntheticJpegExif(dateStr, offsetStr = null, gps = null) {
   const te = new TextEncoder();
   const dateBytes = te.encode(`${dateStr}\0`); // 20 bytes
   const offsetBytes = offsetStr ? te.encode(`${offsetStr}\0`) : null;
 
-  // Layout inside TIFF (little-endian):
-  //   0..7   : TIFF header ("II", 42, ifd0Offset=8)
-  //   8..25  : IFD0 (1 entry: ExifIFD pointer) + 4-byte nextIFD=0 -> 18 bytes (ends at 26)
-  //   26..   : ExifIFD (1 or 2 entries) + 4-byte nextIFD=0
+  const ifd0EntryCount = gps ? 2 : 1;
   const exifEntryCount = offsetBytes ? 2 : 1;
   const ifd0Offset = 8;
-  const exifIfdOffset = ifd0Offset + 2 + 12 + 4; // 26
-  const payloadOffset = exifIfdOffset + 2 + exifEntryCount * 12 + 4;
+  const exifIfdOffset = ifd0Offset + 2 + ifd0EntryCount * 12 + 4;
+  const gpsIfdOffset = exifIfdOffset + 2 + exifEntryCount * 12 + 4;
+  const payloadOffset = gpsIfdOffset + (gps ? 2 + 4 * 12 + 4 : 0);
   const dateOff = payloadOffset;
   const offStrOff = dateOff + dateBytes.length;
-  const tiffLen = offStrOff + (offsetBytes ? offsetBytes.length : 0);
+  const latOff = offStrOff + (offsetBytes ? offsetBytes.length : 0);
+  const lonOff = latOff + 24;
+  const tiffLen = gps ? lonOff + 24 : latOff;
 
   // JPEG: SOI (2) + APP1 marker (2) + segLen (2) + "Exif\0\0" (6) + TIFF + EOI (2)
   const totalLen = 2 + 2 + 2 + 6 + tiffLen + 2;
@@ -39,28 +39,36 @@ function buildSyntheticJpegExif(dateStr, offsetStr = null) {
   view.setUint16(t + 2, 42, true);
   view.setUint32(t + 4, ifd0Offset, true);
 
-  // IFD0: 1 entry -> TAG_EXIF_IFD (0x8769)
-  view.setUint16(t + ifd0Offset, 1, true);
-  view.setUint16(t + ifd0Offset + 2, 0x8769, true);
-  view.setUint16(t + ifd0Offset + 4, 4, true); // LONG
-  view.setUint32(t + ifd0Offset + 6, 1, true);
-  view.setUint32(t + ifd0Offset + 10, exifIfdOffset, true);
-  view.setUint32(t + ifd0Offset + 14, 0, true);
+  // IFD0
+  let p = t + ifd0Offset;
+  view.setUint16(p, ifd0EntryCount, true);
+  p += 2;
+  view.setUint16(p, 0x8769, true); // ExifIFD
+  view.setUint16(p + 2, 4, true);
+  view.setUint32(p + 4, 1, true);
+  view.setUint32(p + 8, exifIfdOffset, true);
+  p += 12;
+  if (gps) {
+    view.setUint16(p, 0x8825, true); // GPSIFD
+    view.setUint16(p + 2, 4, true);
+    view.setUint32(p + 4, 1, true);
+    view.setUint32(p + 8, gpsIfdOffset, true);
+    p += 12;
+  }
+  view.setUint32(p, 0, true);
 
   // ExifIFD
-  let p = t + exifIfdOffset;
+  p = t + exifIfdOffset;
   view.setUint16(p, exifEntryCount, true);
   p += 2;
-  // DateTimeOriginal (0x9003)
-  view.setUint16(p, 0x9003, true);
-  view.setUint16(p + 2, 2, true); // ASCII
+  view.setUint16(p, 0x9003, true); // DateTimeOriginal
+  view.setUint16(p + 2, 2, true);
   view.setUint32(p + 4, dateBytes.length, true);
   view.setUint32(p + 8, dateOff, true);
   p += 12;
   if (offsetBytes) {
-    // OffsetTimeOriginal (0x9011)
-    view.setUint16(p, 0x9011, true);
-    view.setUint16(p + 2, 2, true); // ASCII
+    view.setUint16(p, 0x9011, true); // OffsetTimeOriginal
+    view.setUint16(p + 2, 2, true);
     view.setUint32(p + 4, offsetBytes.length, true);
     view.setUint32(p + 8, offStrOff, true);
     p += 12;
@@ -69,6 +77,45 @@ function buildSyntheticJpegExif(dateStr, offsetStr = null) {
 
   bytes.set(dateBytes, t + dateOff);
   if (offsetBytes) bytes.set(offsetBytes, t + offStrOff);
+
+  if (gps) {
+    const toDms = (deg) => {
+      const a = Math.abs(deg);
+      const d = Math.floor(a);
+      const m = Math.floor((a - d) * 60);
+      return [
+        [d, 1],
+        [m, 1],
+        [Math.round(((a - d) * 60 - m) * 60 * 100), 100],
+      ];
+    };
+    const writeDms = (off, dms) => {
+      for (let i = 0; i < 3; i++) {
+        view.setUint32(t + off + i * 8, dms[i][0], true);
+        view.setUint32(t + off + i * 8 + 4, dms[i][1], true);
+      }
+    };
+    p = t + gpsIfdOffset;
+    view.setUint16(p, 4, true);
+    p += 2;
+    const gpsEntries = [
+      [0x0001, 2, 2, gps.lat < 0 ? 'S' : 'N'],
+      [0x0002, 5, 3, latOff],
+      [0x0003, 2, 2, gps.lon < 0 ? 'W' : 'E'],
+      [0x0004, 5, 3, lonOff],
+    ];
+    for (const [tag, type, count, val] of gpsEntries) {
+      view.setUint16(p, tag, true);
+      view.setUint16(p + 2, type, true);
+      view.setUint32(p + 4, count, true);
+      if (typeof val === 'string') bytes[p + 8] = val.charCodeAt(0);
+      else view.setUint32(p + 8, val, true);
+      p += 12;
+    }
+    view.setUint32(p, 0, true);
+    writeDms(latOff, toDms(gps.lat));
+    writeDms(lonOff, toDms(gps.lon));
+  }
 
   view.setUint16(totalLen - 2, 0xffd9, false); // EOI
   return buf;
@@ -1187,5 +1234,311 @@ describe('In the app', () => {
     } finally {
       GSRTrackManager.handleIncomingFiles = real;
     }
+  });
+
+  function gsrOnlyCsv(seconds = 120) {
+    const lines = [
+      `# RecordingStartTime:${WALK_START}`,
+      '# Mode:GSR Only',
+      'timestamp,gsr_raw',
+    ];
+    for (let t = 0; t <= seconds; t++) {
+      lines.push(`${t.toFixed(2)},${(2 + Math.sin(t / 10) * 0.3).toFixed(2)}`);
+    }
+    return lines.join('\n');
+  }
+
+  function buildSyntheticMp4WithVideo(handlerType = 'vide') {
+    const te = new TextEncoder();
+    const box = (type, payload) => {
+      const out = new Uint8Array(8 + payload.byteLength);
+      new DataView(out.buffer).setUint32(0, out.byteLength, false);
+      out.set(te.encode(type), 4);
+      out.set(new Uint8Array(payload), 8);
+      return out;
+    };
+    const hdlr = new Uint8Array(12);
+    hdlr.set(te.encode(handlerType), 8);
+    const ftyp = box('ftyp', te.encode('isom\0\0\0\0'));
+    const moov = box('moov', box('trak', box('mdia', box('hdlr', hdlr))));
+    const out = new Uint8Array(ftyp.byteLength + moov.byteLength);
+    out.set(ftyp, 0);
+    out.set(moov, ftyp.byteLength);
+    return out.buffer;
+  }
+
+  it('GSR-only mode opens geotagged photos and voice notes in the docked graph card', async () => {
+    const { window, $, ui, App } = await bootWithWalk();
+    const track = window.GSRTrackManager._addTrackFromCsv(
+      gsrOnlyCsv(),
+      'gsr_only_1',
+      'gsr_only.csv',
+    );
+    window.GSRTrackManager.switchActiveTrack(track.id);
+    assert.equal(
+      $('mapPanel').classList.contains('collapsed'),
+      true,
+      'map auto-collapses for GSR-only walk',
+    );
+
+    const geotaggedBuf = buildSyntheticJpegExif('2026:12:14 10:00:30', null, {
+      lat: 51.5074,
+      lon: -0.1278,
+    });
+    const geotaggedPhoto = {
+      name: 'geo.jpg',
+      size: 6000,
+      type: 'image/jpeg',
+      lastModified: 1700000000000,
+      arrayBuffer: async () => geotaggedBuf,
+    };
+    const note = voiceFile('voice.m4a', WALK_START + 60, 20);
+    // Simulate a collapsed map that still reports a layout width (visibility:hidden).
+    const origContainer = App.mapManager.map.getContainer;
+    App.mapManager.map.getContainer = () => ({
+      offsetWidth: 900,
+      closest: (sel) => (sel === '#mapPanel' ? $('mapPanel') : null),
+    });
+    const origShowModal = $('mediaViewer').showModal;
+    let viewerOpened = 0;
+    $('mediaViewer').showModal = () => {
+      viewerOpened++;
+      $('mediaViewer').setAttribute('open', '');
+    };
+    try {
+      await ui.addFiles([geotaggedPhoto, note]);
+      const card = $('gsrMediaCard');
+      const body = $('gsrMediaCardBody');
+      const photoItem = track.mediaItems.find((m) => m.name === 'geo.jpg');
+      const voiceItem = track.mediaItems.find((m) => m.name === 'voice.m4a');
+
+      assert.ok(Number.isFinite(photoItem.exifLat), 'photo has EXIF GPS');
+      ui.selectItem(photoItem.id);
+      assert.equal(card.hidden, false, 'docked graph card opened for photo');
+      assert.equal(viewerOpened, 0, 'did not block graph with modal');
+      assert.equal(body.querySelector('img')?.alt, 'geo.jpg');
+      assert.match(body.textContent, /μS/);
+
+      // Clicking the preview button opens the full-size lightbox.
+      body.querySelector('.media-popup-photo').click();
+      assert.equal(viewerOpened, 1, 'lightbox opened from card preview');
+      $('btnMediaViewerClose').click();
+
+      // Voice note opens in the docked card without blocking the graph, and
+      // nudging +1s updates its subtitle in place without recreating <audio>.
+      ui.selectItem(voiceItem.id);
+      const audioEl = body.querySelector('audio');
+      assert.ok(audioEl, 'inline audio player in docked card');
+      assert.equal(viewerOpened, 1, 'did not open modal for voice note');
+      const plus1 = [...body.querySelectorAll('button')].find(
+        (b) => b.textContent === '+1s',
+      );
+      plus1.click();
+      assert.equal(body.querySelector('audio'), audioEl, 'same audio element');
+
+      // Even if surfaceView was left on 'globe' from an earlier GPS walk,
+      // a collapsed map still routes audio to the docked graph card.
+      App.surfaceView = 'globe';
+      ui.selectItem(voiceItem.id);
+      assert.equal(card.hidden, false);
+      assert.ok(body.querySelector('audio'));
+      assert.equal($('g3dTourMediaCard').hidden, true);
+    } finally {
+      App.mapManager.map.getContainer = origContainer;
+      $('mediaViewer').showModal = origShowModal;
+    }
+  });
+
+  it('fullscreen graph overlay routes badge selection to the docked card', async () => {
+    const { window, track, $, ui } = await bootWithWalk();
+    await ui.addFiles(two());
+    const overlay = window.document.createElement('div');
+    overlay.className = 'panel-fullscreen-overlay';
+    const gsrPanel = $('gsrPanel');
+    const parent = gsrPanel.parentNode;
+    const next = gsrPanel.nextSibling;
+    overlay.appendChild(gsrPanel);
+    window.document.body.appendChild(overlay);
+    try {
+      ui.selectItem(track.mediaItems[0].id);
+      assert.equal(
+        $('gsrMediaCard').hidden,
+        false,
+        'opens docked card while graph is fullscreen',
+      );
+    } finally {
+      parent.insertBefore(gsrPanel, next);
+      overlay.remove();
+    }
+  });
+
+  it('seeks leadSec, tracks live playhead, and closes viewer when item is removed', async () => {
+    const { window, track, $, ui } = await bootWithWalk();
+    const { getActivePlayhead, bindPlayheadAudio, seekAudioLead } =
+      await import('../src/media/media_playback.mjs');
+    await ui.addFiles([voiceFile('early.m4a', WALK_START - 15, 45)]);
+    const note = track.mediaItems[0];
+    assert.equal(note.leadSec, 15);
+
+    const audio = window.document.createElement('audio');
+    Object.defineProperty(audio, 'readyState', {
+      value: 0,
+      configurable: true,
+    });
+    let paused = true;
+    Object.defineProperty(audio, 'paused', {
+      get: () => paused,
+      configurable: true,
+    });
+    seekAudioLead(audio, note.leadSec);
+    audio.dispatchEvent(new window.Event('loadedmetadata'));
+    assert.equal(audio.currentTime, 15);
+
+    bindPlayheadAudio(audio, note, () => {});
+    paused = false;
+    audio.currentTime = 22.5;
+    audio.dispatchEvent(new window.Event('play'));
+    assert.deepEqual(getActivePlayhead(), { itemId: note.id, time: 7.5 });
+
+    paused = true;
+    audio.dispatchEvent(new window.Event('pause'));
+    assert.equal(getActivePlayhead(), null);
+
+    // Removing the item while the viewer is open closes the viewer.
+    const dialog = $('mediaViewer');
+    dialog.showModal = () => dialog.setAttribute('open', '');
+    dialog.close = () => dialog.removeAttribute('open');
+    ui.openViewer(note);
+    assert.equal(dialog.open, true);
+    ui.removeItem(note.id);
+    assert.equal(dialog.open, false);
+  });
+
+  it('hides scrubber while dragging a badge and skips beginMove on plain clicks', async () => {
+    const { window, track, ui, App } = await bootWithWalk();
+    const { GSRMediaGraph, GSR_CONST, GSRRenderer } = window;
+    await ui.addFiles(two());
+    const item = track.mediaItems[0];
+    const left = GSR_CONST.MARGIN.left;
+    const plotW = window.width - left - GSR_CONST.MARGIN.right;
+    const xAt = (t) => left + (t / 100) * plotW;
+
+    App.viewStartTime = 0;
+    App.viewDuration = 100;
+    window.draw();
+    let badgeY = null;
+    for (let i = 0; i < window.height; i++) {
+      if (GSRMediaGraph.isOver(xAt(item.time), i)) {
+        badgeY = i + 6;
+        break;
+      }
+    }
+    assert.ok(badgeY !== null);
+
+    let begins = 0;
+    let ends = 0;
+    const origBegin = ui.beginMove;
+    const origEnd = ui.endMove;
+    ui.beginMove = (...a) => {
+      begins++;
+      return origBegin(...a);
+    };
+    ui.endMove = (...a) => {
+      ends++;
+      return origEnd(...a);
+    };
+    try {
+      GSRMediaGraph.press(xAt(item.time), badgeY);
+      assert.equal(
+        begins,
+        0,
+        'press does not start a move before drag threshold',
+      );
+      assert.equal(GSRMediaGraph.dragging, true);
+
+      // Scrubber clears while dragging a badge.
+      let cleared = 0;
+      const origClear = GSRRenderer._clearScrub;
+      GSRRenderer._clearScrub = () => cleared++;
+      GSRRenderer.handleScrubber(0, 100, 0, 10, 20, 300);
+      GSRRenderer._clearScrub = origClear;
+      assert.equal(cleared, 1, 'scrubber cleared during badge drag');
+
+      GSRMediaGraph.release();
+      assert.equal(begins, 0);
+      assert.equal(ends, 0, 'plain click skips endMove');
+    } finally {
+      ui.beginMove = origBegin;
+      ui.endMove = origEnd;
+    }
+  });
+
+  it('rejects videos/HEIC, invalid EXIF GPS/time, malformed 64-bit MP4 box, and skips unmatched Collective thumbnails', async () => {
+    const { isAudioFile, isPhotoFile, readMediaFiles } = await files();
+    const { mp4HasVideoTrack, readMp4Header } = await import(
+      '../src/media/audio_time_reader.mjs'
+    );
+    const { parseJpegExif } = await import('../src/media/exif_reader.mjs');
+
+    assert.equal(isAudioFile({ name: 'VID_1.mp4', type: 'video/mp4' }), false);
+    assert.equal(isPhotoFile({ name: 'IMG.HEIC', type: 'image/heic' }), false);
+
+    const videoBuf = buildSyntheticMp4WithVideo('vide');
+    const audioBuf = buildSyntheticM4a(WALK_START, 12);
+    assert.equal(mp4HasVideoTrack(videoBuf), true);
+    assert.equal(mp4HasVideoTrack(audioBuf), false);
+
+    const mislabelled = await readMediaFiles([
+      {
+        name: 'clip.mp4',
+        size: videoBuf.byteLength,
+        type: '',
+        lastModified: 1700000000000,
+        arrayBuffer: async () => videoBuf,
+      },
+    ]);
+    assert.deepEqual(mislabelled.unreadable, ['clip.mp4']);
+    assert.equal(mislabelled.items.length, 0);
+
+    // Malformed 64-bit box with size < 16 returns null.
+    const bad64 = new ArrayBuffer(16);
+    const bv = new DataView(bad64);
+    bv.setUint32(0, 1, false);
+    new Uint8Array(bad64).set(new TextEncoder().encode('ftyp'), 4);
+    bv.setUint32(8, 0, false);
+    bv.setUint32(12, 8, false);
+    assert.equal(
+      await readMp4Header({
+        size: 16,
+        slice: (a, b) => ({ arrayBuffer: async () => bad64.slice(a, b) }),
+      }),
+      null,
+    );
+
+    // EXIF rejects (0, 0) GPS and invalid time digits.
+    const zeroGps = parseJpegExif(
+      buildSyntheticJpegExif('2026:12:14 25:99:99', null, { lat: 0, lon: 0 }),
+    );
+    assert.equal(zeroGps.wallEpoch, null);
+    assert.equal(zeroGps.lat, null);
+    assert.equal(zeroGps.lon, null);
+
+    // Valid GPS is kept.
+    const validGps = parseJpegExif(
+      buildSyntheticJpegExif('2026:12:14 10:05:00', null, {
+        lat: 51.5,
+        lon: -0.1,
+      }),
+    );
+    assert.ok(Math.abs(validGps.lat - 51.5) < 0.001);
+    assert.ok(Math.abs(validGps.lon + 0.1) < 0.001);
+
+    // Collective view skipThumbnails defers thumbnail generation.
+    const deferred = await readMediaFiles(
+      [photoFile('outside.jpg', '2026:12:14 18:00:00')],
+      { skipThumbnails: true },
+    );
+    assert.equal(deferred.items.length, 1);
+    assert.equal(deferred.items[0].item.thumbUrl, null);
   });
 });

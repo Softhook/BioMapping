@@ -8,6 +8,7 @@
 import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { GSRMediaGraph } from '../media/media_graph.mjs';
 import { MovementJolts } from '../signal/movement_jolts.mjs';
 import { ResponseDynamics } from '../signal/response_dynamics.mjs';
 import { EXCLUDE_BTN } from './renderer_constants.mjs';
@@ -171,7 +172,8 @@ export const RendererInteraction = {
         mouseX <= width - GSR_CONST.MARGIN.right &&
         mouseY >= GSR_CONST.MARGIN.top &&
         mouseY <= plotBottom &&
-        !AppState.isDragging;
+        !AppState.isDragging &&
+        !GSRMediaGraph.dragging;
       if (!onPlot) {
         if (!tourHover) {
           this._clearScrub();

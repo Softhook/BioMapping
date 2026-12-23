@@ -20,10 +20,11 @@ import {
   bindMediaPopup,
   buildMediaPreview,
   buildPopupHeader,
+  buildSingleMediaActions,
   closeMediaPopups,
   createMediaMarker,
   drawnOn,
-  popupButton,
+  isMapPanelVisible,
   popupText,
   projectPoint,
   pruneRemovedPins,
@@ -55,27 +56,7 @@ function buildPopup(track, item, pin) {
   const { title, sub } = buildPopupHeader(item);
   root.append(title, sub);
 
-  const ui = () => Controllers.mediaUi;
-  const reset = popupButton(
-    'Put back',
-    'Back to the time in its file',
-    '',
-    () => ui()?.resetItem(item.id),
-  );
-  const actions = document.createElement('div');
-  actions.className = 'media-popup-actions';
-  actions.append(
-    popupButton('−1s', 'Move it 1 second earlier', '', () =>
-      ui()?.nudgeItem(item.id, -1),
-    ),
-    popupButton('+1s', 'Move it 1 second later', '', () =>
-      ui()?.nudgeItem(item.id, 1),
-    ),
-    reset,
-    popupButton('Remove', 'Take it off this walk', 'danger', () =>
-      ui()?.removeItem(item.id),
-    ),
-  );
+  const { actions, reset } = buildSingleMediaActions(item);
   const hint = document.createElement('div');
   hint.className = 'media-popup-hint';
   hint.textContent = 'In the wrong place? Drag the pin along the route.';
@@ -244,7 +225,13 @@ export function syncMediaOnMap(mapManager, track) {
  */
 export function showMediaOnMap(mapManager, itemId, { popup = true } = {}) {
   const pin = drawnOn.get(mapManager)?.pins.get(itemId);
-  if (!pin || !mapManager.map.getContainer().offsetWidth) return false;
+  if (
+    !pin ||
+    !mapManager?.map?.getContainer?.()?.offsetWidth ||
+    !isMapPanelVisible()
+  ) {
+    return false;
+  }
   if (popup) {
     if (pin.marker.isPopupOpen?.()) {
       mapManager.map.panInside(pin.marker.getLatLng(), { padding: [60, 60] });

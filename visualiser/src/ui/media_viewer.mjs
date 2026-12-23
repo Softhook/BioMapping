@@ -3,22 +3,41 @@
 // See LICENCE.md in the project root for terms.
 
 /**
- * One photo full size, or one voice note with its player, over the whole page.
- * A <dialog> opened with showModal(), because the browser then puts it above
- * everything else, including a panel or the page shown full screen.
+ * Viewing photos and voice notes off the map:
+ *   - `GSRMediaViewer`: full-screen <dialog> lightbox (above full-screen panels).
+ *   - `GSRGraphMediaCard`: non-blocking card docked in the corner of the GSR
+ *     graph for GSR-only mode, a collapsed map, or a full-screen graph.
  */
+
+import { Controllers } from '../core/controllers.mjs';
+import {
+  buildMediaPreview,
+  buildPopupHeader,
+  buildSingleMediaActions,
+  popupButton,
+  popupText,
+} from '../media/media_map_common.mjs';
+import {
+  attachMediaErrorFallback,
+  bindPlayheadAudio,
+  seekAudioLead,
+  stopPlayheadAudio,
+  tryPlayAudio,
+} from '../media/media_playback.mjs';
+import { isMoved } from '../media/track_media.mjs';
 
 const $ = (id) => document.getElementById(id);
 
 let onClosed = null;
-let bound = false;
+let currentItem = null;
+let viewerBound = false;
 
 export const GSRMediaViewer = {
   init() {
-    if (bound) return;
+    if (viewerBound) return;
     const dialog = /** @type {HTMLDialogElement|null} */ ($('mediaViewer'));
     if (!dialog) return;
-    bound = true;
+    viewerBound = true;
     $('btnMediaViewerClose')?.addEventListener('click', () => this.close());
     dialog.addEventListener('click', (e) => {
       if (e.target === dialog) this.close(); // the dark area around it
@@ -51,23 +70,35 @@ export const GSRMediaViewer = {
     }
     if (dialog.open) this.close();
     onClosed = whenClosed ?? null;
+    currentItem = item;
 
+    const isPhoto = item.type === 'photo';
     let content;
-    if (item.type === 'photo') {
+    if (isPhoto) {
       content = document.createElement('img');
       content.alt = item.name;
+      content.src = item.objectUrl || item.thumbUrl || '';
     } else {
       content = document.createElement('audio');
       content.controls = true;
-      content.autoplay = true;
+      content.preload = 'metadata';
+      content.src = item.objectUrl || '';
+      seekAudioLead(content, item.leadSec);
+      bindPlayheadAudio(content, item);
     }
-    content.src = item.objectUrl || item.thumbUrl || '';
+    attachMediaErrorFallback(content, item);
     body.replaceChildren(content);
     const text = $('mediaViewerCaption');
     if (text) text.textContent = caption;
 
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');
+    if (content instanceof HTMLAudioElement) tryPlayAudio(content);
+  },
+
+  /** Close the viewer if its item is no longer in `validItems`. */
+  closeIfMissing(validItems) {
+    if (currentItem && !validItems.includes(currentItem)) this.close();
   },
 
   close() {
@@ -80,9 +111,134 @@ export const GSRMediaViewer = {
 
   /** Runs once per opening, however it was closed. */
   _closed() {
-    $('mediaViewerBody')?.replaceChildren(); // stops the sound
+    const body = $('mediaViewerBody');
+    const audio = body?.querySelector('audio');
+    if (audio) stopPlayheadAudio(audio);
+    body?.replaceChildren(); // stops the sound
+    currentItem = null;
     const tell = onClosed;
     onClosed = null;
     tell?.();
+  },
+};
+
+// ── Non-blocking docked graph card ───────────────────────────────────────────
+
+let cardBound = false;
+/** @type {{ track: any, item: any, audio: HTMLAudioElement|null, sub: HTMLElement, reset: HTMLButtonElement, nav: HTMLElement, counter: HTMLElement } | null} */
+let cardState = null;
+
+const matchedOf = (track) => (track?.mediaItems ?? []).filter((m) => m.matched);
+
+function updateCardNav(state) {
+  const matched = matchedOf(state.track);
+  const idx = matched.indexOf(state.item);
+  state.nav.hidden = matched.length <= 1;
+  state.counter.textContent = idx >= 0 ? `${idx + 1} / ${matched.length}` : '';
+}
+
+export const GSRGraphMediaCard = {
+  init() {
+    if (cardBound) return;
+    const card = $('gsrMediaCard');
+    if (!card) return;
+    cardBound = true;
+    $('btnGsrMediaCardClose')?.addEventListener('click', () => this.close());
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close();
+      }
+    });
+  },
+
+  /** Show `item` in the docked card, refreshing in place if already showing it. */
+  open(track, item) {
+    const card = $('gsrMediaCard');
+    const body = $('gsrMediaCardBody');
+    if (!card || !body || !track || !item) return false;
+    if (cardState && cardState.track === track && cardState.item === item) {
+      this.refresh(track);
+      card.hidden = false;
+      return true;
+    }
+
+    this.close();
+    const step = (delta) => {
+      if (!cardState) return;
+      const matched = matchedOf(cardState.track);
+      if (matched.length <= 1) return;
+      const idx = matched.indexOf(cardState.item);
+      const next = matched[(idx + delta + matched.length) % matched.length];
+      if (next) Controllers.mediaUi?.selectItem(next.id);
+    };
+
+    const nav = document.createElement('div');
+    nav.className = 'gsr-media-card-nav';
+    const counter = document.createElement('span');
+    counter.className = 'gsr-media-card-counter';
+    nav.append(
+      popupButton('◀', 'Previous photo or voice note', '', () => step(-1)),
+      counter,
+      popupButton('▶', 'Next photo or voice note', '', () => step(1)),
+    );
+
+    const state = {
+      track,
+      item,
+      audio: null,
+      sub: null,
+      reset: null,
+      nav,
+      counter,
+    };
+    const preview = buildMediaPreview(item, state, () =>
+      Controllers.mediaUi?.openViewer(item),
+    );
+    const { title, sub } = buildPopupHeader(item, popupText(track, item));
+    const { actions, reset } = buildSingleMediaActions(item);
+    reset.hidden = !isMoved(item);
+    state.sub = sub;
+    state.reset = reset;
+
+    body.replaceChildren(nav, preview, title, sub, actions);
+    cardState = state;
+    updateCardNav(state);
+    card.hidden = false;
+    if (state.audio) tryPlayAudio(state.audio);
+    return true;
+  },
+
+  /** Update the open card's text and buttons without restarting playing audio. */
+  refresh(track) {
+    if (!cardState) return;
+    if (
+      !track ||
+      track !== cardState.track ||
+      track.mediaHidden ||
+      !track.mediaItems?.includes(cardState.item) ||
+      !cardState.item.matched
+    ) {
+      this.close();
+      return;
+    }
+    cardState.sub.textContent = popupText(track, cardState.item);
+    cardState.reset.hidden = !isMoved(cardState.item);
+    updateCardNav(cardState);
+  },
+
+  close() {
+    const prev = cardState;
+    cardState = null;
+    if (prev?.audio) stopPlayheadAudio(prev.audio);
+    try {
+      prev?.audio?.pause?.();
+    } catch {
+      // Ignore pause errors on detached or stub elements.
+    }
+    $('gsrMediaCardBody')?.replaceChildren();
+    const card = $('gsrMediaCard');
+    if (card) card.hidden = true;
   },
 };

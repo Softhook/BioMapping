@@ -25,6 +25,7 @@
 
 import { Controllers } from '../core/controllers.mjs';
 import { guard } from './media_guard.mjs';
+import { seekAudioLead, stopPlayheadAudio } from './media_playback.mjs';
 import { describeItemTime, placedItems } from './track_media.mjs';
 
 // How long a photo stays up during the replay.
@@ -209,24 +210,13 @@ function endVoice({ tell }) {
 
 /** Play a voice note in the card, as part of a tour or on its own. */
 function playVoice(manager, track, item, { inTour }) {
+  stopPlayheadAudio();
   endVoice({ tell: false });
   const audio = document.createElement('audio');
   audio.className = 'g3d-tour-media-audio';
   audio.controls = true;
   audio.src = item.objectUrl || '';
-  // Skip what was said before the walk started. Wait for loadedmetadata if
-  // nothing is loaded yet, since WebKit throws InvalidStateError otherwise.
-  if (item.leadSec > 0) {
-    const seek = () => {
-      try {
-        audio.currentTime = item.leadSec;
-      } catch {
-        // Ignore if the element cannot seek (e.g. unplayable stub in tests).
-      }
-    };
-    if (audio.readyState >= 1) seek();
-    else audio.addEventListener('loadedmetadata', seek, { once: true });
-  }
+  seekAudioLead(audio, item.leadSec);
   const playing = { item, audio, manager, slot: null, onDone: null };
   voice = playing;
 

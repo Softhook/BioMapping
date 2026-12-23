@@ -14,41 +14,90 @@
 
 import {
   extractAudioTimestamp,
+  mp4HasVideoTrack,
   parseFilenameTimestamp,
   probeAudioDuration,
   readMp4Header,
 } from './audio_time_reader.mjs';
 import { localFromWallEpoch, parseJpegExif } from './exif_reader.mjs';
 import { createOrbThumbnail, resizePhotoForExport } from './orb_thumbnail.mjs';
-import { pickSourceTime, recomputeTrackMedia } from './track_media.mjs';
+import {
+  pickSourceTime,
+  recomputeTrackMedia,
+  releaseMediaItem,
+} from './track_media.mjs';
 
-const PHOTO_EXT_RE = /\.(jpe?g|png|webp)$/i;
+export const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
+export const AUDIO_EXTENSIONS = [
+  '.m4a',
+  '.mp4',
+  '.mp3',
+  '.ogg',
+  '.oga',
+  '.aac',
+  '.wav',
+  '.webm',
+  '.3gp',
+];
+
+const extRe = (exts) =>
+  new RegExp(`\\.(${exts.map((e) => e.slice(1)).join('|')})$`, 'i');
+const PHOTO_EXT_RE = extRe(PHOTO_EXTENSIONS);
 const HEIC_EXT_RE = /\.(heic|heif)$/i;
-const AUDIO_EXT_RE = /\.(m4a|mp4|mp3|ogg|oga|wav|webm|3gp|aac)$/i;
+const AUDIO_EXT_RE = extRe(AUDIO_EXTENSIONS);
 // EXIF sits at the start of a JPEG: no need to read a whole 6 MB photo for it.
 const EXIF_SLICE_BYTES = 131072;
 // File dates before 2000 are unset clocks.
 const MIN_FILE_DATE_MS = 946684800000;
+const MEDIA_CONCURRENCY = 4;
 
 let nextId = 1;
 
-export function isPhotoFile(file) {
-  return Boolean(
-    file?.type?.startsWith('image/') || PHOTO_EXT_RE.test(file?.name || ''),
+/** Run `fn` over `items` with at most `limit` in flight, preserving order. */
+async function mapConcurrent(items, limit, fn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const worker = async () => {
+    for (let i = cursor++; i < items.length; i = cursor++) {
+      results[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
   );
+  return results;
 }
 
-export function isAudioFile(file) {
-  return Boolean(
-    file?.type?.startsWith('audio/') || AUDIO_EXT_RE.test(file?.name || ''),
-  );
+/** Partition `{ ok, value } | { ok: false, name }` results preserving order. */
+function splitResults(results) {
+  const ok = [];
+  const failed = [];
+  for (const r of results) {
+    if (r.ok) ok.push(r.value);
+    else failed.push(r.name);
+  }
+  return { ok, failed };
 }
 
 /** iPhone photos most browsers can't show. */
 export function isUnsupportedHeicFile(file) {
   return Boolean(
-    /^image\/hei[cf]$/.test(file?.type || '') ||
+    /^image\/hei[cf]$/i.test(file?.type || '') ||
       HEIC_EXT_RE.test(file?.name || ''),
+  );
+}
+
+export function isPhotoFile(file) {
+  if (isUnsupportedHeicFile(file)) return false;
+  return Boolean(
+    /^image\//i.test(file?.type || '') || PHOTO_EXT_RE.test(file?.name || ''),
+  );
+}
+
+export function isAudioFile(file) {
+  if (/^video\//i.test(file?.type || '')) return false;
+  return Boolean(
+    /^audio\//i.test(file?.type || '') || AUDIO_EXT_RE.test(file?.name || ''),
   );
 }
 
@@ -67,10 +116,14 @@ async function readHeader(file, isPhoto) {
   return part.arrayBuffer();
 }
 
-async function readPhoto(file) {
-  // Throws when the browser can't show the picture.
-  const thumbUrl = await createOrbThumbnail(file);
-  const exif = parseJpegExif(await readHeader(file, true));
+async function readPhoto(file, { skipThumbnail = false } = {}) {
+  // Read EXIF header in parallel with thumbnail decoding. Throws when the
+  // browser can't show the picture (unless thumbnailing is deferred).
+  const [thumbUrl, header] = await Promise.all([
+    skipThumbnail ? Promise.resolve(null) : createOrbThumbnail(file),
+    readHeader(file, true),
+  ]);
+  const exif = parseJpegExif(header);
   const fromName = parseFilenameTimestamp(file.name);
   const found = { thumbUrl, durationSec: 0 };
   if (exif) {
@@ -105,11 +158,18 @@ async function readPhoto(file) {
 }
 
 async function readAudio(file) {
+  const [header, duration] = await Promise.all([
+    readHeader(file, false),
+    probeAudioDuration(file),
+  ]);
+  if (header && mp4HasVideoTrack(header)) {
+    throw new Error('Video files are not supported as voice notes');
+  }
   const found = extractAudioTimestamp(
-    await readHeader(file, false),
+    header,
     file.name,
     file.lastModified || 0,
-    await probeAudioDuration(file),
+    duration,
   );
   return {
     thumbUrl: null,
@@ -155,18 +215,20 @@ function makeItem(type, blob, details) {
 /**
  * Read photo and audio files. One bad file never stops the others.
  * @param {File[]} files
- * @param {{known?: any[], onProgress?: (done: number, of: number) => void}} [opts]
- *   known: items the walk already has, so the same file isn't added twice
+ * @param {{known?: any[], onProgress?: (done: number, of: number) => void, skipThumbnails?: boolean}} [opts]
+ *   known: items the walk already has, so the same file isn't added twice;
+ *   skipThumbnails: defer photo decoding until after timestamp matching
  * @returns {Promise<{items: any[], duplicates: number, unreadable: string[]}>}
  */
-export async function readMediaFiles(files, { known = [], onProgress } = {}) {
+export async function readMediaFiles(
+  files,
+  { known = [], onProgress, skipThumbnails = false } = {},
+) {
   const seen = new Set(known.filter((m) => m.fileSize > 0).map(itemKey));
-  const items = [];
-  const unreadable = [];
+  const pending = [];
   let duplicates = 0;
 
-  for (const [i, file] of files.entries()) {
-    onProgress?.(i, files.length);
+  for (const file of files) {
     const key = fileKey(file.name, file.size, file.lastModified);
     if (hasDetail(file) && seen.has(key)) {
       duplicates++;
@@ -175,24 +237,66 @@ export async function readMediaFiles(files, { known = [], onProgress } = {}) {
     seen.add(key);
     const isPhoto = isPhotoFile(file);
     if (!isPhoto && !isAudioFile(file)) continue;
-    try {
-      const { times, ...details } = await (isPhoto
-        ? readPhoto(file)
-        : readAudio(file));
-      const item = makeItem(isPhoto ? 'photo' : 'audio', file, {
-        ...details,
-        ...(file.name ? { name: file.name } : {}),
-        mime: file.type,
-        fileSize: Number(file.size) || 0,
-        fileLastModified: Number(file.lastModified) || 0,
-      });
-      items.push({ item, times });
-    } catch (err) {
-      console.warn(`Could not read "${file.name}":`, err);
-      unreadable.push(file.name);
-    }
+    pending.push({ file, isPhoto });
   }
+
+  let done = 0;
+  const results = await mapConcurrent(
+    pending,
+    MEDIA_CONCURRENCY,
+    async ({ file, isPhoto }) => {
+      try {
+        const { times, ...details } = await (isPhoto
+          ? readPhoto(file, { skipThumbnail: skipThumbnails })
+          : readAudio(file));
+        const item = makeItem(isPhoto ? 'photo' : 'audio', file, {
+          ...details,
+          ...(file.name ? { name: file.name } : {}),
+          mime: file.type,
+          fileSize: Number(file.size) || 0,
+          fileLastModified: Number(file.lastModified) || 0,
+        });
+        return { ok: true, value: { item, times } };
+      } catch (err) {
+        console.warn(`Could not read "${file.name}":`, err);
+        return { ok: false, name: file.name };
+      } finally {
+        onProgress?.(done++, pending.length);
+      }
+    },
+  );
+
+  const { ok: items, failed: unreadable } = splitResults(results);
   return { items, duplicates, unreadable };
+}
+
+/**
+ * Generate thumbnails for matched photo entries whose decoding was deferred
+ * (e.g. Collective view matching). Releases any photo that fails to decode.
+ * @param {Array<{item: any, times: number[]}>} entries
+ * @returns {Promise<{ok: Array<{item: any, times: number[]}>, unreadable: string[]}>}
+ */
+export async function ensureMediaThumbnails(entries) {
+  const results = await mapConcurrent(
+    entries,
+    MEDIA_CONCURRENCY,
+    async (entry) => {
+      const { item } = entry;
+      if (item.type !== 'photo' || item.thumbUrl) {
+        return { ok: true, value: entry };
+      }
+      try {
+        item.thumbUrl = await createOrbThumbnail(item.blob);
+        return { ok: true, value: entry };
+      } catch (err) {
+        console.warn(`Could not read "${item.name}":`, err);
+        releaseMediaItem(item);
+        return { ok: false, name: item.name };
+      }
+    },
+  );
+  const { ok, failed: unreadable } = splitResults(results);
+  return { ok, unreadable };
 }
 
 /**
@@ -245,30 +349,38 @@ const ZERO_FIELDS = new Set([
  *   or deleted since they were added, say) and so are not in the zip
  */
 export async function serializeTrackMediaForZip(track, trackSlug, zip) {
-  const media = [];
-  const failed = [];
-
-  for (const item of track?.mediaItems || []) {
-    try {
-      const isPhoto = item.type === 'photo';
-      const { blob, mime } = isPhoto
-        ? await resizePhotoForExport(item.blob)
-        : { blob: item.blob, mime: item.mime };
-      const bytes = new Uint8Array(await blob.arrayBuffer());
-      let safeName = item.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-      if (mime === 'image/jpeg' && !/\.jpe?g$/i.test(safeName)) {
-        safeName = `${safeName.replace(/\.[^.]*$/, '')}.jpg`;
+  const items = track?.mediaItems || [];
+  const prepared = await mapConcurrent(
+    items,
+    MEDIA_CONCURRENCY,
+    async (item) => {
+      try {
+        const isPhoto = item.type === 'photo';
+        const { blob, mime } = isPhoto
+          ? await resizePhotoForExport(item.blob)
+          : { blob: item.blob, mime: item.mime };
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let safeName = item.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        if (mime === 'image/jpeg' && !/\.jpe?g$/i.test(safeName)) {
+          safeName = `${safeName.replace(/\.[^.]*$/, '')}.jpg`;
+        }
+        const saved = {};
+        for (const key of SAVED_FIELDS) saved[key] = item[key] ?? null;
+        return { ok: true, value: { isPhoto, safeName, bytes, saved, mime } };
+      } catch (err) {
+        console.warn(`Could not save "${item.name}" into the project:`, err);
+        return { ok: false, name: item.name };
       }
-      const seq = String(media.length + 1).padStart(3, '0');
-      const file = `media/${trackSlug}/${isPhoto ? 'photos' : 'audio'}/${seq}_${safeName}`;
-      const saved = { file };
-      for (const key of SAVED_FIELDS) saved[key] = item[key] ?? null;
-      zip.file(file, bytes);
-      media.push({ ...saved, mime });
-    } catch (err) {
-      console.warn(`Could not save "${item.name}" into the project:`, err);
-      failed.push(item.name);
-    }
+    },
+  );
+
+  const { ok: ready, failed } = splitResults(prepared);
+  const media = [];
+  for (const res of ready) {
+    const seq = String(media.length + 1).padStart(3, '0');
+    const file = `media/${trackSlug}/${res.isPhoto ? 'photos' : 'audio'}/${seq}_${res.safeName}`;
+    zip.file(file, res.bytes);
+    media.push({ ...res.saved, file, mime: res.mime });
   }
 
   return {
@@ -293,36 +405,45 @@ export async function restoreTrackMediaFromZip(track, manifestEntry, zip) {
   track.mediaOffsetSec = Number(manifestEntry.mediaOffsetSec) || 0;
   track.mediaHidden = Boolean(manifestEntry.mediaHidden);
 
-  const failed = [];
-  for (const saved of list) {
-    try {
-      const type = saved.type === 'photo' ? 'photo' : 'audio';
-      const details = {};
-      for (const key of SAVED_FIELDS) {
-        const v = saved[key];
-        if (TEXT_FIELDS.has(key)) {
-          if (v) details[key] = String(v);
-        } else {
-          details[key] = Number.isFinite(v)
-            ? v
-            : ZERO_FIELDS.has(key)
-              ? 0
-              : null;
+  const results = await mapConcurrent(
+    list,
+    MEDIA_CONCURRENCY,
+    async (saved) => {
+      try {
+        const type = saved.type === 'photo' ? 'photo' : 'audio';
+        const details = {};
+        for (const key of SAVED_FIELDS) {
+          const v = saved[key];
+          if (TEXT_FIELDS.has(key)) {
+            if (v) details[key] = String(v);
+          } else {
+            details[key] = Number.isFinite(v)
+              ? v
+              : ZERO_FIELDS.has(key)
+                ? 0
+                : null;
+          }
         }
+        const mime =
+          details.mime || (type === 'photo' ? 'image/jpeg' : 'audio/mp4');
+        details.mime = mime;
+        const blob = new Blob(
+          [await zip.file(saved.file).async('uint8array')],
+          {
+            type: mime,
+          },
+        );
+        if (type === 'photo') details.thumbUrl = await createOrbThumbnail(blob);
+        return { ok: true, value: makeItem(type, blob, details) };
+      } catch (err) {
+        console.warn(`Could not load "${saved?.name}" from the project:`, err);
+        return { ok: false, name: String(saved?.name || 'unnamed file') };
       }
-      const mime =
-        details.mime || (type === 'photo' ? 'image/jpeg' : 'audio/mp4');
-      details.mime = mime;
-      const blob = new Blob([await zip.file(saved.file).async('uint8array')], {
-        type: mime,
-      });
-      if (type === 'photo') details.thumbUrl = await createOrbThumbnail(blob);
-      track.mediaItems.push(makeItem(type, blob, details));
-    } catch (err) {
-      console.warn(`Could not load "${saved?.name}" from the project:`, err);
-      failed.push(String(saved?.name || 'unnamed file'));
-    }
-  }
+    },
+  );
+
+  const { ok: loaded, failed } = splitResults(results);
+  track.mediaItems.push(...loaded);
   recomputeTrackMedia(track);
   return failed;
 }

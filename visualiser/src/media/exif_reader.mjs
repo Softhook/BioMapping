@@ -52,7 +52,16 @@ export function parseExifDateString(dateStr, subSecStr = null) {
   const hour = Number(m[4]);
   const minute = Number(m[5]);
   const second = Number(m[6]);
-  if (year < 2000 || month < 1 || month > 12 || day < 1 || day > 31) {
+  if (
+    year < 2000 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
     return null;
   }
   let frac = 0;
@@ -218,6 +227,11 @@ export function parseJpegExif(buffer) {
   let offset = 2;
   while (offset + 4 <= view.byteLength) {
     if (view.getUint8(offset) !== 0xff) break;
+    // Skip any 0xFF fill bytes preceding the marker byte.
+    while (offset + 1 < view.byteLength && view.getUint8(offset + 1) === 0xff) {
+      offset++;
+    }
+    if (offset + 2 > view.byteLength) break;
     const marker = view.getUint8(offset + 1);
     // SOS (0xDA) or EOI (0xD9) means image payload started — no more metadata
     if (marker === 0xda || marker === 0xd9) break;
@@ -225,6 +239,7 @@ export function parseJpegExif(buffer) {
       offset += 2;
       continue;
     }
+    if (offset + 4 > view.byteLength) break;
     const segLen = view.getUint16(offset + 2, false);
     if (segLen < 2 || offset + 2 + segLen > view.byteLength) break;
 
@@ -294,20 +309,18 @@ export function parseJpegExif(buffer) {
           gpsIfd.get(GPS_LON_REF),
           le,
         );
-        const lat = readGpsDms(
-          view,
-          tiffStart,
-          gpsIfd.get(GPS_LAT),
-          latRef,
-          le,
-        );
-        const lon = readGpsDms(
-          view,
-          tiffStart,
-          gpsIfd.get(GPS_LON),
-          lonRef,
-          le,
-        );
+        let lat = readGpsDms(view, tiffStart, gpsIfd.get(GPS_LAT), latRef, le);
+        let lon = readGpsDms(view, tiffStart, gpsIfd.get(GPS_LON), lonRef, le);
+        if (
+          !Number.isFinite(lat) ||
+          !Number.isFinite(lon) ||
+          Math.abs(lat) > 90 ||
+          Math.abs(lon) > 180 ||
+          (lat === 0 && lon === 0)
+        ) {
+          lat = null;
+          lon = null;
+        }
 
         let directionDeg = null;
         const dirEntry = gpsIfd.get(GPS_IMG_DIRECTION);

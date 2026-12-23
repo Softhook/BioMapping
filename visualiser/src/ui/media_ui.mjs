@@ -19,8 +19,13 @@ import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { syncCollectiveMediaOnMap } from '../media/collective_media_layer.mjs';
 import { GSRGlobe3DMedia } from '../media/globe3d_media.mjs';
-import { attachMediaItems, readMediaFiles } from '../media/media_files.mjs';
+import {
+  attachMediaItems,
+  ensureMediaThumbnails,
+  readMediaFiles,
+} from '../media/media_files.mjs';
 import { guard } from '../media/media_guard.mjs';
+import { isMapPanelVisible, popupText } from '../media/media_map_common.mjs';
 import {
   closeMediaPopups,
   roomBelowRoute,
@@ -44,7 +49,7 @@ import {
   timingOf,
 } from '../media/track_media.mjs';
 import { countText, GSRMediaCard } from './media_card.mjs';
-import { GSRMediaViewer } from './media_viewer.mjs';
+import { GSRGraphMediaCard, GSRMediaViewer } from './media_viewer.mjs';
 
 // The move being made now: {track, item, before, route}.
 let moving = null;
@@ -87,15 +92,24 @@ function show(track) {
   }
   const moved = syncMediaOnMap(AppState.mapManager, track);
   GSRMediaCard.draw(track, lastMove);
+  GSRGraphMediaCard.refresh(track);
   return moved;
 }
 
 /** Place the map's text around the pins again. */
 const placeTextAgain = () => AppState.mapManager?.relayoutPeakLabels?.();
 
+/** All media items currently loaded across every track. */
+function allMediaItems() {
+  return (AppState.collectiveManager?.tracks ?? []).flatMap(
+    (t) => t.mediaItems || [],
+  );
+}
+
 /** Something was added, moved or removed: show it everywhere. */
 function changed(track) {
   track.hasUnsavedMedia = track.mediaItems.length > 0;
+  GSRMediaViewer.closeIfMissing(allMediaItems());
   show(shownTrack());
   // Re-run peak label placement in Single view so text blocks step around
   // newly added, moved, or removed media pins.
@@ -117,6 +131,7 @@ export const GSRMediaUI = {
     if (bound) return;
     bound = true;
     GSRMediaCard.init(GSRMediaUI);
+    GSRGraphMediaCard.init();
     GSRMediaViewer.init();
     if (AppState.mapManager) {
       AppState.mapManager.fitRoomBelow = () =>
@@ -130,8 +145,11 @@ export const GSRMediaUI = {
   /** Bring everything in step with the walk and view on screen. */
   sync() {
     guard('showing them', () => {
+      GSRMediaViewer.closeIfMissing(allMediaItems());
+
       if (AppState.viewMode === 'collective') {
         AppState.selectedMediaId = null;
+        GSRGraphMediaCard.close();
         const tracks = AppState.collectiveManager?.getActiveTracks() ?? [];
         for (const t of tracks) {
           if (!t.mediaItems?.length) continue;
@@ -168,11 +186,23 @@ export const GSRMediaUI = {
       }
       if (track?.mediaItems.length) recomputeTrackMedia(track, routeOf(track));
       if (show(track)) placeTextAgain();
-      // Their sound would go on behind the 3D view.
-      if (AppState.surfaceView === 'globe') {
+      // Their sound would go on behind the 3D view or inside a collapsed map.
+      const mapVisible = isMapPanelVisible();
+      if (AppState.surfaceView === 'globe' || !mapVisible) {
         closeMediaPopups(AppState.mapManager);
       }
+      if (!mapVisible) {
+        GSRGlobe3DMedia.onTourEnd();
+      }
+      GSRGraphMediaCard.refresh(track);
     });
+  },
+
+  /** Stop hidden map/globe media audio when the map panel is collapsed. */
+  onMapCollapseChange(collapsed) {
+    if (!collapsed) return;
+    closeMediaPopups(AppState.mapManager);
+    GSRGlobe3DMedia.onTourEnd();
   },
 
   // ── Adding and removing ────────────────────────────────────────────────────
@@ -216,10 +246,12 @@ export const GSRMediaUI = {
 
     const added = attachMediaItems(track, read.items, routeOf(track));
     if (added.length) {
-      lastMove = null;
       track.mediaHidden = false;
+      if (track === AppState.activeTrack) {
+        lastMove = null;
+        GSRMediaCard.expand();
+      }
       changed(track);
-      GSRMediaCard.expand();
     }
     GSRMediaUI._reportAdded(track, added, read);
   },
@@ -242,6 +274,7 @@ export const GSRMediaUI = {
     try {
       read = await readMediaFiles(files, {
         known: tracks.flatMap((t) => t.mediaItems || []),
+        skipThumbnails: true,
         onProgress: (done, of) =>
           BusyOverlay.setLabel(`Reading ${done + 1} of ${of}…`),
       });
@@ -252,6 +285,7 @@ export const GSRMediaUI = {
     const activeNow = AppState.collectiveManager?.getActiveTracks() ?? [];
     /** @type {Map<any, Array<{item: any, times: number[]}>>} */
     const byTrack = new Map();
+    const matchedEntries = [];
     const unmatched = [];
     for (const entry of read.items) {
       const match = matchTrackForMedia(
@@ -260,15 +294,26 @@ export const GSRMediaUI = {
         entry.item.durationSec,
       );
       if (match) {
-        let arr = byTrack.get(match);
-        if (!arr) {
-          arr = [];
-          byTrack.set(match, arr);
-        }
-        arr.push(entry);
+        matchedEntries.push({ track: match, entry });
       } else {
         unmatched.push(entry);
       }
+    }
+    for (const { item } of unmatched) releaseMediaItem(item);
+
+    const thumbs = await ensureMediaThumbnails(
+      matchedEntries.map((m) => m.entry),
+    );
+    const thumbOk = new Set(thumbs.ok);
+    const unreadable = [...read.unreadable, ...thumbs.unreadable];
+    for (const { track, entry } of matchedEntries) {
+      if (!thumbOk.has(entry)) continue;
+      let arr = byTrack.get(track);
+      if (!arr) {
+        arr = [];
+        byTrack.set(track, arr);
+      }
+      arr.push(entry);
     }
 
     const addedAll = [];
@@ -281,7 +326,6 @@ export const GSRMediaUI = {
         addedAll.push(...added);
       }
     }
-    for (const { item } of unmatched) releaseMediaItem(item);
 
     if (addedAll.length) {
       if (AppState.mapManager && AppState.mapManager.showMedia === false) {
@@ -305,12 +349,11 @@ export const GSRMediaUI = {
       );
     }
     if (read.duplicates) parts.push(`${read.duplicates} already added.`);
-    if (read.unreadable.length) {
-      parts.push(`This browser can’t open ${read.unreadable.join(', ')}.`);
+    if (unreadable.length) {
+      parts.push(`This browser can’t open ${unreadable.join(', ')}.`);
     }
     if (parts.length) {
-      const level =
-        unmatched.length || read.unreadable.length ? 'warn' : 'info';
+      const level = unmatched.length || unreadable.length ? 'warn' : 'info';
       GSRNotices[level](parts.join(' '));
     }
   },
@@ -522,21 +565,39 @@ export const GSRMediaUI = {
     show(track);
     GSRMediaCard.reveal(itemId);
     redrawGraph();
-    if (!onMap) return;
-    if (AppState.surfaceView === 'globe') {
+    if (!onMap) {
+      GSRGraphMediaCard.close();
+      return;
+    }
+    const mapVisible = isMapPanelVisible();
+    if (AppState.surfaceView === 'globe' && mapVisible) {
+      GSRGraphMediaCard.close();
       if (popup) GSRGlobe3DMedia.open(GSRGlobe3DView.manager, track, item);
-    } else if (!showMediaOnMap(AppState.mapManager, itemId, { popup })) {
-      // No map to open it on (shut, or a walk without GPS).
-      if (popup) GSRMediaUI.openViewer(item);
+    } else if (
+      mapVisible &&
+      showMediaOnMap(AppState.mapManager, itemId, { popup })
+    ) {
+      GSRGraphMediaCard.close();
+    } else if (popup) {
+      // No map to open it on (GSR-only, shut, or graph is full screen):
+      // show the non-blocking card docked on the GSR graph.
+      if (!GSRGraphMediaCard.open(track, item)) {
+        GSRMediaUI.openViewer(item);
+      }
     }
   },
 
   /** Show a photo full size, or a voice note's player. */
   openViewer(item, whenClosed, track = AppState.activeTrack) {
+    const timeText = track
+      ? item.matched
+        ? popupText(track, item)
+        : describeItemTime(track, item)
+      : '';
     const parts = [
       AppState.viewMode === 'collective' && track?.name,
       item.name,
-      track ? describeItemTime(track, item) : '',
+      timeText,
     ].filter(Boolean);
     GSRMediaViewer.open(item, parts.join(' · '), whenClosed);
   },

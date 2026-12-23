@@ -21,6 +21,8 @@ const MIN_VALID_EPOCH_S = 946684800; // 2000-01-01T00:00:00Z
 const MP4_FIRST_BOXES = new Set(['ftyp', 'moov', 'mdat', 'free', 'wide']);
 // Far more than any recording's `moov` box; a bigger one is a broken file.
 const MAX_MOOV_BYTES = 32 * 1024 * 1024;
+// Upper bound on top-level MP4 boxes to avoid spinning on malformed files.
+const MAX_TOP_LEVEL_BOXES = 256;
 
 function readFourCC(view, offset) {
   return (
@@ -40,18 +42,22 @@ function readFourCC(view, offset) {
 export async function readMp4Header(file) {
   if (typeof file.slice !== 'function') return file.arrayBuffer();
   let offset = 0;
-  while (offset + 8 <= file.size) {
+  let boxes = 0;
+  while (offset + 8 <= file.size && boxes < MAX_TOP_LEVEL_BOXES) {
+    boxes++;
     const head = new DataView(
       await file.slice(offset, offset + 16).arrayBuffer(),
     );
     const type = readFourCC(head, 4);
     if (offset === 0 && !MP4_FIRST_BOXES.has(type)) return null;
     let size = head.getUint32(0, false);
+    const headerSize = size === 1 ? 16 : 8;
     if (size === 0) size = file.size - offset;
-    else if (size === 1 && head.byteLength >= 16) {
+    else if (size === 1) {
+      if (head.byteLength < 16) return null;
       size = head.getUint32(8, false) * 4294967296 + head.getUint32(12, false);
     }
-    if (size < 8) return null;
+    if (size < headerSize) return null;
     if (type === 'moov') {
       return size <= MAX_MOOV_BYTES
         ? file.slice(offset, offset + size).arrayBuffer()
@@ -63,43 +69,13 @@ export async function readMp4Header(file) {
 }
 
 /**
- * Walk top-level MP4/M4A boxes to locate `moov` -> `mvhd` and extract its
- * UTC creation_time, modification_time (if valid), and duration (if present).
- * @param {ArrayBuffer} buffer
- * @returns {{ utcEpoch: number, modificationEpoch: number|null, durationSec: number|null } | null}
+ * Iterate direct child boxes inside `[start, end)` of `view`.
+ * @param {DataView} view
+ * @param {number} start
+ * @param {number} end
+ * @param {(type: string, payload: number, boxEnd: number) => boolean|void} visit
  */
-export function parseMp4CreationTime(buffer) {
-  if (!buffer || buffer.byteLength < 16) return null;
-  const view = new DataView(buffer);
-  const len = view.byteLength;
-
-  if (!MP4_FIRST_BOXES.has(readFourCC(view, 4))) return null;
-
-  let offset = 0;
-  while (offset + 8 <= len) {
-    let size = view.getUint32(offset, false);
-    const type = readFourCC(view, offset + 4);
-    let headerSize = 8;
-    if (size === 1) {
-      if (offset + 16 > len) break;
-      const hi = view.getUint32(offset + 8, false);
-      const lo = view.getUint32(offset + 12, false);
-      size = hi * 4294967296 + lo;
-      headerSize = 16;
-    } else if (size === 0) {
-      size = len - offset;
-    }
-    if (size < headerSize || offset + size > len) break;
-
-    if (type === 'moov') {
-      return _findMvhdInMoov(view, offset + headerSize, offset + size);
-    }
-    offset += size;
-  }
-  return null;
-}
-
-function _findMvhdInMoov(view, start, end) {
+function _visitBoxes(view, start, end, visit) {
   let pos = start;
   while (pos + 8 <= end) {
     let size = view.getUint32(pos, false);
@@ -115,49 +91,112 @@ function _findMvhdInMoov(view, start, end) {
       size = end - pos;
     }
     if (size < headerSize || pos + size > end) break;
-
-    if (type === 'mvhd') {
-      const payload = pos + headerSize;
-      if (payload + 20 > end) return null;
-      const version = view.getUint8(payload);
-      let creationTimeMp4 = 0;
-      let modificationTimeMp4 = 0;
-      let timescale = 0;
-      let durationRaw = 0;
-
-      if (version === 0) {
-        creationTimeMp4 = view.getUint32(payload + 4, false);
-        modificationTimeMp4 = view.getUint32(payload + 8, false);
-        timescale = view.getUint32(payload + 12, false);
-        durationRaw = view.getUint32(payload + 16, false);
-      } else if (version === 1) {
-        if (payload + 32 > end) return null;
-        creationTimeMp4 =
-          view.getUint32(payload + 4, false) * 4294967296 +
-          view.getUint32(payload + 8, false);
-        modificationTimeMp4 =
-          view.getUint32(payload + 12, false) * 4294967296 +
-          view.getUint32(payload + 16, false);
-        timescale = view.getUint32(payload + 20, false);
-        durationRaw =
-          view.getUint32(payload + 24, false) * 4294967296 +
-          view.getUint32(payload + 28, false);
-      } else {
-        return null;
-      }
-
-      const utcEpoch = creationTimeMp4 - MP4_EPOCH_OFFSET_S;
-      if (utcEpoch < MIN_VALID_EPOCH_S) return null;
-      const modEpochRaw = modificationTimeMp4 - MP4_EPOCH_OFFSET_S;
-      const modificationEpoch =
-        modEpochRaw >= MIN_VALID_EPOCH_S ? modEpochRaw : null;
-      const durationSec =
-        timescale > 0 && durationRaw > 0 ? durationRaw / timescale : null;
-      return { utcEpoch, modificationEpoch, durationSec };
-    }
+    if (visit(type, pos + headerSize, pos + size) === true) return true;
     pos += size;
   }
-  return null;
+  return false;
+}
+
+/**
+ * True when an MP4/M4A header (`moov` box or whole file) contains a video track
+ * (`trak -> mdia -> hdlr` with handler type `'vide'`).
+ * @param {ArrayBuffer|null} buffer
+ * @returns {boolean}
+ */
+export function mp4HasVideoTrack(buffer) {
+  if (!buffer || buffer.byteLength < 16) return false;
+  const view = new DataView(buffer);
+  const len = view.byteLength;
+  if (!MP4_FIRST_BOXES.has(readFourCC(view, 4))) return false;
+  return Boolean(
+    _visitBoxes(view, 0, len, (topType, moovStart, moovEnd) => {
+      if (topType !== 'moov') return false;
+      return _visitBoxes(view, moovStart, moovEnd, (t, trakStart, trakEnd) => {
+        if (t !== 'trak') return false;
+        return _visitBoxes(
+          view,
+          trakStart,
+          trakEnd,
+          (m, mdiaStart, mdiaEnd) => {
+            if (m !== 'mdia') return false;
+            return _visitBoxes(
+              view,
+              mdiaStart,
+              mdiaEnd,
+              (h, hdlrStart, hdlrEnd) => {
+                if (h !== 'hdlr' || hdlrStart + 12 > hdlrEnd) return false;
+                return readFourCC(view, hdlrStart + 8) === 'vide';
+              },
+            );
+          },
+        );
+      });
+    }),
+  );
+}
+
+/**
+ * Walk top-level MP4/M4A boxes to locate `moov` -> `mvhd` and extract its
+ * UTC creation_time, modification_time (if valid), and duration (if present).
+ * @param {ArrayBuffer} buffer
+ * @returns {{ utcEpoch: number, modificationEpoch: number|null, durationSec: number|null } | null}
+ */
+export function parseMp4CreationTime(buffer) {
+  if (!buffer || buffer.byteLength < 16) return null;
+  const view = new DataView(buffer);
+  if (!MP4_FIRST_BOXES.has(readFourCC(view, 4))) return null;
+  let found = null;
+  _visitBoxes(view, 0, view.byteLength, (type, start, end) => {
+    if (type !== 'moov') return false;
+    found = _findMvhdInMoov(view, start, end);
+    return true;
+  });
+  return found;
+}
+
+function _findMvhdInMoov(view, start, end) {
+  let found = null;
+  _visitBoxes(view, start, end, (type, payload, boxEnd) => {
+    if (type !== 'mvhd') return false;
+    if (payload + 20 > boxEnd) return true;
+    const version = view.getUint8(payload);
+    let creationTimeMp4 = 0;
+    let modificationTimeMp4 = 0;
+    let timescale = 0;
+    let durationRaw = 0;
+
+    if (version === 0) {
+      creationTimeMp4 = view.getUint32(payload + 4, false);
+      modificationTimeMp4 = view.getUint32(payload + 8, false);
+      timescale = view.getUint32(payload + 12, false);
+      durationRaw = view.getUint32(payload + 16, false);
+    } else if (version === 1) {
+      if (payload + 32 > boxEnd) return true;
+      creationTimeMp4 =
+        view.getUint32(payload + 4, false) * 4294967296 +
+        view.getUint32(payload + 8, false);
+      modificationTimeMp4 =
+        view.getUint32(payload + 12, false) * 4294967296 +
+        view.getUint32(payload + 16, false);
+      timescale = view.getUint32(payload + 20, false);
+      durationRaw =
+        view.getUint32(payload + 24, false) * 4294967296 +
+        view.getUint32(payload + 28, false);
+    } else {
+      return true;
+    }
+
+    const utcEpoch = creationTimeMp4 - MP4_EPOCH_OFFSET_S;
+    if (utcEpoch < MIN_VALID_EPOCH_S) return true;
+    const modEpochRaw = modificationTimeMp4 - MP4_EPOCH_OFFSET_S;
+    const modificationEpoch =
+      modEpochRaw >= MIN_VALID_EPOCH_S ? modEpochRaw : null;
+    const durationSec =
+      timescale > 0 && durationRaw > 0 ? durationRaw / timescale : null;
+    found = { utcEpoch, modificationEpoch, durationSec };
+    return true;
+  });
+  return found;
 }
 
 /**

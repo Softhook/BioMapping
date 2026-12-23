@@ -219,8 +219,9 @@ export const MapPanelEvents = {
     });
     // Shut or opened by hand: a walk with GPS won't reopen a map shut this
     // way (GSRUI.syncMapPanelForSpatialData).
-    this.bindCollapseButton('btnMapCollapse', 'mapPanel', () => {
+    this.bindCollapseButton('btnMapCollapse', 'mapPanel', (collapsed) => {
       delete document.getElementById('mapPanel').dataset.autoCollapsedNoSpatial;
+      Controllers.mediaUi?.onMapCollapseChange?.(collapsed);
     });
     this.bindCollapseButton('btnOsmEnrichmentCollapse', 'osmEnrichmentCard');
     this.bindCollapseButton('btnEnvCollapse', 'environmentalPanel');

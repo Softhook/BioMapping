@@ -8,7 +8,14 @@
  * popup preview/button builders, coordinate projection, and teardown.
  */
 
+import { Controllers } from '../core/controllers.mjs';
 import { exactLayerPoint } from '../map/smooth_wheel_zoom.mjs';
+import {
+  attachMediaErrorFallback,
+  bindPlayheadAudio,
+  seekAudioLead,
+  stopPlayheadAudio,
+} from './media_playback.mjs';
 import { describeItemTime } from './track_media.mjs';
 
 /**
@@ -22,7 +29,10 @@ export const drawnOn = new WeakMap();
 /** Remove the active media layer group and any zoom listener from `mapManager`. */
 export function teardownDrawn(mapManager, state) {
   if (!state) return;
-  for (const pin of state.pins.values()) pin.audio?.pause?.();
+  for (const pin of state.pins.values()) {
+    stopPlayheadAudio(pin.audio);
+    pin.audio?.pause?.();
+  }
   if (state.onZoom && typeof mapManager.map?.off === 'function') {
     mapManager.map.off('zoom', state.onZoom);
     mapManager.map.off('zoomend', state.onZoom);
@@ -35,6 +45,7 @@ export function teardownDrawn(mapManager, state) {
 /** Shut any open photo or voice-note popup, and pause any playing audio. */
 export function closeMediaPopups(mapManager) {
   for (const pin of drawnOn.get(mapManager)?.pins.values() ?? []) {
+    stopPlayheadAudio(pin.audio);
     pin.audio?.pause?.();
     pin.marker.closePopup();
   }
@@ -102,6 +113,7 @@ export function buildMediaPreview(item, pin, onPhotoClick) {
     img.src = item.objectUrl || item.thumbUrl || '';
     img.alt = item.name;
     img.draggable = false;
+    attachMediaErrorFallback(img, item);
     frame.append(img);
     frame.addEventListener('click', onPhotoClick);
     return frame;
@@ -111,8 +123,46 @@ export function buildMediaPreview(item, pin, onPhotoClick) {
   audio.controls = true;
   audio.preload = 'metadata';
   audio.src = item.objectUrl || '';
+  seekAudioLead(audio, item.leadSec);
+  attachMediaErrorFallback(audio, item);
+  bindPlayheadAudio(audio, item);
   pin.audio = audio;
   return audio;
+}
+
+/** True when `#mapPanel` is expanded and not covered by another fullscreen panel. */
+export function isMapPanelVisible() {
+  if (typeof document === 'undefined') return false;
+  const panel = document.getElementById('mapPanel');
+  if (!panel || panel.classList.contains('collapsed')) return false;
+  const fsOverlay = document.querySelector('.panel-fullscreen-overlay');
+  return !fsOverlay || fsOverlay.contains(panel);
+}
+
+/** Shared Single-view −1s / +1s / Put back / Remove action row. */
+export function buildSingleMediaActions(item) {
+  const ui = () => Controllers.mediaUi;
+  const reset = popupButton(
+    'Put back',
+    'Back to the time in its file',
+    '',
+    () => ui()?.resetItem(item.id),
+  );
+  const actions = document.createElement('div');
+  actions.className = 'media-popup-actions';
+  actions.append(
+    popupButton('−1s', 'Move it 1 second earlier', '', () =>
+      ui()?.nudgeItem(item.id, -1),
+    ),
+    popupButton('+1s', 'Move it 1 second later', '', () =>
+      ui()?.nudgeItem(item.id, 1),
+    ),
+    reset,
+    popupButton('Remove', 'Take it off this walk', 'danger', () =>
+      ui()?.removeItem(item.id),
+    ),
+  );
+  return { actions, reset };
 }
 
 /** Shared title + subtitle DOM nodes for Single & Collective media popups. */
@@ -148,6 +198,7 @@ export function bindMediaPopup(marker, pin, buildContent) {
     className: 'media-leaflet-popup',
   });
   marker.on('popupclose', () => {
+    stopPlayheadAudio(pin.audio);
     pin.audio?.pause?.();
   });
 }
@@ -157,6 +208,7 @@ export function pruneRemovedPins(state, wanted) {
   let removed = false;
   for (const [key, pin] of state.pins) {
     if (wanted.has(key)) continue;
+    stopPlayheadAudio(pin.audio);
     pin.audio?.pause?.();
     state.group.removeLayer(pin.marker);
     state.pins.delete(key);

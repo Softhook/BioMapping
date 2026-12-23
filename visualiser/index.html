@@ -96,7 +96,7 @@
               <label for="fileInput" class="btn btn-primary">
                 <i class="fa-solid fa-folder-open"></i> Browse Files
               </label>
-              <input type="file" id="fileInput" accept=".csv,.zip,image/*,audio/*,.m4a,.mp3,.ogg,.wav,.webm,.3gp" multiple style="display: none;">
+              <input type="file" id="fileInput" accept=".csv,.txt,.zip,image/*,audio/*,.m4a,.mp4,.mp3,.ogg,.oga,.aac,.wav,.webm,.3gp" multiple style="display: none;">
             </div>
 
             <div class="track-list-container" id="trackListContainer" style="display: none; margin-top: 12px;">
@@ -902,6 +902,11 @@
               <button class="btn btn-primary" id="loadDemoBtn" type="button">
                 <i class="fa-solid fa-flask"></i> Load Demo Data
               </button>
+            </div>
+            <!-- Non-blocking photo/voice overlay for GSR-only mode or when the map is hidden (ui/media_viewer.mjs) -->
+            <div class="gsr-media-card" id="gsrMediaCard" hidden>
+              <button class="gsr-media-card-close" id="btnGsrMediaCardClose" type="button" title="Close" aria-label="Close">&times;</button>
+              <div class="gsr-media-card-body" id="gsrMediaCardBody"></div>
             </div>
           </div>
         </section>
