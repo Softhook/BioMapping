@@ -466,3 +466,11 @@ test('a file cut short through its tag directory throws TiffDamagedError', async
     (err) => err instanceof TiffDamagedError && /cut short/.test(err.message),
   );
 });
+
+test('a 4-7 byte truncated TIFF throws TiffDamagedError instead of raw RangeError', async () => {
+  const bytes = new Uint8Array([0x49, 0x49, 42, 0, 0x08]); // 5 bytes, valid LE header
+  await assert.rejects(
+    () => decodeFloat32Tiff(bytes.buffer),
+    (err) => err instanceof TiffDamagedError,
+  );
+});

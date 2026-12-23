@@ -408,3 +408,10 @@ test('_fftInPlace with stored turning factors matches the step-by-step version b
     }
   }
 });
+
+test('posadaSignal: returns empty array for low sample rates (< 2 Hz) instead of NaN/Infinity', () => {
+  const sig = new Float64Array(40).fill(1.5);
+  assert.strictEqual(SpectralEDA.posadaSignal(sig, 1.5).length, 0);
+  assert.strictEqual(SpectralEDA.posadaSignal(sig, 1.6).length, 0);
+  assert.strictEqual(SpectralEDA.posadaSignal(sig, 1.8).length, 0);
+});

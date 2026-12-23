@@ -383,12 +383,10 @@ export const MotionImu = {
       if (!Number.isFinite(r.speedKts) || !Number.isFinite(r.course)) continue;
       const speedMs = r.speedKts * GeoUtils.KNOTS_TO_MS;
       if (speedMs < 0.8 || speedMs > 3.5) continue;
-      const goodHacc = Number.isFinite(r.hacc) && r.hacc > 0 && r.hacc <= 6.0;
+      const hasHacc = GeoUtils.isKnownHacc(r.hacc);
+      const goodHacc = hasHacc && r.hacc <= 6.0;
       const goodHdop =
-        !Number.isFinite(r.hacc) &&
-        Number.isFinite(r.hdop) &&
-        r.hdop > 0 &&
-        r.hdop <= 2.5;
+        !hasHacc && Number.isFinite(r.hdop) && r.hdop > 0 && r.hdop <= 2.5;
       if (!goodHacc && !goodHdop) continue;
       goodFixes.push(k);
     }
@@ -626,12 +624,10 @@ export const MotionImu = {
       if (!Number.isFinite(r.speedKts)) continue;
       const speedMs = r.speedKts * GeoUtils.KNOTS_TO_MS;
       if (speedMs < 0.6 || speedMs > 3.0) continue;
-      const goodHacc = Number.isFinite(r.hacc) && r.hacc > 0 && r.hacc <= 6.0;
+      const hasHacc = GeoUtils.isKnownHacc(r.hacc);
+      const goodHacc = hasHacc && r.hacc <= 6.0;
       const goodHdop =
-        !Number.isFinite(r.hacc) &&
-        Number.isFinite(r.hdop) &&
-        r.hdop > 0 &&
-        r.hdop <= 2.5;
+        !hasHacc && Number.isFinite(r.hdop) && r.hdop > 0 && r.hdop <= 2.5;
       if (!goodHacc && !goodHdop) continue;
       const len = speedMs / cadenceHz[k];
       if (len >= this.MIN_STEP_LENGTH_M && len <= this.MAX_STEP_LENGTH_M) {

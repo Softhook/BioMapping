@@ -261,9 +261,9 @@ export async function decodeFloat32Tiff(buffer) {
     throw new Error('Response is not a TIFF (bad magic number).');
   }
 
-  const ifdOffset = view.getUint32(4, little);
   const tags = {};
   try {
+    const ifdOffset = view.getUint32(4, little);
     const numEntries = view.getUint16(ifdOffset, little);
     for (let i = 0; i < numEntries; i++) {
       const entryOffset = ifdOffset + 2 + i * 12;

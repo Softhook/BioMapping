@@ -833,9 +833,7 @@ export const OSMEnricher = {
               GeoUtils.haversineMeters(sPt.lat, sPt.lon, geom.lat, geom.lon) <=
               CANOPY_BUFFER_M;
           } else if (isLinear) {
-            hit =
-              geom.coordinates?.length > 1 &&
-              _minDistanceToWay(sPt.lat, sPt.lon, geom) <= CANOPY_BUFFER_M;
+            hit = _minDistanceToGeom(sPt.lat, sPt.lon, geom) <= CANOPY_BUFFER_M;
           } else {
             hit = _isPointInGreenSpace(geom, sPt.lat, sPt.lon);
           }

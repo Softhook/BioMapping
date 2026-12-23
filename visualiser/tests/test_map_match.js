@@ -1608,3 +1608,41 @@ test('building avoidance: boundary hairpin at rStart-1 is caught even when the b
   );
   assert.strictEqual(entries[2].res.indoor, true);
 });
+
+test('_getCandidates and _buildGraph skip non-road highway tags (proposed, construction, platform)', () => {
+  const coords = [
+    { lat: 0, lon: 0 },
+    { lat: 0.001, lon: 0 },
+  ];
+  const fakeWays = [
+    {
+      type: 'way',
+      id: 'p1',
+      tags: { highway: 'proposed' },
+      coordinates: coords,
+    },
+    {
+      type: 'way',
+      id: 'c1',
+      tags: { highway: 'construction' },
+      coordinates: coords,
+    },
+    {
+      type: 'way',
+      id: 'f1',
+      tags: { highway: 'footway' },
+      coordinates: coords,
+    },
+  ];
+  const cands = MapMatcher._getCandidates(0.0005, 0, fakeWays, 30, 0, NaN);
+  assert.deepStrictEqual(
+    cands.map((c) => c.wayId),
+    ['f1'],
+  );
+  const graph = MapMatcher._buildGraph([[]], [{ nearby: fakeWays }]);
+  const seenWays = new Set();
+  for (const node of graph.values()) {
+    for (const id of node.ways) seenWays.add(id);
+  }
+  assert.deepStrictEqual([...seenWays], ['f1']);
+});

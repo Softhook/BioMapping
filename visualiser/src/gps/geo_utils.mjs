@@ -6,6 +6,21 @@ export const GeoUtils = {
   METERS_PER_DEG_LAT: 111320,
   /** One knot in m/s (1852 m per nautical mile / 3600 s). */
   KNOTS_TO_MS: 1852 / 3600,
+  /** Firmware sentinel for "no $PUBX,00 hAcc received yet" (metres). */
+  HACC_UNKNOWN_SENTINEL: 99.9,
+
+  /**
+   * Whether `hacc` is a real horizontal accuracy reading in metres (positive,
+   * finite, and not the firmware's 99.9 "unknown" sentinel). Real poor indoor
+   * fixes routinely report 50–120+ m and must NOT be treated as unknown.
+   */
+  isKnownHacc(hacc) {
+    return (
+      Number.isFinite(hacc) &&
+      hacc > 0 &&
+      Math.abs(hacc - GeoUtils.HACC_UNKNOWN_SENTINEL) > 0.05
+    );
+  },
 
   /**
    * Conversion factors from degrees to metres at a given latitude.

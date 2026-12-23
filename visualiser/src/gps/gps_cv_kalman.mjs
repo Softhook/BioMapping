@@ -124,7 +124,7 @@ export const GpsCvKalman = {
   /** Floor on effective moving time (s) for an IMU-scaled gap prediction (leaves ~13 m 1σ room for normal GPS drift). */
   IMU_GAP_MIN_EFF_DT_S: 10.0,
   /** Firmware sentinel for "no $PUBX,00 hAcc received yet" (metres). */
-  HACC_UNKNOWN_SENTINEL: 99.9,
+  HACC_UNKNOWN_SENTINEL: GeoUtils.HACC_UNKNOWN_SENTINEL,
 
   /**
    * DOP to use for a fix: pdop (the chip's figure from all constellations,
@@ -143,11 +143,7 @@ export const GpsCvKalman = {
    * fixes routinely report 50–120+ m and must NOT be treated as unknown.
    */
   isKnownHacc(hacc) {
-    return (
-      Number.isFinite(hacc) &&
-      hacc > 0 &&
-      Math.abs(hacc - this.HACC_UNKNOWN_SENTINEL) > 0.05
-    );
+    return GeoUtils.isKnownHacc(hacc);
   },
 
   /**

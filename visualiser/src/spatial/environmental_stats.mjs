@@ -39,11 +39,23 @@ const secondStart = (raw, end) => {
   while (s > 0 && raw[s - 1].time > from) s--;
   return s;
 };
-// Peaks counted by the dashboard: not excluded, and paired with a place that
-// has a position — the same rule buildSamples() applies to its samples, so
-// peak counts and the time they are divided by cover the same stretch of walk.
+const isDisconnectedIdx = (a, j) =>
+  a.gsrConnectedMask
+    ? a.gsrConnectedMask[j] === 0
+    : (a.gsrDisconnectSpans || []).some(
+        (s) => j >= s.startIdx && j <= s.endIdx,
+      );
+// Peaks counted by the dashboard: not excluded, not inside a sensor-disconnect
+// stretch, and paired with a place that has a position — the same rule
+// buildSamples() applies to its samples, so peak counts and the time they are
+// divided by cover the same stretch of walk.
 const countedPeaks = (a) =>
-  a.peaks.filter((p) => !p.excluded && a.placeRowOf(p.index) >= 0);
+  a.peaks.filter(
+    (p) =>
+      !p.excluded &&
+      !isDisconnectedIdx(a, p.index) &&
+      a.placeRowOf(p.index) >= 0,
+  );
 const numOrNaN = (v) => (typeof v === 'number' ? v : NaN);
 // 999.0 is the "no feature within radius" sentinel — not a distance.
 const validNum = (v) =>
@@ -143,9 +155,7 @@ export const EnvironmentalStats = {
       // measurement, so it must not feed a genuine environmental
       // correlation. GPS/speed are unaffected: the location is still real
       // even when the GSR sensor wasn't reading anything meaningful.
-      const disconnectSpans = a.gsrDisconnectSpans || [];
-      const isDisconnected = (j) =>
-        disconnectSpans.some((s) => j >= s.startIdx && j <= s.endIdx);
+      const isDisconnected = (j) => isDisconnectedIdx(a, j);
 
       let lastTime = -999;
       for (let i = 0; i < a.raw.length; i++) {

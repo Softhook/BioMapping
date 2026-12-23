@@ -186,6 +186,7 @@ out skel qt;`;
           try {
             json = await response.json();
           } catch (jsonErr) {
+            if (jsonErr?.name === 'AbortError') throw jsonErr;
             throw new Error(
               `Invalid or truncated JSON response: ${jsonErr.message}`,
             );

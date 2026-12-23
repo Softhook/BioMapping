@@ -196,7 +196,7 @@ export const OsmOverlayUI = {
               : 'Could not retrieve OpenStreetMap data.';
         this.setSpatialProgress(true, msg, 100, 'var(--danger)');
         GSRNotices.warn(msg, 'osm-overlay');
-        setTimeout(() => this.setSpatialProgress(false), 6000);
+        this.scheduleSpatialProgressHide(6000);
         return;
       }
 
@@ -208,7 +208,7 @@ export const OsmOverlayUI = {
         100,
         '#2d6a4f',
       );
-      setTimeout(() => this.setSpatialProgress(false), 3000);
+      this.scheduleSpatialProgressHide(3000);
 
       // Unlock the OSM colour-metric options / env dashboard that key off geoms;
       // refreshOsmControls ends by calling syncOsmOverlay, which draws.

@@ -514,15 +514,29 @@ export const NDVISampler = {
   // Provider rate-limit tracker (mirroring OverpassClient)
   _providerRateLimits: new Map(),
 
+  _sleepWithSignal(ms, signal) {
+    if (signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener?.('abort', done);
+        resolve(undefined);
+      };
+      const timer = setTimeout(done, ms);
+      signal?.addEventListener?.('abort', done, { once: true });
+    });
+  },
+
   /**
    * Enforce rate limit cooldown for a provider before firing requests.
    * @param {string} providerId
+   * @param {AbortSignal|null} [signal]
    */
-  async _enforceRateLimit(providerId) {
+  async _enforceRateLimit(providerId, signal = null) {
     const nextAllowed = this._providerRateLimits.get(providerId);
     if (nextAllowed && Date.now() < nextAllowed) {
       const wait = nextAllowed - Date.now();
-      await new Promise((r) => setTimeout(r, wait));
+      await this._sleepWithSignal(wait, signal);
     }
   },
 
@@ -547,100 +561,111 @@ export const NDVISampler = {
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (signal?.aborted) return null;
-      await this._enforceRateLimit(providerId);
+      await this._enforceRateLimit(providerId, signal);
+      if (signal?.aborted) return null;
 
-      let response;
+      const controller = new AbortController();
+      const onCallerAbort = () => controller.abort();
+      signal?.addEventListener?.('abort', onCallerAbort, { once: true });
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        let response;
         try {
           response = await fetch(url, {
             mode: 'cors',
             signal: controller.signal,
           });
-        } finally {
-          clearTimeout(timer);
-        }
-      } catch (networkErr) {
-        if (attempt < maxRetries) {
-          const waitMs = backoffMs(attempt, 400);
-          onRetry(attempt + 1, waitMs, networkErr.message || 'Network error');
-          await new Promise((r) => setTimeout(r, waitMs));
-          continue;
-        }
-        return null;
-      }
-
-      if (response.ok) {
-        let buf;
-        try {
-          buf = await response.arrayBuffer();
-          return await this.parseFloat32Tiff(buf);
-        } catch (err) {
-          // Format/config errors propagate straight to the caller — retrying
-          // won't fix a missing or misconfigured evalscript layer. A body cut
-          // off mid-download, or a damaged TIFF, is worth fetching again; if it
-          // never comes through whole, the tile is left empty (NaN), never 0.
-          const damaged = buf === undefined || err instanceof TiffDamagedError;
-          if (!damaged) throw err;
+        } catch (networkErr) {
+          if (signal?.aborted) return null;
           if (attempt < maxRetries) {
             const waitMs = backoffMs(attempt, 400);
-            onRetry(attempt + 1, waitMs, err.message || 'Tile arrived damaged');
-            await new Promise((r) => setTimeout(r, waitMs));
+            onRetry(attempt + 1, waitMs, networkErr.message || 'Network error');
+            await this._sleepWithSignal(waitMs, signal);
             continue;
           }
           return null;
         }
-      }
 
-      if (response.status === 429 || response.status === 509) {
-        const retryAfter = retryAfterMs(response, 5000 * 2 ** attempt);
-        this._providerRateLimits.set(providerId, Date.now() + retryAfter);
-        if (attempt < maxRetries) {
-          onRetry(
-            attempt + 1,
-            retryAfter,
-            `Rate limited (HTTP ${response.status})`,
-          );
-          await new Promise((r) => setTimeout(r, retryAfter));
-          continue;
+        if (response.ok) {
+          let buf;
+          try {
+            buf = await response.arrayBuffer();
+            return await this.parseFloat32Tiff(buf);
+          } catch (err) {
+            if (signal?.aborted) return null;
+            // Format/config errors propagate straight to the caller — retrying
+            // won't fix a missing or misconfigured evalscript layer. A body cut
+            // off mid-download, or a damaged TIFF, is worth fetching again; if it
+            // never comes through whole, the tile is left empty (NaN), never 0.
+            const damaged =
+              buf === undefined || err instanceof TiffDamagedError;
+            if (!damaged) throw err;
+            if (attempt < maxRetries) {
+              const waitMs = backoffMs(attempt, 400);
+              onRetry(
+                attempt + 1,
+                waitMs,
+                err.message || 'Tile arrived damaged',
+              );
+              await this._sleepWithSignal(waitMs, signal);
+              continue;
+            }
+            return null;
+          }
         }
-        return null;
-      }
 
-      if (response.status >= 500) {
-        if (attempt < maxRetries) {
-          const waitMs = backoffMs(attempt, 500);
-          onRetry(
-            attempt + 1,
-            waitMs,
-            `Server error (HTTP ${response.status})`,
-          );
-          await new Promise((r) => setTimeout(r, waitMs));
-          continue;
+        if (response.status === 429 || response.status === 509) {
+          const retryAfter = retryAfterMs(response, 5000 * 2 ** attempt);
+          this._providerRateLimits.set(providerId, Date.now() + retryAfter);
+          if (attempt < maxRetries) {
+            onRetry(
+              attempt + 1,
+              retryAfter,
+              `Rate limited (HTTP ${response.status})`,
+            );
+            await this._sleepWithSignal(retryAfter, signal);
+            continue;
+          }
+          return null;
         }
-        return null;
-      }
 
-      // Other client errors: not retryable — retrying a request Sentinel Hub
-      // has already rejected wastes time and, for a quota error, only digs
-      // the hole deeper. Read the response body (Sentinel Hub returns a
-      // JSON {error:{message}} payload) so the real reason is visible
-      // instead of us guessing at one.
-      const serverDetail = await this._readErrorDetail(response);
-      let hint;
-      if (response.status === 401 || response.status === 403) {
-        hint =
-          'likely an authorisation or quota/plan-limit problem on the Copernicus account behind this instance ID';
-      } else if (response.status === 400 || response.status === 404) {
-        hint = `likely a missing/misspelled raw layer — check that layer "${this.getRawLayerId()}" exists on the configured Copernicus instance (Satellite & NDVI Settings)`;
-      } else {
-        hint = 'unexpected response from the Copernicus WMS endpoint';
+        if (response.status >= 500) {
+          if (attempt < maxRetries) {
+            const waitMs = backoffMs(attempt, 500);
+            onRetry(
+              attempt + 1,
+              waitMs,
+              `Server error (HTTP ${response.status})`,
+            );
+            await this._sleepWithSignal(waitMs, signal);
+            continue;
+          }
+          return null;
+        }
+
+        // Other client errors: not retryable — retrying a request Sentinel Hub
+        // has already rejected wastes time and, for a quota error, only digs
+        // the hole deeper. Read the response body (Sentinel Hub returns a
+        // JSON {error:{message}} payload) so the real reason is visible
+        // instead of us guessing at one.
+        const serverDetail = await this._readErrorDetail(response);
+        let hint;
+        if (response.status === 401 || response.status === 403) {
+          hint =
+            'likely an authorisation or quota/plan-limit problem on the Copernicus account behind this instance ID';
+        } else if (response.status === 400 || response.status === 404) {
+          hint = `likely a missing/misspelled raw layer — check that layer "${this.getRawLayerId()}" exists on the configured Copernicus instance (Satellite & NDVI Settings)`;
+        } else {
+          hint = 'unexpected response from the Copernicus WMS endpoint';
+        }
+        throw new Error(
+          `NDVI raw layer request failed (HTTP ${response.status}) — ${hint}.` +
+            (serverDetail ? ` Server said: ${serverDetail}` : ''),
+        );
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener?.('abort', onCallerAbort);
       }
-      throw new Error(
-        `NDVI raw layer request failed (HTTP ${response.status}) — ${hint}.` +
-          (serverDetail ? ` Server said: ${serverDetail}` : ''),
-      );
     }
 
     return null;
@@ -795,6 +820,12 @@ export const NDVISampler = {
   async _fetchTileGrid(bounds, options, signal, onTileProgress) {
     const { startTileX, endTileX, startTileY, endTileY, tilesAcross, zoom } =
       bounds;
+    const totalTiles = tilesAcross * bounds.tilesDown;
+    if (totalTiles > 256) {
+      throw new Error(
+        `Area is too large for NDVI sampling (${totalTiles} satellite tiles). Filter out stray GPS points or sample smaller walks.`,
+      );
+    }
     const gridWidth = tilesAcross * 256;
     const gridHeight = bounds.tilesDown * 256;
     const grid = new Float32Array(gridWidth * gridHeight).fill(NaN);

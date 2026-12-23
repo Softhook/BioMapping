@@ -252,6 +252,10 @@ export const OsmCache = {
         this._dbPromise = null;
         reject(req.error);
       };
+      req.onblocked = () => {
+        this._dbPromise = null;
+        reject(new Error('OSM cache upgrade blocked by another open tab.'));
+      };
     });
     return this._dbPromise;
   },

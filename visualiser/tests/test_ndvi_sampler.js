@@ -1406,3 +1406,24 @@ test('sampleTracks: handles dispersed walks and isolates failures cleanly', asyn
 
   clearCopernicusConfig();
 });
+
+test('_fetchTileGrid rejects oversized tile grids before allocating Float32Array', async () => {
+  await assert.rejects(
+    () =>
+      NDVISampler._fetchTileGrid(
+        {
+          startTileX: 0,
+          endTileX: 20,
+          startTileY: 0,
+          endTileY: 20,
+          tilesAcross: 21,
+          tilesDown: 21,
+          zoom: 12,
+        },
+        {},
+        null,
+        () => {},
+      ),
+    /too large for NDVI sampling/i,
+  );
+});

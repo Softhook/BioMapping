@@ -606,7 +606,12 @@ export const MapMatcher = {
         : NaN;
 
     for (const geom of nearby) {
-      if (geom.type !== 'way' || !geom.tags || !geom.tags.highway) continue;
+      if (
+        geom.type !== 'way' ||
+        !geom.tags?.highway ||
+        Junctions.NON_ROAD_HIGHWAY.has(geom.tags.highway)
+      )
+        continue;
       if (!geom.coordinates || geom.coordinates.length < 2) continue;
       // A walker beside this road is on one of its mapped pavements, not in
       // the carriageway.  It stays in the path network (_buildGraph) for routing.
@@ -891,6 +896,7 @@ export const MapMatcher = {
         if (
           geom.type === 'way' &&
           geom.tags?.highway &&
+          !Junctions.NON_ROAD_HIGHWAY.has(geom.tags.highway) &&
           geom.coordinates?.length >= 2 &&
           !ways.has(geom.id)
         ) {

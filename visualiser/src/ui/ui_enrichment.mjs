@@ -19,6 +19,8 @@ import { GSRStorage } from './storage.mjs';
 // OSM cache uses when merging entries.
 const AREA_CAP_KM2 = OsmCache.MAX_MERGE_AREA_KM2;
 
+let _spatialProgressHideTimer = null;
+
 export const EnrichmentUI = {
   /**
    * True when the walks in view already carry OSM data — so a snap-radius
@@ -98,6 +100,10 @@ export const EnrichmentUI = {
    * @param {string} [color='#ff7b00']
    */
   setSpatialProgress(visible, message = '', percent = 0, color = '#ff7b00') {
+    if (visible && _spatialProgressHideTimer) {
+      clearTimeout(_spatialProgressHideTimer);
+      _spatialProgressHideTimer = null;
+    }
     const container = document.getElementById('osmStatusContainer');
     const msgEl = document.getElementById('osmStatusMessage');
     const barEl = document.getElementById('osmProgressBar');
@@ -108,6 +114,14 @@ export const EnrichmentUI = {
       barEl.style.width = `${Math.max(0, Math.min(100, percent))}%`;
       if (color) barEl.style.backgroundColor = color;
     }
+  },
+
+  scheduleSpatialProgressHide(delayMs = 3000) {
+    if (_spatialProgressHideTimer) clearTimeout(_spatialProgressHideTimer);
+    _spatialProgressHideTimer = setTimeout(() => {
+      _spatialProgressHideTimer = null;
+      this.setSpatialProgress(false);
+    }, delayMs);
   },
 
   /**
@@ -183,7 +197,11 @@ export const EnrichmentUI = {
             json = await OSMEnricher.fetchOSMData(plan.fetchBBox, (m) =>
               report(m),
             );
-            if (json) OsmCache.store(plan.fetchBBox, json, plan.mergeIds);
+            if (json) {
+              await OsmCache.store(plan.fetchBBox, json, plan.mergeIds).catch(
+                (e) => console.warn('OSM cache write failed:', e),
+              );
+            }
             coveredBBox = plan.fetchBBox;
             fetched++;
           }
@@ -314,7 +332,11 @@ export const EnrichmentUI = {
             sharedJson = await OSMEnricher.fetchOSMData(plan.fetchBBox, (msg) =>
               updateProgress(msg),
             );
-            OsmCache.store(plan.fetchBBox, sharedJson, plan.mergeIds);
+            await OsmCache.store(
+              plan.fetchBBox,
+              sharedJson,
+              plan.mergeIds,
+            ).catch((e) => console.warn('OSM cache write failed:', e));
             sharedBBox = plan.fetchBBox;
           } catch (sharedErr) {
             // The combined bbox fitting under the area cap doesn't mean the
@@ -367,7 +389,9 @@ export const EnrichmentUI = {
               json = await OSMEnricher.fetchOSMData(plan.fetchBBox, (msg) =>
                 updateProgress(`[${i + 1}/${validTracks.length}] ${msg}`),
               );
-              OsmCache.store(plan.fetchBBox, json, plan.mergeIds);
+              await OsmCache.store(plan.fetchBBox, json, plan.mergeIds).catch(
+                (e) => console.warn('OSM cache write failed:', e),
+              );
               coveredBBox = plan.fetchBBox;
             }
           }
@@ -405,10 +429,7 @@ export const EnrichmentUI = {
       if (failed.length > 0) parts.push(`${failed.length} failed`);
       updateProgress(parts.join(' · '), 100);
       if (enriched === 0) progressBar.style.backgroundColor = 'var(--danger)';
-      setTimeout(
-        () => {
-          statusContainer.style.display = 'none';
-        },
+      this.scheduleSpatialProgressHide(
         failed.length || tooBig.length ? 6000 : 3000,
       );
     } catch (err) {
@@ -498,10 +519,7 @@ export const EnrichmentUI = {
           ? 'var(--danger)'
           : '#2d6a4f';
       this.setSpatialProgress(true, parts.join(' · '), 100, statusColor);
-      setTimeout(
-        () => {
-          this.setSpatialProgress(false);
-        },
+      this.scheduleSpatialProgressHide(
         res.failedCount || res.tilesFailed ? 12000 : 3000,
       );
     } catch (err) {

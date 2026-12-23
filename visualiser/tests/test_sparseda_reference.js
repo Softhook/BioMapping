@@ -234,3 +234,15 @@ test('SparsEDA epsilon remains an active stop threshold', () => {
     `looser epsilon should stop earlier (${loose.iterations} < ${strict.iterations})`,
   );
 });
+
+test('SparsEDA non-integer sampleRate > 8 Hz preserves resampled length', () => {
+  const { SparsEDA } = require('../src/signal/sparseda.mjs');
+  const fs = 9.4;
+  const sig = new Float64Array(94);
+  for (let i = 0; i < sig.length; i++) sig[i] = Math.sin(i * 0.2) + 2;
+  const resampled = SparsEDA._linearResampleTo(sig, fs, 8);
+  assert.strictEqual(
+    resampled.outputLength,
+    SparsEDA._resampledLength(sig.length, fs, 8),
+  );
+});

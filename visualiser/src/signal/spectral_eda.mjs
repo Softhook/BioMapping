@@ -510,7 +510,9 @@ export const SpectralEDA = {
    * @returns {Float64Array} 2 Hz preprocessed signal
    */
   posadaSignal(signal, fs) {
-    if (!signal || signal.length < 2) return new Float64Array(0);
+    if (!signal || signal.length < 2 || !Number.isFinite(fs) || fs < 2) {
+      return new Float64Array(0);
+    }
     // Stage A: Chebyshev I, order 8, 1 dB, 0.8 Hz, forward (scipy sosfilt).
     const a = SpectralEDA.sosfilt(
       SpectralEDA.cheby1LowpassSos(8, 1.0, 0.8, fs),

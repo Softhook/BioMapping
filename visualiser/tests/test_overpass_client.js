@@ -510,3 +510,26 @@ test('fetchOSMData: honours an existing rate-limit cooldown before issuing the f
     'fetch should not fire until the cooldown elapses',
   );
 });
+
+test('fetchOSMData: AbortError thrown during response.json() is retried instead of misclassified as invalid JSON', async () => {
+  resetClient();
+  let attempt = 0;
+  global.fetch = async () => {
+    attempt++;
+    if (attempt === 1) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => {
+          const err = new Error('aborted');
+          err.name = 'AbortError';
+          throw err;
+        },
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({ retried: true }) };
+  };
+  const result = await OverpassClient.fetchOSMData(BBOX);
+  assert.strictEqual(attempt, 2);
+  assert.deepStrictEqual(result, { retried: true });
+});
