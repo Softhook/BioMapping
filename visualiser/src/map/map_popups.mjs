@@ -158,6 +158,8 @@ export const MapPopups = {
     input.rows = 4;
     input.value = displayLabel;
     input.placeholder = 'Enter label…';
+    input.dataset.peakIdx = String(index);
+    if (trackId != null) input.dataset.trackId = String(trackId);
 
     // Auto-size on render. onResize() lets the caller reflow its wrapper to
     // the new height — without it a multi-line label gets clipped (2D: the

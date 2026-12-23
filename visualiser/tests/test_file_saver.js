@@ -298,13 +298,22 @@ test('saveFile: write failure after picker aborts writable and returns false wit
   };
   const origError = console.error;
   console.error = () => {};
+  const { GSRNotices } = require('../src/core/notices.mjs');
+  const origReport = GSRNotices.report;
+  const reported = [];
+  GSRNotices.report = (msg) => reported.push(String(msg));
   try {
     const ok = await GSRFileSaver.saveFile('data', 'fail.csv');
     assert.strictEqual(ok, false);
     assert.strictEqual(aborted, true, 'writable.abort() called on write error');
     assert.strictEqual(linkCreated, false, 'no fallback download attempted');
+    assert.ok(
+      reported.some((m) => m.includes('Could not save "fail.csv"')),
+      'reports visible save failure notice',
+    );
   } finally {
     console.error = origError;
+    GSRNotices.report = origReport;
     delete global.window;
     delete global.document;
   }

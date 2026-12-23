@@ -3,6 +3,8 @@
  * Provides a unified API for exporting files using the native OS "Save Location" dialog box
  * (File System Access API `showSaveFilePicker`) with automatic fallback to direct download.
  */
+import { GSRNotices } from './notices.mjs';
+
 export const GSRFileSaver = {
   /**
    * Infer MIME type and description from suggested filename extension.
@@ -195,6 +197,9 @@ export const GSRFileSaver = {
         } catch (err) {
           await writable?.abort?.().catch(() => {});
           console.error('Failed to write file:', err);
+          GSRNotices.report(
+            `Could not save "${suggestedName}": ${err?.message || 'write failed'}`,
+          );
           return false;
         }
       }

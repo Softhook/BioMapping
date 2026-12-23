@@ -76,6 +76,9 @@ export const ViewSwitcherEvents = {
     // Leaving a view. Street's map layers go even if it fails to leave, so
     // the next view always opens normally.
     const leave = {
+      collective() {
+        Controllers.ui?.cancelCollectiveMapUpdate?.();
+      },
       street() {
         try {
           GSRStreetView.leave();

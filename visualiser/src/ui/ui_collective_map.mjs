@@ -104,7 +104,7 @@ export const CollectiveMapUI = {
   },
 
   _updateCollectiveMapNow() {
-    if (!AppState.mapManager || AppState.viewMode === 'street') return;
+    if (!AppState.mapManager || AppState.viewMode !== 'collective') return;
 
     if (
       !AppState.collectiveManager ||

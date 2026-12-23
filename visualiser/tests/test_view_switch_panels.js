@@ -313,3 +313,85 @@ test('OSM button warns visibly on GSR-only walk; Track Quality says Not recorded
     window.GSRNotices.warn = origWarn;
   }
 });
+
+test('Cmd+F / Ctrl+F and select/contentEditable focus do not trigger fullscreen', async () => {
+  const { window, $, fullScreenPanel } = await boot();
+  window.document.dispatchEvent(
+    new window.KeyboardEvent('keydown', {
+      key: 'f',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  window.document.dispatchEvent(
+    new window.KeyboardEvent('keydown', {
+      key: 'f',
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  const select = window.document.createElement('select');
+  $('appHeader')?.appendChild?.(select);
+  select.dispatchEvent(
+    new window.KeyboardEvent('keydown', {
+      key: 'f',
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  assert.strictEqual(fullScreenPanel(), null);
+  assert.strictEqual(window.GSRLayoutManager.isDisplayMode, false);
+});
+
+test('handleLiveLabelInput does not overwrite a map popup belonging to another peak', async () => {
+  const { window } = await boot();
+  window.AppState.analyzer.peaks = [{ time: 1 }, { time: 2 }];
+  const popup = window.document.createElement('textarea');
+  popup.className = 'peak-popup-label-input';
+  popup.dataset.peakIdx = '0';
+  popup.value = 'Keep me';
+  window.document.body.appendChild(popup);
+  const origRedraw = window.redraw;
+  window.redraw = () => {};
+  try {
+    window.GSRUI.handleLiveLabelInput(1, 'Other peak');
+    assert.strictEqual(popup.value, 'Keep me');
+    window.GSRUI.handleLiveLabelInput(0, 'Same peak');
+    assert.strictEqual(popup.value, 'Same peak');
+  } finally {
+    window.redraw = origRedraw;
+    popup.remove();
+  }
+});
+
+test('leaving Collective view cancels any pending collective map redraw and blocks stale calls', async () => {
+  const { window, $, click } = await boot();
+  click($('btnCollectiveView'));
+  let calls = 0;
+  const orig = window.AppState.mapManager.renderCollectiveData;
+  window.AppState.mapManager.renderCollectiveData = () => {
+    calls++;
+  };
+  try {
+    window.GSRUI.updateCollectiveMap();
+    click($('btnSingleView'));
+    window.GSRUI._updateCollectiveMapNow();
+    await new Promise((r) => setTimeout(r, 160));
+    assert.strictEqual(calls, 0);
+  } finally {
+    window.AppState.mapManager.renderCollectiveData = orig;
+  }
+});
+
+test('setResponseDelay clamps viewDuration when the delay decreases', async () => {
+  const { window } = await boot();
+  const AS = window.AppState;
+  AS.totalDuration = 100;
+  AS.setResponseDelay(8);
+  AS.viewDuration = 105; // shorter than 108, so wasWhole === false
+  AS.viewStartTime = 0;
+  AS.setResponseDelay(0);
+  assert.strictEqual(AS.viewDuration, 100);
+});

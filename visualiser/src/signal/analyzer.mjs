@@ -508,6 +508,37 @@ export class GSRAnalyzer {
     this._userPeakExclusions.set(Number(peak.time.toFixed(3)), !!excluded);
     this._dataVersion++;
     this._annotationsRev++;
+    // Keep _hotspots intact across live exclusion toggles so excluded
+    // hotspot stars dim in place instead of vanishing mid-triage (see
+    // test_map_layer_ownership.js); the next analyze() re-selects them.
+    if (this._hasAnalyzed && this.raw.length > 0) {
+      const totalDur = this.raw[this.raw.length - 1].time - this.raw[0].time;
+      this._timelinePeakPct =
+        totalDur > 0
+          ? this.peaks
+              .filter((pk) => !pk.excluded)
+              .map((pk) => pk.time / totalDur)
+          : [];
+      const densityWin =
+        this._lastDensityWin ?? GSR_CONST.GSR_DEFAULT.peakDensityWindow;
+      this.peakDensity = this.computeTemporalPeakDensity(densityWin);
+      const triCfg = GSR_CONST.TRI_INDEX;
+      this.triIndex = this.computeTriIndex(
+        triCfg.wTonic,
+        triCfg.wPhasic,
+        triCfg.wDensity,
+        this.phasicAUC,
+        this.peakDensity,
+      );
+      if (this._globalRange) {
+        if (this.peakDensity.length > 0) {
+          this._globalRange.peakDensity = seriesMinMax(this.peakDensity);
+        }
+        if (this.triIndex.length > 0) {
+          this._globalRange.triIndex = seriesMinMax(this.triIndex);
+        }
+      }
+    }
     if (this._driverAlgorithm === 'sparseda') {
       this.responseDynamics = this.computeResponseDynamics();
     }
@@ -1048,6 +1079,7 @@ export class GSRAnalyzer {
       params && params.peakDensityWindow != null
         ? params.peakDensityWindow
         : null;
+    this._lastDensityWin = densityWin;
     this.peakDensity = this.computeTemporalPeakDensity(densityWin);
 
     const aiCfg = GSR_CONST.AROUSAL_INDEX;

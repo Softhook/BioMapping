@@ -66,3 +66,35 @@ test('re-including an imported exclusion is not undone by the next re-analysis',
   b.analyze(params(), 0);
   assert.strictEqual(peakAt(b, t).excluded, false);
 });
+
+test('setPeakExcluded updates _timelinePeakPct, peakDensity, and triIndex while keeping hotspots stable until re-analysis', () => {
+  const a = load();
+  const hotspotsBefore = a.memorableEvents;
+  assert.ok(hotspotsBefore.length > 0, 'fixture has hotspots');
+  const victim = hotspotsBefore[0];
+  const victimIdx = a.peaks.indexOf(victim);
+  const pctBefore = a._timelinePeakPct.length;
+  const densityBefore = a.peakDensity.map((d) => d.val);
+  const triBefore = a.triIndex.map((d) => d.val);
+
+  a.setPeakExcluded(victimIdx, true);
+
+  assert.strictEqual(
+    a.memorableEvents.includes(victim),
+    true,
+    'excluded hotspot stays in memorableEvents so the map can dim it in place until re-analysis',
+  );
+  assert.strictEqual(
+    a._timelinePeakPct.length,
+    pctBefore - 1,
+    '_timelinePeakPct shrinks immediately',
+  );
+  assert.ok(
+    a.peakDensity.some((d, i) => d.val !== densityBefore[i]),
+    'peakDensity recomputes immediately',
+  );
+  assert.ok(
+    a.triIndex.some((d, i) => d.val !== triBefore[i]),
+    'triIndex recomputes immediately',
+  );
+});

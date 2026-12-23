@@ -352,11 +352,19 @@ export const GSRLayoutManager = {
       const target = /** @type {HTMLElement|null} */ (e.target);
       if (
         target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
       )
         return;
 
-      if (e.key === 'f' || e.key === 'F') {
+      if (
+        (e.key === 'f' || e.key === 'F') &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
         e.preventDefault();
         if (this._isLiveView()) {
           // Live view has no fullscreen panel to toggle — go straight to

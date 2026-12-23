@@ -146,11 +146,15 @@ export const PeaksTableUI = {
       fitToText(tableInput);
     }
 
-    // 2. Sync map popup input if it exists and is not the active typing element
-    const mapInput = /** @type {HTMLTextAreaElement} */ (
-      document.querySelector('.peak-popup-label-input')
+    // 2. Sync map popup input only when it belongs to this same peak/track
+    const mapInput = /** @type {HTMLTextAreaElement|null} */ (
+      document.querySelector(`.peak-popup-label-input[data-peak-idx="${idx}"]`)
     );
-    if (mapInput && mapInput.value !== value) {
+    const sameTrack =
+      trackId == null ||
+      !mapInput?.dataset.trackId ||
+      mapInput.dataset.trackId === String(trackId);
+    if (mapInput && sameTrack && mapInput.value !== value) {
       mapInput.value = value;
       fitToText(mapInput);
     }

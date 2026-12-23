@@ -85,6 +85,10 @@ export const AppState = {
       AppState.viewDuration = AppState.timeAxisSpan;
       AppState.viewStartTime = AppState.timeAxisStart;
     } else {
+      AppState.viewDuration = Math.min(
+        AppState.viewDuration,
+        AppState.timeAxisSpan,
+      );
       AppState.viewStartTime = AppState.clampViewStart(AppState.viewStartTime);
     }
   },
