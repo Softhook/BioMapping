@@ -250,23 +250,23 @@ export class GSRLiveBluetoothManager {
     }
   }
 
+  _cleanupCharacteristic(char) {
+    if (!char) return;
+    try {
+      char.removeEventListener('characteristicvaluechanged', this._onCharValue);
+      if (typeof char.stopNotifications === 'function') {
+        char.stopNotifications().catch(() => {});
+      }
+    } catch (_e) {}
+  }
+
   async _doSubscribe() {
     const dev = this.device;
     let char = null;
     const isStale = () =>
       this._abandoned || this._userDisconnected || this.device !== dev;
     const abortStale = () => {
-      if (char) {
-        try {
-          char.removeEventListener(
-            'characteristicvaluechanged',
-            this._onCharValue,
-          );
-          if (typeof char.stopNotifications === 'function') {
-            char.stopNotifications().catch(() => {});
-          }
-        } catch (_e) {}
-      }
+      this._cleanupCharacteristic(char);
       if (this.characteristic === char) this.characteristic = null;
       try {
         dev?.gatt?.disconnect?.();
@@ -322,17 +322,7 @@ export class GSRLiveBluetoothManager {
     this._wakeRetryWait();
     const char = this.characteristic;
     this.characteristic = null;
-    if (char) {
-      try {
-        char.removeEventListener(
-          'characteristicvaluechanged',
-          this._onCharValue,
-        );
-        if (typeof char.stopNotifications === 'function') {
-          char.stopNotifications().catch(() => {});
-        }
-      } catch (_e) {}
-    }
+    this._cleanupCharacteristic(char);
     try {
       // Call disconnect() unconditionally rather than gating on gatt.connected
       // — a reconnect attempt in flight (mid-_subscribe(), before its own

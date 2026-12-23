@@ -173,24 +173,43 @@ export const ExportUI = {
   },
 
   /**
+   * Check whether the active map view can be exported and warn clearly if not.
+   * @param {{svg?: boolean}} [opts]
+   * @returns {boolean}
+   */
+  canExportMap({ svg = false } = {}) {
+    const key = svg ? 'exportSvg' : 'exportMap';
+    if (!Controllers.ui?.hasActiveSpatialData?.()) {
+      GSRNotices.warn(
+        svg
+          ? 'Load a walk with GPS data to export the map SVG.'
+          : 'Load a walk with GPS data to export the map.',
+        key,
+      );
+      return false;
+    }
+    if (svg && AppState.surfaceView === 'globe') {
+      GSRNotices.warn('Switch to 2D Map view to export the map as SVG.', key);
+      return false;
+    }
+    if (document.getElementById('mapPanel')?.classList.contains('collapsed')) {
+      GSRNotices.warn(
+        svg
+          ? 'Expand the map panel before exporting the map SVG.'
+          : 'Expand the map panel before exporting the map image.',
+        key,
+      );
+      return false;
+    }
+    return true;
+  },
+
+  /**
    * Export the active map view (2D Leaflet vector rasterisation or 3D Cesium WebGL) as PNG.
    */
   async saveMapImage() {
     if (AppState.analyzer.raw.length === 0) return;
-    if (!Controllers.ui?.hasActiveSpatialData?.()) {
-      GSRNotices.warn(
-        'Load a walk with GPS data to export the map.',
-        'exportMap',
-      );
-      return;
-    }
-    if (document.getElementById('mapPanel')?.classList.contains('collapsed')) {
-      GSRNotices.warn(
-        'Expand the map panel before exporting the map image.',
-        'exportMap',
-      );
-      return;
-    }
+    if (!this.canExportMap()) return;
 
     const btn = document.getElementById('exportMapBtn');
     const originalText = btn ? btn.innerHTML : '';
