@@ -68,7 +68,7 @@ export async function inlineImg(img) {
       if (u?.startsWith('data:')) return u;
     } catch (err) {
       // Canvas is tainted (cross-origin tiles) — fall through to the fetch path below.
-      GSRNotices.report(err, 'map_exporter:rasterizeImage(tainted canvas)');
+      console.warn('Canvas tainted, falling back to CORS tile fetch:', err);
     }
   }
 

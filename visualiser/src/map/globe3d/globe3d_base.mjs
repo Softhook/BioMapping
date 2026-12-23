@@ -600,6 +600,8 @@ export class GSRGlobeBase {
   setViewPerspective(mode) {
     if (!this.viewer) return;
     this.stopTour();
+    this.stopOrbit?.();
+    this.releaseFollowScrub?.();
     this._wakeRenderLoop();
     const camera = this.viewer.camera;
     const pitchDeg = mode === 'top' ? -89.9 : -45.0; // top-down 2D vs isometric 3D
@@ -983,6 +985,8 @@ export class GSRGlobeBase {
     // the last render — drop the memo so this rebuild reads fresh values.
     this._invalidateMetricSeriesCache();
     if (!analyzer?.raw || analyzer.raw.length === 0) {
+      this.stopTour();
+      this.stopOrbit?.();
       this.clearAll();
       this.currentAnalyzer = null;
       this.currentDrawPoints = [];
@@ -1022,6 +1026,8 @@ export class GSRGlobeBase {
     this.currentDrawPoints = drawPoints;
 
     if (drawPoints.length < 2) {
+      this.stopTour();
+      this.stopOrbit?.();
       this.currentPeaks = [];
       this.clearAll();
       if (

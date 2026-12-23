@@ -204,6 +204,18 @@ test('computeLabelPositions: the same labels always get the same layout, so labe
   }
 });
 
+test('computeLabelPositions: handles 60+ labels cleanly without throwing or duplicating placements', () => {
+  const peaks = Array.from({ length: 65 }, (_, i) => ({
+    idx: i,
+    px: (i * 29) % 240,
+    py: (i * 19) % 160,
+    text: `Label ${i}`,
+  }));
+  const res = GSRLabelManager.computeLabelPositions(peaks);
+  assert.ok(res instanceof Map);
+  assert.ok(res.size > 0 && res.size <= 65);
+});
+
 test('buildLabelledIcon: returns a Leaflet divIcon config with correct icon anchor/size', () => {
   const dirResult = {
     dir: 'N',

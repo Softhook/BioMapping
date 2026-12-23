@@ -560,6 +560,7 @@ function patchLeaflet() {
 }
 
 export function enableSmoothWheelZoom(map) {
+  if (smoothMaps.has(map)) return;
   patchLeaflet();
   smoothMaps.add(map);
   const container = map.getContainer();
@@ -659,7 +660,21 @@ export function enableSmoothWheelZoom(map) {
     frame = requestAnimationFrame(step);
   }
 
+  function isInsideScrollablePopup(target) {
+    let el = /** @type {HTMLElement|null} */ (
+      target && typeof target.closest === 'function' ? target : null
+    );
+    const popup = el?.closest?.('.leaflet-popup');
+    if (!popup) return false;
+    while (el && el !== popup.parentElement) {
+      if (el.scrollHeight > el.clientHeight + 1) return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+
   function onWheel(e) {
+    if (isInsideScrollablePopup(e.target)) return;
     e.preventDefault();
     // Leave the map alone while Leaflet animates a zoom or the user drags it.
     if (map._animatingZoom || map.dragging?.moving()) return;
@@ -703,19 +718,27 @@ export function enableSmoothWheelZoom(map) {
   function onPointerUp(e) {
     pressed.delete(e.pointerId);
   }
+  function clearPressed() {
+    pressed.clear();
+  }
 
   const capture = { capture: true };
   const doc = container.ownerDocument;
+  const win = doc?.defaultView;
   container.addEventListener('wheel', onWheel, { passive: false });
   container.addEventListener('pointerdown', onPointerDown, capture);
+  container.addEventListener('contextmenu', clearPressed, capture);
   doc.addEventListener('pointerup', onPointerUp, capture);
   doc.addEventListener('pointercancel', onPointerUp, capture);
+  win?.addEventListener('blur', clearPressed);
   map.on('unload', () => {
     finish();
     container.removeEventListener('wheel', onWheel);
     container.removeEventListener('pointerdown', onPointerDown, capture);
+    container.removeEventListener('contextmenu', clearPressed, capture);
     doc.removeEventListener('pointerup', onPointerUp, capture);
     doc.removeEventListener('pointercancel', onPointerUp, capture);
+    win?.removeEventListener('blur', clearPressed);
     for (const name of INTERRUPTING_METHODS) delete map[name];
     smoothMaps.delete(map);
     pressedMaps.delete(map);

@@ -40,6 +40,10 @@ test('cssColour: reads the form a browser gives a mixed colour', async () => {
     hex: '#000000',
     opacity: 0.25,
   });
+  assert.deepStrictEqual(cssColour('color(srgb -0.1 1.2 0.5)'), {
+    hex: '#00ff80',
+    opacity: 1,
+  });
 });
 
 test('solidColourBehind: see-through backgrounds are laid over what is behind them', async () => {

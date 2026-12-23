@@ -239,8 +239,16 @@ export const ExportUI = {
               remove(); // one-shot
               if (typeof canvas.toBlob === 'function') {
                 canvas.toBlob(async (blob) => {
-                  if (blob) await GSRFileSaver.saveFile(blob, suggestedName);
-                  resolve();
+                  try {
+                    if (blob) await GSRFileSaver.saveFile(blob, suggestedName);
+                  } catch (err) {
+                    console.error('Error exporting 3D map image:', err);
+                    GSRNotices.report(
+                      `Could not export map image: ${err?.message || 'save failed'}`,
+                    );
+                  } finally {
+                    resolve();
+                  }
                 }, 'image/png');
               } else if (typeof canvas.toDataURL === 'function') {
                 GSRFileSaver.saveFile(

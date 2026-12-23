@@ -503,6 +503,7 @@ export const ContourRingGeometry = {
       };
 
       const boundaryWalk = (tFrom, tTo) => {
+        if (Math.abs(tTo - tFrom) <= 1e-9) return [];
         let span = tTo - tFrom;
         while (span <= 1e-9) span += L;
         const nodes = loop.points
@@ -541,6 +542,10 @@ export const ContourRingGeometry = {
       for (let i = 0; i < n; i++) {
         const tA = sorted[i].t;
         let tB = sorted[(i + 1) % n].t;
+        if (Math.abs(tB - tA) <= 1e-9) {
+          arcInsideForward[i] = false;
+          continue;
+        }
         if (tB <= tA) tB += L;
         const v = sampleLoopVal((tA + tB) / 2);
         arcInsideForward[i] = v !== null && v >= level;

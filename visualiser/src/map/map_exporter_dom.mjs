@@ -27,7 +27,7 @@ export function cssColour(value) {
   const full = m[1] === 'color' ? 255 : 1;
   const hex = [m[2], m[3], m[4]]
     .map((v) =>
-      Math.round(Math.min(255, parseFloat(v) * full))
+      Math.round(Math.max(0, Math.min(255, parseFloat(v) * full)))
         .toString(16)
         .padStart(2, '0'),
     )

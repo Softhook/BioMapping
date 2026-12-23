@@ -656,6 +656,7 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
               !this._isPaused &&
               this._tourStepIndex === stepIdx
             ) {
+              this._cancelTourFlight();
               this._executeTourStep(stepIdx + 1);
             }
           };

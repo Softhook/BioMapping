@@ -912,6 +912,7 @@ export class GSRCollectiveManager {
               const d = getDistanceMeters(gridLat, gridLonOf(c), p.lat, p.lon);
               if (softening === 0 && d < 1e-3) {
                 exactMatchVal[idx] = pointVal;
+                if (pointVal > localMaxArr[idx]) localMaxArr[idx] = pointVal;
                 hasExactMatch[idx] = 1;
                 continue;
               }
@@ -1014,7 +1015,10 @@ export class GSRCollectiveManager {
       );
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          if (currentGrid[r][c] === null || isNaN(currentGrid[r][c])) {
+          if (
+            currentGrid[r][c] === null ||
+            !Number.isFinite(currentGrid[r][c])
+          ) {
             blurred[r][c] = currentGrid[r][c];
             continue;
           }
@@ -1027,7 +1031,7 @@ export class GSRCollectiveManager {
               const cc = c + dc;
               if (cc < 0 || cc >= cols) continue;
               const v = currentGrid[rr][cc];
-              if (v === null || isNaN(v)) continue;
+              if (v === null || !Number.isFinite(v)) continue;
               // Tent-shaped 3x3 kernel ([1,2,1;2,4,2;1,2,1]/16 when all 9 neighbours are
               // valid) — a mild blur that reduces single-cell noise without washing out
               // real hotspot shape spanning multiple cells.

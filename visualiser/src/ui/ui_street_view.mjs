@@ -66,6 +66,9 @@ export const GSRStreetView = {
   showBasemap: true,
   _nextId: 1,
   _frame: null,
+  _roadSourceRefs: null,
+  _netGeoms: null,
+  _netFrame: null,
   _walks: [],
   _results: new Map(),
   /** Passes per street id, from the last time it was worked out. */
@@ -191,6 +194,7 @@ export const GSRStreetView = {
   _refreshNow(fit) {
     if (!this.isActive()) return;
     this._prepareWalks();
+    if (!this._frame) this._cancelDraw();
     this._select(this.activeId, fit);
   },
 
@@ -213,16 +217,43 @@ export const GSRStreetView = {
           o = t.analyzer.getCoordinates(i);
         if (o) break;
       }
+    const roadSourcesChanged =
+      !this._roadSourceRefs ||
+      this._roadSourceRefs.length !== tracks.length ||
+      tracks.some((t, i) => {
+        const prev = this._roadSourceRefs[i];
+        return (
+          !prev || prev.id !== t.id || prev.osmJson !== t.analyzer?.osmJson
+        );
+      });
+    if (roadSourcesChanged) {
+      this._roadSourceRefs = tracks.map((t) => ({
+        id: t.id,
+        osmJson: t.analyzer?.osmJson,
+      }));
+      this._roadGeoms = null;
+      this._net = null;
+      this._netGeoms = null;
+      this._netFrame = null;
+    }
     this._frame = o ? StreetStrip.frame({ lat: o.lat, lon: o.lon }) : null;
     this._walks = this._frame
       ? tracks
           .map((t) => StreetStrip.prepareWalk(t, this._frame))
           .filter((w) => w.pathX.some(Number.isFinite))
       : [];
-    this._net =
-      this._roadGeoms && this._frame
-        ? RoadNetwork.build(this._roadGeoms, this._frame)
-        : null;
+    if (!this._roadGeoms || !this._frame) {
+      this._net = null;
+      this._netGeoms = null;
+      this._netFrame = null;
+    } else if (
+      this._netGeoms !== this._roadGeoms ||
+      this._netFrame !== this._frame
+    ) {
+      this._net = RoadNetwork.build(this._roadGeoms, this._frame);
+      this._netGeoms = this._roadGeoms;
+      this._netFrame = this._frame;
+    }
     this._results.clear();
   },
 
@@ -325,10 +356,11 @@ export const GSRStreetView = {
   /** Work a street's path out again from its points (after a move or mode change). */
   async _rebuildPath(s) {
     if (s.mode === 'road' && !(await this._waitForRoads())) {
+      if (!this.streets.includes(s)) return;
       s.mode = 'straight';
       this._syncModeButtons(s.mode);
     }
-    if (!this.isActive() || !this._frame) return;
+    if (!this.isActive() || !this._frame || !this.streets.includes(s)) return;
     const pts = s.points.map((p) => this._xy(p));
     const snapped = pts.map((q) => this._snapClick(q, s.mode));
     s.points = snapped.map((q) => this._frame.toLatLon(q.x, q.y));
@@ -779,7 +811,7 @@ export const GSRStreetView = {
   },
 
   _onMapClick(e) {
-    if (!this._drawing) return;
+    if (!this._drawing || !this._frame) return;
     const map = AppState.mapManager.map;
     const d = this._drawing.points;
     const last = d[d.length - 1];
@@ -803,7 +835,7 @@ export const GSRStreetView = {
   },
 
   _onMapMove(e) {
-    if (this._drawing) {
+    if (this._drawing && this._frame) {
       this._drawing.cursor = this._snapClick(
         this._llToXY(e.latlng),
         this._drawMode,
@@ -1268,8 +1300,11 @@ export const GSRStreetView = {
         if (mode === this._drawMode) return;
         this._syncModeButtons(mode);
         if (this._drawing) {
-          if (this._drawMode === 'road' && !(await this._waitForRoads()))
+          if (this._drawMode === 'road' && !(await this._waitForRoads())) {
+            if (!this._drawing) return;
             this._syncModeButtons('straight');
+          }
+          if (!this._drawing) return;
           this._drawDraft();
           this._renderHint();
           return;

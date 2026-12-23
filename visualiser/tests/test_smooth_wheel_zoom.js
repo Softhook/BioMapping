@@ -618,3 +618,37 @@ test('a slow steady scroll does not count as settling all the way', () => {
   assert.ok(map.getZoom() > 16, `came a long way: ${map.getZoom()}`);
   assert.ok(furthest < 0.18, `at most ${furthest} without a busy frame`);
 });
+
+test('enableSmoothWheelZoom is idempotent and clears stuck pointers on window blur', () => {
+  const { map, el } = makeMap();
+  const {
+    enableSmoothWheelZoom,
+    isUserMovingMap,
+  } = require('../src/map/smooth_wheel_zoom.mjs');
+  enableSmoothWheelZoom(map); // second install is a no-op
+
+  const pd = new window.Event('pointerdown', { bubbles: true });
+  pd.pointerId = 7;
+  el.dispatchEvent(pd);
+  assert.strictEqual(isUserMovingMap(map), true);
+
+  window.dispatchEvent(new window.Event('blur'));
+  assert.strictEqual(isUserMovingMap(map), false);
+});
+
+test('wheel events inside a scrollable .leaflet-popup are not hijacked by zoom', () => {
+  const { map, el } = makeMap();
+  const popup = window.document.createElement('div');
+  popup.className = 'leaflet-popup';
+  Object.defineProperty(popup, 'scrollHeight', { value: 300 });
+  Object.defineProperty(popup, 'clientHeight', { value: 100 });
+  el.appendChild(popup);
+  const evt = new window.WheelEvent('wheel', {
+    deltaY: -100,
+    bubbles: true,
+    cancelable: true,
+  });
+  popup.dispatchEvent(evt);
+  assert.strictEqual(evt.defaultPrevented, false);
+  assert.strictEqual(isWheelZooming(map), false);
+});

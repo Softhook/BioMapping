@@ -336,6 +336,7 @@ export const GSRMapExporter = {
    * drawing that extension and clipping it away, we just make room for it.
    */
   _expandCanvasForIsobands(ctx) {
+    if (ctx.mgr?.showSurface === false) return ctx;
     const surfaceData = ctx.mgr?.surfaceData;
     const paths =
       surfaceData?.grid && surfaceData.bounds
@@ -641,13 +642,18 @@ export const GSRMapExporter = {
       ? `  <defs>\n${allDefs.map((d) => `    ${d}`).join('\n')}\n  </defs>`
       : '';
 
+    const surfOpacity = Number.isFinite(
+      ctx.mgr?.surfaceOverlay?.options?.opacity,
+    )
+      ? ctx.mgr.surfaceOverlay.options.opacity
+      : 0.4;
     const specs = [
       ['Base_Map_Tiles', 'Base Map Tiles', L.tiles],
       [
         'Vector_Surface_Mesh',
         'Vector Surface Mesh',
         surfObj.mesh,
-        'opacity="0.4" display="none"',
+        `opacity="${surfOpacity}" display="none"`,
       ],
       // Isobands at the map edge are deliberately extrapolated past the original
       // frame (so the curve reads as continuing into an unbounded field rather
@@ -659,7 +665,7 @@ export const GSRMapExporter = {
         'Vector_Surface_Isobands',
         'Vector Surface Isobands',
         surfObj.isobands,
-        'opacity="0.4"',
+        `opacity="${surfOpacity}"`,
       ],
       ['RF_Fluid_Field', 'RF Fluid Field', rfLayerItems, rfMasterAttr],
       ['OSM_Shapes', 'OSM Shapes', L.osm],
@@ -689,6 +695,9 @@ export const GSRMapExporter = {
   // ═══════════════════════════════════════════════════════════════════
 
   _surface(ctx) {
+    if (ctx.mgr?.showSurface === false) {
+      return { mesh: [], isobands: [] };
+    }
     const surfaceData = ctx.mgr?.surfaceData;
     if (!surfaceData?.grid || !surfaceData.bounds) {
       return { mesh: [], isobands: [] };
@@ -930,7 +939,12 @@ export const GSRMapExporter = {
   _vectors(ctx, layers, opts) {
     const out = [];
     if (!layers) return out;
+    const hasLayer =
+      typeof ctx.map?.hasLayer === 'function'
+        ? (l) => ctx.map.hasLayer(l)
+        : () => true;
     for (const l of layers) {
+      if (!hasLayer(l)) continue;
       const svg = GSRMapExporter._pathEl(ctx, l, opts);
       if (svg) out.push(svg);
     }

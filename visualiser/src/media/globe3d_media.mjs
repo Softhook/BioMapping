@@ -238,7 +238,10 @@ function playVoice(manager, track, item, { inTour }) {
         audio.ended || audio.error
           ? null
           : item.time + Math.max(0, audio.currentTime - item.leadSec),
-      pause: () => audio.pause(),
+      pause: () => {
+        playing.onDone = null;
+        audio.pause();
+      },
       resume: play,
       stop: () => {
         if (voice === playing) endVoice({ tell: false });

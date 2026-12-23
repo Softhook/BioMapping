@@ -396,3 +396,26 @@ test('findInteriorHoles: a mask island outside the ring is not attributed to it'
   );
   assert.strictEqual(holes[0].length, 0);
 });
+
+test('closeOpenPaths: coincident boundary endpoints do not wrap the entire loop perimeter', () => {
+  const loop = ContourRingGeometry.toLoop([
+    { lat: 0, lon: 0, val: 2, normal: { lat: -1, lon: 0 } },
+    { lat: 0, lon: 10, val: 2, normal: { lat: 0, lon: 1 } },
+    { lat: 10, lon: 10, val: 2, normal: { lat: 1, lon: 0 } },
+    { lat: 10, lon: 0, val: 2, normal: { lat: 0, lon: -1 } },
+  ]);
+  const openPaths = [
+    [
+      { lat: 0, lon: 5 },
+      { lat: 1, lon: 5 },
+      { lat: 0, lon: 5 },
+    ],
+  ];
+  const rings = ContourRingGeometry.closeOpenPaths(openPaths, [loop], 1);
+  for (const ring of rings) {
+    assert.ok(
+      ring.length <= 6,
+      `expected compact ring without full perimeter wrap, got ${ring.length} pts`,
+    );
+  }
+});

@@ -3429,3 +3429,36 @@ test('Group B regressions: clear on <2 points, building style guard, replay togg
   assert.strictEqual(reveals, 2);
   assert.strictEqual(clusters, 0);
 });
+
+test('Wave 2: setViewPerspective and renderData clear stop orbit and tour cleanly', () => {
+  freshEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  mgr.viewer = {
+    camera: {
+      heading: 0,
+      position: {},
+      flyTo: () => {},
+      flyToBoundingSphere: () => {},
+    },
+    scene: { requestRender: () => {} },
+    entities: { removeAll: () => {} },
+  };
+  let stops = 0;
+  let orbits = 0;
+  mgr.stopTour = () => {
+    stops++;
+  };
+  mgr.stopOrbit = () => {
+    orbits++;
+  };
+  mgr.clearAll = () => {};
+
+  mgr.setViewPerspective('3d');
+  assert.strictEqual(stops, 1);
+  assert.strictEqual(orbits, 1);
+
+  mgr.renderData({ peaks: [] }, {}, { drawPoints: [] });
+  assert.strictEqual(stops, 2);
+  assert.strictEqual(orbits, 2);
+});

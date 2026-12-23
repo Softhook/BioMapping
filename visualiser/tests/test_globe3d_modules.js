@@ -226,7 +226,8 @@ test('defaults are applied when opts omit baseHeight / extrusionScale / metric',
   assert.deepStrictEqual(h, [2, 10, 18, 26]);
 });
 
-test('download(): builds a Blob anchor and clicks it, then revokes the URL', () => {
+test('download(): builds a Blob anchor and clicks it, then revokes the URL after a delay', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const calls = { created: 0, clicked: 0, revoked: 0, appended: 0, removed: 0 };
   const anchor = {
     click() {
@@ -268,10 +269,12 @@ test('download(): builds a Blob anchor and clicks it, then revokes the URL', () 
   assert.deepStrictEqual(calls, {
     created: 1,
     clicked: 1,
-    revoked: 1,
+    revoked: 0,
     appended: 1,
     removed: 1,
   });
+  t.mock.timers.tick(10000);
+  assert.strictEqual(calls.revoked, 1);
   assert.strictEqual(anchor.download, 'a.czml');
 
   delete global.Blob;
