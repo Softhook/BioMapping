@@ -312,29 +312,23 @@ export const MapMatcher = {
 
         for (let i = 0; i < prevCands.length; i++) {
           if (!isFinite(vPrev[i])) continue;
-          const prevC = prevCands[i];
-          const currC = currCands[j];
-          const sameSeg =
-            prevC.wayId === currC.wayId && prevC.segIdx === currC.segIdx;
-          let dRoute;
-          if (sameSeg) {
-            dRoute = GeoUtils.haversineMeters(
-              prevC.snapLat,
-              prevC.snapLon,
-              currC.snapLat,
-              currC.snapLon,
-            );
-          } else {
-            if (!routes[i]) routes[i] = this._routesFrom(graph, prevC, limit);
-            dRoute = this._routeDist(prevC, currC, routes[i]);
-          }
+          if (!routes[i])
+            routes[i] = this._routesFrom(graph, prevCands[i], limit);
           const logT =
             this._logTrans(
               dGPS,
-              dRoute,
-              this._stepMismatchM(prevC, currC, gLat1, gLon1, gLat2, gLon2),
+              this._routeDist(prevCands[i], currCands[j], routes[i]),
+              this._stepMismatchM(
+                prevCands[i],
+                currCands[j],
+                gLat1,
+                gLon1,
+                gLat2,
+                gLon2,
+              ),
               allowedM,
-            ) - this._gyroTurnPenalty(prevC, currC, gyroTurnCWRad);
+            ) -
+            this._gyroTurnPenalty(prevCands[i], currCands[j], gyroTurnCWRad);
           const score = vPrev[i] + logT;
           if (score > bestScore) {
             bestScore = score;
@@ -978,21 +972,6 @@ export const MapMatcher = {
     return dGPS + far + far2 + this.ROUTE_SLACK_M;
   },
 
-  /** Cached endpoint node keys and haversine distances to `c`'s snap point. */
-  _segEndMeta(c) {
-    if (!c._segEndMeta) {
-      const a = c.coords[c.segIdx];
-      const b = c.coords[c.segIdx + 1];
-      c._segEndMeta = {
-        keyA: Junctions.nodeKey(a.lat, a.lon),
-        keyB: Junctions.nodeKey(b.lat, b.lon),
-        distA: GeoUtils.haversineMeters(c.snapLat, c.snapLon, a.lat, a.lon),
-        distB: GeoUtils.haversineMeters(c.snapLat, c.snapLon, b.lat, b.lon),
-      };
-    }
-    return c._segEndMeta;
-  },
-
   /**
    * Network distance (m) from candidate c's snap point to every node within
    * limitM (Dijkstra).  The search starts at both ends of c's segment.
@@ -1001,9 +980,11 @@ export const MapMatcher = {
   _routesFrom(graph, c, limitM) {
     const done = new Map();
     const open = new Map();
-    const meta = this._segEndMeta(c);
-    open.set(meta.keyA, meta.distA);
-    if (!(open.get(meta.keyB) <= meta.distB)) open.set(meta.keyB, meta.distB);
+    for (const p of this._segEnds(c)) {
+      const key = Junctions.nodeKey(p.lat, p.lon);
+      const m = GeoUtils.haversineMeters(c.snapLat, c.snapLon, p.lat, p.lon);
+      if (!(open.get(key) <= m)) open.set(key, m);
+    }
     while (open.size > 0) {
       let key = null;
       let m = Infinity;
@@ -1045,13 +1026,14 @@ export const MapMatcher = {
       );
     }
     let best = Infinity;
-    const meta = this._segEndMeta(c2);
-    const mA = routes.get(meta.keyA);
-    if (mA !== undefined) best = mA + meta.distA;
-    const mB = routes.get(meta.keyB);
-    if (mB !== undefined) {
-      const dB = mB + meta.distB;
-      if (dB < best) best = dB;
+    for (const p of this._segEnds(c2)) {
+      const m = routes.get(Junctions.nodeKey(p.lat, p.lon));
+      if (m !== undefined) {
+        best = Math.min(
+          best,
+          m + GeoUtils.haversineMeters(p.lat, p.lon, c2.snapLat, c2.snapLon),
+        );
+      }
     }
     return best;
   },

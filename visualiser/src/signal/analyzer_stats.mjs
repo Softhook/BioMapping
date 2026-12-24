@@ -94,9 +94,7 @@ export const AnalyzerStats = {
     for (let i = 0; i < n; i++) {
       const t = phasic[i].time;
       const inside =
-        t - tFirst >= 9 * sigma && tLast - t >= 9 * sigma
-          ? 1.0
-          : normCdf((tLast - t) / sigma) - normCdf((tFirst - t) / sigma);
+        normCdf((tLast - t) / sigma) - normCdf((tFirst - t) / sigma);
       const tStart = t - maxDist;
       const tEnd = t + maxDist;
 

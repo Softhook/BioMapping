@@ -155,7 +155,10 @@ export class GSRLiveBluetoothManager {
     // Unlike disconnect() (also used for a temporary, same-instance pause
     // that manualReconnect() later resumes on the SAME device+listener),
     // this instance is being permanently retired — so this is the one place
-    // that must also drop its 'gattserverdisconnected' listener.
+    // that must also drop its 'gattserverdisconnected' listener. Otherwise,
+    // since getDevices() typically hands back the identical BluetoothDevice
+    // across a session, each "New Connection" cycle would leave one more
+    // listener permanently attached to it.
     if (this.device) {
       this.device.removeEventListener(
         'gattserverdisconnected',

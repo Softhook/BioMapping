@@ -263,10 +263,6 @@ export const JunctionResponse = {
         sumTotal += x.v;
       }
     }
-    let obsSumA = 0;
-    for (let i = 0; i < allVals.length; i++) {
-      if (flags[i]) obsSumA += allVals[i];
-    }
     const stat = (fl) => {
       let sT = 0;
       for (let i = 0; i < allVals.length; i++) {
@@ -274,7 +270,7 @@ export const JunctionResponse = {
       }
       return sT / nT - (sumTotal - sT) / nS;
     };
-    const observed = obsSumA / nT - (sumTotal - obsSumA) / nS;
+    const observed = stat(flags);
     if (!Number.isFinite(observed)) return { meanA: NaN, meanB: NaN, p: 1 };
     const rand = StatsMath.seededRandom(seed);
     let extreme = 0;
@@ -291,9 +287,12 @@ export const JunctionResponse = {
       }
       if (Math.abs(stat(flags)) >= Math.abs(observed) - 1e-12) extreme++;
     }
+    const mean = (t) =>
+      items.filter((x) => x.inA === t).reduce((a, x) => a + x.v, 0) /
+      (t ? nT : nS);
     return {
-      meanA: obsSumA / nT,
-      meanB: (sumTotal - obsSumA) / nS,
+      meanA: mean(true),
+      meanB: mean(false),
       p: (extreme + 1) / (this.PERMUTATIONS + 1),
     };
   },

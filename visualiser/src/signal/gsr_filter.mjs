@@ -397,26 +397,9 @@ export const GsrFilter = {
    */
   maskedStats(values, mask = null) {
     if (!mask) return StatsMath.calculateStats(values);
-    const n = values.length;
-    let sum = 0;
-    let count = 0;
-    for (let i = 0; i < n; i++) {
-      if (mask[i]) {
-        sum += values[i];
-        count++;
-      }
-    }
-    if (count === 0) return { mean: 0, std: 0, variance: 0 };
-    const mean = sum / count;
-    let sumSq = 0;
-    for (let i = 0; i < n; i++) {
-      if (mask[i]) {
-        const d = values[i] - mean;
-        sumSq += d * d;
-      }
-    }
-    const variance = sumSq / count;
-    return { mean, variance, std: Math.sqrt(variance) };
+    const kept = [];
+    for (let i = 0; i < values.length; i++) if (mask[i]) kept.push(values[i]);
+    return StatsMath.calculateStats(kept);
   },
 
   /**
@@ -425,33 +408,9 @@ export const GsrFilter = {
    * every row is scored.
    */
   standardizeSignal(signal, out = null, mask = null) {
+    const vals = signal.map((d) => d.val);
+    const stats = GsrFilter.maskedStats(vals, mask);
     const n = signal.length;
-    let stats;
-    if (n === 0) {
-      stats = { mean: 0, std: 0 };
-    } else {
-      let sum = 0;
-      let count = 0;
-      for (let i = 0; i < n; i++) {
-        if (!mask || mask[i]) {
-          sum += signal[i].val;
-          count++;
-        }
-      }
-      if (count === 0) {
-        stats = { mean: 0, std: 0 };
-      } else {
-        const mean = sum / count;
-        let sumSq = 0;
-        for (let i = 0; i < n; i++) {
-          if (!mask || mask[i]) {
-            const d = signal[i].val - mean;
-            sumSq += d * d;
-          }
-        }
-        stats = { mean, std: Math.sqrt(sumSq / count) };
-      }
-    }
     // A constant signal has std 0; dividing by 1 instead z-scores it to all zeros.
     const safeStd = stats.std || 1;
     // Reuse the caller's {time,val} array when one of the right length is

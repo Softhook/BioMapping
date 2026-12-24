@@ -395,10 +395,9 @@ export class GSRAnalyzer {
   }
 
   /**
-   * Pair each stored label with the detected peak showing it: same text,
-   * within 1 s, closest pairs first, each side used at most once. Two nearby
-   * peaks can carry the same text, so "any same-text peak within 1 s" would
-   * credit one peak with both entries.
+   * Pair the entries of a time-keyed store with peaks within 1 s of them,
+   * closest pairs first, each side used at most once. `accept(peak, value)`
+   * can turn a pair down.
    * @returns {Map<number, GSRPeak>} store key -> peak
    * @private
    */
@@ -415,6 +414,14 @@ export class GSRAnalyzer {
     return closestOneToOne(pairs);
   }
 
+  /**
+   * Pair each stored label with the detected peak showing it: same text,
+   * within 1 s, closest pairs first, each side used at most once. Two nearby
+   * peaks can carry the same text, so "any same-text peak within 1 s" would
+   * credit one peak with both entries.
+   * @returns {Map<number, GSRPeak>} store key -> peak
+   * @private
+   */
   _matchLabelEntriesToPeaks() {
     return this._matchMapToPeaks(this.peaks, this._userPeakLabels, (pk, s) => {
       const text = GSRCSVParser.cleanLabel(pk.label);

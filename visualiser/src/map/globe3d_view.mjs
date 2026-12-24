@@ -255,6 +255,8 @@ export const GSRGlobe3DView = {
     if (!GSRGlobe3DView.isActive || !mgr) return;
 
     if (!p || p.clear || isNaN(p.lat) || isNaN(p.lon)) {
+      // 'scrub' clears fire on every idle graph redraw: do nothing (and don't
+      // schedule a repaint) unless a cursor was actually showing.
       if (GSRGlobe3DView._lastScrubKey === null) return;
       GSRGlobe3DView._lastScrubKey = null;
       GSRGlobe3DView._setGlobeScrub(NaN, NaN);

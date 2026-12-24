@@ -383,7 +383,8 @@ export const StatsMath = {
     let Q = 0;
     for (const e of entries) Q += (1 / e.v) * (e.z - zFixed) ** 2;
 
-    // DerSimonian–Laird between-walk variance, and Higgins & Thompson's I².
+    // DerSimonian–Laird between-walk variance, and Higgins & Thompson's I² —
+    // the share of Q not explained by each walk's own sampling error alone.
     const df = k - 1;
     const C = sw - sw2 / sw;
     const tau2 = C > 0 ? Math.max(0, (Q - df) / C) : 0;
@@ -402,7 +403,11 @@ export const StatsMath = {
     // Weighted residual dispersion for the Knapp–Hartung scale.
     let hk = 0;
     for (const e of entries) hk += (1 / (e.v + tau2)) * (e.z - zRE) ** 2;
-    // Modified Knapp–Hartung: only widen, never narrow, the random-effects SE.
+    // Modified Knapp–Hartung: the KH standard error can only widen, never
+    // narrow, the plain random-effects interval (the standard safeguard
+    // against its occasional anti-conservative case). When every walk gave
+    // the same z, seHK is 0 and the random-effects SE stands alone — each
+    // walk's own sampling error still bounds the certainty.
     const seRE = Math.sqrt(1 / swr);
     const seHK = Math.sqrt(hk / (df * swr));
     const se = Math.max(seRE, seHK);

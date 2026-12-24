@@ -56,66 +56,40 @@ export const AnalyzerExport = {
     }
 
     const hasFilteredGps = filteredGps && filteredGps.length === raw.length;
-    const motionCols = GSR_CONST.MOTION_COLUMNS;
-    let hasGpsQuality = false;
-    let hasGpsPositions = false;
-    let hasEmFog = false;
-    let hasMotion = false;
-    let hasNdvi = false;
-    const bandActive = SUB_GHZ_BANDS.map(() => false);
-    let remaining = 5 + SUB_GHZ_BANDS.length;
-    for (let i = 0; i < raw.length && remaining > 0; i++) {
-      const d = raw[i];
-      if (
-        !hasGpsQuality &&
-        (!isNaN(d.hdop) ||
-          !isNaN(d.pdop) ||
-          !isNaN(d.hacc) ||
-          !isNaN(d.speedKts) ||
-          !isNaN(d.course) ||
-          d.fixType ||
-          d.sats)
-      ) {
-        hasGpsQuality = true;
-        remaining--;
-      }
-      if (
-        !hasGpsPositions &&
-        (Number.isFinite(d.lat) || Number.isFinite(d.lon))
-      ) {
-        hasGpsPositions = true;
-        remaining--;
-      }
-      for (let b = 0; b < SUB_GHZ_BANDS.length; b++) {
-        if (!bandActive[b] && !isNaN(d[SUB_GHZ_BANDS[b].prop])) {
-          bandActive[b] = true;
-          remaining--;
-        }
-      }
-      if (!hasEmFog && !isNaN(d.em_fog)) {
-        hasEmFog = true;
-        remaining--;
-      }
-      if (
-        !hasMotion &&
-        motionCols.some(
-          (c) => typeof d[c.field] === 'number' && !isNaN(d[c.field]),
-        )
-      ) {
-        hasMotion = true;
-        remaining--;
-      }
-      if (
-        !hasNdvi &&
-        ((typeof d.ndvi === 'number' && !isNaN(d.ndvi)) ||
-          (typeof d.ndvi_50m === 'number' && !isNaN(d.ndvi_50m)))
-      ) {
-        hasNdvi = true;
-        remaining--;
-      }
-    }
-    const activeBands = SUB_GHZ_BANDS.filter((_, b) => bandActive[b]);
+    // GPS quality fields (hdop/pdop/hacc_m/fix_type/sats/speed_kts/course_deg) feed the
+    // Kalman noise model and the maxHdop/maxSpeed/minFixType gates (gps_cv_kalman.mjs,
+    // gps_pipeline.mjs). Without them a reloaded processed CSV can't be meaningfully
+    // reprocessed with different GPS slider values, so preserve them when present.
+    const hasGpsQuality = raw.some(
+      (d) =>
+        !isNaN(d.hdop) ||
+        !isNaN(d.pdop) ||
+        !isNaN(d.hacc) ||
+        !isNaN(d.speedKts) ||
+        !isNaN(d.course) ||
+        d.fixType ||
+        d.sats,
+    );
+    const hasGpsPositions = raw.some(
+      (d) => Number.isFinite(d.lat) || Number.isFinite(d.lon),
+    );
+
+    const activeBands = SUB_GHZ_BANDS.filter((b) =>
+      raw.some((d) => !isNaN(d[b.prop])),
+    );
+    const hasEmFog = raw.some((d) => !isNaN(d.em_fog));
     const hasRf = activeBands.length > 0 || hasEmFog;
+    const motionCols = GSR_CONST.MOTION_COLUMNS;
+    const hasMotion = raw.some((d) =>
+      motionCols.some(
+        (c) => typeof d[c.field] === 'number' && !isNaN(d[c.field]),
+      ),
+    );
+    const hasNdvi = raw.some(
+      (d) =>
+        (typeof d.ndvi === 'number' && !isNaN(d.ndvi)) ||
+        (typeof d.ndvi_50m === 'number' && !isNaN(d.ndvi_50m)),
+    );
 
     // Preserve recording start time and configurations for re-import
     let csv = `# RecordingStartTime:${recordingStartTime}\n`;

@@ -221,6 +221,8 @@ export const GSRCollectiveProject = {
           ...(await restoreTrackMediaFromZip(newTrack, entry, zip)),
         );
       } catch (trackErr) {
+        // One bad track (corrupt CSV, missing file) shouldn't sink the whole
+        // batch: skip it and keep going, as loadFilesSequentially() does.
         console.warn(
           `Skipping track "${entry.name || entry.file}" — failed to load:`,
           trackErr,
@@ -232,6 +234,9 @@ export const GSRCollectiveProject = {
   },
 
   _restoreProjectState(manifest, newActiveId) {
+    // Make a track active first: this loads that track's own sliders and
+    // re-analyses, like opening any track. Collective view's settings go on
+    // afterwards.
     Controllers.trackManager.switchActiveTrack(
       newActiveId || AppState.collectiveManager.tracks[0].id,
     );
@@ -245,13 +250,17 @@ export const GSRCollectiveProject = {
       }
       this._applyValues(AppState.contourControls, manifest.settings.contour);
     }
+    // Even with no saved Places settings: clearAllTracks() reset them, and the
+    // sliders must not keep showing the previous project's.
     if (AppState.viewMode === 'collective') {
       GSRStorage.showCollectivePlaces();
     }
+    // Values set in code don't fire 'input', so refresh the sliders' labels.
     if (manifest.settings || AppState.viewMode === 'collective') {
       Controllers.events?.initializeLabels?.();
     }
 
+    // A project without streets clears the last one's.
     Controllers.street?.importStreets(manifest.streets);
     Controllers.events?.showView(this.openingView(AppState.viewMode, manifest));
 
@@ -424,9 +433,13 @@ export const GSRCollectiveProject = {
         throw new Error('Not a valid project file — manifest has no tracks.');
       }
 
+      // From here the session is being replaced: clearedExisting tells the
+      // catch block to show what did load rather than the old track list.
       Controllers.trackManager.clearAllTracks();
       clearedExisting = true;
 
+      // The project's Response delay, before any walk is analysed (a project
+      // saved without one opens at the default).
       AppState.setResponseDelay(manifest.settings?.responseDelay);
       GSRStorage.showResponseDelay();
 

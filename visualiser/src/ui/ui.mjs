@@ -162,6 +162,9 @@ export const GSRUI = {
     } catch (err) {
       console.error('Analysis error:', err);
       GSRNotices.report(`Error running analysis: ${err.message}`);
+      // Still update map, stats, table, and graph: on a walk switch, leaving
+      // these out would keep showing the walk before. Each is guarded on its
+      // own so a failure on half-done analysis doesn't stop the rest.
       try {
         GSRUI.rerenderMap();
       } catch (mapErr) {

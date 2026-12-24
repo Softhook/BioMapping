@@ -481,13 +481,12 @@ export const NDVISampler = {
     const { width, height, data } = rasterTile;
     const imgData = ctx.createImageData(width, height);
     const out = imgData.data;
-    const thresh = this.NODATA_SENTINEL_THRESHOLD;
     const range = this.NDVI_GREYSCALE_MAX - this.NDVI_GREYSCALE_MIN;
 
     for (let i = 0; i < data.length; i++) {
       const v = data[i];
       const o = i * 4;
-      if (!(v > thresh)) {
+      if (!this._isValidNdvi(v)) {
         out[o + 3] = 0; // transparent nodata
         continue;
       }
@@ -929,7 +928,6 @@ export const NDVISampler = {
     const intCx = Math.floor(cx);
     const intCy = Math.floor(cy);
 
-    const thresh = this.NODATA_SENTINEL_THRESHOLD;
     let sum = 0;
     let count = 0;
 
@@ -938,7 +936,7 @@ export const NDVISampler = {
       const y = intCy + offsets[i + 1];
       if (x >= 0 && x < width && y >= 0 && y < height) {
         const val = data[y * width + x];
-        if (val > thresh) {
+        if (this._isValidNdvi(val)) {
           sum += val;
           count++;
         }
@@ -949,7 +947,7 @@ export const NDVISampler = {
       const cX = Math.max(0, Math.min(width - 1, intCx));
       const cY = Math.max(0, Math.min(height - 1, intCy));
       const cVal = data[cY * width + cX];
-      return cVal > thresh ? Math.round(cVal * 1000) / 1000 : NaN;
+      return this._isValidNdvi(cVal) ? Math.round(cVal * 1000) / 1000 : NaN;
     }
 
     return Math.round((sum / count) * 1000) / 1000;

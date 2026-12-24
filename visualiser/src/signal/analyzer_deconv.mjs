@@ -13,10 +13,7 @@ import { GsrFilter } from './gsr_filter.mjs';
 
 /** @import { GSRAnalyzer } from './analyzer.mjs' */
 
-/**
- * Commit a reconstructed phasic curve onto `analyzer`, refreshing `phasicZ`,
- * `phasicStd`, and `_seriesRange.phasic`.
- */
+/** Pair plain values with their times: [{time, val}]. */
 function toSeries(vals, times) {
   const n = vals.length;
   const out = new Array(n);
@@ -24,10 +21,17 @@ function toSeries(vals, times) {
   return out;
 }
 
+/**
+ * The highest point of the response that starts at `onsetIdx`: looked for
+ * `halfWin` samples either side of where the kernel says it should peak.
+ */
 function resolveApex(vals, onsetIdx, kPeakIdx, halfWin) {
   const n = vals.length;
   const predicted = Math.min(n - 1, onsetIdx + kPeakIdx);
-  // Clamp lower bound to onsetIdx so near end-of-walk we never return an apex before onset.
+  // Never look before the onset itself: near the end of a recording `predicted`
+  // is held at n-1, so predicted-halfWin can fall before onsetIdx, and an apex
+  // earlier than its onset breaks anything that walks [onsetIndex, index]
+  // (e.g. the graph's shaded region).
   const lo = Math.max(0, onsetIdx, predicted - halfWin);
   const hi = Math.min(n - 1, predicted + halfWin);
   let bestIdx = Math.max(onsetIdx, predicted);
@@ -41,6 +45,10 @@ function resolveApex(vals, onsetIdx, kPeakIdx, halfWin) {
   return { apexIdx: bestIdx, apexVal: bestVal };
 }
 
+/**
+ * Commit a reconstructed phasic curve onto `analyzer`, refreshing `phasicZ`,
+ * `phasicStd`, and `_seriesRange.phasic`.
+ */
 function commitCleanPhasic(analyzer, cleanVals, times) {
   const n = cleanVals.length;
   analyzer.phasicClean = new Array(n);
