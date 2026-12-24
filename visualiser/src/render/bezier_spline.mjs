@@ -3,6 +3,16 @@
  * plain {x,y} point arrays (typically already-projected pixel coordinates) —
  * no SVG string building, no DOM, no lat/lon assumptions.
  */
+function isDuplicateClosedRing(points, closed) {
+  const n = points.length;
+  return (
+    closed &&
+    n >= 3 &&
+    Math.abs(points[0].x - points[n - 1].x) < 1e-6 &&
+    Math.abs(points[0].y - points[n - 1].y) < 1e-6
+  );
+}
+
 export const BezierSpline = {
   /**
    * Centripetal Catmull-Rom spline, converted to cubic Bézier segments.
@@ -24,11 +34,7 @@ export const BezierSpline = {
     if (n === 0) return { start: { x: 0, y: 0 }, segments: [] };
     if (n === 1) return { start: points[0], segments: [] };
 
-    const isDuplicateClosed =
-      closed &&
-      n >= 3 &&
-      Math.abs(points[0].x - points[n - 1].x) < 1e-6 &&
-      Math.abs(points[0].y - points[n - 1].y) < 1e-6;
+    const isDuplicateClosed = isDuplicateClosedRing(points, closed);
     const m = isDuplicateClosed ? n - 1 : n;
 
     const start = points[0];
@@ -114,11 +120,7 @@ export const BezierSpline = {
     const n = points ? points.length : 0;
     if (n === 0) return { start: { x: 0, y: 0 }, segments: [] };
 
-    const isDuplicateClosed =
-      closed &&
-      n >= 3 &&
-      Math.abs(points[0].x - points[n - 1].x) < 1e-6 &&
-      Math.abs(points[0].y - points[n - 1].y) < 1e-6;
+    const isDuplicateClosed = isDuplicateClosedRing(points, closed);
     const m = isDuplicateClosed ? n - 1 : n;
     if (!isDuplicateClosed || m < 3) return { start: points[0], segments: [] };
 

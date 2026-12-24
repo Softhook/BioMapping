@@ -29,6 +29,19 @@ const RF_GRADIENT_STOPS = [
   [1.0, 0.0],
 ];
 
+const RF_BANDS = [
+  { band: 815, hasKey: 'has815', valKey: 'r815', rgb: [255, 0, 0] },
+  { band: 868, hasKey: 'has868', valKey: 'r868', rgb: [0, 255, 0] },
+  { band: 915, hasKey: 'has915', valKey: 'r915', rgb: [0, 0, 255] },
+];
+
+function fogAlpha(node) {
+  if (!node.hasFog || node.fog <= 0) return null;
+  const n = Math.min(1, Math.max(0, node.fog / 100.0));
+  const alpha = n > 0.05 ? Math.min(1.0, n * 0.95) : 0.0;
+  return { r: Math.round(n * 255), g: 0, b: Math.round((1 - n) * 255), alpha };
+}
+
 export class RFFluidRenderer {
   constructor(map, options = {}) {
     this.map = map;
@@ -612,40 +625,31 @@ export class RFFluidRenderer {
    * Calculate adaptive noise floor and peak RSSI per band across loaded nodes
    */
   _calculateRssiStats() {
-    let min815 = Infinity,
-      max815 = -Infinity;
-    let min868 = Infinity,
-      max868 = -Infinity;
-    let min915 = Infinity,
-      max915 = -Infinity;
+    const extremes = RF_BANDS.map(() => ({ min: Infinity, max: -Infinity }));
 
     for (let i = 0; i < this.cachedNodes.length; i++) {
       const node = this.cachedNodes[i];
-      if (node.has815 && !isNaN(node.r815)) {
-        if (node.r815 < min815) min815 = node.r815;
-        if (node.r815 > max815) max815 = node.r815;
-      }
-      if (node.has868 && !isNaN(node.r868)) {
-        if (node.r868 < min868) min868 = node.r868;
-        if (node.r868 > max868) max868 = node.r868;
-      }
-      if (node.has915 && !isNaN(node.r915)) {
-        if (node.r915 < min915) min915 = node.r915;
-        if (node.r915 > max915) max915 = node.r915;
+      for (let b = 0; b < RF_BANDS.length; b++) {
+        const { hasKey, valKey } = RF_BANDS[b];
+        const v = node[valKey];
+        if (node[hasKey] && !isNaN(v)) {
+          if (v < extremes[b].min) extremes[b].min = v;
+          if (v > extremes[b].max) extremes[b].max = v;
+        }
       }
     }
 
-    const calcBandStats = (minVal, maxVal) => {
-      const floor = isFinite(minVal) ? minVal : -91.5;
-      const peak = isFinite(maxVal) ? maxVal : -91.5;
-      return { floor, peak, hasActiveSignal: bandHasActiveSignal(floor, peak) };
-    };
-
-    this.rssiStats = {
-      815: calcBandStats(min815, max815),
-      868: calcBandStats(min868, max868),
-      915: calcBandStats(min915, max915),
-    };
+    const stats = {};
+    for (let b = 0; b < RF_BANDS.length; b++) {
+      const floor = isFinite(extremes[b].min) ? extremes[b].min : -91.5;
+      const peak = isFinite(extremes[b].max) ? extremes[b].max : -91.5;
+      stats[RF_BANDS[b].band] = {
+        floor,
+        peak,
+        hasActiveSignal: bandHasActiveSignal(floor, peak),
+      };
+    }
+    this.rssiStats = stats;
   }
 
   /**
@@ -766,22 +770,28 @@ export class RFFluidRenderer {
     const visibleNodes = [];
 
     const originLayerOffset = this._canvasTopLeftLayer || { x: 0, y: 0 };
+    const toCanvasPx = (lat, lon) => {
+      const lpt = exactLayerPoint(this.map, [lat, lon]);
+      return {
+        x: lpt.x - originLayerOffset.x,
+        y: lpt.y - originLayerOffset.y,
+      };
+    };
+    const fillPoly = (pts) => {
+      this.ctx.beginPath();
+      this.ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        this.ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      this.ctx.closePath();
+      this.ctx.fill();
+    };
 
     for (let i = 0; i < this.cachedNodes.length; i++) {
       const node = this.cachedNodes[i];
       if (!node.hasRf) continue;
       if (!bounds.contains([node.lat, node.lon])) continue;
-
-      const layerPt = exactLayerPoint(this.map, [node.lat, node.lon]);
-      const canvasPt = {
-        x: layerPt.x - originLayerOffset.x,
-        y: layerPt.y - originLayerOffset.y,
-      };
-
-      visibleNodes.push({
-        node,
-        originPx: canvasPt,
-      });
+      visibleNodes.push({ node, originPx: toCanvasPx(node.lat, node.lon) });
     }
 
     if (visibleNodes.length === 0) return;
@@ -799,13 +809,9 @@ export class RFFluidRenderer {
       }
       if (!inBounds) continue;
 
-      const pts = [];
+      const pts = new Array(ring.length);
       for (let i = 0; i < ring.length; i++) {
-        const lpt = exactLayerPoint(this.map, [ring[i].lat, ring[i].lon]);
-        pts.push({
-          x: lpt.x - originLayerOffset.x,
-          y: lpt.y - originLayerOffset.y,
-        });
+        pts[i] = toCanvasPx(ring[i].lat, ring[i].lon);
       }
       screenBuildingPolys.push(pts);
     }
@@ -816,6 +822,7 @@ export class RFFluidRenderer {
     this.ctx.globalCompositeOperation = 'screen';
 
     const mode = this.options.mode;
+    const selectedBand = RF_BANDS.find((b) => String(b.band) === mode) || null;
 
     // Draw pre-calculated propagation fans
     for (let p = 0; p < visibleNodes.length; p++) {
@@ -824,13 +831,7 @@ export class RFFluidRenderer {
       const { rayPoints, maxPxRadius } = this._projectNodeFan(
         node,
         originPx,
-        (ptGeo) => {
-          const lpt = exactLayerPoint(this.map, [ptGeo.lat, ptGeo.lon]);
-          return {
-            x: lpt.x - originLayerOffset.x,
-            y: lpt.y - originLayerOffset.y,
-          };
-        },
+        (ptGeo) => toCanvasPx(ptGeo.lat, ptGeo.lon),
       );
 
       // Multi-Spectral Color based on Mode
@@ -840,57 +841,32 @@ export class RFFluidRenderer {
       let alpha = 0.0;
 
       if (mode === 'triband') {
-        const n815 = node.has815
-          ? this._normDbm(node.r815, 815, node.floors)
+        const norms = RF_BANDS.map((b) =>
+          node[b.hasKey]
+            ? this._normDbm(node[b.valKey], b.band, node.floors)
+            : 0,
+        );
+        rVal = Math.min(255, Math.round(norms[0] * 255));
+        gVal = Math.min(255, Math.round(norms[1] * 255));
+        bVal = Math.min(255, Math.round(norms[2] * 255));
+        alpha = Math.min(1.0, Math.max(norms[0], norms[1], norms[2]) * 0.95);
+      } else if (selectedBand) {
+        const n = node[selectedBand.hasKey]
+          ? this._normDbm(
+              node[selectedBand.valKey],
+              selectedBand.band,
+              node.floors,
+            )
           : 0;
-        const n868 = node.has868
-          ? this._normDbm(node.r868, 868, node.floors)
-          : 0;
-        const n915 = node.has915
-          ? this._normDbm(node.r915, 915, node.floors)
-          : 0;
-
-        // Pure orthogonal additive multi-spectral RGB synthesis:
-        // 815 MHz (LTE Edge)   -> Pure Red   (255, 0, 0)
-        // 868 MHz (Grid Smart) -> Pure Green (0, 255, 0)
-        // 915 MHz (ISM SubGHz) -> Pure Blue  (0, 0, 255)
-        rVal = Math.round(n815 * 255);
-        gVal = Math.round(n868 * 255);
-        bVal = Math.round(n915 * 255);
-
-        rVal = Math.min(255, rVal);
-        gVal = Math.min(255, gVal);
-        bVal = Math.min(255, bVal);
-
-        const maxN = Math.max(n815, n868, n915);
-        alpha = Math.min(1.0, maxN * 0.95);
-      } else if (mode === '815') {
-        const n = node.has815 ? this._normDbm(node.r815, 815, node.floors) : 0;
-        rVal = 255;
-        gVal = 0;
-        bVal = 0;
-        alpha = Math.min(1.0, n * 0.95);
-      } else if (mode === '868') {
-        const n = node.has868 ? this._normDbm(node.r868, 868, node.floors) : 0;
-        rVal = 0;
-        gVal = 255;
-        bVal = 0;
-        alpha = Math.min(1.0, n * 0.95);
-      } else if (mode === '915') {
-        const n = node.has915 ? this._normDbm(node.r915, 915, node.floors) : 0;
-        rVal = 0;
-        gVal = 0;
-        bVal = 255;
+        [rVal, gVal, bVal] = selectedBand.rgb;
         alpha = Math.min(1.0, n * 0.95);
       } else if (mode === 'fog') {
-        if (!node.hasFog || node.fog <= 0) {
-          alpha = 0;
-        } else {
-          const n = Math.min(1, Math.max(0, node.fog / 100.0));
-          rVal = Math.round(n * 255);
-          gVal = 0;
-          bVal = Math.round((1 - n) * 255);
-          alpha = n > 0.05 ? Math.min(1.0, n * 0.95) : 0.0;
+        const fg = fogAlpha(node);
+        if (fg) {
+          rVal = fg.r;
+          gVal = fg.g;
+          bVal = fg.b;
+          alpha = fg.alpha;
         }
       }
 
@@ -911,16 +887,8 @@ export class RFFluidRenderer {
         );
       }
 
-      // Fill pre-computed ray polygon
-      this.ctx.beginPath();
-      this.ctx.moveTo(rayPoints[0].x, rayPoints[0].y);
-      for (let r = 1; r < rayPoints.length; r++) {
-        this.ctx.lineTo(rayPoints[r].x, rayPoints[r].y);
-      }
-      this.ctx.closePath();
-
       this.ctx.fillStyle = grad;
-      this.ctx.fill();
+      fillPoly(rayPoints);
     }
 
     // Clip out Building Footprints so zero fluid bleeds inside buildings
@@ -930,14 +898,7 @@ export class RFFluidRenderer {
 
       for (let b = 0; b < screenBuildingPolys.length; b++) {
         const pts = screenBuildingPolys[b];
-        if (pts.length < 3) continue;
-        this.ctx.beginPath();
-        this.ctx.moveTo(pts[0].x, pts[0].y);
-        for (let i = 1; i < pts.length; i++) {
-          this.ctx.lineTo(pts[i].x, pts[i].y);
-        }
-        this.ctx.closePath();
-        this.ctx.fill();
+        if (pts.length >= 3) fillPoly(pts);
       }
     }
 
@@ -1013,13 +974,7 @@ export class RFFluidRenderer {
         .map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`)
         .join(' ');
 
-      // Separate exports for individual frequency channels
-      const rfBands = [
-        [815, 'has815', 'r815', 255, 0, 0],
-        [868, 'has868', 'r868', 0, 255, 0],
-        [915, 'has915', 'r915', 0, 0, 255],
-      ];
-      for (const [band, hasKey, valKey, r, g, b] of rfBands) {
+      for (const { band, hasKey, valKey, rgb } of RF_BANDS) {
         if ((mode !== 'triband' && mode !== String(band)) || !node[hasKey]) {
           continue;
         }
@@ -1028,9 +983,9 @@ export class RFFluidRenderer {
         if (alpha > 0) {
           addGradientAndPoly(
             `rfGrad_${band}_node_${i}`,
-            r,
-            g,
-            b,
+            rgb[0],
+            rgb[1],
+            rgb[2],
             alpha,
             ptsStr,
             effectiveRadius,
@@ -1039,20 +994,15 @@ export class RFFluidRenderer {
           );
         }
       }
-      const processFog = mode === 'fog';
-
-      if (processFog && node.hasFog && node.fog > 0) {
-        const nFog = Math.min(1, Math.max(0, node.fog / 100.0));
-        const alphaFog = nFog > 0.05 ? Math.min(1.0, nFog * 0.95) : 0.0;
-        if (alphaFog > 0) {
-          const rVal = Math.round(nFog * 255);
-          const bVal = Math.round((1 - nFog) * 255);
+      if (mode === 'fog') {
+        const fg = fogAlpha(node);
+        if (fg && fg.alpha > 0) {
           addGradientAndPoly(
             `rfGrad_fog_node_${i}`,
-            rVal,
-            0,
-            bVal,
-            alphaFog,
+            fg.r,
+            fg.g,
+            fg.b,
+            fg.alpha,
             ptsStr,
             effectiveRadius,
             originPx,

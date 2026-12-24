@@ -214,17 +214,14 @@ export const GSRLabelManager = {
     const OBSTACLE_PENALTY = 180;
     const DIST_FACTOR = 1.0;
 
-    const labelsOverlap = (a, b) =>
-      a.left - LABEL_SPACING_PX < b.right &&
-      a.right + LABEL_SPACING_PX > b.left &&
-      a.top - LABEL_SPACING_PX < b.bottom &&
-      a.bottom + LABEL_SPACING_PX > b.top;
+    const paddedOverlap = (a, b, pad) =>
+      a.left - pad < b.right &&
+      a.right + pad > b.left &&
+      a.top - pad < b.bottom &&
+      a.bottom + pad > b.top;
 
-    const hitsObstacle = (a, b) =>
-      a.left - OBSTACLE_AIR_PX < b.right &&
-      a.right + OBSTACLE_AIR_PX > b.left &&
-      a.top - OBSTACLE_AIR_PX < b.bottom &&
-      a.bottom + OBSTACLE_AIR_PX > b.top;
+    const labelsOverlap = (a, b) => paddedOverlap(a, b, LABEL_SPACING_PX);
+    const hitsObstacle = (a, b) => paddedOverlap(a, b, OBSTACLE_AIR_PX);
 
     const items = peaksWithCoords.map((p) => ({
       idx: p.idx,

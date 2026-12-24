@@ -38,13 +38,13 @@ function motionBannerStats(m) {
       stillCnt++;
     }
   }
+  const upperMedian = (arr) => {
+    if (arr.length === 0) return NaN;
+    arr.sort((a, b) => a - b);
+    return arr[arr.length >> 1];
+  };
   const effortWalking = walkMads.length > 0;
-  const effortSrc = effortWalking ? walkMads : allMads;
-  let effortMg = NaN;
-  if (effortSrc.length > 0) {
-    effortSrc.sort((a, b) => a - b);
-    effortMg = effortSrc[effortSrc.length >> 1];
-  }
+  const effortMg = upperMedian(effortWalking ? walkMads : allMads);
   const rates = [];
   for (let s = 1; s < m.steps.length; s++) {
     const dt = m.steps[s].time - m.steps[s - 1].time;
@@ -55,11 +55,7 @@ function motionBannerStats(m) {
       rates.push(60 / dt);
     }
   }
-  let paceBpm = NaN;
-  if (rates.length > 0) {
-    rates.sort((a, b) => a - b);
-    paceBpm = rates[rates.length >> 1];
-  }
+  const paceBpm = upperMedian(rates);
   cached = {
     validCnt,
     walkPct: validCnt > 0 ? Math.round((100 * walkCnt) / validCnt) : 0,

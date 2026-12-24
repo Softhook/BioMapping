@@ -369,45 +369,30 @@ function _finishPlotFrame(frame, yMin, yMax) {
 function _signalRange(frame) {
   const { globalRange, idxStart, idxEnd } = frame;
   const analyzer = AppState.analyzer;
+  const activeKeys = [];
+  if (AppState.showRaw) activeKeys.push('raw');
+  if (AppState.showFiltered) activeKeys.push('filtered');
+  if (AppState.showTonic) activeKeys.push('tonic');
+  if (AppState.showPhasic) activeKeys.push('phasic');
+
   let yMin = Infinity;
   let yMax = -Infinity;
 
   if (frame.viewCoversMost) {
-    if (AppState.showRaw && globalRange.raw) {
-      yMin = Math.min(yMin, globalRange.raw.min);
-      yMax = Math.max(yMax, globalRange.raw.max);
-    }
-    if (AppState.showFiltered && globalRange.filtered) {
-      yMin = Math.min(yMin, globalRange.filtered.min);
-      yMax = Math.max(yMax, globalRange.filtered.max);
-    }
-    if (AppState.showTonic && globalRange.tonic) {
-      yMin = Math.min(yMin, globalRange.tonic.min);
-      yMax = Math.max(yMax, globalRange.tonic.max);
-    }
-    if (AppState.showPhasic && globalRange.phasic) {
-      yMin = Math.min(yMin, globalRange.phasic.min);
-      yMax = Math.max(yMax, globalRange.phasic.max);
+    for (const k of activeKeys) {
+      const r = globalRange[k];
+      if (!r) continue;
+      if (r.min < yMin) yMin = r.min;
+      if (r.max > yMax) yMax = r.max;
     }
   } else {
-    for (let i = idxStart; i <= idxEnd; i++) {
-      if (AppState.showRaw && analyzer.raw[i]) {
-        const val = analyzer.raw[i].val;
-        if (val < yMin) yMin = val;
-        if (val > yMax) yMax = val;
-      }
-      if (AppState.showFiltered && analyzer.filtered[i]) {
-        const val = analyzer.filtered[i].val;
-        if (val < yMin) yMin = val;
-        if (val > yMax) yMax = val;
-      }
-      if (AppState.showTonic && analyzer.tonic[i]) {
-        const val = analyzer.tonic[i].val;
-        if (val < yMin) yMin = val;
-        if (val > yMax) yMax = val;
-      }
-      if (AppState.showPhasic && analyzer.phasic[i]) {
-        const val = analyzer.phasic[i].val;
+    for (const k of activeKeys) {
+      const series = analyzer[k];
+      if (!series) continue;
+      for (let i = idxStart; i <= idxEnd; i++) {
+        const pt = series[i];
+        if (!pt) continue;
+        const val = pt.val;
         if (val < yMin) yMin = val;
         if (val > yMax) yMax = val;
       }

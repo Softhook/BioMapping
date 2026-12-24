@@ -256,6 +256,7 @@ export const RendererBands = {
       cache.range = { minVal, maxVal };
 
       const lut = MapColors.getColorLut(metric, minVal, maxVal);
+      cache.lut = lut;
       const buckets = lut.length;
       const span = maxVal - minVal;
 
@@ -305,7 +306,8 @@ export const RendererBands = {
     this._getContinuousBandSegments(cache, analyzer, metric); // ensures cache.range is fresh
     const range = cache.range;
     if (!range) return null;
-    const lut = MapColors.getColorLut(metric, range.minVal, range.maxVal);
+    const lut =
+      cache.lut || MapColors.getColorLut(metric, range.minVal, range.maxVal);
     const span = range.maxVal - range.minVal;
     let b =
       span > 0 ? ((v - range.minVal) * lut.length) / span : lut.length / 2;

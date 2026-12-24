@@ -272,11 +272,7 @@ export const ContourRingGeometry = {
 
     stitched.forEach((path) => {
       if (!path || path.length < 3) return;
-      const first = path[0],
-        last = path[path.length - 1];
-      const closed =
-        Math.hypot(first.lat - last.lat, first.lon - last.lon) < 1e-9;
-      if (!closed) return;
+      if (!GeoUtils.isClosedRing(path)) return;
       const smoothed = ContourRingGeometry.recomputeSmoothNormals(
         ContourRingGeometry.smoothLoopPoints(path.slice(0, -1), 3),
       );
@@ -345,40 +341,28 @@ export const ContourRingGeometry = {
       lon: from.lon + dir.lon * dist,
     });
 
+    const extrapEndPts = (from, to, normal) => [
+      extend(to, blendedDir(from, to, normal, 0.35), L1),
+      extend(to, blendedDir(from, to, normal, 0.7), L2),
+    ];
+
     const head = [];
     if (extrapStart) {
-      const nearDir = blendedDir(
+      const [near, far] = extrapEndPts(
         pts[Math.min(1, n - 1)],
         pts[0],
         startNormal,
-        0.35,
       );
-      const farDir = blendedDir(
-        pts[Math.min(1, n - 1)],
-        pts[0],
-        startNormal,
-        0.7,
-      );
-      head.push(extend(pts[0], farDir, L2), extend(pts[0], nearDir, L1));
+      head.push(far, near);
     }
     const tail = [];
     if (extrapEnd) {
-      const nearDir = blendedDir(
+      const [near, far] = extrapEndPts(
         pts[Math.max(0, n - 2)],
         pts[n - 1],
         endNormal,
-        0.35,
       );
-      const farDir = blendedDir(
-        pts[Math.max(0, n - 2)],
-        pts[n - 1],
-        endNormal,
-        0.7,
-      );
-      tail.push(
-        extend(pts[n - 1], nearDir, L1),
-        extend(pts[n - 1], farDir, L2),
-      );
+      tail.push(near, far);
     }
 
     return [...head, ...pts, ...tail];
@@ -730,22 +714,13 @@ export const ContourRingGeometry = {
     return contours.map((c) => {
       const stitchedPaths = GSRSpatialClustering.stitchSegments(c.segments);
 
-      const isClosedPath = (rawPath) =>
-        rawPath.length >= 3 &&
-        Math.abs(
-          (rawPath[0].lat ?? rawPath[0][0]) -
-            (rawPath[rawPath.length - 1].lat ?? rawPath[rawPath.length - 1][0]),
-        ) < 1e-9 &&
-        Math.abs(
-          (rawPath[0].lon ?? rawPath[0][1]) -
-            (rawPath[rawPath.length - 1].lon ?? rawPath[rawPath.length - 1][1]),
-        ) < 1e-9;
-
       const closedPaths = [];
       const openPaths = [];
       stitchedPaths.forEach((rawPath) => {
         if (!rawPath || rawPath.length < 2) return;
-        (isClosedPath(rawPath) ? closedPaths : openPaths).push(rawPath);
+        (GeoUtils.isClosedRing(rawPath) ? closedPaths : openPaths).push(
+          rawPath,
+        );
       });
 
       // Edge-touching rings — closed against real grid boundary loops.

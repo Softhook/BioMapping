@@ -7,20 +7,28 @@ import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { getQualityColor, getQualityLabel } from './renderer_constants.mjs';
 
+const X_GRID_STEPS = [
+  [5, 0.5],
+  [15, 1],
+  [30, 5],
+  [120, 10],
+  [300, 30],
+  [900, 60],
+  [1800, 300],
+  [3600, 600],
+  [7200, 1200],
+];
+
 export const RendererChrome = {
   drawGridX(tMin, tMax, plotBottom) {
     const span = tMax - tMin;
-    let step = 10;
-    if (span < 5) step = 0.5;
-    else if (span < 15) step = 1;
-    else if (span < 30) step = 5;
-    else if (span < 120) step = 10;
-    else if (span < 300) step = 30;
-    else if (span < 900) step = 60;
-    else if (span < 1800) step = 300;
-    else if (span < 3600) step = 600;
-    else if (span < 7200) step = 1200;
-    else step = 1800;
+    let step = 1800;
+    for (const [maxSpan, s] of X_GRID_STEPS) {
+      if (span < maxSpan) {
+        step = s;
+        break;
+      }
+    }
 
     const firstGridTime = Math.floor(tMin / step) * step;
     const timeToX = (t) =>
@@ -357,39 +365,38 @@ export const RendererChrome = {
       text(`\u25CF ${qPct}% ${qLabel}`, boxX + boxW - pad, peakY);
       textStyle(NORMAL);
 
+      const drawDetailPair = (y, labelL, valL, labelR, valR) => {
+        textAlign(LEFT, TOP);
+        text(labelL, boxX + pad, y);
+        textAlign(RIGHT, TOP);
+        text(valL, boxX + boxW * 0.5 - 4, y);
+        textAlign(LEFT, TOP);
+        text(labelR, boxX + boxW * 0.5 + 4, y);
+        textAlign(RIGHT, TOP);
+        text(valR, boxX + boxW - pad, y);
+      };
+
       // Details row 1: Skew + SNR
       const detailY = peakY + 16;
       textSize(8.5);
       fill(textSec);
-      textAlign(LEFT, TOP);
-      text('Skew:', boxX + pad, detailY);
-      textAlign(RIGHT, TOP);
-      text(
-        (nearPeak.skewnessRatio || 0).toFixed(2),
-        boxX + boxW * 0.5 - 4,
+      drawDetailPair(
         detailY,
+        'Skew:',
+        (nearPeak.skewnessRatio || 0).toFixed(2),
+        'SNR:',
+        `${(nearPeak.snr || 0).toFixed(1)}x`,
       );
-
-      textAlign(LEFT, TOP);
-      text('SNR:', boxX + boxW * 0.5 + 4, detailY);
-      textAlign(RIGHT, TOP);
-      text(`${(nearPeak.snr || 0).toFixed(1)}x`, boxX + boxW - pad, detailY);
 
       // Details row 2: Rise + Slope
       const slopeY = detailY + 15;
-      textAlign(LEFT, TOP);
-      text('Rise:', boxX + pad, slopeY);
-      textAlign(RIGHT, TOP);
-      text(
-        `${(nearPeak.riseTime || 0).toFixed(2)}s`,
-        boxX + boxW * 0.5 - 4,
+      drawDetailPair(
         slopeY,
+        'Rise:',
+        `${(nearPeak.riseTime || 0).toFixed(2)}s`,
+        'Slope:',
+        (nearPeak.onsetSlope || 0).toFixed(4),
       );
-
-      textAlign(LEFT, TOP);
-      text('Slope:', boxX + boxW * 0.5 + 4, slopeY);
-      textAlign(RIGHT, TOP);
-      text((nearPeak.onsetSlope || 0).toFixed(4), boxX + boxW - pad, slopeY);
 
       if (nearPeak.speedLabel) {
         const speedY = slopeY + 15;
