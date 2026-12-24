@@ -640,6 +640,7 @@ test('wheel events inside a scrollable .leaflet-popup are not hijacked by zoom',
   const { map, el } = makeMap();
   const popup = window.document.createElement('div');
   popup.className = 'leaflet-popup';
+  popup.style.overflowY = 'auto';
   Object.defineProperty(popup, 'scrollHeight', { value: 300 });
   Object.defineProperty(popup, 'clientHeight', { value: 100 });
   el.appendChild(popup);
@@ -651,4 +652,14 @@ test('wheel events inside a scrollable .leaflet-popup are not hijacked by zoom',
   popup.dispatchEvent(evt);
   assert.strictEqual(evt.defaultPrevented, false);
   assert.strictEqual(isWheelZooming(map), false);
+
+  popup.style.overflowY = 'visible';
+  const zoomEvt = new window.WheelEvent('wheel', {
+    deltaY: -100,
+    bubbles: true,
+    cancelable: true,
+  });
+  popup.dispatchEvent(zoomEvt);
+  assert.strictEqual(zoomEvt.defaultPrevented, true);
+  assert.strictEqual(isWheelZooming(map), true);
 });

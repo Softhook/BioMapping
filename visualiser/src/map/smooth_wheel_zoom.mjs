@@ -666,8 +666,19 @@ export function enableSmoothWheelZoom(map) {
     );
     const popup = el?.closest?.('.leaflet-popup');
     if (!popup) return false;
+    const getStyle = el.ownerDocument?.defaultView?.getComputedStyle;
     while (el && el !== popup.parentElement) {
-      if (el.scrollHeight > el.clientHeight + 1) return true;
+      if (el.scrollHeight > el.clientHeight + 1) {
+        if (el.tagName === 'TEXTAREA') return true;
+        const overflowY = getStyle ? getStyle(el).overflowY : '';
+        if (
+          overflowY === 'auto' ||
+          overflowY === 'scroll' ||
+          overflowY === 'overlay'
+        ) {
+          return true;
+        }
+      }
       el = el.parentElement;
     }
     return false;
