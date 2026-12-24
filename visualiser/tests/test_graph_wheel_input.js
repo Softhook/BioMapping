@@ -203,3 +203,31 @@ test("stopping a tour leaves the graph's own hover alone", async () => {
   assert.strictEqual(AppState.scrubSource, 'graph');
   assert.strictEqual(AppState.hoveredIndex, 4);
 });
+
+test("the time above a tour's playhead stays clear of its pointer", async () => {
+  const { window, AppState, scrubber } = await bootScrub();
+  window.document.elementFromPoint = () => window.document.body; // pointer elsewhere
+  window.GSRGlobe3DView._emitTourCursor(51.0007, -0.1, 7);
+  AppState.tourHeadTime = 7;
+
+  let pointerTop = null;
+  let label = null;
+  window.triangle = (_x1, y1, _x2, y2, _x3, y3) => {
+    pointerTop = Math.min(y1, y2, y3);
+  };
+  window.text = (str, _x, y) => {
+    if (/^[\d.]+s$/.test(str)) label = { y, str };
+  };
+  window.GSRRenderer.drawTourPlayhead({
+    viewStartTime: 0,
+    viewEndTime: 19,
+    plotTop: 22,
+    plotBottom: 200,
+  });
+  scrubber();
+
+  assert.strictEqual(label?.str, '7.0s');
+  // 10 px text, centred on y.
+  assert.ok(label.y + 5 <= pointerTop, 'above the pointer');
+  assert.ok(label.y - 5 >= 0, 'not cut off by the top of the graph');
+});

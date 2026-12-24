@@ -300,8 +300,10 @@ export const RendererInteraction = {
     strokeWeight(1);
     line(xScrub, GSR_CONST.MARGIN.top, xScrub, plotBottom);
 
-    // Time label on scrubber — in the top margin above the single plot
-    const gapCenter = GSR_CONST.MARGIN.top - 6;
+    // Time label on scrubber — in the top margin above the single plot, and
+    // clear of the playhead's pointer (drawTourPlayhead) while one is shown.
+    const labelY =
+      GSR_CONST.MARGIN.top - (AppState.tourHeadTime == null ? 6 : 14);
     fill(color(colorFiltered));
     noStroke();
     textSize(10);
@@ -309,7 +311,7 @@ export const RendererInteraction = {
     textAlign(CENTER, CENTER);
     // The axis is place time: the reading's time less the Response delay.
     const labelTime = dRaw.time - (AppState.analyzer.responseDelay || 0);
-    text(`${labelTime.toFixed(1)}s`, xScrub, gapCenter);
+    text(`${labelTime.toFixed(1)}s`, xScrub, labelY);
     textStyle(NORMAL);
 
     const yOf = (val) => map(val, yMin, yMax, plotBottom, plotTop);

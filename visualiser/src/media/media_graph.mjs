@@ -25,7 +25,7 @@ const BADGE_GAP_PX = 18;
 const BADGE_ROW_HEIGHT_PX = 18;
 const BADGE_ROWS = 3;
 
-// The badges as last drawn: {id, x, y, item, pinned}.
+// The badges as last drawn: {id, x, y, pinned}.
 let badges = [];
 // The badge being held: {id, pressX, grabDx, moved, pinned}.
 let held = null;
@@ -55,7 +55,7 @@ function drawBadge(item, x, y, selected, pinned) {
   textSize(selected ? 9 : 8);
   textAlign(CENTER, CENTER);
   text(isPhoto ? '●' : '♪', x, y + 0.5);
-  badges.push({ id: item.id, x, y, item, pinned });
+  badges.push({ id: item.id, x, y, pinned });
 }
 
 function drawItem(item, frame, selected, rowLastX) {
@@ -121,38 +121,6 @@ function drawPlayhead(frame) {
   circle(px, frame.plotTop + 12, 8);
 }
 
-function drawHoverLabel(frame) {
-  if (
-    held ||
-    !AppState.mouseOverCanvas ||
-    typeof mouseX !== 'number' ||
-    typeof mouseY !== 'number'
-  ) {
-    return;
-  }
-  const hovered = badgeAt(mouseX, mouseY);
-  if (!hovered?.item?.name) return;
-  textSize(10);
-  const boxW =
-    (typeof textWidth === 'function'
-      ? Number(textWidth(hovered.item.name)) || 60
-      : 60) + 12;
-  const boxH = 18;
-  const left = plotLeft();
-  const right = left + plotWidth();
-  const preferred =
-    hovered.x + 12 + boxW > right ? hovered.x - 12 - boxW : hovered.x + 12;
-  const bx = Math.max(left, Math.min(preferred, right - boxW));
-  const by = Math.max(frame.plotTop, hovered.y - boxH / 2);
-
-  noStroke();
-  fill('rgba(15, 23, 42, 0.88)');
-  rect(bx, by, boxW, boxH, 4);
-  fill('#f8fafc');
-  textAlign(LEFT, CENTER);
-  text(hovered.item.name, bx + 6, by + boxH / 2 + 0.5);
-}
-
 function badgeAt(mx, my) {
   // Last drawn is on top.
   return badges.findLast(
@@ -181,7 +149,6 @@ export const GSRMediaGraph = {
           drawItem(item, frame, item.id === AppState.selectedMediaId, rowLastX);
         }
         drawPlayhead(frame);
-        drawHoverLabel(frame);
       } finally {
         pop();
       }
