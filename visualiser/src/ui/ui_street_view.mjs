@@ -232,9 +232,6 @@ export const GSRStreetView = {
         osmJson: t.analyzer?.osmJson,
       }));
       this._roadGeoms = null;
-      this._net = null;
-      this._netGeoms = null;
-      this._netFrame = null;
     }
     this._frame = o ? StreetStrip.frame({ lat: o.lat, lon: o.lon }) : null;
     this._walks = this._frame

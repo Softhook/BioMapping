@@ -291,29 +291,15 @@ export const SparsEDA = {
         rate: sampleRate,
       };
     }
-    if (sampleRate > targetRate) {
-      if (Math.abs(sampleRate - Math.round(sampleRate)) <= 1e-6) {
-        const gcd = this._gcd(sampleRate, targetRate);
-        const upFactor = Math.round(targetRate / gcd);
-        const downFactor = Math.round(sampleRate / gcd);
-        const out = this._polyphaseResample(signal, upFactor, downFactor);
-        return { values: out, outputLength: out.length, rate: targetRate };
-      }
-      const outputLength = this._resampledLength(
-        signal.length,
-        sampleRate,
-        targetRate,
-      );
-      const out = new Float64Array(outputLength);
-      const scale = sampleRate / targetRate;
-      for (let i = 0; i < outputLength; i++) {
-        const src = i * scale;
-        const lo = Math.floor(src);
-        const hi = Math.min(signal.length - 1, lo + 1);
-        const frac = src - lo;
-        out[i] = signal[lo] * (1 - frac) + signal[hi] * frac;
-      }
-      return { values: out, outputLength, rate: targetRate };
+    if (
+      sampleRate > targetRate &&
+      Math.abs(sampleRate - Math.round(sampleRate)) <= 1e-6
+    ) {
+      const gcd = this._gcd(sampleRate, targetRate);
+      const upFactor = Math.round(targetRate / gcd);
+      const downFactor = Math.round(sampleRate / gcd);
+      const out = this._polyphaseResample(signal, upFactor, downFactor);
+      return { values: out, outputLength: out.length, rate: targetRate };
     }
     const outputLength = this._resampledLength(
       signal.length,

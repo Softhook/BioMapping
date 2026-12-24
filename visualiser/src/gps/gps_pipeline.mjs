@@ -805,15 +805,17 @@ export const GpsPipeline = {
     const q = (v, scale) => (Number.isFinite(v) ? Math.round(v * scale) : -1);
     let n = 0;
     let hash = 0;
+    const hashEntry = (idx, sg) => {
+      hash = (Math.imul(hash, 31) + idx) | 0;
+      hash = (Math.imul(hash, 31) + q(sg?.alpha, 1e3)) | 0;
+      hash = (Math.imul(hash, 31) + q(sg?.roadLat, 1e7)) | 0;
+      hash = (Math.imul(hash, 31) + q(sg?.roadLon, 1e7)) | 0;
+    };
     if (Array.isArray(snappedGps)) {
       for (let i = 0; i < snappedGps.length; i++) {
         if (!(i in snappedGps)) continue;
-        const sg = snappedGps[i];
         n++;
-        hash = (Math.imul(hash, 31) + i) | 0;
-        hash = (Math.imul(hash, 31) + q(sg?.alpha, 1e3)) | 0;
-        hash = (Math.imul(hash, 31) + q(sg?.roadLat, 1e7)) | 0;
-        hash = (Math.imul(hash, 31) + q(sg?.roadLon, 1e7)) | 0;
+        hashEntry(i, snappedGps[i]);
       }
       return n === 0 ? 'nosnap' : `${n}|${hash}`;
     }
@@ -821,11 +823,7 @@ export const GpsPipeline = {
     n = keys.length;
     if (n === 0) return 'nosnap';
     for (const key of keys) {
-      const sg = snappedGps[key];
-      hash = (Math.imul(hash, 31) + Number(key)) | 0;
-      hash = (Math.imul(hash, 31) + q(sg?.alpha, 1e3)) | 0;
-      hash = (Math.imul(hash, 31) + q(sg?.roadLat, 1e7)) | 0;
-      hash = (Math.imul(hash, 31) + q(sg?.roadLon, 1e7)) | 0;
+      hashEntry(Number(key), snappedGps[key]);
     }
     return `${n}|${hash}`;
   },
