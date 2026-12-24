@@ -888,7 +888,6 @@ export const GSRStreetView = {
     map.getContainer().classList.add('street-drawing');
     this._setNewButtonsDisabled(true);
     this._drawMap();
-    this._styleWalks();
     this._renderHint();
   },
 
@@ -912,6 +911,7 @@ export const GSRStreetView = {
   _undoPoint() {
     if (!this._drawing) return;
     this._drawing.points.pop();
+    this._drawing._cachedPath = null;
     this._drawDraft();
     this._renderHint();
   },
@@ -950,14 +950,35 @@ export const GSRStreetView = {
     this._select(s.id, false);
   },
 
-  _draftLength() {
+  _committedDraftPath() {
     const d = this._drawing;
-    if (!d || d.points.length < 2) return 0;
-    const line = StreetStrip.resample(
-      this._pathOf(d.points, this._drawMode),
-      5,
-    );
-    return line[line.length - 1].s;
+    if (!d || d.points.length < 2) {
+      if (d) d._cachedPath = null;
+      return [];
+    }
+    const mode = this._drawMode;
+    const lastPt = d.points[d.points.length - 1];
+    if (
+      d._cachedLen !== d.points.length ||
+      d._cachedLast !== lastPt ||
+      d._cachedMode !== mode ||
+      !d._cachedPath
+    ) {
+      d._cachedPath = this._pathOf(d.points, mode);
+      d._cachedLen = d.points.length;
+      d._cachedLast = lastPt;
+      d._cachedMode = mode;
+    }
+    return d._cachedPath;
+  },
+
+  _draftLength() {
+    const path = this._committedDraftPath();
+    let total = 0;
+    for (let i = 1; i < path.length; i++) {
+      total += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    }
+    return total;
   },
 
   _drawDraft() {
@@ -969,7 +990,7 @@ export const GSRStreetView = {
     const mode = this._drawMode;
     if (d.points.length > 1)
       L.polyline(
-        this._pathOf(d.points, mode).map((q) => this._ll(q)),
+        this._committedDraftPath().map((q) => this._ll(q)),
         { color: DRAFT, weight: 5, opacity: 0.9, interactive: false },
       ).addTo(g);
     const last = d.points[d.points.length - 1];

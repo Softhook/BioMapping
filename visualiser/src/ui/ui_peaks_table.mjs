@@ -14,7 +14,7 @@ import { GSRCSVParser } from '../signal/csv_parser.mjs';
 import { toggleSortState, updateSortHeaders } from './table_sort.mjs';
 
 /** Grow or shrink a label box to fit its text. */
-function fitToText(box) {
+export function fitToText(box) {
   box.style.height = 'auto';
   box.style.height = `${box.scrollHeight}px`;
 }
@@ -171,6 +171,18 @@ export const PeaksTableUI = {
     redraw();
   },
 
+  /** Highlight the peak row for `idx`, clearing any previously active row. */
+  _setActivePeakRow(idx = -1) {
+    document
+      .querySelectorAll('#peaksTable tbody tr.active-row')
+      .forEach((r) => {
+        r.classList.remove('active-row');
+      });
+    const row = idx >= 0 ? document.getElementById(`peakRow-${idx}`) : null;
+    if (row) row.classList.add('active-row');
+    return row;
+  },
+
   /**
    * Zoom and highlight a specific peak event when user clicks a row in the peaks table.
    */
@@ -220,11 +232,7 @@ export const PeaksTableUI = {
       }
     }
 
-    document.querySelectorAll('#peaksTable tbody tr').forEach((r) => {
-      r.classList.remove('active-row');
-    });
-    const row = document.getElementById(`peakRow-${idx}`);
-    if (row) row.classList.add('active-row');
+    const row = this._setActivePeakRow(idx);
     redraw();
 
     // 2. Smoothly scroll table row into view if not clicked from table itself

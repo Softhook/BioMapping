@@ -9,6 +9,7 @@
 import { AppState } from '../core/app_state.mjs';
 import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { GSR_SLIDER_DEFS } from './events_slider_defs.mjs';
+import { DETECTOR_TOGGLE_KEYS } from './storage.mjs';
 
 export const GsrAnalysisEvents = {
   /**
@@ -38,22 +39,19 @@ export const GsrAnalysisEvents = {
     // alternative ON forces the others OFF (setting .checked in code does not
     // re-fire 'change', so no loop). Turning all OFF drops back to the
     // Trough-to-Peak (full-scan) detector, whose box then re-ticks. Each re-runs the full pipeline.
-    const detectorToggles = [
-      'usePeakProminence',
-      'useDeconvolution',
-      'useSparsEDA',
-      'useCvxEDA',
-    ];
-    detectorToggles.forEach((id) => {
+    const applyDetectorChange = () => {
+      this.syncDetectorDependentControls();
+      BusyOverlay.run('Re-analysing…', () => this.gsrSettingChanged());
+    };
+    DETECTOR_TOGGLE_KEYS.forEach((id) => {
       if (!S[id]) return;
       S[id].addEventListener('change', () => {
         if (S[id].checked) {
-          detectorToggles.forEach((other) => {
+          DETECTOR_TOGGLE_KEYS.forEach((other) => {
             if (other !== id && S[other]) S[other].checked = false;
           });
         }
-        this.syncDetectorDependentControls();
-        BusyOverlay.run('Re-analysing…', () => this.gsrSettingChanged());
+        applyDetectorChange();
       });
     });
 
@@ -66,11 +64,10 @@ export const GsrAnalysisEvents = {
           S.useFullScanDetector.checked = true;
           return;
         }
-        detectorToggles.forEach((id) => {
+        DETECTOR_TOGGLE_KEYS.forEach((id) => {
           if (S[id]) S[id].checked = false;
         });
-        this.syncDetectorDependentControls();
-        BusyOverlay.run('Re-analysing…', () => this.gsrSettingChanged());
+        applyDetectorChange();
       });
     }
     this.syncDetectorDependentControls(); // initial state

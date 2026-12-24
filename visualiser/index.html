@@ -104,7 +104,7 @@
                 <!-- Dynamically populated track list items -->
               </ul>
 
-              <div class="track-library-footer" style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-color, #e0e0e0); display: flex; flex-direction: column; gap: 8px;">
+              <div class="track-library-footer" style="margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-glass, #e0e0e0); display: flex; flex-direction: column; gap: 8px;">
                 <div style="display: flex; gap: 8px;">
                   <button class="btn btn-secondary btn-sm" id="btnExportPreset" title="Export current UI slider positions to a .json preset file on disk" style="flex: 1; padding: 6px 10px; font-size: 0.8rem;" type="button">
                     <i class="fa-solid fa-file-export"></i> Save Preset
@@ -324,7 +324,7 @@
               <span class="toggle-label">cvxEDA</span>
             </div>
             <p class="help-text" style="margin-top:4px;">Works out the slow background level and the individual responses together. Adds the Driver graph view. Uses all three thresholds below.</p>
-            <div class="deconv-truncation-warning" id="deconvTruncationWarning" style="display:none; margin-top:6px; padding:7px 10px; border-radius:6px; background:rgba(229,158,0,0.15); border:1px solid rgba(229,158,0,0.4); color:#e59e00; font-size:0.78rem; line-height:1.4;">
+            <div class="deconv-truncation-warning" id="deconvTruncationWarning" style="display: none;">
               <i class="fa-solid fa-triangle-exclamation"></i> The calculation hit its step limit before it finished on this walk, so some small responses may be missing and the peak count may be a little low. Larger responses are not affected.
             </div>
 
@@ -432,7 +432,7 @@
             <!-- Progress & status -->
             <div id="osmStatusContainer" style="display: none; margin-top: 12px; font-size: 0.8rem; background: rgba(0,0,0,0.03); padding: 8px; border-radius: 4px; border-left: 3px solid #ff7b00;">
               <div id="osmStatusMessage" style="font-weight: 500; margin-bottom: 4px;">Connecting to Overpass...</div>
-              <div class="progress-bar-container" style="background: rgba(0,0,0,0.08); height: 6px; border-radius: 3px; overflow: hidden;">
+              <div class="progress-bar-container">
                 <div id="osmProgressBar" style="background: #ff7b00; height: 100%; width: 0%; transition: width 0.2s;"></div>
               </div>
             </div>
@@ -1119,8 +1119,8 @@
               </table>
             </div>
 
-            <div class="r2-legend" style="font-size: 0.82rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 16px; border-radius: 4px;">
-              <strong style="color: #0055cc; font-size: 0.84rem; display: flex; align-items: center; gap: 6px;">
+            <div class="r2-legend">
+              <strong>
                 <i class="fa-solid fa-circle-info"></i> What this means for your walk
               </strong>
               <div style="margin: 8px 0 0 0; color: var(--text-secondary); line-height: 1.6;">
@@ -1172,8 +1172,8 @@
                   <option value="tonic">Tonic SCL (baseline arousal)</option>
                 </select>
               </div>
-              <div class="r2-legend" style="font-size: 0.82rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 14px; border-radius: 4px;">
-                <strong style="color: #0055cc; font-size: 0.84rem; display: flex; align-items: center; gap: 6px;">
+              <div class="r2-legend" style="padding: 12px 14px;">
+                <strong>
                   <i class="fa-solid fa-circle-info"></i> What this plot shows
                 </strong>
                 <p id="scatterSummaryText" style="margin: 6px 0 0 0; color: var(--text-secondary); line-height: 1.55;">Select an environmental factor to inspect its relationship with arousal.</p>
@@ -1217,8 +1217,8 @@
                 </tbody>
               </table>
             </div>
-            <div class="r2-legend" style="font-size: 0.82rem; background: rgba(0,85,204,0.05); border: 1px solid rgba(0,85,204,0.18); border-left: 4px solid #0055cc; padding: 12px 16px; border-radius: 4px;">
-              <strong style="color: #0055cc; font-size: 0.84rem; display: flex; align-items: center; gap: 6px;">
+            <div class="r2-legend">
+              <strong>
                 <i class="fa-solid fa-circle-info"></i> What this means for your walk
               </strong>
               <div style="margin: 8px 0 0 0; color: var(--text-secondary); line-height: 1.6;">

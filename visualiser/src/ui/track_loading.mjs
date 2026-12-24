@@ -145,21 +145,22 @@ export const TrackLoading = {
       return;
     }
 
-    const heicFiles = files.filter((f) => isUnsupportedHeicFile(f));
+    const heicFiles = [];
+    const mediaFiles = [];
+    const trackFiles = [];
+    const leftOutFiles = [];
+    for (const f of files) {
+      if (isUnsupportedHeicFile(f)) heicFiles.push(f);
+      else if (isMediaFile(f)) mediaFiles.push(f);
+      else if (isWalkFile(f)) trackFiles.push(f);
+      else leftOutFiles.push(f);
+    }
     if (heicFiles.length > 0) {
       GSRNotices.warn(
         `${heicFiles.length === 1 ? 'One photo was' : `${heicFiles.length} photos were`} left out: browsers can’t show iPhone .heic photos. Save ${heicFiles.length === 1 ? 'it' : 'them'} as JPEG first.`,
       );
     }
-
-    const mediaFiles = files.filter(
-      (f) => isMediaFile(f) && !isUnsupportedHeicFile(f),
-    );
-    const otherFiles = files.filter(
-      (f) => !isMediaFile(f) && !isUnsupportedHeicFile(f),
-    );
-    const trackFiles = otherFiles.filter(isWalkFile);
-    tellLeftOut(otherFiles.filter((f) => !isWalkFile(f)));
+    tellLeftOut(leftOutFiles);
 
     if (trackFiles.length === 0) {
       if (AppState.fileInput) AppState.fileInput.value = '';

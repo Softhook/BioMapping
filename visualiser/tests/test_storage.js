@@ -631,12 +631,21 @@ test('applyPreset: invokes GSREvents layout hook and syncs slider displays', () 
     peakThreshold: el(0),
   };
   const calls = [];
+  let layoutPreserveArg;
   global.GSREvents = setSingletonShape(RealGSREvents, {
-    updateTonicMethodLayout: () => calls.push('layout'),
+    updateTonicMethodLayout: (preserveValue) => {
+      layoutPreserveArg = preserveValue;
+      calls.push('layout');
+    },
     initializeLabels: () => calls.push('labels'),
   });
   GSRStorage.applyPreset({ gsr: {}, gps: {} });
   assert.deepStrictEqual(calls, ['layout', 'labels']);
+  assert.strictEqual(
+    layoutPreserveArg,
+    true,
+    'applyPreset must preserve the saved preset tonicWindow value',
+  );
 });
 
 test("applyPreset: commits to the open walk only, never another walk's settings", () => {

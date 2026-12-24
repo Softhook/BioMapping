@@ -40,6 +40,14 @@ export const GpsEvents = {
       if (d) this.bindArousalPlacesSlider(d.id, d.labelId, d.fmt);
     });
 
+    const applySnapChange = () => {
+      if (Controllers.ui?.hasOsmData?.()) {
+        Controllers.ui?.enrichTrack(false);
+      } else {
+        Controllers.ui?.rerenderMap();
+      }
+    };
+
     // ── Snap radius slider ───────────────────────────────────────────────────
     // Re-evaluates road snapping locally from cached OSM data when released.
     {
@@ -49,19 +57,11 @@ export const GpsEvents = {
       const label = document.getElementById('valGpsSnapRadius');
       if (slider && label) {
         const fmt = this._sliderDef('gpsSnapRadius').fmt;
-        const updateDim = () => this.updateFilterDim(slider);
-        updateDim();
         slider.addEventListener('input', () => {
           label.innerText = fmt(parseFloat(slider.value));
-          updateDim();
+          this.updateFilterDim(slider);
         });
-        slider.addEventListener('change', () => {
-          if (Controllers.ui?.hasOsmData?.()) {
-            Controllers.ui?.enrichTrack(false); // re-uses in-memory/cached OSM data when it still covers the new radius
-          } else {
-            Controllers.ui?.rerenderMap();
-          }
-        });
+        slider.addEventListener('change', applySnapChange);
       }
     }
 
@@ -71,16 +71,9 @@ export const GpsEvents = {
     {
       const snapToggle = document.getElementById('gpsSnapToRoads');
       if (snapToggle) {
-        this.updateSnapRadiusVisibility();
         snapToggle.addEventListener('change', () => {
           this.updateSnapRadiusVisibility();
-          if (Controllers.ui?.hasOsmData?.()) {
-            // OSM data already loaded — re-run enrichment locally
-            Controllers.ui?.enrichTrack(false);
-          } else {
-            // No OSM data yet — just re-render
-            Controllers.ui?.rerenderMap();
-          }
+          applySnapChange();
         });
       }
     }
@@ -91,7 +84,6 @@ export const GpsEvents = {
         document.getElementById(id)
       );
       if (!toggle) continue;
-      toggle.checked = !!AppState[stateKey];
       toggle.addEventListener('change', () => {
         AppState[stateKey] = toggle.checked;
         if (typeof redraw === 'function') redraw();
@@ -102,29 +94,26 @@ export const GpsEvents = {
     // follows the drag; the environmental dashboard (junction permutation
     // tests take seconds on a large collective) only recomputes on release.
     {
-      const slider = /** @type {HTMLInputElement} */ (
-        document.getElementById('responseDelay')
-      );
-      const label = document.getElementById('valResponseDelay');
       const fmt = this._sliderDef('responseDelay').fmt;
-      const updateDim = () => {
-        this.updateFilterDim(slider);
-      };
-      updateDim();
-      const rerenderMap = this.rafCoalesce(() => {
-        Controllers.ui?.rerenderMap();
-        if (typeof redraw === 'function') redraw(); // the graph moves too
-      });
-      slider.addEventListener('input', () => {
-        AppState.setResponseDelay(parseFloat(slider.value));
-        label.innerText = fmt(AppState.responseDelay);
-        updateDim();
-        rerenderMap();
-      });
-      slider.addEventListener('change', () => {
-        Controllers.ui?.flushCollectiveMapUpdate?.();
-        Controllers.ui?.updateEnvironmentalDashboard?.();
-      });
+      this.bindRangeSlider(
+        'responseDelay',
+        'valResponseDelay',
+        (s) => {
+          AppState.setResponseDelay(parseFloat(s.value));
+          return fmt(AppState.responseDelay);
+        },
+        () => {},
+        () => {
+          Controllers.ui?.rerenderMap();
+          if (typeof redraw === 'function') redraw();
+        },
+      );
+      document
+        .getElementById('responseDelay')
+        ?.addEventListener('change', () => {
+          Controllers.ui?.flushCollectiveMapUpdate?.();
+          Controllers.ui?.updateEnvironmentalDashboard?.();
+        });
     }
   },
 };

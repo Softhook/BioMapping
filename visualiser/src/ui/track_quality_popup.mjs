@@ -12,6 +12,24 @@ import { GeoUtils } from '../gps/geo_utils.mjs';
 import { GpsPipeline } from '../gps/gps_pipeline.mjs';
 import { AnalyzerTimeFormat } from '../signal/analyzer_time_format.mjs';
 
+const INTEGRITY_BADGES = {
+  verified: {
+    icon: 'fa-circle-check',
+    label: 'Verified',
+    fallback: 'CRC32 checksum verified',
+  },
+  incomplete: {
+    icon: 'fa-triangle-exclamation',
+    label: 'Incomplete',
+    fallback: 'Recording did not end cleanly',
+  },
+  corrupt: {
+    icon: 'fa-circle-xmark',
+    label: 'Corrupt',
+    fallback: 'Checksum failure',
+  },
+};
+
 const RF_BANDS = [815, 868, 915, 434, 446];
 
 // Both keyed weakly so entries vanish with the track / raw array.
@@ -441,15 +459,11 @@ export const GSRTrackQualityPopup = {
   renderCardHtml(s) {
     if (!s) return '';
 
-    // Integrity badge / icon
-    let integrityHtml = '';
-    if (s.integrity.status === 'verified') {
-      integrityHtml = `<span class="tq-badge tq-badge-verified" title="${GSRNotices.escapeHtml(s.integrity.detail || 'CRC32 checksum verified')}"><i class="fa-solid fa-circle-check"></i> Verified</span>`;
-    } else if (s.integrity.status === 'incomplete') {
-      integrityHtml = `<span class="tq-badge tq-badge-incomplete" title="${GSRNotices.escapeHtml(s.integrity.detail || 'Recording did not end cleanly')}"><i class="fa-solid fa-triangle-exclamation"></i> Incomplete</span>`;
-    } else if (s.integrity.status === 'corrupt') {
-      integrityHtml = `<span class="tq-badge tq-badge-corrupt" title="${GSRNotices.escapeHtml(s.integrity.detail || 'Checksum failure')}"><i class="fa-solid fa-circle-xmark"></i> Corrupt</span>`;
-    }
+    const esc = GSRNotices.escapeHtml;
+    const badge = INTEGRITY_BADGES[s.integrity.status];
+    const integrityHtml = badge
+      ? `<span class="tq-badge tq-badge-${s.integrity.status}" title="${esc(s.integrity.detail || badge.fallback)}"><i class="fa-solid ${badge.icon}"></i> ${badge.label}</span>`
+      : '';
 
     // Notes pill
     const notesHtml =
@@ -473,7 +487,6 @@ export const GSRTrackQualityPopup = {
 
     // GSR setup: calibration and the 0.5 V bias check (only when the file
     // records them)
-    const esc = GSRNotices.escapeHtml;
     let setupRowHtml = '';
     const setup = s.gsr.setup;
     if (setup && (setup.calibrated !== null || setup.bias)) {
@@ -611,15 +624,10 @@ export const GSRTrackQualityPopup = {
 
     // Reuse the rendered HTML while the summary entry is unchanged.
     const entry = _summaryCache.get(track);
-    if (entry && entry.summary === summary) {
-      if (entry.html === null) entry.html = this.renderCardHtml(summary);
-      if (this._renderedHtml !== entry.html) {
-        this._popupEl.innerHTML = entry.html;
-        this._renderedHtml = entry.html;
-      }
-    } else {
-      this._popupEl.innerHTML = this.renderCardHtml(summary);
-      this._renderedHtml = null;
+    if (entry.html === null) entry.html = this.renderCardHtml(summary);
+    if (this._renderedHtml !== entry.html) {
+      this._popupEl.innerHTML = entry.html;
+      this._renderedHtml = entry.html;
     }
     this._popupEl.style.display = 'block';
     this._popupEl.style.opacity = '1';

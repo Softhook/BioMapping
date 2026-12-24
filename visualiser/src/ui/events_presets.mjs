@@ -61,6 +61,7 @@ export const PresetEvents = {
           tracks.forEach((track) => {
             track.filterParams = JSON.parse(JSON.stringify(activeGsr));
             track.gpsFilterParams = JSON.parse(JSON.stringify(activeGps));
+            if (track === source) return; // runAnalysis() below analyses the active walk
             try {
               track.analyzer.analyze(track.filterParams);
             } catch (e) {

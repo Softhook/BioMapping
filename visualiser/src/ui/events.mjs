@@ -27,7 +27,7 @@ import {
 import { SurfaceSwitcherEvents } from './events_surface_switcher.mjs';
 import { TimelineEvents } from './events_timeline.mjs';
 import { ViewSwitcherEvents } from './events_view_switcher.mjs';
-import { GSRStorage } from './storage.mjs';
+import { DETECTOR_TOGGLE_KEYS, GSRStorage } from './storage.mjs';
 
 export const GSREvents = {
   ...GsrAnalysisEvents,
@@ -246,12 +246,10 @@ export const GSREvents = {
     );
     if (!slider) return;
     const label = document.getElementById(labelId);
-    const updateDim = () => GSREvents.updateFilterDim(slider);
-    updateDim();
     const runHeavyWork = GSREvents.rafCoalesce(onCommit);
     slider.addEventListener('input', () => {
       if (label) label.innerText = formatSlider(slider);
-      updateDim();
+      GSREvents.updateFilterDim(slider);
       save();
       runHeavyWork();
     });
@@ -444,6 +442,13 @@ export const GSREvents = {
     }
   },
 
+  _clearGraphScrub(source = null) {
+    AppState.mouseOverCanvas = false;
+    AppState.hoveredIndex = -1;
+    if (!source || AppState.scrubSource === source) AppState.scrubSource = null;
+    AppState.emit('scrub', source ? { clear: true, source } : { clear: true });
+  },
+
   /**
    * Grey out (and disable) controls the active detector ignores:
    * - cvxEDA re-estimates the tonic baseline jointly with the phasic fit and
@@ -460,11 +465,8 @@ export const GSREvents = {
     const S = AppState.sliders;
     if (!S?.tonicMethod) return;
     if (S.useFullScanDetector) {
-      S.useFullScanDetector.checked = !(
-        S.usePeakProminence?.checked ||
-        S.useDeconvolution?.checked ||
-        S.useSparsEDA?.checked ||
-        S.useCvxEDA?.checked
+      S.useFullScanDetector.checked = !DETECTOR_TOGGLE_KEYS.some(
+        (key) => S[key]?.checked,
       );
     }
     const jointTonic = !!S.useCvxEDA?.checked;
@@ -570,14 +572,18 @@ export const GSREvents = {
     // Initial tonic method layout and visibility setup (preserving saved settings value)
     GSREvents.updateTonicMethodLayout(true);
 
+    const syncFormattedLabels = (defs) => {
+      for (const d of defs) {
+        const slider = /** @type {HTMLInputElement} */ (
+          document.getElementById(d.id)
+        );
+        const label = document.getElementById(d.labelId);
+        if (slider && label) label.innerText = d.fmt(parseFloat(slider.value));
+      }
+    };
+
     // GPS value labels (per-slider formatter from GPS_SLIDER_DEFS).
-    for (const d of GPS_SLIDER_DEFS) {
-      const slider = /** @type {HTMLInputElement} */ (
-        document.getElementById(d.id)
-      );
-      const label = document.getElementById(d.labelId);
-      if (slider && label) label.innerText = d.fmt(parseFloat(slider.value));
-    }
+    syncFormattedLabels(GPS_SLIDER_DEFS);
 
     // Snap Radius slider is only shown while road-snapping is enabled
     GSREvents.updateSnapRadiusVisibility();
@@ -593,14 +599,7 @@ export const GSREvents = {
     // Contour Settings Labels & Visibility Setup
     const C = AppState.contourControls;
     if (C?.gridResolution) {
-      const updateCLabel = (d) => {
-        const input = /** @type {HTMLInputElement} */ (
-          document.getElementById(d.id)
-        );
-        const label = document.getElementById(d.labelId);
-        if (input && label) label.innerText = d.fmt(parseFloat(input.value));
-      };
-      CONTOUR_SLIDER_DEFS.forEach(updateCLabel);
+      syncFormattedLabels(CONTOUR_SLIDER_DEFS);
 
       const btnToggleMapSurface = document.getElementById(
         'btnToggleMapSurface',

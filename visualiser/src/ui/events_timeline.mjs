@@ -46,8 +46,7 @@ export const TimelineEvents = {
     const bindToggle = (btnId, prop) => {
       const btn = document.getElementById(btnId);
       btn.addEventListener('click', () => {
-        btn.classList.toggle('active');
-        AppState[prop] = !AppState[prop];
+        AppState[prop] = btn.classList.toggle('active');
         redraw();
       });
     };

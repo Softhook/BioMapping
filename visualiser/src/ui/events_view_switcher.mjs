@@ -77,10 +77,7 @@ export const ViewSwitcherEvents = {
     const stopGraph = () => {
       noLoop();
       Controllers.ui?.cancelPeaksTableSoon?.();
-      AppState.mouseOverCanvas = false;
-      AppState.hoveredIndex = -1;
-      AppState.scrubSource = null;
-      AppState.emit('scrub', { clear: true });
+      events._clearGraphScrub();
     };
 
     // Leaving a view. Street's map layers go even if it fails to leave, so
@@ -183,7 +180,7 @@ export const ViewSwitcherEvents = {
           GSRLiveView.activate();
         }
         // Nothing on the main canvas to draw while Live owns the area.
-        noLoop();
+        stopGraph();
         // A 3D tour can't be seen from here, and the replay's clock would
         // carry on through the walk, redrawing the hidden graph every frame.
         GSRGlobe3DView.manager?.stopTour?.();

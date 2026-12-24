@@ -107,8 +107,9 @@ export const GSRUI = {
       }
     };
 
+    const isSingle = AppState.viewMode === 'single';
     try {
-      if (AppState.viewMode === 'single') {
+      if (isSingle) {
         const track = AppState.activeTrack;
         const wasDeconv = !!AppState.analyzer._wasDeconv;
         AppState.analyzer.analyze(track?.filterParams || GSR_CONST.GSR_DEFAULT);
@@ -143,7 +144,7 @@ export const GSRUI = {
         GSRUI.updateCollectiveMap();
       }
 
-      if (AppState.viewMode === 'single') {
+      if (isSingle) {
         GSRUI.updateStatsPanel();
         syncTable();
       } else {
@@ -157,26 +158,16 @@ export const GSRUI = {
       GSRUI.syncGraphViewMotionOption();
       GSRUI.syncResponseDynamicsOptions();
       GSRUI.syncMapPanelForSpatialData();
-      if (AppState.viewMode === 'single') redraw();
+      if (isSingle) redraw();
     } catch (err) {
       console.error('Analysis error:', err);
       GSRNotices.report(`Error running analysis: ${err.message}`);
-      // Still update map, stats, table, and graph: on a walk switch, leaving
-      // these out would keep showing the walk before. Guard each independently
-      // so a failure on half-done analysis doesn't stop the rest of the switch.
       try {
-        if (AppState.viewMode === 'single') {
-          AppState.mapManager?.renderData(
-            AppState.analyzer,
-            AppState.activeTrack?.gpsFilterParams,
-          );
-        } else {
-          GSRUI.updateCollectiveMap();
-        }
+        GSRUI.rerenderMap();
       } catch (mapErr) {
         console.error('Map error:', mapErr);
       }
-      if (AppState.viewMode === 'single') {
+      if (isSingle) {
         try {
           GSRUI.updateStatsPanel();
           syncTable();
@@ -245,9 +236,7 @@ export const GSRUI = {
     AppState.viewStartTime = AppState.timeAxisStart;
     AppState.activePeakIndex = -1;
 
-    document.querySelectorAll('#peaksTable tbody tr').forEach((r) => {
-      r.classList.remove('active-row');
-    });
+    this._setActivePeakRow(-1);
 
     if (draw) redraw();
   },

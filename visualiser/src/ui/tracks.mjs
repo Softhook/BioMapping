@@ -103,6 +103,15 @@ export const GSRTrackManager = {
     }
   },
 
+  _setExportButtonsDisabled(disabled) {
+    for (const id of GSRTrackManager.EXPORT_BUTTON_IDS) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      if (disabled) el.setAttribute('disabled', 'true');
+      else el.removeAttribute('disabled');
+    }
+  },
+
   switchActiveTrack(trackId) {
     GSRTrackQualityPopup.hide();
     AppState.activeTrackId = trackId;
@@ -126,10 +135,7 @@ export const GSRTrackManager = {
     Controllers.ui.runAnalysis();
     Controllers.ui.refreshOsmControls();
 
-    GSRTrackManager.EXPORT_BUTTON_IDS.forEach((id) => {
-      const el = document.getElementById(id);
-      if (el) el.removeAttribute('disabled');
-    });
+    GSRTrackManager._setExportButtonsDisabled(false);
 
     const placeholder = document.getElementById('canvasPlaceholder');
     if (placeholder) placeholder.style.display = 'none';

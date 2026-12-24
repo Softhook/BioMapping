@@ -34,6 +34,13 @@ export function sliderVal(el, fallback, fn) {
       : fallback;
 }
 
+export const DETECTOR_TOGGLE_KEYS = [
+  'usePeakProminence',
+  'useCvxEDA',
+  'useSparsEDA',
+  'useDeconvolution',
+];
+
 /**
  * The alternative detectors are mutually exclusive; if restored settings have
  * several checked, keep the highest-precedence one (prominence > cvxEDA >
@@ -42,15 +49,11 @@ export function sliderVal(el, fallback, fn) {
  * @param {Object<string, HTMLInputElement>} S - AppState.sliders.
  */
 export function normalizeDetectorCheckboxes(S) {
-  if (S.usePeakProminence?.checked) {
-    if (S.useDeconvolution) S.useDeconvolution.checked = false;
-    if (S.useSparsEDA) S.useSparsEDA.checked = false;
-    if (S.useCvxEDA) S.useCvxEDA.checked = false;
-  } else if (S.useCvxEDA?.checked) {
-    if (S.useDeconvolution) S.useDeconvolution.checked = false;
-    if (S.useSparsEDA) S.useSparsEDA.checked = false;
-  } else if (S.useSparsEDA?.checked) {
-    if (S.useDeconvolution) S.useDeconvolution.checked = false;
+  let kept = false;
+  for (const key of DETECTOR_TOGGLE_KEYS) {
+    if (!S[key]) continue;
+    if (!kept && S[key].checked) kept = true;
+    else S[key].checked = false;
   }
 }
 
@@ -102,10 +105,7 @@ export function writeGsrSlidersToDom(gsr, S, { withDefaults = false } = {}) {
   for (const key of [
     'useGaitFilter',
     'repairGsrDisconnects',
-    'useDeconvolution',
-    'useSparsEDA',
-    'usePeakProminence',
-    'useCvxEDA',
+    ...DETECTOR_TOGGLE_KEYS,
   ]) {
     if (src[key] !== undefined && S[key]) S[key].checked = Boolean(src[key]);
   }
@@ -303,25 +303,16 @@ export const GSRStorage = {
   readContourSliderValues() {
     const C = AppState.contourControls;
     if (!C?.gridResolution) return null;
+    const def = GSR_CONST.COLLECTIVE;
     return {
       gridResolution: parseInt(C.gridResolution.value, 10),
       contourCount: parseInt(C.contourCount.value, 10),
       isolationRadius: parseFloat(C.isolationRadius.value),
       idwExponent: parseFloat(C.idwExponent.value),
-      peakPreservation: parseFloat(
-        C.peakPreservation
-          ? C.peakPreservation.value
-          : GSR_CONST.COLLECTIVE.peakPreservation,
-      ),
-      coverageWeighting: parseFloat(
-        C.coverageWeighting
-          ? C.coverageWeighting.value
-          : GSR_CONST.COLLECTIVE.coverageWeighting,
-      ),
+      peakPreservation: sliderVal(C.peakPreservation, def.peakPreservation),
+      coverageWeighting: sliderVal(C.coverageWeighting, def.coverageWeighting),
       surfaceOpacity: parseFloat(C.surfaceOpacity.value),
-      hillshadeStrength: C.hillshadeStrength
-        ? parseFloat(C.hillshadeStrength.value)
-        : 0,
+      hillshadeStrength: sliderVal(C.hillshadeStrength, 0),
     };
   },
 
@@ -451,8 +442,8 @@ export const GSRStorage = {
       }
     }
 
-    // Refresh dependent layout: tonic-window slider config.
-    Controllers.events?.updateTonicMethodLayout?.();
+    // Refresh dependent layout: tonic-window slider config (preserve saved preset value).
+    Controllers.events?.updateTonicMethodLayout?.(true);
 
     // Dispatch input events on all sliders so on-screen text labels & dimmed states update immediately!
     this.syncSliderValueDisplays();

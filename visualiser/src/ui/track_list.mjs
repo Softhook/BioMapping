@@ -63,10 +63,7 @@ export const TrackList = {
       Controllers.ui.updateDeconvTruncationWarning();
       Controllers.ui?.syncMapPanelForSpatialData?.();
 
-      TM.EXPORT_BUTTON_IDS.forEach((id) => {
-        const el = document.getElementById(id);
-        if (el) el.setAttribute('disabled', 'true');
-      });
+      TM._setExportButtonsDisabled(true);
 
       if (AppState.mapManager) {
         AppState.mapManager.clearAll();

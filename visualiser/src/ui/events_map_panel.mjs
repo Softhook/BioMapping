@@ -12,6 +12,7 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { JunctionDebug } from '../map/junction_debug.mjs';
 import { CONTOUR_SLIDER_DEFS } from './events_slider_defs.mjs';
+import { fitToText } from './ui_peaks_table.mjs';
 
 export const MapPanelEvents = {
   /**
@@ -186,12 +187,7 @@ export const MapPanelEvents = {
     // graph's old screen area. (handleScrubber's own elementFromPoint
     // hit-test is what actually keeps the scrubber from reactivating.)
     this.bindCollapseButton('btnGsrCollapse', 'gsrPanel', (collapsed) => {
-      if (collapsed) {
-        AppState.mouseOverCanvas = false;
-        AppState.hoveredIndex = -1;
-        if (AppState.scrubSource === 'graph') AppState.scrubSource = null;
-        AppState.emit('scrub', { clear: true, source: 'graph' });
-      }
+      if (collapsed) this._clearGraphScrub('graph');
     });
     // Shut or opened by hand: a walk with GPS won't reopen a map shut this
     // way (GSRUI.syncMapPanelForSpatialData).
@@ -260,8 +256,7 @@ export const MapPanelEvents = {
       const box = labelBox(e);
       if (!box) return;
       Controllers.ui?.handleLiveLabelInput(peakIdx(box), box.value);
-      box.style.height = 'auto';
-      box.style.height = `${box.scrollHeight}px`;
+      fitToText(box);
     });
 
     tbody.addEventListener('change', (e) => {
@@ -298,10 +293,6 @@ export const MapPanelEvents = {
         document.getElementById(id)
       );
       const label = document.getElementById(labelId);
-      // Initial dim state — matters for hillshadeStrength specifically,
-      // whose default is 0 ("off"); the others can never reach 0 (all have
-      // min > 0), so this is a no-op for them.
-      this.updateFilterDim(input);
       input.addEventListener('input', () => {
         if (label) label.innerText = fmt(parseFloat(input.value));
         // Without this, a slider that starts at 0 (only hillshadeStrength
@@ -342,7 +333,6 @@ export const MapPanelEvents = {
       this.updatePeakPreservationInertState();
       flushContourUpdate();
     });
-    this.updatePeakPreservationInertState();
 
     const normalizeZ = document.getElementById('normalizeZScore');
     if (normalizeZ) {
