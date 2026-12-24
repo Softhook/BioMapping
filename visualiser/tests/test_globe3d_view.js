@@ -1923,3 +1923,38 @@ test('OSM overlay: toggled back off mid-fetch is honoured (no forced-on)', async
     GSRUI.ensureOsmGeoms = realEnsure;
   }
 });
+
+test('the 2D / 3D switcher titles the map panel in every view, open or shut', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  // The real stylesheet: hiding the switcher is a CSS matter.
+  const style = doc.createElement('style');
+  style.textContent = fs.readFileSync(path.join(APP_DIR, 'styles.css'), 'utf8');
+  doc.head.appendChild(style);
+  window.setup();
+
+  const $ = (id) => doc.getElementById(id);
+  const shown = () =>
+    window.getComputedStyle($('surfaceSwitcher')).display !== 'none';
+  for (const [tab, has3D] of [
+    ['btnCollectiveView', false],
+    ['btnStreetView', false],
+    ['btnSingleView', true],
+  ]) {
+    $(tab).click();
+    for (const shut of [false, true]) {
+      $('mapPanel').classList.toggle('collapsed', shut);
+      assert.ok(shown(), `${tab}, ${shut ? 'shut' : 'open'}: switcher shown`);
+    }
+    assert.strictEqual($('btnGlobeSurface').disabled, !has3D, `${tab}: 3D tab`);
+  }
+
+  // The panel is shut now: picking 3D opens it on the globe.
+  $('btnGlobeSurface').click();
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), false);
+  assert.strictEqual(window.AppState.surfaceView, 'globe');
+  // On an open panel the tabs never shut it.
+  $('btnMapSurface').click();
+  assert.strictEqual($('mapPanel').classList.contains('collapsed'), false);
+  assert.strictEqual(window.AppState.surfaceView, 'map');
+});

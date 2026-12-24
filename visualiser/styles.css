@@ -2361,7 +2361,6 @@ input[type="range"]:focus-visible,
 .visualization-panel.collapsed .fullscreen-btn,
 .map-panel.collapsed .canvas-controls,
 .map-panel.collapsed .fullscreen-btn,
-.map-panel.collapsed .surface-switcher,
 .peaks-table-panel.collapsed .canvas-controls,
 .peaks-table-panel.collapsed .view-switcher {
   display: none !important;
@@ -2436,6 +2435,12 @@ input[type="range"]:focus-visible,
 .surface-switcher .view-tab.active {
   color: var(--accent-primary);
   border-bottom-color: var(--accent-primary);
+}
+/* 3D outside Single view: the globe shows one walk at a time. */
+.surface-switcher .view-tab:disabled {
+  color: var(--text-muted);
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Track List Container & Items */
@@ -2880,12 +2885,6 @@ input[type="range"]:focus-visible,
    panel leaves .main-layout while it is full screen.
    ───────────────────────────────────────────────────────────────────────────── */
 
-/* The 2D / 3D switcher is Single view's; the other views show a "Map" title. */
-#mapPanel[data-view="single"] .collective-map-title,
-#mapPanel:not([data-view="single"]) .surface-switcher {
-  display: none !important;
-}
-
 /* Collective view's own controls: Iso, Surf, Tracks, and the Topography
    Source dropdown in place of the map colour dropdown. */
 #mapPanel:not([data-view="collective"]) #btnToggleMapIsolines,
@@ -2927,6 +2926,17 @@ input[type="range"]:focus-visible,
 #mapPanel[data-view="collective"] .canvas-controls .select-control {
   flex: 1 1 70px !important;
   min-width: 70px;
+}
+
+/* In a narrower window that toolbar needs the room: the 2D / 3D tabs drop their
+   icons, so they take no more space than a short title. */
+@media (max-width: 1280px) {
+  #mapPanel[data-view="collective"] .surface-switcher .view-tab {
+    padding: 2px 3px;
+  }
+  #mapPanel[data-view="collective"] .surface-switcher .view-tab i {
+    display: none;
+  }
 }
 
 /* The map fills the column under the stats row. With Environmental Analysis

@@ -93,7 +93,15 @@ export const SurfaceSwitcherEvents = {
     };
     this.setSurface = setSurface;
     tabs.forEach((t) => {
-      t.addEventListener('click', () => setSurface(t.dataset.surface));
+      t.addEventListener('click', () => {
+        // On a shut panel, picking 2D or 3D opens it: otherwise the click
+        // would change a map nobody can see.
+        const panel = document.getElementById('mapPanel');
+        if (panel?.classList.contains('collapsed')) {
+          document.getElementById('btnMapCollapse')?.click();
+        }
+        setSurface(t.dataset.surface);
+      });
     });
   },
 };

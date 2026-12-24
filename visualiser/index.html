@@ -919,8 +919,11 @@
                 <i class="fa-solid fa-chevron-down"></i>
               </button>
               <!-- Surface switcher — swaps the render engine inside this one panel
-                   (Leaflet ⇄ Cesium). The header controls below drive whichever
-                   is mounted; see GSREvents.setSurface / src/map/globe3d_view.mjs. -->
+                   (Leaflet ⇄ Cesium). It is the panel's title too, so it stays
+                   up in every view and while the panel is shut; 3D is greyed out
+                   outside Single view (events_view_switcher.mjs). The header
+                   controls below drive whichever is mounted; see
+                   GSREvents.setSurface / src/map/globe3d_view.mjs. -->
               <div class="view-switcher surface-switcher" id="surfaceSwitcher" title="Swap the map for the 3D globe (same data)">
                 <button class="view-tab surface-tab active" id="btnMapSurface" data-surface="map" type="button">
                   <i class="fa-solid fa-map-location-dot"></i> 2D
@@ -929,7 +932,6 @@
                   <i class="fa-solid fa-globe"></i> 3D
                 </button>
               </div>
-              <h3 class="panel-title collective-map-title" id="collectiveMapTitle"><i class="fa-solid fa-map-location-dot"></i> Map</h3>
             </div>
             <div class="canvas-controls">
               <div class="btn-group">

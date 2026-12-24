@@ -37,6 +37,9 @@ export const ViewSwitcherEvents = {
     const layout = document.querySelector('.main-layout');
     const appContainer = document.querySelector('.app-container');
     const mapPanel = document.getElementById('mapPanel');
+    const globeTab = /** @type {HTMLButtonElement|null} */ (
+      document.getElementById('btnGlobeSurface')
+    );
     const livePanel = document.getElementById('livePanel');
     const sidebarToggle = document.getElementById('btnSidebarToggle');
 
@@ -49,6 +52,13 @@ export const ViewSwitcherEvents = {
       layout.classList.toggle('live-mode', view === 'live');
       appContainer?.classList.toggle('live-mode', view === 'live');
       if (mapPanel) mapPanel.dataset.view = view;
+      if (globeTab) {
+        // The globe shows one walk at a time (setSurface refuses it elsewhere).
+        globeTab.disabled = view !== 'single';
+        globeTab.title = globeTab.disabled
+          ? '3D shows one walk at a time: open Single view to use it'
+          : '';
+      }
     };
 
     /**
