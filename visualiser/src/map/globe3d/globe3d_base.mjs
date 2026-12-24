@@ -96,6 +96,57 @@ export const seriesValue = (d) =>
       : 0;
 
 /**
+ * Resolve the colouring-metric series from `analyzer` as plain floats.
+ * Shared by GSRGlobeBase._getMetricSeries and GSRGlobe3DExport.resolveSeries.
+ */
+export function resolveMetricSeries(
+  analyzer,
+  metric,
+  { allowRawFields = true, allowResponseDynamics = true } = {},
+) {
+  const field =
+    !allowResponseDynamics && metric === 'responseDynamics'
+      ? undefined
+      : SERIES_FIELD[metric];
+  const useDerived = !!(field && analyzer[field] && analyzer[field].length > 0);
+  const emptyNonBodyDerived =
+    !!field && !useDerived && !MapColors.BODY_METRICS.has(metric);
+  const src = useDerived ? analyzer[field] : analyzer.raw || null;
+  const rawField =
+    !allowRawFields || useDerived || emptyNonBodyDerived
+      ? null
+      : rawMetricField(metric);
+  const isBody = emptyNonBodyDerived
+    ? false
+    : MapColors.BODY_METRICS.has(metric) || (!useDerived && !rawField);
+
+  let out;
+  if (emptyNonBodyDerived) {
+    out = new Array(src ? src.length : 0).fill(null);
+  } else if (useDerived) {
+    out = src.map(seriesValue);
+  } else if (src && src.length > 0) {
+    if (rawField && rawField !== 'gsr') {
+      out = src.map((d) => {
+        const v = d[rawField];
+        return v === undefined ||
+          v === null ||
+          (typeof v === 'number' && isNaN(v))
+          ? null
+          : v;
+      });
+    } else {
+      out = src.map((d) =>
+        d.gsr !== undefined ? d.gsr : d.val !== undefined ? d.val : 0,
+      );
+    }
+  } else {
+    out = [];
+  }
+  return isBody ? ResponseDelay.byPlace(analyzer, out) : out;
+}
+
+/**
  * Resolve the analyzer.raw row field a non-derived colouring metric reads —
  * mirrors GSRMapBase's `_getMetricKey` for the OSM/Satellite enrichment fields,
  * plus the two special cases (`gsr` → raw GSR, `hdopQuality` → hdop). Returns
@@ -601,10 +652,7 @@ export class GSRGlobeBase {
     const pitchDeg = mode === 'top' ? -89.9 : -45.0; // top-down 2D vs isometric 3D
 
     if (this.currentDrawPoints && this.currentDrawPoints.length > 0) {
-      const positions = this.currentDrawPoints.map((p) =>
-        Cesium.Cartesian3.fromDegrees(p.lon, p.lat),
-      );
-      const boundingSphere = Cesium.BoundingSphere.fromPoints(positions);
+      const boundingSphere = this._trackBoundingSphere();
       const pitch = Cesium.Math.toRadians(pitchDeg);
       const heading = camera.heading;
       const range = Math.max(boundingSphere.radius * 2.2, 350.0);
@@ -1084,6 +1132,13 @@ export class GSRGlobeBase {
     this._trackWall.render(analyzer, drawPoints);
   }
 
+  _trackBoundingSphere() {
+    const positions = this.currentDrawPoints.map((p) =>
+      Cesium.Cartesian3.fromDegrees(p.lon, p.lat),
+    );
+    return Cesium.BoundingSphere.fromPoints(positions);
+  }
+
   /**
    * Terrain elevation (m) at lat/lon, or 0 when terrain isn't loaded / the tile
    * isn't ready. Mirrors setScrubPosition()'s sampling. @protected
@@ -1146,33 +1201,7 @@ export class GSRGlobeBase {
     const hit = cache.get(key);
     if (hit && hit.src === src) return hit.out;
 
-    let out;
-    if (emptyNonBodyDerived) {
-      out = new Array(src ? src.length : 0).fill(null);
-    } else if (useDerived) {
-      out = src.map(seriesValue);
-    } else if (src && src.length > 0) {
-      if (rawField && rawField !== 'gsr') {
-        // Enrichment columns are NaN/absent until the track is enriched — map
-        // those to null so the wall renderer's `?? minVal` fallback and the
-        // min/max scan can both treat "no data" consistently.
-        out = src.map((d) => {
-          const v = d[rawField];
-          return v === undefined ||
-            v === null ||
-            (typeof v === 'number' && isNaN(v))
-            ? null
-            : v;
-        });
-      } else {
-        out = src.map((d) =>
-          d.gsr !== undefined ? d.gsr : d.val !== undefined ? d.val : 0,
-        );
-      }
-    } else {
-      out = [];
-    }
-    if (delay) out = ResponseDelay.byPlace(analyzer, out);
+    const out = resolveMetricSeries(analyzer, metric);
     cache.set(key, { src, out });
     return out;
   }

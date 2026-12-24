@@ -128,13 +128,8 @@ export class GSRGlobeNavigation extends GSRGlobeToggles {
     this.releaseFollowScrub();
     this._wakeRenderLoop();
 
-    // Convert track points to 3D Cartesian positions
-    const positions = this.currentDrawPoints.map((p) =>
-      Cesium.Cartesian3.fromDegrees(p.lon, p.lat),
-    );
-
     // Compute exact 3D bounding sphere encompassing the walk
-    const boundingSphere = Cesium.BoundingSphere.fromPoints(positions);
+    const boundingSphere = this._trackBoundingSphere();
 
     // Isometric 45-degree pitch, looking North, with radius-proportional range
     const pitch = Cesium.Math.toRadians(-45.0);

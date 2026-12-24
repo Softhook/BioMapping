@@ -302,10 +302,7 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
   _pauseHotspotTour() {
     if (!this._isTouring || this._isPaused) return;
     this._isPaused = true;
-    if (this._tourStepTimeout) {
-      clearTimeout(this._tourStepTimeout);
-      this._tourStepTimeout = null;
-    }
+    this._clearTourTimeout();
     this._cancelTourFlight();
   }
 
@@ -332,13 +329,17 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
     this._jumpToTourStep(this._tourStepIndex + delta);
   }
 
-  _jumpToTourStep(stepIdx) {
-    if (!this._isTouring) return;
-    if (stepIdx < 0 || stepIdx >= this._tourWaypoints.length) return;
+  _clearTourTimeout() {
     if (this._tourStepTimeout) {
       clearTimeout(this._tourStepTimeout);
       this._tourStepTimeout = null;
     }
+  }
+
+  _jumpToTourStep(stepIdx) {
+    if (!this._isTouring) return;
+    if (stepIdx < 0 || stepIdx >= this._tourWaypoints.length) return;
+    this._clearTourTimeout();
     this._isPaused = false;
     this._cancelTourFlight();
     this._executeTourStep(stepIdx);
@@ -675,10 +676,7 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
    * fire its `cancel` handler and stop that NEW tour.
    */
   _stopHotspotTour() {
-    if (this._tourStepTimeout) {
-      clearTimeout(this._tourStepTimeout);
-      this._tourStepTimeout = null;
-    }
+    this._clearTourTimeout();
     this.tourVoice?.stop();
     if (this._isTouring && !this._tourManualInterrupt) this._cancelTourFlight();
     const wasTouring = this._isTouring;

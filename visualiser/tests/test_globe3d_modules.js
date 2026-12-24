@@ -486,6 +486,34 @@ test('GSRGlobe3DBuildings.buildPrimitive: realistic style creates solid extruded
   clearCesium();
 });
 
+test('GSRGlobe3DBuildings.buildPrimitive: realistic style skips a throwing PolygonGeometry and keeps valid buildings', () => {
+  const counts = stubCesium();
+  const OrigPolygonGeometry = global.Cesium.PolygonGeometry;
+  let calls = 0;
+  global.Cesium.PolygonGeometry = function (opts) {
+    calls++;
+    if (calls === 1) throw new Error('degenerate footprint');
+    return new OrigPolygonGeometry(opts);
+  };
+  try {
+    const { GSRGlobe3DBuildings } = G3D('buildings.mjs');
+    const primColl = GSRGlobe3DBuildings.buildPrimitive(
+      OSM_FIXTURE,
+      'realistic',
+    );
+    assert.ok(primColl);
+    assert.strictEqual(
+      counts.PolygonGeometry,
+      3,
+      'the 3 remaining body/roof geometries should still be built',
+    );
+    assert.strictEqual(counts.PolygonOutlineGeometry, 2);
+  } finally {
+    global.Cesium.PolygonGeometry = OrigPolygonGeometry;
+    clearCesium();
+  }
+});
+
 test('GSRGlobe3DBuildings.wallColorFor and roofColorFor assign distinct architectural palettes by tag', () => {
   stubCesium();
   const { GSRGlobe3DBuildings } = G3D('buildings.mjs');

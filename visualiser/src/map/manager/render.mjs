@@ -278,21 +278,25 @@ export class GSRMapRender extends GSRMapToggles {
     );
   }
 
+  _isSingleTrackRendered(track) {
+    const cacheKey = AppState.activeTrackId || 'single';
+    return Boolean(
+      this.map &&
+        track?.layerGroup &&
+        this._lastFitBoundsTrackId === cacheKey &&
+        this._hasOnlySingleTrackLayers(track),
+    );
+  }
+
   /**
    * True when the open walk already has its path on the map and the active
    * colouring metric does not depend on detected peaks, so peak-threshold
    * drags can refresh only peak/hotspot/place layers without rebuilding paths.
    */
   canRefreshPeaksWithoutPath(track) {
-    const cacheKey = AppState.activeTrackId || 'single';
-    return Boolean(
-      this.map &&
-        track?.layerGroup &&
-        this._lastFitBoundsTrackId === cacheKey &&
-        this._hasOnlySingleTrackLayers(track) &&
-        !MapColors.PEAK_DEPENDENT_METRICS.has(
-          this.activeColoringMetric || 'gsr',
-        ),
+    return (
+      this._isSingleTrackRendered(track) &&
+      !MapColors.PEAK_DEPENDENT_METRICS.has(this.activeColoringMetric || 'gsr')
     );
   }
 
@@ -304,12 +308,7 @@ export class GSRMapRender extends GSRMapToggles {
   refreshHotspots(analyzer, gpsParams) {
     if (!this.map || !analyzer) return;
     const activeTrack = AppState.activeTrack;
-    const cacheKey = AppState.activeTrackId || 'single';
-    if (
-      !activeTrack?.layerGroup ||
-      this._lastFitBoundsTrackId !== cacheKey ||
-      !this._hasOnlySingleTrackLayers(activeTrack)
-    ) {
+    if (!this._isSingleTrackRendered(activeTrack)) {
       this.renderData(analyzer, gpsParams);
       return;
     }

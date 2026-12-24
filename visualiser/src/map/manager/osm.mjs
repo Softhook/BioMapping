@@ -24,27 +24,8 @@ export class GSRMapOsm extends GSRMapLegend {
     this.clearOsmShapes();
     if (!geoms?.ways || !this.map) return;
 
-    let points = this._lastDrawPoints || [];
-    if (
-      (!points || points.length === 0) &&
-      AppState.viewMode === 'collective' &&
-      AppState.collectiveManager
-    ) {
-      const activeTracks = AppState.collectiveManager.getActiveTracks();
-      const combinedPoints = [];
-      activeTracks.forEach((t) => {
-        const p = t.gpsFilterParams || {};
-        const { drawPoints } = this._getOrBuildDrawPoints(t.id, t.analyzer, p);
-        if (drawPoints) combinedPoints.push(...drawPoints);
-      });
-      if (combinedPoints.length > 0) {
-        points = combinedPoints;
-        this._lastDrawPoints = combinedPoints;
-      }
-    }
-
     if (this.rfFluidRenderer && AppState.viewMode !== 'collective') {
-      this.rfFluidRenderer.setData(points, geoms);
+      this.rfFluidRenderer.setData(this._lastDrawPoints || [], geoms);
     }
 
     this.osmLayers = [];

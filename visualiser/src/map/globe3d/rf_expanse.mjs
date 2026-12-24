@@ -19,6 +19,30 @@ import {
 
 /** @import { GSRAnalyzer } from '../../signal/analyzer.mjs' */
 
+const RF_BANDS = [
+  {
+    mode: '815',
+    freq: 815,
+    rawProp: 'rssi_815',
+    ptKey: 'r815',
+    rgb: [1, 0, 0],
+  },
+  {
+    mode: '868',
+    freq: 868,
+    rawProp: 'rssi_868',
+    ptKey: 'r868',
+    rgb: [0, 1, 0],
+  },
+  {
+    mode: '915',
+    freq: 915,
+    rawProp: 'rssi_915',
+    ptKey: 'r915',
+    rgb: [0, 0, 1],
+  },
+];
+
 export const GSRGlobe3DRf = {
   /**
    * Target along-track spacing between slugs, in metres. The track is
@@ -54,63 +78,49 @@ export const GSRGlobe3DRf = {
 
     // 1. Gather points that have GPS + inspect RSSI / EM-fog data.
     const rfPoints = [];
-    let min815 = Infinity,
-      max815 = -Infinity;
-    let min868 = Infinity,
-      max868 = -Infinity;
-    let min915 = Infinity,
-      max915 = -Infinity;
+    const bandStats = RF_BANDS.map((b) => ({
+      ...b,
+      min: Infinity,
+      max: -Infinity,
+      active: true,
+    }));
     let minFog = Infinity,
       maxFog = -Infinity;
-    // Per-band "is there a real signal here" flags — set from the measured
-    // dBm spread below. Default true so the synthetic-field path (no radio
-    // hardware in the file) is left exactly as it was.
-    let active815 = true,
-      active868 = true,
-      active915 = true;
 
     for (let i = 0; i < drawPoints.length; i++) {
       const pt = drawPoints[i];
       if (!pt || isNaN(pt.lat) || isNaN(pt.lon)) continue;
 
       const rawRow = raw[pt.origIdx];
-      const r815 = rawRow?.rssi_815;
-      const r868 = rawRow?.rssi_868;
-      const r915 = rawRow?.rssi_915;
       const fog = rawRow?.em_fog;
-
-      const has815 = r815 !== undefined && !isNaN(r815);
-      const has868 = r868 !== undefined && !isNaN(r868);
-      const has915 = r915 !== undefined && !isNaN(r915);
       const hasFog = fog !== undefined && !isNaN(fog);
-
-      if (has815) {
-        if (r815 < min815) min815 = r815;
-        if (r815 > max815) max815 = r815;
-      }
-      if (has868) {
-        if (r868 < min868) min868 = r868;
-        if (r868 > max868) max868 = r868;
-      }
-      if (has915) {
-        if (r915 < min915) min915 = r915;
-        if (r915 > max915) max915 = r915;
-      }
       if (hasFog) {
         if (fog < minFog) minFog = fog;
         if (fog > maxFog) maxFog = fog;
       }
 
-      rfPoints.push({
+      let hasRf = hasFog;
+      const entry = {
         lat: pt.lat,
         lon: pt.lon,
         origIdx: pt.origIdx,
-        r815: has815 ? r815 : null,
-        r868: has868 ? r868 : null,
-        r915: has915 ? r915 : null,
+        r815: null,
+        r868: null,
+        r915: null,
         fog: hasFog ? fog : null,
-        hasRf: has815 || has868 || has915 || hasFog,
-      });
+        hasRf: false,
+      };
+      for (const b of bandStats) {
+        const v = rawRow?.[b.rawProp];
+        if (v !== undefined && !isNaN(v)) {
+          if (v < b.min) b.min = v;
+          if (v > b.max) b.max = v;
+          entry[b.ptKey] = v;
+          hasRf = true;
+        }
+      }
+      entry.hasRf = hasRf;
+      rfPoints.push(entry);
     }
 
     if (rfPoints.length === 0) return null;
@@ -119,12 +129,10 @@ export const GSRGlobe3DRf = {
 
     // No hardware radio chips in this dataset -> synthesise an ambient field.
     if (!hasMeasuredRf) {
-      min815 = 0;
-      max815 = 1;
-      min868 = 0;
-      max868 = 1;
-      min915 = 0;
-      max915 = 1;
+      for (const b of bandStats) {
+        b.min = 0;
+        b.max = 1;
+      }
       minFog = 0;
       maxFog = 1;
       for (let i = 0; i < rfPoints.length; i++) {
@@ -135,34 +143,16 @@ export const GSRGlobe3DRf = {
         rfPoints[i].fog = 0.3 + 0.7 * Math.sin(frac * Math.PI * 2);
       }
     } else {
-      // Squelch, mirroring RFFluidRenderer._calculateRssiStats(): a band
-      // only counts as "active" if its peak clears the -90 dBm hardware
-      // noise floor AND spans at least 3 dB. Without this the raw min/max
-      // stretch below blows 1-2 dB of noise-floor jitter up to full
-      // intensity and paints a dead band solid (e.g. 915 MHz on a track
-      // with no 915 source) — where the 2D overlay correctly draws
-      // nothing. Read the real extremes here, before the degenerate-range
-      // fallback on the next lines overwrites them.
-      // The recording's calibrated floor, when its file has one, in place of
-      // the quietest reading (same as the 2D overlay).
+      // Squelch low/flat bands to match the 2D RF fluid overlay, using the
+      // recording's calibrated noise floor when present.
       const floors = analyzer.bandFloors;
-      min815 = recordedBandFloor(floors, 815) ?? min815;
-      min868 = recordedBandFloor(floors, 868) ?? min868;
-      min915 = recordedBandFloor(floors, 915) ?? min915;
-      active815 = bandHasActiveSignal(min815, max815);
-      active868 = bandHasActiveSignal(min868, max868);
-      active915 = bandHasActiveSignal(min915, max915);
-      if (!isFinite(min815) || !isFinite(max815) || min815 >= max815) {
-        min815 = -92.0;
-        max815 = -50.0;
-      }
-      if (!isFinite(min868) || !isFinite(max868) || min868 >= max868) {
-        min868 = -92.0;
-        max868 = -50.0;
-      }
-      if (!isFinite(min915) || !isFinite(max915) || min915 >= max915) {
-        min915 = -92.0;
-        max915 = -50.0;
+      for (const b of bandStats) {
+        b.min = recordedBandFloor(floors, b.freq) ?? b.min;
+        b.active = bandHasActiveSignal(b.min, b.max);
+        if (!isFinite(b.min) || !isFinite(b.max) || b.min >= b.max) {
+          b.min = -92.0;
+          b.max = -50.0;
+        }
       }
       if (!isFinite(minFog) || !isFinite(maxFog) || minFog >= maxFog) {
         minFog = 0.0;
@@ -172,11 +162,9 @@ export const GSRGlobe3DRf = {
 
     // A single-band mode over a squelched band has nothing to show — same
     // as the 2D overlay, which renders an empty layer in that case.
-    if (hasMeasuredRf) {
-      if (mode === '815' && !active815) return null;
-      if (mode === '868' && !active868) return null;
-      if (mode === '915' && !active915) return null;
-    }
+    const selectedBand = bandStats.find((b) => b.mode === mode) || null;
+    const selectedBandIdx = selectedBand ? bandStats.indexOf(selectedBand) : -1;
+    if (hasMeasuredRf && selectedBand && !selectedBand.active) return null;
 
     // 2. Resample the track by arc length onto an even pitch, so slugs are
     //    spaced by distance walked rather than by GPS sample index (a pause
@@ -216,56 +204,30 @@ export const GSRGlobe3DRf = {
 
       const lat = p0.lat + (p1.lat - p0.lat) * f;
       const lon = p0.lon + (p1.lon - p0.lon) * f;
-      const v815 = lerpRf(p0.r815, p1.r815, f);
-      const v868 = lerpRf(p0.r868, p1.r868, f);
-      const v915 = lerpRf(p0.r915, p1.r915, f);
+      const normVals = bandStats.map((b) => {
+        const v = lerpRf(p0[b.ptKey], p1[b.ptKey], f);
+        return hasMeasuredRf
+          ? normDbm(v, b.min, b.max, b.active)
+          : clamp01(v ?? 0);
+      });
       const vFog = lerpRf(p0.fog, p1.fog, f);
-
-      const norm815 = hasMeasuredRf
-        ? normDbm(v815, min815, max815, active815)
-        : clamp01(v815 ?? 0);
-      const norm868 = hasMeasuredRf
-        ? normDbm(v868, min868, max868, active868)
-        : clamp01(v868 ?? 0);
-      const norm915 = hasMeasuredRf
-        ? normDbm(v915, min915, max915, active915)
-        : clamp01(v915 ?? 0);
       const normFog = clamp01(
         hasMeasuredRf
           ? ((vFog ?? minFog) - minFog) / (maxFog - minFog)
           : (vFog ?? 0),
       );
 
-      // Colour channels match the 2D RF fluid overlay exactly
-      // (RFFluidRenderer.redraw()): 815 MHz = pure red, 868 MHz = pure green,
-      // 915 MHz = pure blue, tri-band = additive RGB, EM-fog = red<->blue by
-      // fog level. Visibility of a weak slug comes from the `intensity`-scaled
-      // alpha below (the 3D analogue of the 2D alpha ramp), not from tinting
-      // the colour, so the same data reads as the same hue on both surfaces.
+      // Match 2D RF fluid overlay hues (815=red, 868=green, 915=blue, fog=red-blue).
       let r = 0,
         g = 0,
         b = 0,
         intensity = 0;
       if (mode === 'triband') {
-        r = norm815;
-        g = norm868;
-        b = norm915;
-        intensity = Math.max(norm815, norm868, norm915);
-      } else if (mode === '815') {
-        r = 1.0;
-        g = 0.0;
-        b = 0.0;
-        intensity = norm815;
-      } else if (mode === '868') {
-        r = 0.0;
-        g = 1.0;
-        b = 0.0;
-        intensity = norm868;
-      } else if (mode === '915') {
-        r = 0.0;
-        g = 0.0;
-        b = 1.0;
-        intensity = norm915;
+        [r, g, b] = normVals;
+        intensity = Math.max(r, g, b);
+      } else if (selectedBand) {
+        [r, g, b] = selectedBand.rgb;
+        intensity = normVals[selectedBandIdx];
       } else {
         r = normFog;
         g = 0.0;

@@ -9,21 +9,65 @@
  * the fetch orchestration, the ion-tiles fallback, and the scene lifecycle.
  */
 
+import { GeoUtils } from '../../gps/geo_utils.mjs';
+
+const WALL_RESIDENTIAL_TYPES = new Set([
+  'residential',
+  'house',
+  'terrace',
+  'apartments',
+  'detached',
+  'semi',
+]);
+const ROOF_RESIDENTIAL_TYPES = new Set([...WALL_RESIDENTIAL_TYPES, 'cottage']);
+const WALL_COMMERCIAL_TYPES = new Set([
+  'commercial',
+  'office',
+  'retail',
+  'civic',
+  'public',
+]);
+const ROOF_COMMERCIAL_TYPES = new Set([
+  ...WALL_COMMERCIAL_TYPES,
+  'school',
+  'university',
+  'hotel',
+]);
+const INDUSTRIAL_TYPES = new Set(['industrial', 'warehouse', 'garage', 'shed']);
+
+function tryCssColor(css) {
+  if (!css) return null;
+  try {
+    return Cesium.Color.fromCssColorString(css) || null;
+  } catch (_e) {
+    return null;
+  }
+}
+
+function pushPolygonInstance(list, id, makeGeometry, color) {
+  try {
+    list.push(
+      new Cesium.GeometryInstance({
+        geometry: makeGeometry(),
+        attributes: {
+          color: Cesium.ColorGeometryInstanceAttribute.fromColor(color),
+        },
+        id,
+      }),
+    );
+  } catch (_err) {
+    // Skip an invalid / degenerate polygon cleanly.
+  }
+}
+
 /**
  * A footprint as the flat [lon, lat, lon, lat, …] list Cesium wants, without
  * the closing vertex OSM repeats at the end of a closed way.
  */
 function footprintDegrees(coords) {
   let n = coords.length;
-  if (n > 3) {
-    const first = coords[0];
-    const last = coords[n - 1];
-    if (
-      Math.abs(first.lat - last.lat) < 1e-9 &&
-      Math.abs(first.lon - last.lon) < 1e-9
-    ) {
-      n--;
-    }
+  if (n > 3 && GeoUtils.isClosedRing(coords)) {
+    n--;
   }
   const out = [];
   for (let i = 0; i < n; i++) out.push(coords[i].lon, coords[i].lat);
@@ -47,42 +91,18 @@ export const GSRGlobe3DBuildings = {
 
   /** Facade wall colour for realistic style based on building metadata. */
   wallColorFor(tags) {
-    if (tags && (tags['building:colour'] || tags['building:color'])) {
-      try {
-        const c = Cesium.Color.fromCssColorString(
-          tags['building:colour'] || tags['building:color'],
-        );
-        if (c) return c;
-      } catch (_e) {
-        /* ignore invalid CSS color */
-      }
-    }
+    const tagColor = tryCssColor(
+      tags && (tags['building:colour'] || tags['building:color']),
+    );
+    if (tagColor) return tagColor;
     const bType = tags?.building;
-    if (
-      bType === 'commercial' ||
-      bType === 'office' ||
-      bType === 'retail' ||
-      bType === 'civic' ||
-      bType === 'public'
-    ) {
+    if (WALL_COMMERCIAL_TYPES.has(bType)) {
       return Cesium.Color.fromCssColorString('#d6dbe0'); // cool modern limestone/concrete
     }
-    if (
-      bType === 'residential' ||
-      bType === 'house' ||
-      bType === 'terrace' ||
-      bType === 'apartments' ||
-      bType === 'detached' ||
-      bType === 'semi'
-    ) {
+    if (WALL_RESIDENTIAL_TYPES.has(bType)) {
       return Cesium.Color.fromCssColorString('#dfd6c8'); // warm stucco/stone
     }
-    if (
-      bType === 'industrial' ||
-      bType === 'warehouse' ||
-      bType === 'garage' ||
-      bType === 'shed'
-    ) {
+    if (INDUSTRIAL_TYPES.has(bType)) {
       return Cesium.Color.fromCssColorString('#d0c9bd'); // muted industrial tone
     }
     return Cesium.Color.fromCssColorString('#ded7cb'); // default warm architectural limestone
@@ -90,49 +110,21 @@ export const GSRGlobe3DBuildings = {
 
   /** Roof cap colour for realistic style based on building metadata. */
   roofColorFor(tags) {
-    if (tags && (tags['roof:colour'] || tags['roof:color'])) {
-      try {
-        const c = Cesium.Color.fromCssColorString(
-          tags['roof:colour'] || tags['roof:color'],
-        );
-        if (c) return c;
-      } catch (_e) {
-        /* ignore invalid CSS color */
-      }
-    }
+    const tagColor = tryCssColor(
+      tags && (tags['roof:colour'] || tags['roof:color']),
+    );
+    if (tagColor) return tagColor;
     const bType = tags?.building;
     // Residential / living -> warm terracotta clay cap
-    if (
-      bType === 'residential' ||
-      bType === 'house' ||
-      bType === 'terrace' ||
-      bType === 'apartments' ||
-      bType === 'detached' ||
-      bType === 'semi' ||
-      bType === 'cottage'
-    ) {
+    if (ROOF_RESIDENTIAL_TYPES.has(bType)) {
       return Cesium.Color.fromCssColorString('#a35242');
     }
     // Commercial / civic / institutional -> dark zinc / slate charcoal cap
-    if (
-      bType === 'commercial' ||
-      bType === 'office' ||
-      bType === 'retail' ||
-      bType === 'civic' ||
-      bType === 'public' ||
-      bType === 'school' ||
-      bType === 'university' ||
-      bType === 'hotel'
-    ) {
+    if (ROOF_COMMERCIAL_TYPES.has(bType)) {
       return Cesium.Color.fromCssColorString('#373d47');
     }
     // Utility / industrial / shed / garage -> weathered dark graphite / bronze
-    if (
-      bType === 'industrial' ||
-      bType === 'warehouse' ||
-      bType === 'garage' ||
-      bType === 'shed'
-    ) {
+    if (INDUSTRIAL_TYPES.has(bType)) {
       return Cesium.Color.fromCssColorString('#48443e');
     }
     // Default building cap -> dark architectural matte cap
@@ -222,28 +214,27 @@ export const GSRGlobe3DBuildings = {
       for (let i = 0; i < buildingWays.length; i++) {
         const way = buildingWays[i];
         const degreesArray = footprintDegrees(way.coordinates);
-
+        let hierarchy;
         try {
-          instances.push(
-            new Cesium.GeometryInstance({
-              geometry: new Cesium.PolygonGeometry({
-                polygonHierarchy: new Cesium.PolygonHierarchy(
-                  Cesium.Cartesian3.fromDegreesArray(degreesArray),
-                ),
-                height: 0.0,
-                extrudedHeight: this.heightFor(way.tags),
-                vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
-              }),
-              attributes: {
-                color:
-                  Cesium.ColorGeometryInstanceAttribute.fromColor(fillColor),
-              },
-              id: `osm-building-${i}`,
-            }),
+          hierarchy = new Cesium.PolygonHierarchy(
+            Cesium.Cartesian3.fromDegreesArray(degreesArray),
           );
         } catch (_err) {
           // Skip an invalid / degenerate polygon cleanly.
+          continue;
         }
+        pushPolygonInstance(
+          instances,
+          `osm-building-${i}`,
+          () =>
+            new Cesium.PolygonGeometry({
+              polygonHierarchy: hierarchy,
+              height: 0.0,
+              extrudedHeight: this.heightFor(way.tags),
+              vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
+            }),
+          fillColor,
+        );
       }
       if (instances.length === 0) return null;
 
@@ -271,71 +262,54 @@ export const GSRGlobe3DBuildings = {
       const wallColor = this.wallColorFor(way.tags);
       const roofColor = this.roofColorFor(way.tags);
       const degreesArray = footprintDegrees(way.coordinates);
-
-      // 1. Fully solid, closed extruded building body (same rock-solid geometry as monochrome white model)
+      let hierarchy;
       try {
-        surfaceInstances.push(
-          new Cesium.GeometryInstance({
-            geometry: new Cesium.PolygonGeometry({
-              polygonHierarchy: new Cesium.PolygonHierarchy(
-                Cesium.Cartesian3.fromDegreesArray(degreesArray),
-              ),
-              height: 0.0,
-              extrudedHeight: height,
-              vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
-            }),
-            attributes: {
-              color: Cesium.ColorGeometryInstanceAttribute.fromColor(wallColor),
-            },
-            id: `osm-building-body-${i}`,
-          }),
+        hierarchy = new Cesium.PolygonHierarchy(
+          Cesium.Cartesian3.fromDegreesArray(degreesArray),
         );
       } catch (_err) {
-        // Skip body if geometry fails
+        continue;
       }
+
+      // 1. Fully solid, closed extruded building body
+      pushPolygonInstance(
+        surfaceInstances,
+        `osm-building-body-${i}`,
+        () =>
+          new Cesium.PolygonGeometry({
+            polygonHierarchy: hierarchy,
+            height: 0.0,
+            extrudedHeight: height,
+            vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
+          }),
+        wallColor,
+      );
 
       // 2. Contrasting roof top cap sitting cleanly on top (offset by 5cm to prevent coplanar z-fighting)
-      try {
-        surfaceInstances.push(
-          new Cesium.GeometryInstance({
-            geometry: new Cesium.PolygonGeometry({
-              polygonHierarchy: new Cesium.PolygonHierarchy(
-                Cesium.Cartesian3.fromDegreesArray(degreesArray),
-              ),
-              height: height + 0.05,
-              vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
-            }),
-            attributes: {
-              color: Cesium.ColorGeometryInstanceAttribute.fromColor(roofColor),
-            },
-            id: `osm-building-roof-${i}`,
+      pushPolygonInstance(
+        surfaceInstances,
+        `osm-building-roof-${i}`,
+        () =>
+          new Cesium.PolygonGeometry({
+            polygonHierarchy: hierarchy,
+            height: height + 0.05,
+            vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT,
           }),
-        );
-      } catch (_err) {
-        // Skip roof if geometry fails
-      }
+        roofColor,
+      );
 
       // 3. Roof edge outline silhouette (offset by 8cm)
-      try {
-        if (typeof Cesium.PolygonOutlineGeometry === 'function') {
-          outlineInstances.push(
-            new Cesium.GeometryInstance({
-              geometry: new Cesium.PolygonOutlineGeometry({
-                polygonHierarchy: new Cesium.PolygonHierarchy(
-                  Cesium.Cartesian3.fromDegreesArray(degreesArray),
-                ),
-                height: height + 0.08,
-              }),
-              attributes: {
-                color:
-                  Cesium.ColorGeometryInstanceAttribute.fromColor(outlineColor),
-              },
-              id: `osm-building-outline-${i}`,
+      if (typeof Cesium.PolygonOutlineGeometry === 'function') {
+        pushPolygonInstance(
+          outlineInstances,
+          `osm-building-outline-${i}`,
+          () =>
+            new Cesium.PolygonOutlineGeometry({
+              polygonHierarchy: hierarchy,
+              height: height + 0.08,
             }),
-          );
-        }
-      } catch (_err) {
-        // Skip outline if geometry fails
+          outlineColor,
+        );
       }
     }
 

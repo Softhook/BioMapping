@@ -11,9 +11,7 @@
  * matching the on-screen wall in globe3d_base.mjs.
  */
 
-import { ResponseDelay } from '../../signal/response_delay.mjs';
-import { MapColors } from '../map_colors.mjs';
-import { SERIES_FIELD, seriesValue } from './globe3d_base.mjs';
+import { resolveMetricSeries } from './globe3d_base.mjs';
 
 export const GSRGlobe3DExport = {
   DEFAULT_BASE_HEIGHT: 2.0,
@@ -26,24 +24,10 @@ export const GSRGlobe3DExport = {
    * non-skin data (EM fog, physical effort) stays where it was measured.
    */
   resolveSeries(analyzer, metric) {
-    const field =
-      metric !== 'responseDynamics' ? SERIES_FIELD[metric] : undefined;
-    if (field && analyzer[field] && analyzer[field].length > 0) {
-      const vals = analyzer[field].map(seriesValue);
-      return MapColors.BODY_METRICS.has(metric)
-        ? ResponseDelay.byPlace(analyzer, vals)
-        : vals;
-    }
-    const raw = analyzer.raw || [];
-    if (field && !MapColors.BODY_METRICS.has(metric)) {
-      return new Array(raw.length).fill(null);
-    }
-    return ResponseDelay.byPlace(
-      analyzer,
-      raw.map((d) =>
-        d.gsr !== undefined ? d.gsr : d.val !== undefined ? d.val : 0,
-      ),
-    );
+    return resolveMetricSeries(analyzer, metric, {
+      allowRawFields: false,
+      allowResponseDynamics: false,
+    });
   },
 
   _resolveOpts(opts) {

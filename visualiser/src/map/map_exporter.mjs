@@ -768,6 +768,8 @@ export const GSRMapExporter = {
         ? (0.5 * stride * (bounds.maxLon - bounds.minLon)) / (cols - 1)
         : 0;
 
+    const pt = (p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`;
+
     for (let row = 0; row < rows; row += stride) {
       const gridLat =
         rows > 1
@@ -800,8 +802,7 @@ export const GSRMapExporter = {
         const pNE = project([latNorth, lonEast]);
         const pSE = project([latSouth, lonEast]);
         const pSW = project([latSouth, lonWest]);
-
-        const pointsStr = `${pNW.x.toFixed(3)},${pNW.y.toFixed(3)} ${pNE.x.toFixed(3)},${pNE.y.toFixed(3)} ${pSE.x.toFixed(3)},${pSE.y.toFixed(3)} ${pSW.x.toFixed(3)},${pSW.y.toFixed(3)}`;
+        const pointsStr = `${pt(pNW)} ${pt(pNE)} ${pt(pSE)} ${pt(pSW)}`;
 
         mesh.push(
           `<polygon points="${pointsStr}" fill="${GSRMapExporter._esc(fillColor)}" stroke="${GSRMapExporter._esc(fillColor)}" stroke-width="0.5" stroke-linejoin="round" />`,
@@ -967,14 +968,7 @@ export const GSRMapExporter = {
           // and smooths with closed=true — left the ring's seam as a sharp, un-cut corner and
           // then never closed the SVG path with 'Z', so every exported contour ring was both
           // less smoothed than its on-screen counterpart AND carried a visible kink at the seam.
-          const getLat = (p) => (Array.isArray(p) ? p[0] : p.lat);
-          const getLon = (p) =>
-            Array.isArray(p) ? p[1] : p.lon !== undefined ? p.lon : p.lng;
-          const first = flat[0],
-            last = flat[flat.length - 1];
-          isClosedLoop =
-            Math.abs(getLat(first) - getLat(last)) < 1e-9 &&
-            Math.abs(getLon(first) - getLon(last)) < 1e-9;
+          isClosedLoop = GeoUtils.isClosedRing(flat);
           // Contour layers are a special case: `flat` here is layer.getLatLngs()
           // from the LIVE Leaflet polyline, which renderContours already
           // ran through GeoUtils.chaikinSmooth(path, 3, isClosed) once. Smoothing

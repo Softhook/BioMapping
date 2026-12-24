@@ -214,6 +214,36 @@ export const GSRGlobe3DView = {
 
   // ── Scrub sync (2D graph <-> 3D globe) ────────────────────────────────────
 
+  _setGlobeScrub(lat, lon) {
+    const mgr = GSRGlobe3DView.manager;
+    if (!mgr) return;
+    mgr.setScrubPosition?.(lat, lon);
+    if (isNaN(lat) || isNaN(lon)) mgr.releaseFollowScrub?.();
+    mgr._requestRender?.();
+  },
+
+  _applyRf(mode) {
+    const mgr = GSRGlobe3DView.manager;
+    if (!mgr?.showRfVolumetric) return;
+    mgr.toggle3DRf(
+      true,
+      mode ?? GSRGlobe3DView._headerRfMode(),
+      GSRGlobe3DView._rfHeight(),
+      GSRGlobe3DView._rfOpacity(),
+    );
+  },
+
+  _pauseViewer() {
+    const mgr = GSRGlobe3DView.manager;
+    if (mgr) {
+      mgr.stopTour?.();
+      mgr.stopOrbit?.();
+      if (mgr.viewer) mgr.viewer.useDefaultRenderLoop = false;
+    }
+    GSRGlobe3DView._updateTourBtn(false);
+    GSRGlobe3DView.els?.btnOrbit?.classList?.remove('active');
+  },
+
   /**
    * A scrub position arrived on the shared channel. Walk the 3D ground cursor
    * to it (parity with the flat 2D map dot) and, when it came from the graph,
@@ -225,13 +255,9 @@ export const GSRGlobe3DView = {
     if (!GSRGlobe3DView.isActive || !mgr) return;
 
     if (!p || p.clear || isNaN(p.lat) || isNaN(p.lon)) {
-      // 'scrub' clears fire on every idle graph redraw — do nothing (and don't
-      // schedule a repaint) unless a cursor was actually showing.
       if (GSRGlobe3DView._lastScrubKey === null) return;
       GSRGlobe3DView._lastScrubKey = null;
-      mgr.setScrubPosition(NaN, NaN);
-      mgr.releaseFollowScrub();
-      mgr._requestRender();
+      GSRGlobe3DView._setGlobeScrub(NaN, NaN);
       return;
     }
 
@@ -495,12 +521,7 @@ export const GSRGlobe3DView = {
    */
   onPanelFullscreenChange(on) {
     if (!on) return;
-    const mgr = GSRGlobe3DView.manager;
-    if (mgr) {
-      mgr.setScrubPosition(NaN, NaN);
-      mgr.releaseFollowScrub();
-      if (mgr._requestRender) mgr._requestRender();
-    }
+    GSRGlobe3DView._setGlobeScrub(NaN, NaN);
     GSRGlobe3DView._lastScrubKey = null;
     GSRGlobe3DView._releaseScrubSource('globe', true);
   },
@@ -566,16 +587,7 @@ export const GSRGlobe3DView = {
     // The RF ceiling-height / cloud-opacity sliders are 3D-volumetric-only (on/
     // off + band are the map header's RF button + #rfFluidMode). They just
     // re-apply the field with the current header band.
-    const applyRfParams = () => {
-      if (m()?.showRfVolumetric) {
-        m().toggle3DRf(
-          true,
-          GSRGlobe3DView._headerRfMode(),
-          GSRGlobe3DView._rfHeight(),
-          GSRGlobe3DView._rfOpacity(),
-        );
-      }
-    };
+    const applyRfParams = () => GSRGlobe3DView._applyRf();
     if (els.rfHeight)
       els.rfHeight.addEventListener('input', (e) => {
         if (els.rfHeightVal)
@@ -886,16 +898,8 @@ export const GSRGlobe3DView = {
   applyRfMode(mode) {
     const mgr = GSRGlobe3DView.manager;
     if (!GSRGlobe3DView.isActive || !mgr) return;
-    if (mgr.showRfVolumetric) {
-      mgr.toggle3DRf(
-        true,
-        mode,
-        GSRGlobe3DView._rfHeight(),
-        GSRGlobe3DView._rfOpacity(),
-      );
-    } else {
-      mgr.rfMode = mode;
-    }
+    if (mgr.showRfVolumetric) GSRGlobe3DView._applyRf(mode);
+    else mgr.rfMode = mode;
   },
 
   /**
@@ -1214,20 +1218,12 @@ export const GSRGlobe3DView = {
     GSRGlobe3DView._lastScrubKey = null;
     const mgr = GSRGlobe3DView.manager;
     if (mgr) {
-      if (typeof mgr.stopTour === 'function') mgr.stopTour();
-      if (typeof mgr.stopOrbit === 'function') mgr.stopOrbit();
-      if (typeof mgr.setScrubPosition === 'function')
-        mgr.setScrubPosition(NaN, NaN);
-      if (typeof mgr.releaseFollowScrub === 'function')
-        mgr.releaseFollowScrub();
+      mgr.setScrubPosition?.(NaN, NaN);
+      mgr.releaseFollowScrub?.();
     }
-    GSRGlobe3DView._updateTourBtn(false);
-    if (GSRGlobe3DView.els?.btnOrbit) {
-      GSRGlobe3DView.els.btnOrbit.classList.remove('active');
-    }
+    GSRGlobe3DView._pauseViewer();
     // Hand cursor ownership back to the graph if the 3D track had it.
     GSRGlobe3DView._releaseScrubSource('globe', true);
-    if (mgr?.viewer) mgr.viewer.useDefaultRenderLoop = false; // keep warm, stop rendering
   },
 
   /** Pause/resume the 3D viewer and tours when `#mapPanel` collapses or expands. */
@@ -1235,11 +1231,7 @@ export const GSRGlobe3DView = {
     const mgr = GSRGlobe3DView.manager;
     if (!mgr) return;
     if (collapsed) {
-      mgr.stopTour?.();
-      mgr.stopOrbit?.();
-      GSRGlobe3DView._updateTourBtn(false);
-      GSRGlobe3DView.els?.btnOrbit?.classList?.remove('active');
-      if (mgr.viewer) mgr.viewer.useDefaultRenderLoop = false;
+      GSRGlobe3DView._pauseViewer();
     } else if (GSRGlobe3DView.isActive && mgr.viewer) {
       mgr.viewer.useDefaultRenderLoop = true;
       GSRGlobe3DView.onResize();

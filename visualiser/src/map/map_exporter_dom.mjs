@@ -109,16 +109,19 @@ function textStart({ rect }, at, align) {
   return `x="${fixed(p.x)}" y="${fixed(p.y + rect.height * 0.78)}"`;
 }
 
+function textOpenTag(s, align, extra = '') {
+  const fill = cssColour(s.color) || { hex: '#000000', opacity: 1 };
+  return (
+    `<text${extra} font-size="${parseFloat(s.fontSize) || 11}px"` +
+    fontAttrs(s.fontWeight) +
+    ` ${attrs(fill)} text-anchor="${align}">`
+  );
+}
+
 /** One line of text drawn where the page draws it. */
 function textSvg(run, at, align = 'start') {
   const s = window.getComputedStyle(run.el);
-  const fill = cssColour(s.color) || { hex: '#000000', opacity: 1 };
-  return (
-    `<text ${textStart(run, at, align)}` +
-    ` font-size="${parseFloat(s.fontSize) || 11}px"` +
-    fontAttrs(s.fontWeight) +
-    ` ${attrs(fill)} text-anchor="${align}">${esc(run.text)}</text>`
-  );
+  return `${textOpenTag(s, align, ` ${textStart(run, at, align)}`)}${esc(run.text)}</text>`;
 }
 
 /**
@@ -129,15 +132,10 @@ function textSvg(run, at, align = 'start') {
  */
 function textBlockSvg(runs, at, align, id) {
   const s = window.getComputedStyle(runs[0].el);
-  const fill = cssColour(s.color) || { hex: '#000000', opacity: 1 };
   const lines = runs.map(
     (run) => `<tspan ${textStart(run, at, align)}>${esc(run.text)}</tspan>`,
   );
-  return (
-    `<text id="${id}" font-size="${parseFloat(s.fontSize) || 11}px"` +
-    fontAttrs(s.fontWeight) +
-    ` ${attrs(fill)} text-anchor="${align}">${lines.join('')}</text>`
-  );
+  return `${textOpenTag(s, align, ` id="${id}"`)}${lines.join('')}</text>`;
 }
 
 /** A name for a layer in Illustrator: letters, digits and underscores only. */

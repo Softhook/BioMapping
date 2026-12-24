@@ -64,6 +64,8 @@ export class GSRMapBase {
     this._lastLabelRelayout = null;
     /** @type {any[]} */
     this._labelledPeakEntries = [];
+    /** @type {any[]} */
+    this._lastDrawPoints = [];
 
     // The set of track layerGroups THIS manager has rendered
     // (trackId -> track). Clearing iterates this set rather than re-reading
