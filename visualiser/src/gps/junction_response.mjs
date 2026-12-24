@@ -263,6 +263,10 @@ export const JunctionResponse = {
         sumTotal += x.v;
       }
     }
+    let obsSumA = 0;
+    for (let i = 0; i < allVals.length; i++) {
+      if (flags[i]) obsSumA += allVals[i];
+    }
     const stat = (fl) => {
       let sT = 0;
       for (let i = 0; i < allVals.length; i++) {
@@ -270,7 +274,7 @@ export const JunctionResponse = {
       }
       return sT / nT - (sumTotal - sT) / nS;
     };
-    const observed = stat(flags);
+    const observed = obsSumA / nT - (sumTotal - obsSumA) / nS;
     if (!Number.isFinite(observed)) return { meanA: NaN, meanB: NaN, p: 1 };
     const rand = StatsMath.seededRandom(seed);
     let extreme = 0;
@@ -287,12 +291,9 @@ export const JunctionResponse = {
       }
       if (Math.abs(stat(flags)) >= Math.abs(observed) - 1e-12) extreme++;
     }
-    const mean = (t) =>
-      items.filter((x) => x.inA === t).reduce((a, x) => a + x.v, 0) /
-      (t ? nT : nS);
     return {
-      meanA: mean(true),
-      meanB: mean(false),
+      meanA: obsSumA / nT,
+      meanB: (sumTotal - obsSumA) / nS,
       p: (extreme + 1) / (this.PERMUTATIONS + 1),
     };
   },
@@ -311,22 +312,29 @@ export const JunctionResponse = {
       if (!by.has(r.trackId)) by.set(r.trackId, []);
       by.get(r.trackId).push(r);
     }
-    const usable = [...by.values()].filter((rs) => {
+    const trackMean = new Map();
+    let grandSum = 0;
+    let grandCount = 0;
+    for (const [tid, rs] of by) {
       const groups = new Set(rs.map(group));
-      return groups.size >= 2;
-    });
-    const grand = usable.length ? mean(usable.flat().map(val)) : 0;
+      if (groups.size < 2) continue;
+      const vals = rs.map(val);
+      trackMean.set(tid, mean(vals));
+      for (const v of vals) grandSum += v;
+      grandCount += vals.length;
+    }
+    const grand = grandCount ? grandSum / grandCount : 0;
     const out = [];
     for (const r of recs) {
       if (r.trackId == null) {
         out.push({ r, v: val(r) });
         continue;
       }
-      const rs = by.get(r.trackId);
-      if (!usable.includes(rs)) continue;
-      out.push({ r, v: val(r) - mean(rs.map(val)) + grand });
+      const tm = trackMean.get(r.trackId);
+      if (tm === undefined) continue;
+      out.push({ r, v: val(r) - tm + grand });
     }
-    return { items: out, nTracks: usable.length };
+    return { items: out, nTracks: trackMean.size };
   },
 
   /**
@@ -375,7 +383,8 @@ export const JunctionResponse = {
         r.decision === 'control',
     );
     const tvsRecs = recs.filter((r) => r.decision !== 'control');
-    const nControl = recs.filter((r) => r.decision === 'control').length;
+    const controlRecs = recs.filter((r) => r.decision === 'control');
+    const nControl = controlRecs.length;
     const count = (items, d) => items.filter((x) => x.r.decision === d).length;
 
     const rows = [];
@@ -428,9 +437,7 @@ export const JunctionResponse = {
         // so that meanStraight − meanControl === diffJunction identically.
         // With no turns there is no reported straight mean, but the controls
         // still have one of their own.
-        const rawControls = recs
-          .filter((r) => r.decision === 'control')
-          .map(val);
+        const rawControls = controlRecs.map(val);
         const rawControlMean = rawControls.length ? mean(rawControls) : NaN;
         const diffJunction =
           Number.isFinite(svc.meanA) && Number.isFinite(svc.meanB)
@@ -442,22 +449,24 @@ export const JunctionResponse = {
             : Number.isFinite(svc.meanB)
               ? svc.meanB
               : rawControlMean;
+        const nTurn = count(tvs.items, 'turn');
+        const nStraight = count(tvs.items, 'straight');
 
         rows.push({
           phase,
           metric,
           // All usable windows overall …
-          nTurn: count(tvs.items, 'turn'),
-          nStraight: count(tvs.items, 'straight'),
+          nTurn,
+          nStraight,
           nControl,
           nTracks: tvs.nTracks,
           // … and those the reported test actually used.
           nTurnUsed: usePaired
             ? groups.reduce((a, g) => a + g.turn.length, 0)
-            : count(tvs.items, 'turn'),
+            : nTurn,
           nStraightUsed: usePaired
             ? groups.reduce((a, g) => a + g.straight.length, 0)
-            : count(tvs.items, 'straight'),
+            : nStraight,
           nStraightJuncUsed: count(svc.items, 'straight'),
           nControlUsed: count(svc.items, 'control'),
           meanTurn,

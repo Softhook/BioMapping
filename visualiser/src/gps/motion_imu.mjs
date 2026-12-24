@@ -369,6 +369,13 @@ export const MotionImu = {
     return { yawRateRadS, perpRateDps, turnValid };
   },
 
+  /** True when a GPS fix has good enough hAcc or HDOP for IMU calibration. */
+  _hasGoodGpsQuality(r) {
+    const hasHacc = GeoUtils.isKnownHacc(r.hacc);
+    if (hasHacc) return r.hacc <= 6.0;
+    return Number.isFinite(r.hdop) && r.hdop > 0 && r.hdop <= 2.5;
+  },
+
   /**
    * Estimate persistent gyro yaw zero-rate bias (deg/s) by comparing
    * integrated IMU yaw against GPS course changes over straight, steady,
@@ -383,11 +390,7 @@ export const MotionImu = {
       if (!Number.isFinite(r.speedKts) || !Number.isFinite(r.course)) continue;
       const speedMs = r.speedKts * GeoUtils.KNOTS_TO_MS;
       if (speedMs < 0.8 || speedMs > 3.5) continue;
-      const hasHacc = GeoUtils.isKnownHacc(r.hacc);
-      const goodHacc = hasHacc && r.hacc <= 6.0;
-      const goodHdop =
-        !hasHacc && Number.isFinite(r.hdop) && r.hdop > 0 && r.hdop <= 2.5;
-      if (!goodHacc && !goodHdop) continue;
+      if (!this._hasGoodGpsQuality(r)) continue;
       goodFixes.push(k);
     }
     if (goodFixes.length < 2) return 0;
@@ -624,11 +627,7 @@ export const MotionImu = {
       if (!Number.isFinite(r.speedKts)) continue;
       const speedMs = r.speedKts * GeoUtils.KNOTS_TO_MS;
       if (speedMs < 0.6 || speedMs > 3.0) continue;
-      const hasHacc = GeoUtils.isKnownHacc(r.hacc);
-      const goodHacc = hasHacc && r.hacc <= 6.0;
-      const goodHdop =
-        !hasHacc && Number.isFinite(r.hdop) && r.hdop > 0 && r.hdop <= 2.5;
-      if (!goodHacc && !goodHdop) continue;
+      if (!this._hasGoodGpsQuality(r)) continue;
       const len = speedMs / cadenceHz[k];
       if (len >= this.MIN_STEP_LENGTH_M && len <= this.MAX_STEP_LENGTH_M) {
         ratios.push(len);

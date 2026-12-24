@@ -73,18 +73,14 @@ export const BuildingAvoidance = {
 
   /** True when a way has at least 3 vertices and forms a closed ring. */
   _isClosedRing(way) {
-    const coords = way?.coordinates;
-    if (!coords || coords.length < 3) return false;
-    const nodes = way.nodes;
-    if (nodes?.length && nodes[0] !== nodes[nodes.length - 1]) return false;
-    return true;
+    return GeoUtils.isClosedWay(way);
   },
 
   /** True when geom is a solid OSM building footprint (closed way or multipolygon). */
   isSolidBuilding(geom) {
     const b = geom?.tags?.building;
     if (!b || b === 'no' || OPEN_BUILDING_TYPES.has(b)) return false;
-    if (geom.type === 'way') return this._isClosedRing(geom);
+    if (geom.type === 'way') return GeoUtils.isClosedWay(geom);
     if (geom.type === 'relation') return (geom.outerWays?.length || 0) > 0;
     return false;
   },
@@ -95,39 +91,7 @@ export const BuildingAvoidance = {
    * courtyards).
    */
   pointInBuilding(lat, lon, geom) {
-    const bb = geom._bbox;
-    if (
-      bb &&
-      (lat < bb.minLat || lat > bb.maxLat || lon < bb.minLon || lon > bb.maxLon)
-    ) {
-      return false;
-    }
-    if (geom.type === 'way') {
-      return (
-        this._isClosedRing(geom) &&
-        GeoUtils.pointInPolygon(lat, lon, geom.coordinates)
-      );
-    }
-    if (geom.type === 'relation' && geom.outerWays) {
-      for (const way of geom.outerWays) {
-        if (!this._isClosedRing(way)) continue;
-        if (GeoUtils.pointInPolygon(lat, lon, way.coordinates)) {
-          if (geom.innerWays) {
-            let inCourtyard = false;
-            for (const iway of geom.innerWays) {
-              if (!this._isClosedRing(iway)) continue;
-              if (GeoUtils.pointInPolygon(lat, lon, iway.coordinates)) {
-                inCourtyard = true;
-                break;
-              }
-            }
-            if (inCourtyard) continue;
-          }
-          return true;
-        }
-      }
-    }
-    return false;
+    return GeoUtils.pointInOsmGeom(lat, lon, geom);
   },
 
   /** First solid building in `nearby` that contains `(lat, lon)`, or null. */

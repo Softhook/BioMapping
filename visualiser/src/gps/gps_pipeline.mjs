@@ -165,7 +165,6 @@ export const GpsPipeline = {
       const dt = Math.max(0, data[i].time - data[i - 1].time);
       const dYaw = motion.turnValid[i] ? motion.yawRateRadS[i] * dt : 0;
       const thetaMid = relTheta + 0.5 * dYaw;
-      const tFrac = (data[i].time - data[idxA].time) / timeGap;
       let spd;
       if (Number.isFinite(motion.speedMs[i])) {
         spd = motion.speedMs[i];
@@ -179,6 +178,7 @@ export const GpsPipeline = {
           wSum > 0 ? (wA * fallbackSpdA + wB * fallbackSpdB) / wSum : 0;
         spd = blend * Math.min(1, wSum);
       } else {
+        const tFrac = (data[i].time - data[idxA].time) / timeGap;
         spd = fallbackSpdA + tFrac * (fallbackSpdB - fallbackSpdA);
       }
       e += spd * dt * Math.cos(thetaMid);
@@ -424,7 +424,7 @@ export const GpsPipeline = {
    * good fixes that follow. Applied afterwards it is only a gentle pull on
    * the finished estimate.
    *
-   * @param {Array<object>} fixes - from collectFixes
+   * @param {Array<any>} fixes - from collectFixes
    * @param {{maxHdop:number, maxSpeed:number}} p
    * @param {object|null} [snappedGps] - analyzer.snappedGps
    * @param {Array<GSRRow>|null} [raw] - full 10 Hz rows (required when `motion` is supplied)
@@ -437,13 +437,20 @@ export const GpsPipeline = {
     raw = null,
     motion = null,
   ) {
-    let pts = GpsPipeline.applyHdopGate(fixes, maxHdop);
-    pts = GpsPipeline.applyFixTypeGate(pts);
-    pts = GpsPipeline.applyHaccGate(pts);
-    if (motion && raw) pts = MotionImu.enrichFixes(pts, raw, motion);
-    pts = GpsCvKalman.apply(pts, { maxSpeed });
-    if (snappedGps) pts = GpsPipeline.applySnapCorrection(pts, snappedGps);
-    return pts;
+    const pts = [];
+    for (let i = 0; i < fixes.length; i++) {
+      const d = fixes[i];
+      if (!isNaN(d.hdop) && d.hdop > maxHdop) continue;
+      if (d.fixType != null && d.fixType !== 0 && d.fixType < 2) continue;
+      if (GeoUtils.isKnownHacc(d.hacc) && d.hacc > GPS_MAX_HACC_M) continue;
+      pts.push(d);
+    }
+    let cleaned = pts;
+    if (motion && raw) cleaned = MotionImu.enrichFixes(cleaned, raw, motion);
+    cleaned = GpsCvKalman.apply(cleaned, { maxSpeed });
+    if (snappedGps)
+      cleaned = GpsPipeline.applySnapCorrection(cleaned, snappedGps);
+    return cleaned;
   },
 
   /**
@@ -530,19 +537,16 @@ export const GpsPipeline = {
     // Across a multi-second GPS gap (dropout or slower GPS rate), prefer
     // 10 Hz gyro + step dead-reckoning when motion data is available so
     // corners and stops inside the gap are preserved instead of cut across.
-    let curvePts =
-      motion && idxB - idxA > 1 && timeGap >= IMU_BRIDGE_MIN_GAP_S
-        ? GpsPipeline._buildImuBridgeSegment(
-            data,
-            motion,
-            idxA,
-            idxB,
-            cA,
-            cB,
-            timeGap,
-            maxSpeed * gapSpeedMult,
-          )
-        : null;
+    let curvePts = GpsPipeline._buildImuBridgeSegment(
+      data,
+      motion,
+      idxA,
+      idxB,
+      cA,
+      cB,
+      timeGap,
+      maxSpeed * gapSpeedMult,
+    );
     if (
       curvePts &&
       !GpsPipeline._segmentIsPlausible(
@@ -802,11 +806,24 @@ export const GpsPipeline = {
    */
   snapFingerprint(snappedGps) {
     if (!snappedGps) return 'nosnap';
-    const keys = Object.keys(snappedGps);
-    const n = keys.length;
-    if (n === 0) return 'nosnap';
     const q = (v, scale) => (Number.isFinite(v) ? Math.round(v * scale) : -1);
     let hash = 0;
+    let n = 0;
+    if (Array.isArray(snappedGps)) {
+      for (let i = 0; i < snappedGps.length; i++) {
+        if (!(i in snappedGps)) continue;
+        const sg = snappedGps[i];
+        hash = (Math.imul(hash, 31) + i) | 0;
+        hash = (Math.imul(hash, 31) + q(sg?.alpha, 1e3)) | 0;
+        hash = (Math.imul(hash, 31) + q(sg?.roadLat, 1e7)) | 0;
+        hash = (Math.imul(hash, 31) + q(sg?.roadLon, 1e7)) | 0;
+        n++;
+      }
+      return n === 0 ? 'nosnap' : `${n}|${hash}`;
+    }
+    const keys = Object.keys(snappedGps);
+    n = keys.length;
+    if (n === 0) return 'nosnap';
     for (const key of keys) {
       const sg = snappedGps[key];
       hash = (Math.imul(hash, 31) + Number(key)) | 0;

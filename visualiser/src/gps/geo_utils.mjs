@@ -437,6 +437,74 @@ export const GeoUtils = {
   },
 
   /**
+   * True when an OSM way has at least 3 vertices and is closed: either it has
+   * no node id list (synthetic/untagged closed polygons), or its first and last
+   * node ids match.
+   */
+  isClosedWay(way) {
+    const coords = way?.coordinates;
+    if (!coords || coords.length < 3) return false;
+    const n = way.nodes;
+    return !n?.length || n[0] === n[n.length - 1];
+  },
+
+  /**
+   * True when a coordinate array has at least 3 vertices and its first and last
+   * coordinates match within `eps` degrees.
+   */
+  isClosedRing(pts, eps = 1e-9) {
+    if (!Array.isArray(pts) || pts.length < 3) return false;
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    const lat1 = Array.isArray(first) ? first[0] : first.lat;
+    const lon1 = Array.isArray(first) ? first[1] : (first.lon ?? first.lng);
+    const lat2 = Array.isArray(last) ? last[0] : last.lat;
+    const lon2 = Array.isArray(last) ? last[1] : (last.lon ?? last.lng);
+    return Math.abs(lat1 - lat2) < eps && Math.abs(lon1 - lon2) < eps;
+  },
+
+  /**
+   * Point-in-geometry containment for an OSM way or multipolygon relation
+   * (excluding inner holes/courtyards), with fast `_bbox` rejection.
+   */
+  pointInOsmGeom(lat, lon, geom) {
+    if (!geom) return false;
+    const bb = geom._bbox;
+    if (
+      bb &&
+      (lat < bb.minLat || lat > bb.maxLat || lon < bb.minLon || lon > bb.maxLon)
+    ) {
+      return false;
+    }
+    if (geom.type === 'way') {
+      return (
+        GeoUtils.isClosedWay(geom) &&
+        GeoUtils.pointInPolygon(lat, lon, geom.coordinates)
+      );
+    }
+    if (geom.type === 'relation' && geom.outerWays) {
+      for (const way of geom.outerWays) {
+        if (!GeoUtils.isClosedWay(way)) continue;
+        if (GeoUtils.pointInPolygon(lat, lon, way.coordinates)) {
+          if (geom.innerWays) {
+            let inHole = false;
+            for (const iway of geom.innerWays) {
+              if (!GeoUtils.isClosedWay(iway)) continue;
+              if (GeoUtils.pointInPolygon(lat, lon, iway.coordinates)) {
+                inHole = true;
+                break;
+              }
+            }
+            if (inHole) continue;
+          }
+          return true;
+        }
+      }
+    }
+    return false;
+  },
+
+  /**
    * Web Mercator projection of (lat, lon) to fractional tile coordinates at
    * a given zoom — the {x, y} whose integer part is the tile index and
    * fractional part is the position within that tile.

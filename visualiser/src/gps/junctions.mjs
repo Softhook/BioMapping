@@ -16,6 +16,8 @@
 import { SpatialGrid } from '../spatial/spatial_grid.mjs';
 import { GeoUtils } from './geo_utils.mjs';
 
+const wrapAngleDeg = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
+
 /**
  * @typedef {{nodes: Map<string, *>, wayNodes: Map<*, string[]>}} JunctionIndex
  *   Junction nodes and each way's node ids (Junctions.buildIndex).
@@ -149,16 +151,33 @@ export const Junctions = {
    * @returns {{turn:number, raw:number|null}}
    */
   _deflection(pts, a, b, c, d) {
-    const wrap = (deg) => ((((deg + 180) % 360) + 360) % 360) - 180;
-    const [pa, pb, pc, pd] = [pts[a], pts[b], pts[c], pts[d]];
-    const brg = (u, v) => GeoUtils.bearingDeg(u.lat, u.lon, v.lat, v.lon);
-    const turn = wrap(brg(pc, pd) - brg(pa, pb));
-    if ([pa, pb, pc, pd].some((q) => q.rawLat == null || q.rawLon == null)) {
+    const pa = pts[a];
+    const pb = pts[b];
+    const pc = pts[c];
+    const pd = pts[d];
+    const turn = wrapAngleDeg(
+      GeoUtils.bearingDeg(pc.lat, pc.lon, pd.lat, pd.lon) -
+        GeoUtils.bearingDeg(pa.lat, pa.lon, pb.lat, pb.lon),
+    );
+    if (
+      pa.rawLat == null ||
+      pa.rawLon == null ||
+      pb.rawLat == null ||
+      pb.rawLon == null ||
+      pc.rawLat == null ||
+      pc.rawLon == null ||
+      pd.rawLat == null ||
+      pd.rawLon == null
+    ) {
       return { turn, raw: null };
     }
-    const rb = (u, v) =>
-      GeoUtils.bearingDeg(u.rawLat, u.rawLon, v.rawLat, v.rawLon);
-    return { turn, raw: wrap(rb(pc, pd) - rb(pa, pb)) };
+    return {
+      turn,
+      raw: wrapAngleDeg(
+        GeoUtils.bearingDeg(pc.rawLat, pc.rawLon, pd.rawLat, pd.rawLon) -
+          GeoUtils.bearingDeg(pa.rawLat, pa.rawLon, pb.rawLat, pb.rawLon),
+      ),
+    };
   },
 
   /**
@@ -385,14 +404,22 @@ export const Junctions = {
     const byNode = new Map();
     pts.forEach((p, i) => {
       if (!this._onWay(p)) return;
-      const candidates = this.isPedestrianAdjunct(wayMap.get(p.wayId))
-        ? grid.near(p.lat, p.lon)
-        : (wayNodes.get(p.wayId) || []).map((k) => nodes.get(k));
-      for (const n of candidates) {
+      const addNode = (n) => {
         const d = GeoUtils.haversineMeters(p.lat, p.lon, n.lat, n.lon);
-        if (d > R) continue;
-        if (!byNode.has(n.key)) byNode.set(n.key, []);
-        byNode.get(n.key).push({ i, d });
+        if (d > R) return;
+        let list = byNode.get(n.key);
+        if (!list) {
+          list = [];
+          byNode.set(n.key, list);
+        }
+        list.push({ i, d });
+      };
+      if (this.isPedestrianAdjunct(wayMap.get(p.wayId))) {
+        for (const n of grid.near(p.lat, p.lon)) addNode(n);
+      } else {
+        const keys = wayNodes.get(p.wayId);
+        if (!keys) return;
+        for (const k of keys) addNode(nodes.get(k));
       }
     });
 
@@ -646,6 +673,11 @@ export const Junctions = {
       }
     }
 
+    const juncBounds = juncPassages.map((jp) => [
+      jp.iBefore != null ? cum[jp.iBefore] : cum[jp.i],
+      jp.iAfter != null ? cum[jp.iAfter] : cum[jp.i],
+    ]);
+    const minJuncDist = this.CONTROL_MIN_PASSAGE_DIST_M;
     const candidates = [];
 
     for (let i = 0; i < pts.length; i++) {
@@ -655,14 +687,19 @@ export const Junctions = {
       if (!w) continue;
 
       // 1. Distance along track from the nearest junction passage or cluster extent
+      const ci = cum[i];
       let juncDist = Infinity;
-      for (const jp of juncPassages) {
-        const juncMin = jp.iBefore != null ? cum[jp.iBefore] : cum[jp.i];
-        const juncMax = jp.iAfter != null ? cum[jp.iAfter] : cum[jp.i];
-        const d = Math.max(juncMin - cum[i], cum[i] - juncMax, 0);
+      let tooCloseToJunc = false;
+      for (let j = 0; j < juncBounds.length; j++) {
+        const [jMin, jMax] = juncBounds[j];
+        const d = Math.max(jMin - ci, ci - jMax, 0);
+        if (d < minJuncDist) {
+          tooCloseToJunc = true;
+          break;
+        }
         if (d < juncDist) juncDist = d;
       }
-      if (juncDist < this.CONTROL_MIN_PASSAGE_DIST_M) continue;
+      if (tooCloseToJunc) continue;
 
       // 2. Spatial distance from any candidate junction node
       let tooCloseToNode = false;
