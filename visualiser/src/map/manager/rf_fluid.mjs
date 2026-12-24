@@ -4,8 +4,8 @@
  *
  * Thin control surface over this.rfFluidRenderer (RFFluidRenderer) plus the
  * #btnToggleRFFluid / #rfFluidMode DOM controls: blank the canvas on clear,
- * enable/disable + re-sync the button for the active view, and the four
- * show/mode/opacity/radius setters the UI calls. Own the show/hide state
+ * enable/disable + re-sync the button for the active view, and the two
+ * show/mode setters the UI calls. Own the show/hide state
  * (this.showRFFluid / this.hasRfData). updateLegend() is inherited from
  * manager/legend.mjs.
  */

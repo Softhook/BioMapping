@@ -18,7 +18,6 @@ global.window = global;
 
 const { loadModule } = require('./support/load_module.js');
 const { GeoUtils } = require('../src/gps/geo_utils.mjs');
-loadModule(path.join(__dirname, '../src/signal/dwt_filter.mjs'));
 loadModule(path.join(__dirname, '../src/signal/gsr_filter.mjs'));
 loadModule(path.join(__dirname, '../src/signal/deconvolution.mjs'));
 loadModule(path.join(__dirname, '../src/signal/csv_parser.mjs'));

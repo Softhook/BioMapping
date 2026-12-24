@@ -87,11 +87,8 @@ export const ModalsUI = {
 
   /**
    * Close the street-level imagery modal overlay.
-   * If event is provided (click on overlay background), only close if clicking the backdrop.
    */
-  closeStreetViewModal(event) {
-    if (event && event.target !== document.getElementById('streetviewModal'))
-      return;
+  closeStreetViewModal() {
     const modal = document.getElementById('streetviewModal');
     const mapillaryIframe = /** @type {HTMLIFrameElement} */ (
       document.getElementById('svIframe')
@@ -136,14 +133,7 @@ export const ModalsUI = {
         googleIframeContainer.style.display = '';
         googleFallback.style.display = 'none';
 
-        let cleanHeading = 0;
-        if (
-          typeof this._svHeading === 'number' &&
-          !isNaN(this._svHeading) &&
-          isFinite(this._svHeading)
-        ) {
-          cleanHeading = this._svHeading;
-        }
+        const cleanHeading = this._svHeading || 0;
 
         const embedUrl =
           'https://www.google.com/maps/embed/v1/streetview?key=' +

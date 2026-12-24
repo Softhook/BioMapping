@@ -10,7 +10,6 @@ import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { AnalyzerTimeFormat } from '../signal/analyzer_time_format.mjs';
 import { GSRStorage } from './storage.mjs';
-import { StatsPanelUI } from './ui_stats_panel.mjs';
 
 export const CollectiveMapUI = {
   _collectiveDebounceId: null,
@@ -116,7 +115,7 @@ export const CollectiveMapUI = {
       if (F0.meanSCL) F0.meanSCL.innerText = '--';
       if (F0.peakCount) F0.peakCount.innerText = '--';
       if (F0.peakFreq) F0.peakFreq.innerText = '--';
-      StatsPanelUI.clearPulseCard();
+      this.clearPulseCard();
       return;
     }
 
@@ -158,7 +157,7 @@ export const CollectiveMapUI = {
     if (F.peakCount) F.peakCount.innerText = totalPeaks;
     if (F.peakFreq) F.peakFreq.innerText = `${meanPeakFreq.toFixed(2)}/min`;
     // Pulse and steps are per recording only.
-    StatsPanelUI.clearPulseCard();
+    this.clearPulseCard();
     if (F.pulseCard)
       F.pulseCard.title =
         'Pulse and steps are shown for one recording at a time';

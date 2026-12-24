@@ -19,26 +19,13 @@ import { GSRMapToggles } from './toggles.mjs';
 
 export class GSRMapRender extends GSRMapToggles {
   /**
-   * Resolve the managed track object for the currently active single track, if any.
-   * @private
-   */
-  _getActiveTrack() {
-    return AppState.activeTrack;
-  }
-
-  /**
    * Render color-coded path segments and add stress peak markers.
    *
    * @param {GSRAnalyzer} analyzer
    * @param {Partial<GSRGpsParams>} [gpsParams] - GPS filter settings
-   * @param {{fitBounds?: boolean}} [options] - force the auto-zoom-to-extent regardless
-   *   of the new-track heuristic below. Not currently passed by any caller (the "Zoom to
-   *   Extent" button calls fitToTrack() directly instead) — kept as an escape hatch for a
-   *   future caller that needs to force a re-fit without faking a track-id change.
    */
-  renderData(analyzer, gpsParams, options) {
+  renderData(analyzer, gpsParams) {
     if (!gpsParams) gpsParams = {};
-    options = options || {};
     this.clearMap();
 
     const p = gpsParams;
@@ -50,7 +37,7 @@ export class GSRMapRender extends GSRMapToggles {
     // (which is on the map), never directly onto the map. When there is no
     // managed track for this analyzer (e.g. cacheKey 'single' fallback), the
     // renderers fall back to the legacy direct-to-map path.
-    const activeTrack = this._getActiveTrack();
+    const activeTrack = AppState.activeTrack;
     this._getTrackLayerGroup(activeTrack);
 
     // Use cached GPS pipeline result (cache keyed by active track id)
@@ -64,7 +51,7 @@ export class GSRMapRender extends GSRMapToggles {
     // you'd zoomed into to actually see the slider's effect.
     const isNewTrack = cacheKey !== this._lastFitBoundsTrackId;
     if (hasPath) {
-      if (options.fitBounds || isNewTrack) {
+      if (isNewTrack) {
         this._fitBounds(drawPoints, { animate: true, duration: 0.45 });
         this._lastFitBoundsTrackId = cacheKey;
         this._noteFramedWalk(cacheKey, AppState.collectiveManager);
@@ -96,7 +83,7 @@ export class GSRMapRender extends GSRMapToggles {
     }
 
     // Peak markers, placed through the Response delay
-    this._renderPeakMarkers(analyzer, data, activeTrack);
+    this._renderPeakMarkers(analyzer, activeTrack);
 
     // Hotspot markers — the small top-2%-by-amplitude "memorable event" subset,
     // rendered as a separate, visually distinct layer (see _renderHotspotMarkers).
@@ -108,7 +95,7 @@ export class GSRMapRender extends GSRMapToggles {
     // When the path was fully gated out but peaks/hotspots rendered, fit the
     // view to them so the user can actually see the track's events (otherwise
     // the map would stay at whatever stale viewport it had).
-    if (!hasPath && (options.fitBounds || isNewTrack)) {
+    if (!hasPath && isNewTrack) {
       const peakLayers = this.getRenderLayers().peakMarkers;
       const coords = peakLayers
         .filter(
@@ -205,7 +192,7 @@ export class GSRMapRender extends GSRMapToggles {
     if (!this.map || !analyzer) return;
     const opts = options || {};
 
-    const activeTrack = this._getActiveTrack();
+    const activeTrack = AppState.activeTrack;
 
     if (!activeTrack) {
       this.renderData(analyzer, gpsParams);
@@ -232,7 +219,7 @@ export class GSRMapRender extends GSRMapToggles {
       activeTrack,
       kinds,
       () => {
-        this._renderPeakMarkers(analyzer, analyzer.raw, activeTrack, {
+        this._renderPeakMarkers(analyzer, activeTrack, {
           skipClustering: !!opts.skipClustering,
         });
         if (opts.refreshHotspots) {
@@ -257,7 +244,7 @@ export class GSRMapRender extends GSRMapToggles {
     if (!this.map || !analyzer) return;
     const p = gpsParams || {};
 
-    const activeTrack = this._getActiveTrack();
+    const activeTrack = AppState.activeTrack;
 
     if (!activeTrack) {
       this.renderData(analyzer, gpsParams);
@@ -316,7 +303,7 @@ export class GSRMapRender extends GSRMapToggles {
    */
   refreshHotspots(analyzer, gpsParams) {
     if (!this.map || !analyzer) return;
-    const activeTrack = this._getActiveTrack();
+    const activeTrack = AppState.activeTrack;
     const cacheKey = AppState.activeTrackId || 'single';
     if (
       !activeTrack?.layerGroup ||

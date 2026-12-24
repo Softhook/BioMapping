@@ -229,22 +229,52 @@ export const RendererChrome = {
     const hasPeakInfo = nearPeak && nearPeak.qualityScore !== undefined;
     const rows = extraRows || [];
 
+    const overlayBg = this.getThemeColor(
+      '--canvas-overlay-bg',
+      'rgba(255, 255, 255, 0.95)',
+    );
+    const axisColor = this.getThemeColor(
+      '--canvas-axis',
+      'rgba(17, 17, 17, 0.15)',
+    );
+    const textColor = this.getThemeColor('--text-primary', '#111111');
+    const textSec = this.getThemeColor('--text-secondary', '#444444');
+    const colorFiltered = this.getThemeColor('--color-filtered', '#005bc4');
+    const colorTonic = this.getThemeColor('--color-tonic', '#a30091');
+    const colorPhasic = this.getThemeColor('--color-phasic', '#008f3c');
+
+    const signalRows = [
+      {
+        label: 'Raw:',
+        color: textSec,
+        valueStr: `${rawVal.toFixed(4)} \u03bcS`,
+      },
+      {
+        label: 'Filtered:',
+        color: colorFiltered,
+        valueStr: `${filtVal.toFixed(4)} \u03bcS`,
+      },
+      {
+        label: 'Tonic (SCL):',
+        color: colorTonic,
+        valueStr: `${tonicVal.toFixed(4)} \u03bcS`,
+      },
+      {
+        label: 'Phasic (SCR):',
+        color: colorPhasic,
+        valueStr: `${phasicVal.toFixed(4)} \u03bcS`,
+      },
+    ];
+    const displayRows = [...signalRows, ...rows];
+
     // Dynamically calculate box width from content so text never overlaps
     textSize(9.5);
     const measureW = (s) =>
       typeof textWidth === 'function' ? textWidth(s) : (s ? s.length : 0) * 6.5;
     let maxContentW = 0;
-    const allRows = [
-      ['Raw:', `${rawVal.toFixed(4)} \u03bcS`],
-      ['Filtered:', `${filtVal.toFixed(4)} \u03bcS`],
-      ['Tonic (SCL):', `${tonicVal.toFixed(4)} \u03bcS`],
-      ['Phasic (SCR):', `${phasicVal.toFixed(4)} \u03bcS`],
-    ];
-    for (const r of rows) {
-      if (r) allRows.push([r.label || '', r.valueStr || '']);
-    }
-    for (const [lbl, val] of allRows) {
-      const rowW = measureW(lbl) + measureW(val) + 16;
+    for (const r of displayRows) {
+      if (!r) continue;
+      const rowW = measureW(r.label || '') + measureW(r.valueStr || '') + 16;
       if (rowW > maxContentW) maxContentW = rowW;
     }
     const minW = hasPeakInfo ? 240 : 200;
@@ -264,20 +294,6 @@ export const RendererChrome = {
       GSR_CONST.MARGIN.top,
       Math.max(GSR_CONST.MARGIN.top, height - GSR_CONST.MARGIN.bottom - boxH),
     );
-
-    const overlayBg = this.getThemeColor(
-      '--canvas-overlay-bg',
-      'rgba(255, 255, 255, 0.95)',
-    );
-    const axisColor = this.getThemeColor(
-      '--canvas-axis',
-      'rgba(17, 17, 17, 0.15)',
-    );
-    const textColor = this.getThemeColor('--text-primary', '#111111');
-    const textSec = this.getThemeColor('--text-secondary', '#444444');
-    const colorFiltered = this.getThemeColor('--color-filtered', '#005bc4');
-    const colorTonic = this.getThemeColor('--color-tonic', '#a30091');
-    const colorPhasic = this.getThemeColor('--color-phasic', '#008f3c');
 
     fill(overlayBg);
     stroke(axisColor);
@@ -303,55 +319,8 @@ export const RendererChrome = {
     const spacing = 18;
 
     let rowIdx = 0;
-    this._drawTooltipRow(
-      'Raw:',
-      textSec,
-      `${rawVal.toFixed(4)} \u03bcS`,
-      boxX,
-      boxW,
-      pad,
-      startY,
-      spacing,
-      rowIdx++,
-    );
-    this._drawTooltipRow(
-      'Filtered:',
-      colorFiltered,
-      `${filtVal.toFixed(4)} \u03bcS`,
-      boxX,
-      boxW,
-      pad,
-      startY,
-      spacing,
-      rowIdx++,
-    );
-    this._drawTooltipRow(
-      'Tonic (SCL):',
-      colorTonic,
-      `${tonicVal.toFixed(4)} \u03bcS`,
-      boxX,
-      boxW,
-      pad,
-      startY,
-      spacing,
-      rowIdx++,
-    );
-    this._drawTooltipRow(
-      'Phasic (SCR):',
-      colorPhasic,
-      `${phasicVal.toFixed(4)} \u03bcS`,
-      boxX,
-      boxW,
-      pad,
-      startY,
-      spacing,
-      rowIdx++,
-    );
-
-    // One row per active extra metric/overlay (lower-graph metric, OSM
-    // context, NDVI, EM Fog, ...) — see the extraRows build-up at the call
-    // site for what can land here.
-    for (const row of rows) {
+    for (const row of displayRows) {
+      if (!row) continue;
       this._drawTooltipRow(
         row.label,
         row.color,

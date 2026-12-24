@@ -11,6 +11,27 @@
 
 import { GeoUtils } from '../gps/geo_utils.mjs';
 
+async function loadCachedTile(tile, url, cacheUrl) {
+  try {
+    const cache = await caches.open('leaflet-map-tiles');
+    let response = await cache.match(cacheUrl);
+    if (!response) {
+      const netResponse = await fetch(url);
+      if (!netResponse.ok) {
+        tile.src = url;
+        return;
+      }
+      cache.put(cacheUrl, netResponse.clone());
+      response = netResponse;
+    }
+    const objUrl = URL.createObjectURL(await response.blob());
+    tile.src = objUrl;
+    tile._objUrl = objUrl;
+  } catch {
+    tile.src = url;
+  }
+}
+
 // Fold the CDN subdomain and drop the query string (the CARTO ?key=...), so
 // every subdomain — and any key rotation — maps to one cache entry per tile.
 export function normalizeTileCacheUrl(url) {
@@ -90,45 +111,7 @@ if (typeof L !== 'undefined' && L.TileLayer) {
           const cacheUrl = normalizeTileCacheUrl(url);
 
           if (typeof caches !== 'undefined') {
-            const cacheName = 'leaflet-map-tiles';
-            caches
-              .open(cacheName)
-              .then((cache) => {
-                cache
-                  .match(cacheUrl)
-                  .then((response) => {
-                    if (response) {
-                      response.blob().then((blob) => {
-                        const objUrl = URL.createObjectURL(blob);
-                        tile.src = objUrl;
-                        tile._objUrl = objUrl;
-                      });
-                    } else {
-                      fetch(url)
-                        .then((netResponse) => {
-                          if (netResponse.ok) {
-                            cache.put(cacheUrl, netResponse.clone());
-                            netResponse.blob().then((blob) => {
-                              const objUrl = URL.createObjectURL(blob);
-                              tile.src = objUrl;
-                              tile._objUrl = objUrl;
-                            });
-                          } else {
-                            tile.src = url;
-                          }
-                        })
-                        .catch(() => {
-                          tile.src = url;
-                        });
-                    }
-                  })
-                  .catch(() => {
-                    tile.src = url;
-                  });
-              })
-              .catch(() => {
-                tile.src = url;
-              });
+            loadCachedTile(tile, url, cacheUrl);
           } else {
             tile.src = url;
           }

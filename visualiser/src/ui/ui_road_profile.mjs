@@ -72,17 +72,6 @@ export const RoadProfileUI = {
   },
 
   /**
-   * Update header icons and classes on roadArousalTable according to active sort state.
-   */
-  updateRoadArousalTableSortHeaders() {
-    updateSortHeaders(
-      'roadArousalTable',
-      AppState.roadSortColumn || 'meanPhasic',
-      AppState.roadSortDirection || 'desc',
-    );
-  },
-
-  /**
    * Render cached road profile stats to HTML.
    */
   renderRoadProfile(profile, comparison) {
@@ -182,7 +171,11 @@ export const RoadProfileUI = {
       roadChart.appendChild(barRow);
     });
 
-    this.updateRoadArousalTableSortHeaders();
+    updateSortHeaders(
+      'roadArousalTable',
+      AppState.roadSortColumn || 'meanPhasic',
+      AppState.roadSortDirection || 'desc',
+    );
 
     // ── Plain-English summary ───────────────────────────────────────────
     const interpretEl = document.getElementById('roadInterpretationText');

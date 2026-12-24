@@ -186,12 +186,6 @@ export const GsrFilter = {
         }
       }
 
-      const leftIdx = -m - 1;
-      if (leftIdx >= 0 && leftIdx < n) {
-        sum += data[leftIdx] * f;
-        count += f;
-      }
-
       const rightIdx = m + 1;
       if (rightIdx >= 0 && rightIdx < n) {
         sum += data[rightIdx] * f;
@@ -394,13 +388,6 @@ export const GsrFilter = {
     }
 
     return backward;
-  },
-
-  /**
-   * Calculates mean and standard deviation of an array of numeric values.
-   */
-  calculateStats(values) {
-    return StatsMath.calculateStats(values);
   },
 
   /**

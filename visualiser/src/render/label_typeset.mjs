@@ -8,10 +8,10 @@
 
 import { hyphenationPoints } from './hyphenate.mjs';
 
-export const LINE_HEIGHT_PX = 14;
-export const BOX_PAD_X = 14; // .peak-map-label-block padding (6px×2) + border (1px×2)
-export const BOX_PAD_Y = 8; // .peak-map-label-block padding (3px×2) + border (1px×2)
-export const DEFAULT_MAX_WIDTH = 176;
+const LINE_HEIGHT_PX = 14;
+const BOX_PAD_X = 14; // .peak-map-label-block padding (6px×2) + border (1px×2)
+const BOX_PAD_Y = 8; // .peak-map-label-block padding (3px×2) + border (1px×2)
+const DEFAULT_MAX_WIDTH = 176;
 export const MAX_LINES = 4;
 
 // Short function words that should not be left stranded at the end of a line.
@@ -101,8 +101,6 @@ export function estimateRawPx(t) {
     else if (ch >= 'a' && ch <= 'z') w += 5.5;
     else if (ch >= '0' && ch <= '9') w += 5.5;
     else if (ch === ' ' || ch === NBSP || ch === '.' || ch === ',') w += 3;
-    else if (ch === 'i' || ch === 'l' || ch === 'I') w += 4;
-    else if (ch === 'm' || ch === 'w' || ch === 'W' || ch === 'M') w += 8.5;
     else w += 5;
   }
   return w;
@@ -436,10 +434,7 @@ export function wrapLabelText(text, opts = {}) {
     };
   }
 
-  const words = [];
-  for (const w of cleaned.split(' ')) {
-    words.push(w);
-  }
+  const words = cleaned.split(' ');
 
   const { lines, truncated } = wrapWordsBalanced(words, innerMax, maxLines);
   let maxLineW = 0;

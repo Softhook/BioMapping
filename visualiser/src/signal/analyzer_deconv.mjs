@@ -13,6 +13,36 @@ import { GsrFilter } from './gsr_filter.mjs';
 
 /** @import { GSRAnalyzer } from './analyzer.mjs' */
 
+/**
+ * Commit a reconstructed phasic curve onto `analyzer`, refreshing `phasicZ`,
+ * `phasicStd`, and `_seriesRange.phasic`.
+ */
+function commitCleanPhasic(analyzer, cleanVals, times) {
+  const n = cleanVals.length;
+  analyzer.phasicClean = new Array(n);
+  let phMn = Infinity;
+  let phMx = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const v = cleanVals[i];
+    analyzer.phasicClean[i] = { time: times[i], val: v };
+    if (v < phMn) phMn = v;
+    if (v > phMx) phMx = v;
+  }
+  analyzer._phasicOrig = analyzer.phasic;
+  analyzer.phasic = analyzer.phasicClean;
+  analyzer.phasicZ = GsrFilter.standardizeSignal(
+    analyzer.phasic,
+    analyzer._seriesPool?.phasicZ,
+    analyzer.gsrConnectedMask,
+  );
+  analyzer.phasicStd = GsrFilter.maskedStats(
+    cleanVals,
+    analyzer.gsrConnectedMask,
+  ).std;
+  // Refresh cached Y-range so _buildDisplayCache() matches the reconstructed curve.
+  analyzer._seriesRange.phasic = { min: phMn, max: phMx };
+}
+
 export const AnalyzerDeconv = {
   /**
    * SCR Deconvolution Pipeline (Benedek & Kaernbach, 2010).
@@ -104,7 +134,6 @@ export const AnalyzerDeconv = {
       const cleanVals = res.phasic;
 
       // Joint tonic estimate → analyzer.tonic (fresh array; pool stays pristine).
-      analyzer._tonicOrig = analyzer.tonic;
       const tonicClean = new Array(n);
       let toMn = Infinity,
         toMx = -Infinity;
@@ -211,29 +240,7 @@ export const AnalyzerDeconv = {
       // matching-pursuit run is (drives the same "results may be undercounted"
       // UI warning).
       analyzer.phasicDeconvTruncated = !res.converged;
-      analyzer.phasicClean = new Array(n);
-      for (let i = 0; i < n; i++) {
-        analyzer.phasicClean[i] = { time: times[i], val: cleanVals[i] };
-      }
-      analyzer._phasicOrig = analyzer.phasic;
-      analyzer.phasic = analyzer.phasicClean;
-      analyzer.phasicZ = GsrFilter.standardizeSignal(
-        analyzer.phasic,
-        analyzer._seriesPool?.phasicZ,
-        analyzer.gsrConnectedMask,
-      );
-      analyzer.phasicStd = GsrFilter.maskedStats(
-        cleanVals,
-        analyzer.gsrConnectedMask,
-      ).std;
-      let phMn = Infinity,
-        phMx = -Infinity;
-      for (let i = 0; i < n; i++) {
-        const v = cleanVals[i];
-        if (v < phMn) phMn = v;
-        if (v > phMx) phMx = v;
-      }
-      analyzer._seriesRange.phasic = { min: phMn, max: phMx };
+      commitCleanPhasic(analyzer, cleanVals, times);
       analyzer.peaks = analyzer._detectPeaksFromCurve(
         cleanVals,
         times,
@@ -586,33 +593,7 @@ export const AnalyzerDeconv = {
       for (let i = 0; i < n; i++)
         cleanVals[i] = cleanValsRaw[i] * rescaleAmplitudes;
     }
-    analyzer.phasicClean = new Array(n);
-    for (let i = 0; i < n; i++) {
-      analyzer.phasicClean[i] = { time: times[i], val: cleanVals[i] };
-    }
-    analyzer._phasicOrig = analyzer.phasic;
-    analyzer.phasic = analyzer.phasicClean;
-    analyzer.phasicZ = GsrFilter.standardizeSignal(
-      analyzer.phasic,
-      analyzer._seriesPool?.phasicZ,
-      analyzer.gsrConnectedMask,
-    );
-    analyzer.phasicStd = GsrFilter.maskedStats(
-      cleanVals,
-      analyzer.gsrConnectedMask,
-    ).std;
-    // analyzer.phasic is now the reconstructed curve, not the pooled pristine one
-    // _fillSeries() ranged in analyze() — refresh its cached Y-range so
-    // _buildDisplayCache() (and the plot's global-range fast path) match what
-    // deconvolution mode actually draws.
-    let phMn = Infinity,
-      phMx = -Infinity;
-    for (let i = 0; i < n; i++) {
-      const v = cleanVals[i];
-      if (v < phMn) phMn = v;
-      if (v > phMx) phMx = v;
-    }
-    analyzer._seriesRange.phasic = { min: phMn, max: phMx };
+    commitCleanPhasic(analyzer, cleanVals, times);
 
     // Build the final, displayed peak list by scanning the reconstructed
     // curve directly (both matching pursuit and SparsEDA). SparsEDA used to

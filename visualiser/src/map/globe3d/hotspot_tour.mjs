@@ -48,30 +48,20 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
     return this._isTouring;
   }
 
-  /**
-   * Calculate forward azimuth/bearing (in degrees 0-360) from p1 to p2.
-   */
-  _calculateBearing(p1, p2) {
-    if (!p1 || !p2) return 0;
-    return GeoUtils.bearingDeg(p1.lat, p1.lon, p2.lat, p2.lon);
-  }
-
-  /**
-   * Local track bearing at drawn-point index `idx`: looks `lookAheadSteps`
-   * points ahead along the path (or behind, near the very end) so the
-   * heading is smoothed rather than jittering sample-to-sample. Shared by
-   * both waypoint builders so a hotspot's camera framing and the generic
-   * track tour agree on what "facing forward" means at a given point.
-   */
   _trackBearingAt(pts, idx, lookAheadSteps) {
     const p = pts[idx];
     if (idx < pts.length - 1) {
-      const lookAheadIdx = Math.min(pts.length - 1, idx + lookAheadSteps);
-      return this._calculateBearing(p, pts[lookAheadIdx] || pts[idx + 1]);
+      const next =
+        pts[Math.min(pts.length - 1, idx + lookAheadSteps)] || pts[idx + 1];
+      return p && next
+        ? GeoUtils.bearingDeg(p.lat, p.lon, next.lat, next.lon)
+        : 0;
     }
     if (idx > 0) {
-      const lookBehindIdx = Math.max(0, idx - lookAheadSteps);
-      return this._calculateBearing(pts[lookBehindIdx] || pts[idx - 1], p);
+      const prev = pts[Math.max(0, idx - lookAheadSteps)] || pts[idx - 1];
+      return prev && p
+        ? GeoUtils.bearingDeg(prev.lat, prev.lon, p.lat, p.lon)
+        : 0;
     }
     return 0;
   }
@@ -128,21 +118,11 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
     // sample (to read local bearing from). `events` is already in walk order.
     const resolved = [];
     for (const peak of events) {
-      const coords = this._placeCoords(a, peak);
+      const coords = a.placeOf(peak.index);
       if (!coords || isNaN(coords.lat) || isNaN(coords.lon)) continue;
-      let nearestIdx = -1;
-      let nearestDsq = Infinity;
-      for (let i = 0; i < pts.length; i++) {
-        const dLat = pts[i].lat - coords.lat;
-        const dLon = pts[i].lon - coords.lon;
-        const dsq = dLat * dLat + dLon * dLon;
-        if (dsq < nearestDsq) {
-          nearestDsq = dsq;
-          nearestIdx = i;
-        }
-      }
-      if (nearestIdx === -1) continue;
-      resolved.push({ peak, coords, drawIdx: nearestIdx });
+      const hit = this._nearestDrawPoint(coords.lat, coords.lon);
+      if (!hit) continue;
+      resolved.push({ peak, coords, drawIdx: hit.index });
     }
     if (resolved.length === 0) return [];
 

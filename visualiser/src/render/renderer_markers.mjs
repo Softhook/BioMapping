@@ -229,41 +229,31 @@ export const RendererMarkers = {
             : restFill,
         );
         circle(xPeak, yPeak, isEmphasized ? 7 : 4);
-      }
-
-      if (peakInPlot) {
         AppState._peakClickTargets.push({
           idx: pIdx,
           x: xPeak,
           y: yPeak,
           r: 10,
         });
-        if (
-          !AppState.tourRunning &&
-          (AppState.viewDuration < 300 || isActive || isHovered)
-        ) {
-          noStroke();
-          if (isExcluded) fill(color(EXCLUDED_STYLE.color));
-          else fill(peakColor);
-          textSize(10);
-          textStyle(BOLD);
-          textAlign(CENTER, BOTTOM);
-          let labelText = p.label || `#${pIdx + 1}`;
-          if (labelText.length > 22) {
-            labelText = `${labelText.substring(0, 19)}...`;
+        if (!AppState.tourRunning) {
+          if (AppState.viewDuration < 300 || isActive || isHovered) {
+            noStroke();
+            if (isExcluded) fill(color(EXCLUDED_STYLE.color));
+            else fill(peakColor);
+            textSize(10);
+            textStyle(BOLD);
+            textAlign(CENTER, BOTTOM);
+            let labelText = p.label || `#${pIdx + 1}`;
+            if (labelText.length > 22) {
+              labelText = `${labelText.substring(0, 19)}...`;
+            }
+            text(labelText, xPeak, yPeak - 8);
+            textStyle(NORMAL);
           }
-          text(labelText, xPeak, yPeak - 8);
-          textStyle(NORMAL);
+          if (isHovered) {
+            this._addExcludeButton(xPeak, plotBottom, pIdx, isExcluded);
+          }
         }
-      }
-
-      if (
-        isHovered &&
-        !AppState.tourRunning &&
-        xPeak >= GSR_CONST.MARGIN.left &&
-        xPeak <= width - GSR_CONST.MARGIN.right
-      ) {
-        this._addExcludeButton(xPeak, plotBottom, pIdx, isExcluded);
       }
     }
   },
@@ -489,22 +479,21 @@ export const RendererMarkers = {
         strokeWeight(2);
         fill(isActive ? color(hotspotColor) : color(canvasBg));
         circle(xPeak, yPeak, isActive ? 9 : 6);
-      }
-
-      if (hotspotInPlot && realIdx !== -1) {
-        AppState._peakClickTargets.push({
-          idx: realIdx,
-          x: xPeak,
-          y: yPeak,
-          r: 10,
-        });
-        noStroke();
-        fill(hotspotColor);
-        textSize(9);
-        textStyle(BOLD);
-        textAlign(CENTER, BOTTOM);
-        text('★', xPeak, yPeak - 20);
-        textStyle(NORMAL);
+        if (realIdx !== -1) {
+          AppState._peakClickTargets.push({
+            idx: realIdx,
+            x: xPeak,
+            y: yPeak,
+            r: 10,
+          });
+          noStroke();
+          fill(hotspotColor);
+          textSize(9);
+          textStyle(BOLD);
+          textAlign(CENTER, BOTTOM);
+          text('★', xPeak, yPeak - 20);
+          textStyle(NORMAL);
+        }
       }
     }
 

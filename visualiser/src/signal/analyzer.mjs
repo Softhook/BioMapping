@@ -117,7 +117,6 @@ export class GSRAnalyzer {
     this.phasicDriverPeaks = []; // Driver impulse list
     this.phasicDeconvTruncated = false; // True if matching pursuit hit maxIter before converging
     this._phasicOrig = null; // Pre-deconvolution phasic backup (only set when deconvolution is on)
-    this._tonicOrig = null; // Pre-cvxEDA tonic backup (cvxEDA re-estimates tonic jointly)
     // Which algorithm produced this.phasicDriver — the two are not the same
     // physical quantity. Matching pursuit's driver is amplitude-matched to the
     // phasic curve it explains (µS, sample-rate-independent). cvxEDA's driver
@@ -213,6 +212,7 @@ export class GSRAnalyzer {
     this._motionSummary = undefined;
     /** @type {{raw: Array<GSRRow>, len: number, series: Array<{time: number, val: number}>}|null} */
     this._motionSeriesCache = null;
+    this._motionEffortCache = null;
     // Peak object -> its index in peaks (render/renderer_markers.mjs):
     /** @type {Map<GSRPeak, number>|undefined} */
     this._peakIndexMap = undefined;
@@ -720,6 +720,7 @@ export class GSRAnalyzer {
     this._motionLen = undefined;
     this._motionSummary = undefined;
     this._motionSeriesCache = null;
+    this._motionEffortCache = null;
     this.hasGpsData = result.hasGpsData;
     this.hasGsrData = result.hasGsrData;
     this.recordingMode = result.recordingMode;
@@ -906,7 +907,6 @@ export class GSRAnalyzer {
         // pooled buffer is left pristine, so restoring it here (plus its
         // cached range) undoes the swap on the next non-cvxEDA run.
         this._seriesRange.tonic = this._prefixCache.tonicRange;
-        this._tonicOrig = null;
         this._wasDeconv = false;
       } else {
         this.phasicZ = this._seriesPool.phasicZ;
@@ -1136,7 +1136,6 @@ export class GSRAnalyzer {
     this.phasicDriverPeaks = [];
     this.phasicDeconvTruncated = false;
     this._phasicOrig = null;
-    this._tonicOrig = null;
     this._driverAlgorithm = null;
     this.sparsedaStats = null;
     this.responseDynamics = [];

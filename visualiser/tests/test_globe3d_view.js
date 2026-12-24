@@ -89,8 +89,9 @@ test('export3DTrack: downloads only for a single track with drawPoints', async (
   const AppState = window.AppState;
 
   let downloaded = null;
-  window.GSRGlobe3DExport.download = (text, name) => {
+  window.GSRFileSaver.saveFile = (text, name) => {
     downloaded = { text, name };
+    return Promise.resolve(true);
   };
 
   // no track → no download
@@ -209,7 +210,6 @@ test('shared header toggles dispatch to the globe manager while 3D is the mounte
   // stub a manager and mark the 3D surface active (no real Cesium in jsdom)
   const calls = [];
   V.manager = {
-    minPeakQuality: 0,
     togglePeaks: (on) => calls.push(['peaks', on]),
     toggleHotspots: (on) => calls.push(['hotspots', on]),
     toggleLabels: (on) => calls.push(['labels', on]),

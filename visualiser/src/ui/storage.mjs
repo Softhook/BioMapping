@@ -67,16 +67,7 @@ export function normalizeDetectorCheckboxes(S) {
 export function writeGsrSlidersToDom(gsr, S, { withDefaults = false } = {}) {
   if (!gsr || typeof gsr !== 'object' || !S) return;
 
-  const src = withDefaults
-    ? {
-        useDeconvolution: false,
-        useSparsEDA: false,
-        usePeakProminence: false,
-        useCvxEDA: false,
-        ...GSR_CONST.GSR_DEFAULT,
-        ...gsr,
-      }
-    : gsr;
+  const src = withDefaults ? { ...GSR_CONST.GSR_DEFAULT, ...gsr } : gsr;
 
   for (const key of [
     'medianSize',
@@ -167,10 +158,7 @@ export const GSRStorage = {
       minPeakQuality: sliderVal(S.minPeakQuality, D.minPeakQuality),
       peakDensityWindow: D.peakDensityWindow,
       hotspotPercentile:
-        sliderVal(
-          S.hotspotPercentile,
-          D.hotspotPercentile ? D.hotspotPercentile * 100 : 2.0,
-        ) / 100.0,
+        sliderVal(S.hotspotPercentile, D.hotspotPercentile * 100) / 100.0,
       // Min SNR — the only shape gate the live detectors use (default + deconvolution).
       shapeMinSnr: sliderVal(S.shapeMinSnr, PS.MIN_SNR),
       useDeconvolution: S.useDeconvolution?.checked || false,
@@ -196,12 +184,8 @@ export const GSRStorage = {
       rdpTolerance: sliderVal(S.gpsRDP, D.rdpTolerance),
       downsample: sliderVal(S.gpsDownsample, D.downsample ? 1 : 0, parseInt),
       trackWeight: sliderVal(S.gpsTrackWeight, D.trackWeight, parseInt),
-      placeMergeDistance: sliderVal(S.placeMergeDistance, AP ? AP.mergeM : 35),
-      maxArousalPlaces: sliderVal(
-        S.maxArousalPlaces,
-        AP ? AP.maxPlaces : 20,
-        parseInt,
-      ),
+      placeMergeDistance: sliderVal(S.placeMergeDistance, AP.mergeM),
+      maxArousalPlaces: sliderVal(S.maxArousalPlaces, AP.maxPlaces, parseInt),
     };
   },
 

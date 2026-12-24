@@ -8,7 +8,6 @@
  * and the camera. CARTO basemap keys come from GSRBasemap (../basemap.mjs).
  */
 
-import { GSR_CONST } from '../../core/constants.mjs';
 import { GSRNotices } from '../../core/notices.mjs';
 import { ResponseDelay } from '../../signal/response_delay.mjs';
 import { GSRBasemap } from '../basemap.mjs';
@@ -67,6 +66,22 @@ export const BASEMAP_PROVIDERS = {
 };
 
 /**
+ * HTML attribution credits co-located with BASEMAP_PROVIDERS.
+ * NASA is US Public Domain (17 U.S.C. § 105) — no legal attribution required.
+ */
+export const BASEMAP_ATTRIBUTION = {
+  satellite:
+    '© <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, Maxar',
+  sentinel:
+    '© <a href="https://s2maps.eu/" target="_blank" rel="noopener">Sentinel-2 cloudless / EOX</a>',
+  nasa: '',
+  osm: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+  dark: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+  positron:
+    '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>',
+};
+
+/**
  * Colouring metric -> analyzer per-sample series field. Shared via MapColors;
  * anything not listed falls back to the raw GSR series.
  */
@@ -88,16 +103,8 @@ export const seriesValue = (d) =>
  * derived SERIES_FIELD metric, which callers resolve elsewhere).
  */
 const rawMetricField = (metric) => {
-  if (metric === 'gsr') return 'gsr';
-  if (metric === 'hdopQuality') return 'hdop';
-  const tables = [GSR_CONST.OSM_METRICS, GSR_CONST.SATELLITE_METRICS];
-  for (const table of tables) {
-    if (!Array.isArray(table)) continue;
-    for (const m of table) {
-      if (m && m.key === metric) return m.field;
-    }
-  }
-  return null;
+  const field = MapColors.rawFieldFor(metric);
+  return field === 'val' ? 'gsr' : field;
 };
 
 // Share of the view's half-height the follow-cam lets the wall at the cursor
@@ -218,7 +225,6 @@ export class GSRGlobeBase {
     this.baseHeight = 2.0; // Minimum base wall height in meters
     this.wallMaxSegments = options.wallMaxSegments || WALL_MAX_SEGMENTS; // wall thinning budget
     this.showPeaks = true;
-    this.minPeakQuality = 0.0;
     // The flat clamp-to-ground polyline tracing the walk. Off by default — the
     // 3D view is the extruded wall; the ground trace duplicates it and adds
     // z-fighting shimmer over terrain. Opt in with `{ showGroundPath: true }`.
@@ -388,7 +394,7 @@ export class GSRGlobeBase {
       // too many live contexts). Leave this.viewer null — every method guards
       // on it and the host (globe3d_view.activate) shows a degrade message.
       this.viewer = null;
-      this._notifyError(err);
+      GSRNotices.report(err, 'globe3d');
       return;
     }
 
@@ -456,13 +462,6 @@ export class GSRGlobeBase {
     this._initScrubEntity();
 
     // Setup Google Earth style mouse & keyboard flight controls
-    this._setupCameraControls();
-  }
-
-  /**
-   * Configure Google Earth style camera interactions & keyboard flight controls
-   */
-  _setupCameraControls() {
     this._cameraControls.attach();
   }
 
@@ -565,11 +564,6 @@ export class GSRGlobeBase {
   /** Surface a recoverable problem to the user via GSRNotices, falling back to console. */
   _notifyWarn(message) {
     GSRNotices.warn(message, 'globe3d');
-  }
-
-  /** Surface an unexpected error to the user via GSRNotices, falling back to console. */
-  _notifyError(err) {
-    GSRNotices.report(err, 'globe3d');
   }
 
   _enforceCameraPitchBounds() {
@@ -762,19 +756,28 @@ export class GSRGlobeBase {
   }
 
   /**
+   * Active metric used for 3D wall extrusion height.
+   * Falls back to `this.heightMetric` when the colour metric isn't magnitude-based.
+   */
+  _heightMetric() {
+    return HEIGHT_CAPABLE_METRICS.has(this.activeColoringMetric)
+      ? this.activeColoringMetric
+      : this.heightMetric || 'phasic';
+  }
+
+  /**
    * Calculate 3D wall height for a single sample index.
    */
   _getPointHeight(origIdx) {
     if (origIdx == null || !this.currentAnalyzer) return this.baseHeight || 2.0;
-    const metric = this.activeColoringMetric;
-    const heightMetric = HEIGHT_CAPABLE_METRICS?.has(metric)
-      ? metric
-      : this.heightMetric || 'phasic';
-    const series = this._getMetricSeries(this.currentAnalyzer, heightMetric);
-    const rawVal = series ? series[origIdx] : 0;
+    const series = this._getMetricSeries(
+      this.currentAnalyzer,
+      this._heightMetric(),
+    );
+    const val = series ? series[origIdx] : 0;
     const extScale = this.extrusionScale || 8.0;
     const baseH = this.baseHeight || 2.0;
-    return baseH + Math.max(0, seriesValue(rawVal)) * extScale;
+    return baseH + Math.max(0, val || 0) * extScale;
   }
 
   /**

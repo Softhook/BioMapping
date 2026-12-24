@@ -40,3 +40,30 @@ export const EXCLUDE_BTN = {
 };
 
 export const PARK_EDGE_TOLERANCE_M = 15;
+
+/**
+ * Resolve the single-metric graph series, display config, and (for the
+ * deconvolution driver) the unit/decimals config of whichever detector
+ * produced it. Shared by sketch.mjs and renderer_interaction.mjs.
+ */
+export function resolveMetricConfig(mode, analyzer, gsrConst) {
+  const modes = gsrConst.LOWER_GRAPH_MODES;
+  const cfg = modes?.[mode] ||
+    modes?.phasic || {
+      label: 'Phasic (SCR)',
+      unit: 'μS',
+      decimals: 4,
+      colorVar: '--color-phasic',
+      colorDefault: '#008f3c',
+    };
+  const driverCfg =
+    mode === 'phasicDriver' && gsrConst.DRIVER_UNIT_BY_ALGORITHM
+      ? gsrConst.DRIVER_UNIT_BY_ALGORITHM[analyzer._driverAlgorithm] ||
+        gsrConst.DRIVER_UNIT_BY_ALGORITHM.matching_pursuit
+      : null;
+  const series =
+    mode === 'responseDynamics'
+      ? analyzer.phasic
+      : analyzer[mode] || analyzer.phasic;
+  return { mode, cfg, series, driverCfg };
+}

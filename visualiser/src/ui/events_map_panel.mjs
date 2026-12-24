@@ -55,16 +55,32 @@ export const MapPanelEvents = {
         }
         if (AppState.mapManager) AppState.mapManager.fitToTrack();
       });
-    const btnToggleRFFluid = document.getElementById('btnToggleRFFluid');
-    if (btnToggleRFFluid) {
-      btnToggleRFFluid.addEventListener('click', () => {
-        if (btnToggleRFFluid.hasAttribute('disabled')) return;
-        btnToggleRFFluid.classList.toggle('active');
-        const on = btnToggleRFFluid.classList.contains('active');
-        if (AppState.mapManager) AppState.mapManager.toggleRFFluid(on);
-        GSRGlobe3DView.applyToggle('rf', on);
+    /**
+     * @param {string} btnId
+     * @param {string} mmMethod
+     * @param {{g3dName?: 'clusters'|'hotspots'|'labels'|'peaks'|'rf', onAfter?: (on: boolean) => void, respectDisabled?: boolean}} [opts]
+     */
+    const bindMapToggle = (
+      btnId,
+      mmMethod,
+      { g3dName, onAfter, respectDisabled = false } = {},
+    ) => {
+      const btn = document.getElementById(btnId);
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        if (respectDisabled && btn.hasAttribute('disabled')) return;
+        btn.classList.toggle('active');
+        const on = btn.classList.contains('active');
+        if (AppState.mapManager) AppState.mapManager[mmMethod](on);
+        if (g3dName) GSRGlobe3DView.applyToggle(g3dName, on);
+        if (onAfter) onAfter(on);
       });
-    }
+    };
+
+    bindMapToggle('btnToggleRFFluid', 'toggleRFFluid', {
+      g3dName: 'rf',
+      respectDisabled: true,
+    });
 
     const rfFluidMode = document.getElementById('rfFluidMode');
     if (rfFluidMode) {
@@ -79,27 +95,19 @@ export const MapPanelEvents = {
       });
     }
 
-    const bindSharedToggle = (btnId, mmMethod, g3dName) => {
-      const btn = document.getElementById(btnId);
-      if (!btn) return;
-      btn.addEventListener('click', () => {
-        btn.classList.toggle('active');
-        const on = btn.classList.contains('active');
-        if (AppState.mapManager) AppState.mapManager[mmMethod](on);
-        GSRGlobe3DView.applyToggle(g3dName, on);
-      });
-    };
-    bindSharedToggle('btnToggleMapPeaks', 'togglePeaks', 'peaks');
-    bindSharedToggle('btnToggleMapHotspots', 'toggleHotspots', 'hotspots');
-    bindSharedToggle('btnToggleMapLabels', 'toggleLabels', 'labels');
-    bindSharedToggle('btnToggleMapClusters', 'toggleClusters', 'clusters');
+    bindMapToggle('btnToggleMapPeaks', 'togglePeaks', { g3dName: 'peaks' });
+    bindMapToggle('btnToggleMapHotspots', 'toggleHotspots', {
+      g3dName: 'hotspots',
+    });
+    bindMapToggle('btnToggleMapLabels', 'toggleLabels', { g3dName: 'labels' });
     // Toggling Arousal Places in Collective view changes whether media orbits
     // place halos or uses 360° standoffs, so re-sync the media layer too.
-    document
-      .getElementById('btnToggleMapClusters')
-      ?.addEventListener('click', () => {
+    bindMapToggle('btnToggleMapClusters', 'toggleClusters', {
+      g3dName: 'clusters',
+      onAfter: () => {
         if (AppState.viewMode === 'collective') Controllers.mediaUi?.sync();
-      });
+      },
+    });
 
     const btnJunctionDebug = document.getElementById('btnToggleJunctionDebug');
     if (btnJunctionDebug) {
@@ -113,49 +121,17 @@ export const MapPanelEvents = {
       });
     }
 
-    const btnToggleMapIsolines = document.getElementById(
-      'btnToggleMapIsolines',
-    );
-    btnToggleMapIsolines.addEventListener('click', () => {
-      btnToggleMapIsolines.classList.toggle('active');
-      if (AppState.mapManager)
-        AppState.mapManager.toggleIsolines(
-          btnToggleMapIsolines.classList.contains('active'),
-        );
-    });
-
-    const btnToggleMapSurface = document.getElementById('btnToggleMapSurface');
+    bindMapToggle('btnToggleMapIsolines', 'toggleIsolines');
     const opacityGroup = document.getElementById('surfaceOpacityGroup');
-    btnToggleMapSurface.addEventListener('click', () => {
-      btnToggleMapSurface.classList.toggle('active');
-      const isActive = btnToggleMapSurface.classList.contains('active');
-      if (opacityGroup) {
-        opacityGroup.classList.toggle('ctrl-inert', !isActive);
-      }
-      if (AppState.mapManager) AppState.mapManager.toggleSurface(isActive);
+    bindMapToggle('btnToggleMapSurface', 'toggleSurface', {
+      onAfter: (on) => {
+        if (opacityGroup) opacityGroup.classList.toggle('ctrl-inert', !on);
+      },
     });
-
-    const btnToggleMapTracks = document.getElementById('btnToggleMapTracks');
-    btnToggleMapTracks.addEventListener('click', () => {
-      btnToggleMapTracks.classList.toggle('active');
-      if (AppState.mapManager)
-        AppState.mapManager.toggleTracks(
-          btnToggleMapTracks.classList.contains('active'),
-        );
+    bindMapToggle('btnToggleMapTracks', 'toggleTracks');
+    bindMapToggle('btnToggleMapMedia', 'toggleMedia', {
+      onAfter: () => Controllers.mediaUi?.sync(),
     });
-
-    const btnToggleMapMedia = document.getElementById('btnToggleMapMedia');
-    if (btnToggleMapMedia) {
-      btnToggleMapMedia.addEventListener('click', () => {
-        btnToggleMapMedia.classList.toggle('active');
-        if (AppState.mapManager) {
-          AppState.mapManager.toggleMedia(
-            btnToggleMapMedia.classList.contains('active'),
-          );
-        }
-        Controllers.mediaUi?.sync();
-      });
-    }
 
     document
       .getElementById('mapColoringMetric')

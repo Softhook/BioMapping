@@ -18,6 +18,21 @@ const fmtP = (v) => {
   if (!Number.isFinite(v)) return '—';
   return v < 0.001 ? '< 0.001' : v.toFixed(3);
 };
+const fmtNum = (v, digits = 3) =>
+  Number.isFinite(v) ? v.toFixed(digits) : '—';
+const unitOf = (metric) => (metric === 'peakRate' ? ' /min' : ' μS');
+const diffBadgeClass = (r, diff) => {
+  const band = neutralBand(r.metric);
+  if (r.verdict === 'none' || !Number.isFinite(diff) || Math.abs(diff) <= band)
+    return 'neutral';
+  return diff > 0 ? 'higher' : 'lower';
+};
+const verdictChipHtml = (r, supportedTitle, suggestiveTitle, noneTitle) =>
+  r.verdict === 'supported'
+    ? `<span class="mag-chip mag-strong" title="${supportedTitle}">Supported</span>`
+    : r.verdict === 'suggestive'
+      ? `<span class="mag-chip mag-moderate" title="${suggestiveTitle}">Weak hint</span>`
+      : `<span class="mag-chip mag-negligible mag-ns" title="${noneTitle}">No clear difference</span>`;
 
 export const JunctionsTableUI = {
   /**
@@ -42,17 +57,6 @@ export const JunctionsTableUI = {
   },
 
   /**
-   * Update header icons and classes on junctionsTable according to active sort state.
-   */
-  updateJunctionsTableSortHeaders() {
-    updateSortHeaders(
-      'junctionsTable',
-      AppState.junctionSortColumn,
-      AppState.junctionSortDirection || 'asc',
-    );
-  },
-
-  /**
    * Overview box: arousal near ANY junction (turn, straight, U-turn or unclear)
    * vs on plain road. Fed by JunctionResponse.compareJunctionVsRoad.
    *
@@ -67,7 +71,6 @@ export const JunctionsTableUI = {
     const rows = junctionStats?.overview || [];
     if (rows.length === 0) return;
 
-    const fmt = (v, d) => (Number.isFinite(v) ? v.toFixed(d) : '—');
     const labels = {
       meanPhasic: { name: 'Mean Phasic', unit: ' μS', digits: 3 },
       peakRate: { name: 'Peak Rate', unit: ' /min', digits: 2 },
@@ -128,23 +131,18 @@ export const JunctionsTableUI = {
     const body = rows
       .map((r) => {
         const l = labels[r.metric];
-        const badge =
-          r.verdict === 'none' || Math.abs(r.diff) <= neutralBand(r.metric)
-            ? 'neutral'
-            : r.diff > 0
-              ? 'higher'
-              : 'lower';
+        const badge = diffBadgeClass(r, r.diff);
         const sign = r.diff > 0 ? '+' : '';
-        const chip =
-          r.verdict === 'supported'
-            ? `<span class="mag-chip mag-strong" title="Supported after multiple-test correction (p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)})">Supported</span>`
-            : r.verdict === 'suggestive'
-              ? `<span class="mag-chip mag-moderate" title="Uncorrected p=${fmtP(r.p)} &lt; 0.05, but adjusted q=${fmtP(r.q)} &gt;= 0.05 after correcting for ${rows.length} tests">Weak hint</span>`
-              : `<span class="mag-chip mag-negligible mag-ns" title="Not statistically reliable (p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)})">No clear difference</span>`;
+        const chip = verdictChipHtml(
+          r,
+          `Supported after multiple-test correction (p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)})`,
+          `Uncorrected p=${fmtP(r.p)} &lt; 0.05, but adjusted q=${fmtP(r.q)} &gt;= 0.05 after correcting for ${rows.length} tests`,
+          `Not statistically reliable (p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)})`,
+        );
         return `<tr>
           <td><strong>${l.name}</strong></td>
-          <td>${fmt(r.meanJunction, l.digits)}${l.unit}</td>
-          <td>${fmt(r.meanRoad, l.digits)}${l.unit}</td>
+          <td>${fmtNum(r.meanJunction, l.digits)}${l.unit}</td>
+          <td>${fmtNum(r.meanRoad, l.digits)}${l.unit}</td>
           <td><span class="junction-diff-badge ${badge}">${Number.isFinite(r.diff) ? `${sign}${r.diff.toFixed(l.digits)}${l.unit}` : '—'}</span></td>
           <td>${chip}</td>
         </tr>`;
@@ -275,13 +273,15 @@ export const JunctionsTableUI = {
         </td>
       `;
       tbody.appendChild(tr);
-      this.updateJunctionsTableSortHeaders();
+      updateSortHeaders(
+        'junctionsTable',
+        AppState.junctionSortColumn,
+        AppState.junctionSortDirection || 'asc',
+      );
       return;
     }
 
     // ── Helper formatters ──────────────────────────────────────────────────
-    const fmt = (v, digits = 3) =>
-      Number.isFinite(v) ? v.toFixed(digits) : '—';
     // A percentage is only meaningful when the difference is backed by the
     // statistics and the baseline is a level well away from zero (never for a
     // change row, whose baseline can be negative).
@@ -292,7 +292,6 @@ export const JunctionsTableUI = {
       Math.abs(base) > neutralBand(r.metric) * 5
         ? (diff / Math.abs(base)) * 100
         : null;
-    const unitOf = (metric) => (metric === 'peakRate' ? ' /min' : ' μS');
     const fmtDiff = (diff, pct, metric) => {
       if (!Number.isFinite(diff)) return '—';
       const cleanDiff =
@@ -338,7 +337,7 @@ export const JunctionsTableUI = {
       let headline = 'No clear difference between turning and going straight';
       let detail = '';
       const describe = (r) =>
-        `${metricLabels[r.metric] || r.metric} ${(phaseLabels[r.phase] || r.phase).toLowerCase()}: turn ${fmt(r.meanTurn, r.metric === 'peakRate' ? 2 : 3)} vs. straight ${fmt(r.meanStraight, r.metric === 'peakRate' ? 2 : 3)}${unitOf(r.metric)}`;
+        `${metricLabels[r.metric] || r.metric} ${(phaseLabels[r.phase] || r.phase).toLowerCase()}: turn ${fmtNum(r.meanTurn, r.metric === 'peakRate' ? 2 : 3)} vs. straight ${fmtNum(r.meanStraight, r.metric === 'peakRate' ? 2 : 3)}${unitOf(r.metric)}`;
       if (supported.length) {
         const r = supported[0];
         icon = r.diff > 0 ? 'fa-arrow-trend-up' : 'fa-arrow-trend-down';
@@ -406,15 +405,7 @@ export const JunctionsTableUI = {
         const diff = Number.isFinite(r.diff) ? r.diff : tVal - sVal;
         const pctDiff = safePct(r, diff, sVal);
         // Only colour a difference the statistics back up.
-        const band = neutralBand(r.metric);
-        const badgeClass =
-          r.verdict === 'none'
-            ? 'neutral'
-            : diff > band
-              ? 'higher'
-              : diff < -band
-                ? 'lower'
-                : 'neutral';
+        const badgeClass = diffBadgeClass(r, diff);
         const badgeText = fmtDiff(diff, pctDiff, r.metric);
         const evidence = `${r.test} test, p=${fmtP(r.p)}, q=${fmtP(r.q)}`;
         const fmtCardVal = (v) => {
@@ -523,30 +514,23 @@ export const JunctionsTableUI = {
         r.test === 'paired'
           ? `Turn vs Straight: Paired permutation test within each junction and walk (k=${r.pairedN} junctions)`
           : `Turn vs Straight: Pooled permutation test (n=${r.nTurnUsed ?? r.nTurn} vs ${r.nStraightUsed ?? r.nStraight}, ${r.nTracks || 1} walk(s), levels adjusted per walk). Passages within a walk are correlated, so treat as indicative`;
-      const badgeClass =
-        r.verdict === 'none'
-          ? 'neutral'
-          : diff > neutralBand(r.metric)
-            ? 'higher'
-            : diff < -neutralBand(r.metric)
-              ? 'lower'
-              : 'neutral';
+      const badgeClass = diffBadgeClass(r, diff);
       const diffFormatted = fmtDiff(diff, pct, r.metric);
 
-      const verdictChip =
-        r.verdict === 'supported'
-          ? `<span class="mag-chip mag-strong" title="${testNote}; p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)}">Supported</span>`
-          : r.verdict === 'suggestive'
-            ? `<span class="mag-chip mag-moderate" title="${testNote}. Uncorrected p=${fmtP(r.p)} &lt; 0.05, but adjusted q=${fmtP(r.q)} &gt;= 0.05">Weak hint</span>`
-            : `<span class="mag-chip mag-negligible mag-ns" title="${testNote}; p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)}">No clear difference</span>`;
+      const verdictChip = verdictChipHtml(
+        r,
+        `${testNote}; p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)}`,
+        `${testNote}. Uncorrected p=${fmtP(r.p)} &lt; 0.05, but adjusted q=${fmtP(r.q)} &gt;= 0.05`,
+        `${testNote}; p=${fmtP(r.p)}, adjusted q=${fmtP(r.q)}`,
+      );
 
       const digits = r.metric === 'peakRate' ? 2 : 3;
-      const unit = r.metric === 'peakRate' ? ' /min' : ' μS';
+      const unit = unitOf(r.metric);
       const nTUsed = r.nTurnUsed ?? r.nTurn;
       const nSUsed = r.nStraightUsed ?? r.nStraight;
       const plainTip =
         Number.isFinite(r.meanControl) || Number.isFinite(r.diffJunction)
-          ? ` · Plain road baseline: ${fmt(r.meanControl, digits)}${unit} (straight vs. plain: ${Number.isFinite(r.diffJunction) ? fmtDiff(r.diffJunction, null, r.metric) : '—'}, p=${fmtP(r.pJunction)}, q=${fmtP(r.qJunction)})`
+          ? ` · Plain road baseline: ${fmtNum(r.meanControl, digits)}${unit} (straight vs. plain: ${Number.isFinite(r.diffJunction) ? fmtDiff(r.diffJunction, null, r.metric) : '—'}, p=${fmtP(r.pJunction)}, q=${fmtP(r.qJunction)})`
           : '';
       const stageText = phaseLabels[r.phase] || r.phase;
       const stageHtml = isRepeatStage
@@ -556,14 +540,18 @@ export const JunctionsTableUI = {
       tr.innerHTML = `
         <td>${stageHtml}</td>
         <td>${metricLabels[r.metric] || r.metric}</td>
-        <td title="${nTUsed} usable turn passage(s)"><span class="junction-turn-val"><i class="fa-solid fa-arrow-turn-up"></i> ${fmt(r.meanTurn, digits)}${unit}</span></td>
-        <td title="${nSUsed} usable straight passage(s)${plainTip}"><span class="junction-straight-val"><i class="fa-solid fa-arrow-up"></i> ${fmt(r.meanStraight, digits)}${unit}</span></td>
+        <td title="${nTUsed} usable turn passage(s)"><span class="junction-turn-val"><i class="fa-solid fa-arrow-turn-up"></i> ${fmtNum(r.meanTurn, digits)}${unit}</span></td>
+        <td title="${nSUsed} usable straight passage(s)${plainTip}"><span class="junction-straight-val"><i class="fa-solid fa-arrow-up"></i> ${fmtNum(r.meanStraight, digits)}${unit}</span></td>
         <td><span class="junction-diff-badge ${badgeClass}">${diffFormatted}</span></td>
         <td>${verdictChip}</td>
       `;
       tbody.appendChild(tr);
     });
 
-    this.updateJunctionsTableSortHeaders();
+    updateSortHeaders(
+      'junctionsTable',
+      AppState.junctionSortColumn,
+      AppState.junctionSortDirection || 'asc',
+    );
   },
 };

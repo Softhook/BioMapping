@@ -40,7 +40,7 @@ const GPS_IMG_DIRECTION = 0x0011;
  * @param {string|null} [subSecStr]
  * @returns {number|null}
  */
-export function parseExifDateString(dateStr, subSecStr = null) {
+function parseExifDateString(dateStr, subSecStr = null) {
   if (!dateStr || typeof dateStr !== 'string') return null;
   const m = dateStr
     .trim()
@@ -99,7 +99,7 @@ export function localFromWallEpoch(wallEpoch) {
  * @param {string|null} offsetStr
  * @returns {number|null}
  */
-export function parseExifOffsetSeconds(offsetStr) {
+function parseExifOffsetSeconds(offsetStr) {
   if (!offsetStr || typeof offsetStr !== 'string') return null;
   const s = offsetStr.trim();
   if (s === 'Z' || s === 'z') return 0;

@@ -11,8 +11,6 @@ import { Controllers } from './controllers.mjs';
 import { GSRFullscreen } from './fullscreen.mjs';
 
 export const GSRLayoutManager = {
-  // Active panel-fullscreen exit callbacks
-  _activePanelExits: new Set(),
   // Currently active fullscreen panel descriptor: { panelId, panel, overlay, exit }
   _activeFullscreenPanel: null,
   _shortcutsBound: false,
@@ -418,7 +416,6 @@ export const GSRLayoutManager = {
 
     GSRFullscreen.onChange((active) => {
       this._syncFullscreenBtn(active);
-      AppState.isBrowserFullscreen = active;
       if (!active) this._handleFullscreenExit(el);
       // #liveMap is under no ResizeObserver — re-measure it now that the
       // viewport has actually changed size (the request()/exit() call that
@@ -479,6 +476,9 @@ export const GSRLayoutManager = {
     };
 
     const enter = () => {
+      if (this._activeFullscreenPanel) {
+        this._activeFullscreenPanel.exit();
+      }
       isFs = true;
       btn.classList.add('is-fullscreen');
       const icon = btn.querySelector('i');
@@ -498,7 +498,6 @@ export const GSRLayoutManager = {
       getOverlayParent().appendChild(overlay);
 
       this._activeFullscreenPanel = { panelId, panel, overlay, exit };
-      this._activePanelExits.add(exit);
       if (onStateChange) onStateChange(true);
     };
 
@@ -532,7 +531,6 @@ export const GSRLayoutManager = {
         this._activeFullscreenPanel = null;
       }
 
-      this._activePanelExits.delete(exit);
       if (onStateChange) onStateChange(false);
     };
 
@@ -546,9 +544,7 @@ export const GSRLayoutManager = {
    * Helper to close all panel-level fullscreens before browser fullscreen transition.
    */
   exitAllPanelFullscreen() {
-    this._activePanelExits.forEach((exitFn) => {
-      exitFn();
-    });
+    this._activeFullscreenPanel?.exit();
   },
 };
 

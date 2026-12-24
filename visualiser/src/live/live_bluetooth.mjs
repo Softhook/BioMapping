@@ -375,13 +375,16 @@ export class GSRLiveBluetoothManager {
             );
           }
           if (this._retryWaitController) {
-            this._retryWaitController.abort();
+            const ctrl = this._retryWaitController;
             this._retryWaitController = null;
+            ctrl.abort();
           }
           resolve();
         };
         const onAdvertisement = () => cleanup();
-        this._retryWaitController.signal.addEventListener('abort', cleanup);
+        this._retryWaitController.signal.addEventListener('abort', cleanup, {
+          once: true,
+        });
         timer = setTimeout(cleanup, delayMs);
         this.device.addEventListener('advertisementreceived', onAdvertisement);
         // Swallow failure silently — the timer above still bounds the wait

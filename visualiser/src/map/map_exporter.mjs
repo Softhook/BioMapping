@@ -21,13 +21,7 @@ import {
   mediaPinsSvg,
   solidColourBehind,
 } from './map_exporter_dom.mjs';
-import {
-  esc,
-  fontAttrs,
-  imgTag,
-  inlineImg,
-  whenImgLoaded,
-} from './map_exporter_svg.mjs';
+import { esc, imgTag, inlineImg } from './map_exporter_svg.mjs';
 import { GSRMapMarkers } from './map_markers.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -53,7 +47,11 @@ export const GSRMapExporter = {
       GSRMapExporter._build(mgr),
     );
     if (!built) return;
-    await GSRMapExporter._download(built.svg, AppState.viewMode || 'single');
+    await GSRMapExporter._saveExport(
+      new Blob([built.svg], { type: 'image/svg+xml' }),
+      AppState.viewMode || 'single',
+      'svg',
+    );
   },
 
   /**
@@ -73,7 +71,11 @@ export const GSRMapExporter = {
         : null;
     });
     if (!blob) return;
-    await GSRMapExporter._downloadPng(blob, AppState.viewMode || 'single');
+    await GSRMapExporter._saveExport(
+      blob,
+      AppState.viewMode || 'single',
+      'png',
+    );
   },
 
   /**
@@ -757,75 +759,55 @@ export const GSRMapExporter = {
     // Stride logic: a high-resolution (upsampled) grid is subsampled to about
     // MESH_TARGET_CELLS across, which keeps the file size in check.
     const stride = Math.max(1, Math.round(rows / MESH_TARGET_CELLS));
+    const dLat =
+      rows > 1
+        ? (0.5 * stride * (bounds.maxLat - bounds.minLat)) / (rows - 1)
+        : 0;
+    const dLon =
+      cols > 1
+        ? (0.5 * stride * (bounds.maxLon - bounds.minLon)) / (cols - 1)
+        : 0;
 
-    // Cache the geographic cell bounds to avoid math on every pass
-    if (!surfaceData.cachedMeshCells) {
-      surfaceData.cachedMeshCells = [];
-      for (let row = 0; row < rows; row += stride) {
-        for (let col = 0; col < cols; col += stride) {
-          const ratio = ratioGrid[row][col];
-          if (ratio === null) continue;
+    for (let row = 0; row < rows; row += stride) {
+      const gridLat =
+        rows > 1
+          ? bounds.minLat + (row / (rows - 1)) * (bounds.maxLat - bounds.minLat)
+          : bounds.minLat;
+      const latSouth = gridLat - dLat;
+      const latNorth = gridLat + dLat;
+      for (let col = 0; col < cols; col += stride) {
+        const ratio = ratioGrid[row][col];
+        if (ratio === null) continue;
 
-          const lightness = shade
-            ? Hillshade.blendLightness(
-                shade[row * cols + col],
-                hillshadeStrength,
-                hc.minLightness,
-                hc.maxLightness,
-              )
-            : 50;
-          const fillColor = GSRMapExporter._ratioToHex(ratio, lightness);
+        const lightness = shade
+          ? Hillshade.blendLightness(
+              shade[row * cols + col],
+              hillshadeStrength,
+              hc.minLightness,
+              hc.maxLightness,
+            )
+          : 50;
+        const fillColor = GSRMapExporter._ratioToHex(ratio, lightness);
+        const gridLon =
+          cols > 1
+            ? bounds.minLon +
+              (col / (cols - 1)) * (bounds.maxLon - bounds.minLon)
+            : bounds.minLon;
+        const lonWest = gridLon - dLon;
+        const lonEast = gridLon + dLon;
 
-          const dLat =
-            rows > 1
-              ? (0.5 * stride * (bounds.maxLat - bounds.minLat)) / (rows - 1)
-              : 0;
-          const dLon =
-            cols > 1
-              ? (0.5 * stride * (bounds.maxLon - bounds.minLon)) / (cols - 1)
-              : 0;
-          const gridLat =
-            rows > 1
-              ? bounds.minLat +
-                (row / (rows - 1)) * (bounds.maxLat - bounds.minLat)
-              : bounds.minLat;
-          const gridLon =
-            cols > 1
-              ? bounds.minLon +
-                (col / (cols - 1)) * (bounds.maxLon - bounds.minLon)
-              : bounds.minLon;
+        const pNW = project([latNorth, lonWest]);
+        const pNE = project([latNorth, lonEast]);
+        const pSE = project([latSouth, lonEast]);
+        const pSW = project([latSouth, lonWest]);
 
-          const latSouth = gridLat - dLat;
-          const latNorth = gridLat + dLat;
-          const lonWest = gridLon - dLon;
-          const lonEast = gridLon + dLon;
+        const pointsStr = `${pNW.x.toFixed(3)},${pNW.y.toFixed(3)} ${pNE.x.toFixed(3)},${pNE.y.toFixed(3)} ${pSE.x.toFixed(3)},${pSE.y.toFixed(3)} ${pSW.x.toFixed(3)},${pSW.y.toFixed(3)}`;
 
-          surfaceData.cachedMeshCells.push({
-            fillColor,
-            coords: [
-              [latNorth, lonWest],
-              [latNorth, lonEast],
-              [latSouth, lonEast],
-              [latSouth, lonWest],
-            ],
-          });
-        }
+        mesh.push(
+          `<polygon points="${pointsStr}" fill="${GSRMapExporter._esc(fillColor)}" stroke="${GSRMapExporter._esc(fillColor)}" stroke-width="0.5" stroke-linejoin="round" />`,
+        );
       }
     }
-
-    // Project and build SVG polygons
-    surfaceData.cachedMeshCells.forEach((cell) => {
-      const pNW = project(cell.coords[0]);
-      const pNE = project(cell.coords[1]);
-      const pSE = project(cell.coords[2]);
-      const pSW = project(cell.coords[3]);
-
-      const pointsStr = `${pNW.x.toFixed(3)},${pNW.y.toFixed(3)} ${pNE.x.toFixed(3)},${pNE.y.toFixed(3)} ${pSE.x.toFixed(3)},${pSE.y.toFixed(3)} ${pSW.x.toFixed(3)},${pSW.y.toFixed(3)}`;
-
-      mesh.push(
-        `<polygon points="${pointsStr}" fill="${GSRMapExporter._esc(cell.fillColor)}" stroke="${GSRMapExporter._esc(cell.fillColor)}" stroke-width="0.5" stroke-linejoin="round" />`,
-      );
-    });
 
     return mesh;
   },
@@ -931,11 +913,6 @@ export const GSRMapExporter = {
     return inlineImg(img);
   },
 
-  /** Resolves true once `img` has pixel data, false on error or after `timeoutMs`. @private */
-  _whenImgLoaded(img, timeoutMs) {
-    return whenImgLoaded(img, timeoutMs);
-  },
-
   _vectors(ctx, layers, opts) {
     const out = [];
     if (!layers) return out;
@@ -957,10 +934,6 @@ export const GSRMapExporter = {
     let latlngs = layer.getLatLngs();
     const isPoly = !!(
       (typeof L !== 'undefined' && L.Polygon && layer instanceof L.Polygon) ||
-      (typeof window !== 'undefined' &&
-        window.L &&
-        window.L.Polygon &&
-        layer instanceof window.L.Polygon) ||
       // NOT `layer.options.fillOpacity > 0` here: Leaflet's base Path class
       // defaults fillOpacity to 0.2 on the options PROTOTYPE for every vector
       // layer (polylines included), inherited regardless of whether `fill`
@@ -1230,18 +1203,6 @@ export const GSRMapExporter = {
     );
   },
 
-  /**
-   * Font attributes for exported text. The app's CSS font stack ("Inter",
-   * -apple-system, …) names fonts Illustrator usually doesn't have, so it
-   * raised a missing-typeface warning on import. Arial is installed on every
-   * Mac and Windows machine; the PostScript name comes first because that's
-   * what Illustrator matches on.
-   * @private
-   */
-  _fontAttrs(weight) {
-    return fontAttrs(weight);
-  },
-
   /** Closed five-pointed star outline centred on (cx, cy), point up. @private */
   _starPathD(cx, cy, outerR) {
     const innerR = outerR * 0.382; // regular star's inner/outer ratio
@@ -1288,18 +1249,6 @@ export const GSRMapExporter = {
         ? Controllers.ui._exportFilenameBase()
         : 'biomapping';
     await GSRFileSaver.saveFile(data, `${baseName}_map_${mode}_export.${ext}`);
-  },
-
-  async _download(svg, mode) {
-    await GSRMapExporter._saveExport(
-      new Blob([svg], { type: 'image/svg+xml' }),
-      mode,
-      'svg',
-    );
-  },
-
-  async _downloadPng(pngData, mode) {
-    await GSRMapExporter._saveExport(pngData, mode, 'png');
   },
 
   /** Draw the SVG onto a canvas; resolves to a PNG Blob (or data URL), or null. @private */

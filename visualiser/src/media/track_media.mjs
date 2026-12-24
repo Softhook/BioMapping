@@ -35,7 +35,7 @@ function walkStart(track) {
 }
 
 /** The walk's length in seconds. */
-export function getTrackDuration(track) {
+function getTrackDuration(track) {
   return track?.analyzer?.raw?.at(-1)?.time || 0;
 }
 

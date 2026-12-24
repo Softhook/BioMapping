@@ -23,7 +23,7 @@ export class GSRGlobeNavigation extends GSRGlobeToggles {
     if (!a?.peaks || peakIdx < 0 || peakIdx >= a.peaks.length) return;
 
     const peak = a.peaks[peakIdx];
-    const coords = this._placeCoords(a, peak);
+    const coords = a.placeOf(peak.index);
     if (!coords || isNaN(coords.lat) || isNaN(coords.lon)) return;
 
     this.releaseFollowScrub();
@@ -65,7 +65,7 @@ export class GSRGlobeNavigation extends GSRGlobeToggles {
     if (!a?.peaks || peakIdx < 0 || peakIdx >= a.peaks.length) return;
 
     const peak = a.peaks[peakIdx];
-    const coords = this._placeCoords(a, peak);
+    const coords = a.placeOf(peak.index);
     if (!coords || isNaN(coords.lat) || isNaN(coords.lon)) return;
 
     // Restore a peak circle hidden by a previous focus call.

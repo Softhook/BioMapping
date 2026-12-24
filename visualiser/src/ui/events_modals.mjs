@@ -21,7 +21,7 @@ export const ModalEvents = {
     if (modal) {
       modal.addEventListener('click', (event) => {
         if (event.target === modal) {
-          Controllers.ui?.closeStreetViewModal?.(event);
+          Controllers.ui?.closeStreetViewModal?.();
         }
       });
     }

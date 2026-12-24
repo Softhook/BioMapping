@@ -263,8 +263,8 @@ export let liveAnalyzerBase = 0;
 // that only changes once per feedLiveAnalyzer() call (throttled to at most
 // one per LIVE_ANALYZE_MIN_INTERVAL_MS); caching it here instead means
 // drawGraph() just formats two already-known numbers. Reset per session.
-export let livePeakRatePerMin = 0;
-export let liveMeanScl = null; // null = no tonic samples yet
+let livePeakRatePerMin = 0;
+let liveMeanScl = null; // null = no tonic samples yet
 
 // Rebuild the analyser's trailing-window buffer from the newest
 // LIVE_ANALYZE_WINDOW_S of LiveState.packets, then re-run the pipeline
@@ -461,20 +461,6 @@ function stopAnimationLoop() {
 // Connection orchestration controller: handles Web Bluetooth lifecycle,
 // connection button state transitions, and connection action dispatch.
 const LiveConnectionController = {
-  get needNewConnection() {
-    return needNewConnection;
-  },
-  set needNewConnection(val) {
-    needNewConnection = Boolean(val);
-  },
-
-  get bleManager() {
-    return bleManager;
-  },
-  set bleManager(mgr) {
-    bleManager = mgr;
-  },
-
   render(status) {
     if (!connectionBtn) return;
     if (status === 'disconnected') {
@@ -510,7 +496,7 @@ const LiveConnectionController = {
     if (connectErr) connectErr.textContent = '';
     if (LiveState.status === 'connected') {
       if (bleManager) bleManager.disconnect();
-      LiveState.setStatus('disconnected');
+      else LiveState.setStatus('disconnected');
       return;
     }
     // If we already have a device, try lightweight reconnect first to

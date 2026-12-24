@@ -27,7 +27,6 @@ loadBrowserModule('../src/gps/geo_utils.mjs');
 loadBrowserModule('../src/signal/stats_math.mjs');
 loadBrowserModule('../src/map/map_colors.mjs');
 loadBrowserModule('../src/gps/gps_pipeline.mjs');
-loadBrowserModule('../src/signal/dwt_filter.mjs');
 loadBrowserModule('../src/signal/gsr_filter.mjs');
 loadBrowserModule('../src/signal/deconvolution.mjs');
 loadBrowserModule('../src/signal/csv_parser.mjs');

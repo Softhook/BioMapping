@@ -9,6 +9,8 @@
  * loss/restore listeners, and camera pitch clamping.
  */
 
+import { GSRNotices } from '../../core/notices.mjs';
+
 export class GlobeCameraControls {
   constructor(globe) {
     this.globe = globe;
@@ -301,7 +303,7 @@ export class GlobeCameraControls {
         globe._refreshTrack();
         globe._requestRender();
       } catch (err) {
-        globe._notifyError(err);
+        GSRNotices.report(err, 'globe3d');
       }
     };
     scene.canvas.addEventListener(
@@ -324,7 +326,7 @@ export class GlobeCameraControls {
       typeof scene.preRender.addEventListener === 'function'
     ) {
       this._pitchClampRemover = scene.preRender.addEventListener(() =>
-        globe._enforceCameraPitchBounds(),
+        this.enforcePitchBounds(),
       );
     }
   }

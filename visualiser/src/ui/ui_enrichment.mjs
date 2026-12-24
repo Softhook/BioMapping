@@ -21,6 +21,24 @@ const AREA_CAP_KM2 = OsmCache.MAX_MERGE_AREA_KM2;
 
 let _spatialProgressHideTimer = null;
 
+/**
+ * Look up `bbox` in OsmCache, or plan + fetch via Overpass and persist.
+ * @returns {Promise<{json: Object|null, coveredBBox: Object, fetched: boolean}>}
+ */
+async function fetchOrCacheOsm(bbox, onProgress, onMergePlan) {
+  let json = await OsmCache.getForBBox(bbox);
+  if (json) return { json, coveredBBox: bbox, fetched: false };
+  const plan = await OsmCache.planFetch(bbox);
+  if (onMergePlan) onMergePlan(plan);
+  json = await OSMEnricher.fetchOSMData(plan.fetchBBox, onProgress);
+  if (json) {
+    await OsmCache.store(plan.fetchBBox, json, plan.mergeIds).catch((e) =>
+      console.warn('OSM cache write failed:', e),
+    );
+  }
+  return { json, coveredBBox: plan.fetchBBox, fetched: true };
+}
+
 export const EnrichmentUI = {
   /**
    * True when the walks in view already carry OSM data — so a snap-radius
@@ -45,11 +63,7 @@ export const EnrichmentUI = {
     const featureLabel = options.featureLabel || 'spatial data retrieval';
     // Street view uses every walk, like Collective.
     const isCollective =
-      AppState.viewMode === 'collective' ||
-      AppState.viewMode === 'street' ||
-      Boolean(
-        options.allTracks || options.allLoaded || options.scope === 'all',
-      );
+      AppState.viewMode === 'collective' || AppState.viewMode === 'street';
 
     let allTracks = [];
     if (isCollective && AppState.collectiveManager) {
@@ -188,23 +202,17 @@ export const EnrichmentUI = {
             continue;
           }
           report('Checking local cache…');
-          json = await OsmCache.getForBBox(bbox);
-          if (json) {
-            report('Using cached OpenStreetMap data…');
-          } else {
-            const plan = await OsmCache.planFetch(bbox);
-            report('Fetching OpenStreetMap features…');
-            json = await OSMEnricher.fetchOSMData(plan.fetchBBox, (m) =>
-              report(m),
-            );
-            if (json) {
-              await OsmCache.store(plan.fetchBBox, json, plan.mergeIds).catch(
-                (e) => console.warn('OSM cache write failed:', e),
-              );
-            }
-            coveredBBox = plan.fetchBBox;
-            fetched++;
-          }
+          const result = await fetchOrCacheOsm(
+            bbox,
+            (m) => report(m),
+            () => {
+              report('Fetching OpenStreetMap features…');
+            },
+          );
+          json = result.json;
+          coveredBBox = result.coveredBBox;
+          if (result.fetched) fetched++;
+          else report('Using cached OpenStreetMap data…');
           if (!json) {
             failed++;
             continue;
@@ -316,46 +324,42 @@ export const EnrichmentUI = {
       let sharedBBox = unionBBox;
       if (singleFetch && !allInMem) {
         updateProgress('Checking local cache…', 10);
-        sharedJson = await OsmCache.getForBBox(unionBBox);
-        if (sharedJson) {
-          updateProgress('Using cached OpenStreetMap data…', 40);
-        } else {
-          try {
-            const plan = await OsmCache.planFetch(unionBBox);
-            if (plan.mergeIds.length > 0) {
-              updateProgress(
-                `Expanding cached coverage (merging ${plan.mergeIds.length} nearby area${plan.mergeIds.length > 1 ? 's' : ''})…`,
-                20,
-              );
-            }
-            updateProgress('Fetching OpenStreetMap features…', 30);
-            sharedJson = await OSMEnricher.fetchOSMData(plan.fetchBBox, (msg) =>
-              updateProgress(msg),
-            );
-            await OsmCache.store(
-              plan.fetchBBox,
-              sharedJson,
-              plan.mergeIds,
-            ).catch((e) => console.warn('OSM cache write failed:', e));
-            sharedBBox = plan.fetchBBox;
-          } catch (sharedErr) {
-            // The combined bbox fitting under the area cap doesn't mean the
-            // query is cheap — many walks clustered in one dense city area
-            // can still time out fetching every building/amenity/tree in
-            // the whole union rectangle at once. Each walk's own bbox (below)
-            // is far smaller and usually fetches fine, so fall back to that
-            // rather than give up on every walk.
-            console.warn(
-              'Shared OSM fetch failed, falling back to per-track fetches:',
-              sharedErr,
-            );
-            updateProgress(
-              'Combined-area fetch timed out — falling back to per-track requests…',
-              40,
-            );
-            sharedJson = null;
-            sharedFetchFailed = true;
+        try {
+          const result = await fetchOrCacheOsm(
+            unionBBox,
+            (msg) => updateProgress(msg),
+            (plan) => {
+              if (plan.mergeIds.length > 0) {
+                updateProgress(
+                  `Expanding cached coverage (merging ${plan.mergeIds.length} nearby area${plan.mergeIds.length > 1 ? 's' : ''})…`,
+                  20,
+                );
+              }
+              updateProgress('Fetching OpenStreetMap features…', 30);
+            },
+          );
+          sharedJson = result.json;
+          sharedBBox = result.coveredBBox;
+          if (!result.fetched) {
+            updateProgress('Using cached OpenStreetMap data…', 40);
           }
+        } catch (sharedErr) {
+          // The combined bbox fitting under the area cap doesn't mean the
+          // query is cheap — many walks clustered in one dense city area
+          // can still time out fetching every building/amenity/tree in
+          // the whole union rectangle at once. Each walk's own bbox (below)
+          // is far smaller and usually fetches fine, so fall back to that
+          // rather than give up on every walk.
+          console.warn(
+            'Shared OSM fetch failed, falling back to per-track fetches:',
+            sharedErr,
+          );
+          updateProgress(
+            'Combined-area fetch timed out — falling back to per-track requests…',
+            40,
+          );
+          sharedJson = null;
+          sharedFetchFailed = true;
         }
       }
 
@@ -382,18 +386,11 @@ export const EnrichmentUI = {
               tooBig.push(label);
               continue;
             }
-            json = await OsmCache.getForBBox(tb);
-            coveredBBox = tb;
-            if (!json) {
-              const plan = await OsmCache.planFetch(tb);
-              json = await OSMEnricher.fetchOSMData(plan.fetchBBox, (msg) =>
-                updateProgress(`[${i + 1}/${validTracks.length}] ${msg}`),
-              );
-              await OsmCache.store(plan.fetchBBox, json, plan.mergeIds).catch(
-                (e) => console.warn('OSM cache write failed:', e),
-              );
-              coveredBBox = plan.fetchBBox;
-            }
+            const result = await fetchOrCacheOsm(tb, (msg) =>
+              updateProgress(`[${i + 1}/${validTracks.length}] ${msg}`),
+            );
+            json = result.json;
+            coveredBBox = result.coveredBBox;
           }
           OSMEnricher.setAnalyzerOsmJson(t.analyzer, json, coveredBBox);
           // Enrich from this walk's own smoothed path (its GPS settings).
@@ -435,8 +432,12 @@ export const EnrichmentUI = {
     } catch (err) {
       console.error('OSM Enrichment error:', err);
       GSRNotices.report(`OSM Enrichment failed: ${err.message}`);
-      statusMsg.innerText = `Error: ${err.message}`;
-      progressBar.style.backgroundColor = 'var(--danger)';
+      this.setSpatialProgress(
+        true,
+        `Error: ${err.message}`,
+        100,
+        'var(--danger)',
+      );
     } finally {
       btn.removeAttribute('disabled');
       btn.innerHTML = originalText;

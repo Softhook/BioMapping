@@ -19,9 +19,6 @@
 
   /* Accents & Theme Indicators (Stark and purposeful) */
   --accent-primary: #111111; /* Stark black for primary controls */
-  --accent-secondary: #666666;
-  --accent-glow: rgba(0, 0, 0, 0.04);
-  --accent-cyan: #06b6d4;
   --primary-color: #005bc4;
 
   /* Clean Signal Colors (highly distinct on white paper) */
@@ -39,7 +36,6 @@
   --color-edasymp: #0e7490; /* EDASymp spectral sympathetic index deep cyan */
   --color-heart: #be123c; /* Heart rate, deep rose */
   --color-steps: #2563eb; /* Steps and walking, bright blue */
-  --color-em-fog: #a855f7; /* EM Fog Index (EMF-I) glowing purple/violet */
   --color-response-dynamics: #f97316; /* Response dynamics speed multiplier bright orange */
 
   --success: #008f3c;
@@ -5047,14 +5043,6 @@ body:has(.live-mode) {
 
 .junction-straight-val {
   color: #1971c2;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.junction-control-val {
-  color: #2b8a3e;
   font-weight: 600;
   display: inline-flex;
   align-items: center;

@@ -269,7 +269,7 @@ export class GSRMapPeaks extends GSRMapPath {
     return collectLabelObstacles(this, tracksOrTrack, opts);
   }
 
-  _renderPeakMarkers(analyzer, _data, track, options) {
+  _renderPeakMarkers(analyzer, track, options) {
     options = options || {};
     const trackId = track ? track.id : 'single';
     const activePeaks = options.skipClustering ? null : [];

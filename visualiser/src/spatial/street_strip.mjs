@@ -22,11 +22,19 @@
  * every other view.
  */
 
+import { GeoUtils } from '../gps/geo_utils.mjs';
 import { StatsMath } from '../signal/stats_math.mjs';
 
-const M_PER_DEG_LAT = 111320;
-
 const hyp = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+
+function projectOntoSeg(A, B, x, y) {
+  const ex = B.x - A.x;
+  const ey = B.y - A.y;
+  const L2 = ex * ex + ey * ey || 1e-9;
+  const u = Math.max(0, Math.min(1, ((x - A.x) * ex + (y - A.y) * ey) / L2));
+  const off = hyp(x, y, A.x + u * ex, A.y + u * ey);
+  return { s: A.s + u * (B.s - A.s), off };
+}
 
 export const StreetStrip = {
   CELL_M: 10,
@@ -47,16 +55,18 @@ export const StreetStrip = {
 
   /** Flat metre grid around `origin` ({lat, lon}). */
   frame(origin) {
-    const mLon = M_PER_DEG_LAT * Math.cos((origin.lat * Math.PI) / 180);
+    const { degToMeterLat, degToMeterLon } = GeoUtils.getGeodesicScale(
+      origin.lat,
+    );
     return {
       origin,
       toXY: (lat, lon) => ({
-        x: (lon - origin.lon) * mLon,
-        y: (lat - origin.lat) * M_PER_DEG_LAT,
+        x: (lon - origin.lon) * degToMeterLon,
+        y: (lat - origin.lat) * degToMeterLat,
       }),
       toLatLon: (x, y) => ({
-        lat: origin.lat + y / M_PER_DEG_LAT,
-        lon: origin.lon + x / mLon,
+        lat: origin.lat + y / degToMeterLat,
+        lon: origin.lon + x / degToMeterLon,
       }),
     };
   },
@@ -195,18 +205,13 @@ export const StreetStrip = {
         for (const k of ks) {
           if (seen.has(k)) continue;
           seen.add(k);
-          const A = street.line[k];
-          const B = street.line[k + 1];
-          const ex = B.x - A.x;
-          const ey = B.y - A.y;
-          const L2 = ex * ex + ey * ey || 1e-9;
-          const u = Math.max(
-            0,
-            Math.min(1, ((x - A.x) * ex + (y - A.y) * ey) / L2),
+          const { s, off } = projectOntoSeg(
+            street.line[k],
+            street.line[k + 1],
+            x,
+            y,
           );
-          const off = hyp(x, y, A.x + u * ex, A.y + u * ey);
-          if (off < this.ON_STREET_M)
-            hits.push({ k, s: A.s + u * (B.s - A.s), off });
+          if (off < this.ON_STREET_M) hits.push({ k, s, off });
         }
       }
     if (hits.length < 2) return hits;
@@ -228,17 +233,8 @@ export const StreetStrip = {
     let best = { s: 0, off: Infinity };
     const line = street.line;
     for (let k = 0; k + 1 < line.length; k++) {
-      const A = line[k];
-      const B = line[k + 1];
-      const ex = B.x - A.x;
-      const ey = B.y - A.y;
-      const L2 = ex * ex + ey * ey || 1e-9;
-      const u = Math.max(
-        0,
-        Math.min(1, ((x - A.x) * ex + (y - A.y) * ey) / L2),
-      );
-      const off = hyp(x, y, A.x + u * ex, A.y + u * ey);
-      if (off < best.off) best = { s: A.s + u * (B.s - A.s), off };
+      const hit = projectOntoSeg(line[k], line[k + 1], x, y);
+      if (hit.off < best.off) best = hit;
     }
     return best;
   },

@@ -74,11 +74,6 @@ export let phasicMax = 0;
 // mid-queue gap is still broken correctly when the segment is drawn later.
 export const pendingSegments = [];
 
-// How long a tonic/phasic value needs to settle (decomposeTonicPhasic's ±6s
-// local-floor window + margin). A queued segment is drawn once this long has
-// passed since its packet arrived.
-const PHASIC_COLOR_LAG_S = 8;
-
 // Hard cap on the deferred-segment backlog. flushSettledSegments() runs from
 // feedLiveAnalyzer() (every packet through the warmup, then once per
 // LIVE_ANALYZE_MIN_INTERVAL_MS), draining each entry once its value has
@@ -94,6 +89,16 @@ export const PENDING_SEGMENTS_MAX = 1200; // ~6 min at STREAM_INTERVAL_S
 // resetSession() clears it.
 export const allTrackSegments = [];
 
+function _appendTrackSegment(fromLatLng, toLatLng, color, pkt) {
+  const weight = Controllers.liveView.isCompactLayout()
+    ? LIVE_TRACK_WEIGHT_MOBILE
+    : LIVE_TRACK_WEIGHT_DESKTOP;
+  const line = L.polyline([fromLatLng, toLatLng], { color, weight }).addTo(
+    liveMap,
+  );
+  allTrackSegments.push({ pkt, line });
+}
+
 // Draws each queued segment whose tonic/phasic value has settled, in FIFO
 // order, with the active metric's final colour. Reads liveGsrView.graphView
 // on every call, so a mid-session metric switch is honoured by future draws
@@ -105,15 +110,12 @@ export function flushSettledSegments() {
   const metric = Controllers.liveView.liveGsrView.graphView;
   const lastPkt = LiveState.packets[LiveState.packets.length - 1];
   if (!lastPkt) return;
-  const weight = Controllers.liveView.isCompactLayout()
-    ? LIVE_TRACK_WEIGHT_MOBILE
-    : LIVE_TRACK_WEIGHT_DESKTOP;
   while (pendingSegments.length > 0) {
     const e = pendingSegments[0];
     const val = metric === 'signal' ? e.pkt.gsrRaw : e.pkt[metric];
     if (metric !== 'signal') {
       if (val === undefined) break; // not computed yet (outside the analyse window)
-      if (lastPkt.timestamp - e.pkt.timestamp < PHASIC_COLOR_LAG_S) break; // not settled yet
+      if (lastPkt.timestamp - e.pkt.timestamp < LIVE_SETTLE_TAIL_S) break; // not settled yet
     }
     let color;
     if (metric === 'tonic') {
@@ -126,10 +128,7 @@ export function flushSettledSegments() {
     } else {
       color = MapColors.getColorForValue(val, gsrMin, gsrMax);
     }
-    const line = L.polyline([e.prevLatLng, e.latlng], { color, weight }).addTo(
-      liveMap,
-    );
-    allTrackSegments.push({ pkt: e.pkt, line });
+    _appendTrackSegment(e.prevLatLng, e.latlng, color, e.pkt);
     pendingSegments.shift();
   }
 }
@@ -361,16 +360,16 @@ function initLiveMap() {
 export const liveMapPeakMarkers = new Map();
 export const liveMapHotspotMarkers = new Map();
 
-function _removeLiveMapMarker(marker) {
-  if (!marker) return;
-  if (typeof marker.remove === 'function') marker.remove();
+function _removeLiveMapLayer(layer) {
+  if (!layer) return;
+  if (typeof layer.remove === 'function') layer.remove();
   else if (liveMap && typeof liveMap.removeLayer === 'function')
-    liveMap.removeLayer(marker);
+    liveMap.removeLayer(layer);
 }
 
-export function clearLiveMapMarkers() {
-  liveMapPeakMarkers.forEach(_removeLiveMapMarker);
-  liveMapHotspotMarkers.forEach(_removeLiveMapMarker);
+function clearLiveMapMarkers() {
+  liveMapPeakMarkers.forEach(_removeLiveMapLayer);
+  liveMapHotspotMarkers.forEach(_removeLiveMapLayer);
   liveMapPeakMarkers.clear();
   liveMapHotspotMarkers.clear();
 }
@@ -382,14 +381,10 @@ export function clearLiveMapMarkers() {
 export function resetLiveMapSession() {
   if (liveMap) {
     for (const { line } of allTrackSegments) {
-      if (typeof line.remove === 'function') line.remove();
-      else if (typeof liveMap.removeLayer === 'function')
-        liveMap.removeLayer(line);
+      _removeLiveMapLayer(line);
     }
     if (liveMarker) {
-      if (typeof liveMarker.remove === 'function') liveMarker.remove();
-      else if (typeof liveMap.removeLayer === 'function')
-        liveMap.removeLayer(liveMarker);
+      _removeLiveMapLayer(liveMarker);
       liveMarker = null;
     }
   }
@@ -432,7 +427,7 @@ function _syncLiveMapMarkerSet(markerMap, peaks, buildLayer) {
   // the unsettled tail.
   for (const [key, marker] of markerMap) {
     if (!wanted.has(key)) {
-      _removeLiveMapMarker(marker);
+      _removeLiveMapLayer(marker);
       markerMap.delete(key);
     }
   }
@@ -544,14 +539,12 @@ export function updateLiveMap(pkt) {
     if (metric === 'signal') {
       // Raw GSR is final the instant a fix arrives — draw the segment now.
       if (liveLastLatLng && !pkt.gap) {
-        const weight = Controllers.liveView.isCompactLayout()
-          ? LIVE_TRACK_WEIGHT_MOBILE
-          : LIVE_TRACK_WEIGHT_DESKTOP;
-        const line = L.polyline([liveLastLatLng, latlng], {
-          color: MapColors.getColorForValue(pkt.gsrRaw, gsrMin, gsrMax),
-          weight,
-        }).addTo(liveMap);
-        allTrackSegments.push({ pkt, line });
+        _appendTrackSegment(
+          liveLastLatLng,
+          latlng,
+          MapColors.getColorForValue(pkt.gsrRaw, gsrMin, gsrMax),
+          pkt,
+        );
       }
     } else if (liveLastLatLng && !pkt.gap) {
       // Tonic/phasic aren't trustworthy until settled — queue the segment

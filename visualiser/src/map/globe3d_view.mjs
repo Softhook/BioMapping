@@ -34,6 +34,7 @@ import { GSRGlobe3DMedia } from '../media/globe3d_media.mjs';
 import { OsmCache } from '../osm/osm_cache.mjs';
 import { OSMEnricher } from '../osm/osm_enrichment.mjs';
 import { GSRStorage } from '../ui/storage.mjs';
+import { BASEMAP_ATTRIBUTION } from './globe3d/globe3d_base.mjs';
 import { GSRGlobeManager } from './globe3d.mjs';
 import { MapPopups } from './map_popups.mjs';
 
@@ -276,7 +277,7 @@ export const GSRGlobe3DView = {
     AppState.tourRunning = false;
     AppState.tourHeadTime = null;
     GSRGlobe3DMedia.onTourEnd();
-    GSRGlobe3DView._releaseTourCursor();
+    GSRGlobe3DView._releaseScrubSource('tour');
     GSRGlobe3DView._updateTourBtn(false);
     if (typeof redraw === 'function') redraw();
   },
@@ -295,11 +296,6 @@ export const GSRGlobe3DView = {
     AppState.hoveredIndex = -1;
     AppState.emit('scrub', { clear: true, source: 'globe' });
     if (shouldRedraw && typeof redraw === 'function') redraw();
-  },
-
-  /** A tour stopped: take its cursor off the graph and maps. */
-  _releaseTourCursor() {
-    GSRGlobe3DView._releaseScrubSource('tour');
   },
 
   /**
@@ -720,9 +716,6 @@ export const GSRGlobe3DView = {
       analyzer.placeOf?.(peak.index) ||
       analyzer.getCoordinates?.(peak.index) ||
       {};
-    const trackId =
-      AppState.viewMode === 'collective' ? AppState.activeTrackId : undefined;
-
     const card = MapPopups.buildPeakPopup({
       analyzerRef: analyzer,
       peak,
@@ -730,7 +723,6 @@ export const GSRGlobe3DView = {
       lat: coords.lat,
       lon: coords.lon,
       marker: { closePopup: () => GSRGlobe3DView._closePeakPopup() },
-      trackId,
       onResize: () => GSRGlobe3DView._reflowPeakPopup(),
     });
     GSRGlobe3DView._showPeakPopup(card, windowPos);
@@ -864,7 +856,7 @@ export const GSRGlobe3DView = {
     const els = GSRGlobe3DView.els;
     switch (name) {
       case 'peaks':
-        mgr.togglePeaks(on, mgr.minPeakQuality || 0);
+        mgr.togglePeaks(on);
         break;
       case 'hotspots':
         mgr.toggleHotspots(on);
@@ -1340,29 +1332,8 @@ export const GSRGlobe3DView = {
     const mgr = GSRGlobe3DView.manager;
     const hasBuildings = !!mgr?.show3DBuildings;
 
-    let basemapCredit = '';
-    switch (basemapType) {
-      case 'satellite':
-        basemapCredit =
-          '© <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, Maxar';
-        break;
-      case 'sentinel':
-        basemapCredit =
-          '© <a href="https://s2maps.eu/" target="_blank" rel="noopener">Sentinel-2 cloudless / EOX</a>';
-        break;
-      case 'nasa':
-        // NASA is US Public Domain (17 U.S.C. § 105) — no legal attribution required
-        basemapCredit = '';
-        break;
-      case 'osm':
-        basemapCredit =
-          '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
-        break;
-      default:
-        basemapCredit =
-          '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>';
-        break;
-    }
+    const basemapCredit =
+      BASEMAP_ATTRIBUTION[basemapType] ?? BASEMAP_ATTRIBUTION.dark;
 
     let buildingsCredit = '';
     if (hasBuildings) {

@@ -2,9 +2,9 @@
 // Leaflet map itself, its basemap and panes, and the shared state every
 // later link reads.
 
-import { GSR_CONST } from '../core/constants.mjs';
 import { RFFluidRenderer } from '../render/rf_fluid_renderer.mjs';
 import { GSRBasemap } from './basemap.mjs';
+import { MapColors } from './map_colors.mjs';
 import { GSRMapMarkers } from './map_markers.mjs';
 import {
   enableSmoothWheelZoom,
@@ -196,29 +196,8 @@ export class GSRMapBase {
   }
 
   _getMetricKey(metric) {
-    // OSM entries (roadClass..amenityCount) come from the shared
-    // GSR_CONST.OSM_METRICS table (constants.mjs) — manager/legend.mjs's
-    // metricNames is the other consumer of that same table.
-    const keys = {
-      gsr: 'val',
-      hdopQuality: 'hdop',
-      em_fog: 'em_fog',
-      // Note: phasic/tonic/peakDensity/phasicAUC/arousalIndex are NOT looked
-      // up via this key — see DERIVED_METRIC_SERIES in _renderPathSegments.
-      // They live in per-sample analyzer arrays (analyzer.phasic[i], etc.),
-      // not on the drawPoint objects themselves, and drawPoints are cached
-      // across GSR re-analyses (keyed only on GPS params), so baking them in
-      // here would go stale the moment a GSR slider changes without a GPS
-      // param also changing.
-    };
-    GSR_CONST.OSM_METRICS.forEach((m) => {
-      keys[m.key] = m.field;
-    });
-    if (GSR_CONST.SATELLITE_METRICS) {
-      GSR_CONST.SATELLITE_METRICS.forEach((m) => {
-        keys[m.key] = m.field;
-      });
-    }
-    return keys[metric] || 'val';
+    // Derived metrics (phasic/tonic/peakDensity/phasicAUC/arousalIndex) are
+    // read from per-sample analyzer arrays, not drawPoint fields.
+    return MapColors.rawFieldFor(metric) || 'val';
   }
 }

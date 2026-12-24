@@ -33,17 +33,7 @@ export const ExportUI = {
    * @returns {Promise<boolean>} True if saved, false if cancelled or failed
    */
   async exportCSV(targetTrackId) {
-    const { track, analyzer } = this._resolveTrackAndAnalyzer
-      ? this._resolveTrackAndAnalyzer(targetTrackId)
-      : {
-          track:
-            targetTrackId || AppState.activeTrackId
-              ? AppState.collectiveManager.getTrack(
-                  targetTrackId || AppState.activeTrackId,
-                )
-              : null,
-          analyzer: AppState.analyzer,
-        };
+    const { track, analyzer } = this._resolveTrackAndAnalyzer(targetTrackId);
 
     if (!analyzer || analyzer.raw.length === 0) return false;
     const baseName = track

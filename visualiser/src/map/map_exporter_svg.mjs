@@ -28,7 +28,7 @@ export function fontAttrs(weight) {
 }
 
 /** Resolves true once `img` has pixel data, false on error or after `timeoutMs`. */
-export function whenImgLoaded(img, timeoutMs) {
+function whenImgLoaded(img, timeoutMs) {
   if (img.complete) return Promise.resolve(img.naturalWidth > 0);
   return new Promise((resolve) => {
     const finish = (ok) => {

@@ -13,6 +13,7 @@ import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
+import { OsmCache } from '../osm/osm_cache.mjs';
 
 export const OsmOverlayUI = {
   /**
@@ -192,7 +193,7 @@ export const OsmOverlayUI = {
           res && res.reason === 'no-gps'
             ? 'No GPS fixes in this track — no OpenStreetMap shapes to fetch.'
             : res?.tooBig
-              ? 'Track area too large (> 12 km²) to fetch OpenStreetMap shapes.'
+              ? `Track area too large (> ${OsmCache.MAX_MERGE_AREA_KM2} km²) to fetch OpenStreetMap shapes.`
               : 'Could not retrieve OpenStreetMap data.';
         this.setSpatialProgress(true, msg, 100, 'var(--danger)');
         GSRNotices.warn(msg, 'osm-overlay');

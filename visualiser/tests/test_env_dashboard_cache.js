@@ -43,7 +43,6 @@ loadModule(path.join(__dirname, '../src/gps/geo_utils.mjs'));
 loadModule(path.join(__dirname, '../src/signal/stats_math.mjs')); // also read directly by the dashboard
 loadModule(path.join(__dirname, '../src/map/map_colors.mjs'));
 loadModule(path.join(__dirname, '../src/gps/gps_pipeline.mjs'));
-loadModule(path.join(__dirname, '../src/signal/dwt_filter.mjs'));
 loadModule(path.join(__dirname, '../src/signal/gsr_filter.mjs'));
 loadModule(path.join(__dirname, '../src/signal/deconvolution.mjs'));
 

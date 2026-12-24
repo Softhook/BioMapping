@@ -473,7 +473,7 @@ export const GpsPipeline = {
    */
   applyHaccGate(pts, maxHacc = GPS_MAX_HACC_M) {
     return pts.filter(
-      (d) => !GpsCvKalman.isKnownHacc(d.hacc) || d.hacc <= maxHacc,
+      (d) => !GeoUtils.isKnownHacc(d.hacc) || d.hacc <= maxHacc,
     );
   },
 
@@ -1073,17 +1073,6 @@ export const GpsPipeline = {
       return points;
     const n = points.length;
 
-    const getPerpendicularDistance = (p, s, e) => {
-      return GeoUtils.distanceToSegmentMeters(
-        p.lat,
-        p.lon,
-        s.lat,
-        s.lon,
-        e.lat,
-        e.lon,
-      );
-    };
-
     // keep mask: keep[i] is 1 if point i is kept, 0 if dropped.
     const keep = new Uint8Array(n);
     keep[0] = 1;
@@ -1095,11 +1084,17 @@ export const GpsPipeline = {
       let maxDist = 0;
       let index = -1;
 
+      const s = points[startIdx];
+      const e = points[endIdx];
       for (let i = startIdx + 1; i < endIdx; i++) {
-        const dist = getPerpendicularDistance(
-          points[i],
-          points[startIdx],
-          points[endIdx],
+        const p = points[i];
+        const dist = GeoUtils.distanceToSegmentMeters(
+          p.lat,
+          p.lon,
+          s.lat,
+          s.lon,
+          e.lat,
+          e.lon,
         );
         if (dist > maxDist) {
           maxDist = dist;

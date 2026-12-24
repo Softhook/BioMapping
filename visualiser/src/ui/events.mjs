@@ -74,7 +74,6 @@ export const GSREvents = {
       'gpsRDP',
       'gpsTrackWeight',
       'responseDelay',
-      'gpsSnapToRoads',
       'gpsSnapRadius',
       'placeMergeDistance',
       'maxArousalPlaces',

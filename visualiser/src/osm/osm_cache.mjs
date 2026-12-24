@@ -60,6 +60,17 @@
  */
 import { GeoUtils } from '../gps/geo_utils.mjs';
 
+function runTx(db, stores, fn) {
+  return /** @type {Promise<void>} */ (
+    new Promise((resolve, reject) => {
+      const tx = db.transaction(stores, 'readwrite');
+      fn(tx);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    })
+  );
+}
+
 export const OsmCache = {
   DB_NAME: 'biomap_osm_cache',
   DB_VERSION: 2,
@@ -324,48 +335,32 @@ export const OsmCache = {
    *   was meant to replace.
    */
   _putEntry(db, meta, data, deleteIds = []) {
-    return /** @type {Promise<void>} */ (
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(
-          [this.META_STORE, this.DATA_STORE],
-          'readwrite',
-        );
-        const metaStore = tx.objectStore(this.META_STORE);
-        const dataStore = tx.objectStore(this.DATA_STORE);
-        const metaReq = metaStore.put(meta);
-        metaReq.onsuccess = () => {
-          const id = meta.id != null ? meta.id : metaReq.result;
-          dataStore.put({ id, data });
-        };
-        for (const delId of deleteIds) {
-          metaStore.delete(delId);
-          dataStore.delete(delId);
-        }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      })
-    );
+    return runTx(db, [this.META_STORE, this.DATA_STORE], (tx) => {
+      const metaStore = tx.objectStore(this.META_STORE);
+      const dataStore = tx.objectStore(this.DATA_STORE);
+      const metaReq = metaStore.put(meta);
+      metaReq.onsuccess = () => {
+        const id = meta.id != null ? meta.id : metaReq.result;
+        dataStore.put({ id, data });
+      };
+      for (const delId of deleteIds) {
+        metaStore.delete(delId);
+        dataStore.delete(delId);
+      }
+    });
   },
 
   /** Delete both the metadata and data records for each id, atomically. */
   _deleteEntries(db, ids) {
     if (ids.length === 0) return Promise.resolve();
-    return /** @type {Promise<void>} */ (
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(
-          [this.META_STORE, this.DATA_STORE],
-          'readwrite',
-        );
-        const metaStore = tx.objectStore(this.META_STORE);
-        const dataStore = tx.objectStore(this.DATA_STORE);
-        for (const id of ids) {
-          metaStore.delete(id);
-          dataStore.delete(id);
-        }
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      })
-    );
+    return runTx(db, [this.META_STORE, this.DATA_STORE], (tx) => {
+      const metaStore = tx.objectStore(this.META_STORE);
+      const dataStore = tx.objectStore(this.DATA_STORE);
+      for (const id of ids) {
+        metaStore.delete(id);
+        dataStore.delete(id);
+      }
+    });
   },
 
   /* ======================================================================
@@ -463,17 +458,9 @@ export const OsmCache = {
   /** Delete every cached entry. Used by the "Clear Cached Map Data" button. */
   async clear() {
     const db = await this._openDb();
-    return /** @type {Promise<void>} */ (
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(
-          [this.META_STORE, this.DATA_STORE],
-          'readwrite',
-        );
-        tx.objectStore(this.META_STORE).clear();
-        tx.objectStore(this.DATA_STORE).clear();
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      })
-    );
+    return runTx(db, [this.META_STORE, this.DATA_STORE], (tx) => {
+      tx.objectStore(this.META_STORE).clear();
+      tx.objectStore(this.DATA_STORE).clear();
+    });
   },
 };

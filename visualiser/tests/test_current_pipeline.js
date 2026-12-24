@@ -36,7 +36,6 @@ global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
 
 const { loadModule } = require('./support/load_module.js');
 
-loadModule(path.join(__dirname, '../src/signal/dwt_filter.mjs'));
 loadModule(path.join(__dirname, '../src/signal/gsr_filter.mjs'));
 ({ CVXEDA: global.CVXEDA } = require(
   path.join(__dirname, '../src/signal/cvxeda.mjs'),

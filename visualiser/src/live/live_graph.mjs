@@ -41,20 +41,18 @@ export const NS_TO_US = 1 / 1000;
 // no session-normalised metric views). `key` is the GSRAnalyzer series
 // property; 'signal' has none (it is the multi-layer Raw/Filtered/Tonic view).
 export const LIVE_GRAPH_VIEWS = {
-  signal: { label: 'GSR (μS)', decimals: 2, unit: ' μS', allowNeg: false },
+  signal: { label: 'GSR (μS)', decimals: 2, unit: ' μS' },
   tonic: {
     key: 'tonic',
     label: 'Tonic (SCL)',
     decimals: 2,
     unit: ' μS',
-    allowNeg: false,
   },
   phasic: {
     key: 'phasic',
     label: 'Phasic (SCR)',
     decimals: 3,
     unit: ' μS',
-    allowNeg: false,
   },
 };
 
@@ -219,8 +217,7 @@ export function drawGraph() {
     }
   }
   if (!(minV <= maxV)) return;
-  const floorSpan =
-    cfg.unit === ' μS' ? 0.2 : Math.max(1e-6, Math.abs(maxV) * 0.02);
+  const floorSpan = 0.2;
   if (maxV - minV < floorSpan) {
     maxV += floorSpan / 2;
     minV -= floorSpan / 2;
@@ -228,7 +225,7 @@ export function drawGraph() {
   const padV = (maxV - minV) * 0.1;
   minV -= padV;
   maxV += padV;
-  if (!cfg.allowNeg && minV < 0) minV = 0;
+  if (minV < 0) minV = 0;
 
   // ── Plot region (matches the single-track GSR view) ─────────────────────
   const plotL = GRAPH_MARGIN.left;

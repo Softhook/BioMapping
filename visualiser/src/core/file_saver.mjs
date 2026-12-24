@@ -38,6 +38,18 @@ export const GSRFileSaver = {
           description: 'Zip Archive (*.zip)',
           ext,
         };
+      case '.czml':
+        return {
+          mimeType: 'application/json',
+          description: 'CZML 3D Track (*.czml)',
+          ext,
+        };
+      case '.kml':
+        return {
+          mimeType: 'application/vnd.google-earth.kml+xml',
+          description: 'KML 3D Track (*.kml)',
+          ext,
+        };
       default:
         return {
           mimeType: 'application/octet-stream',

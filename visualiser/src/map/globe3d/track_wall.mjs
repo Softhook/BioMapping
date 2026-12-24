@@ -164,9 +164,7 @@ export class GlobeTrackWall {
     // arousal-magnitude series so a non-magnitude colour metric still extrudes.
     const discrete = MapColors.isDiscreteMetric(metric);
     const rawSeries = globe._getMetricSeries(analyzer, metric);
-    const heightMetric = HEIGHT_CAPABLE_METRICS.has(metric)
-      ? metric
-      : globe.heightMetric;
+    const heightMetric = globe._heightMetric();
     const heightSeries =
       heightMetric === metric
         ? rawSeries
@@ -287,7 +285,8 @@ export class GlobeTrackWall {
     const positions = Cesium.Cartesian3.fromDegreesArray(flat);
 
     const wallInstances = [];
-    const groundPositions = [];
+    const wantGround = globe.showGroundPath && !replay;
+    const groundPositions = wantGround ? [] : null;
 
     // Current merge run: same colour bucket, contiguous in time.
     let runPos = null; // Cartesian3[]
@@ -357,8 +356,10 @@ export class GlobeTrackWall {
       const h1 = heightAt(p1.origIdx);
       const h2 = heightAt(p2.origIdx);
 
-      groundPositions.push(positions[i]);
-      if (i === wallPts.length - 2) groundPositions.push(positions[i + 1]);
+      if (groundPositions) {
+        groundPositions.push(positions[i]);
+        if (i === wallPts.length - 2) groundPositions.push(positions[i + 1]);
+      }
 
       if (!replay && runPos && bucket === runBucket) {
         // extend the current run — positions[i] is already its last vertex
@@ -400,7 +401,7 @@ export class GlobeTrackWall {
     }
 
     // Ground outline track
-    if (globe.showGroundPath && !replay && groundPositions.length >= 2) {
+    if (groundPositions && groundPositions.length >= 2) {
       const groundEntity = globe.viewer.entities.add({
         name: 'Biomap Ground Path',
         polyline: {

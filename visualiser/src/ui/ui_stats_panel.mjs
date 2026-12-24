@@ -59,29 +59,16 @@ export const StatsPanelUI = {
    * (after each analyze()) and once at startup.
    */
   syncGraphViewDetectorOptions() {
-    const sel = AppState.sliders?.graphView;
-    if (!sel) return;
-    const opt = sel.querySelector('option[value="phasicDriver"]');
-    if (!opt) return;
-    const hasDriver = !!(
-      AppState.analyzer?.phasicDriver &&
-      AppState.analyzer.phasicDriver.length > 0
-    );
-    opt.disabled = !hasDriver;
-    if (!hasDriver) {
-      if (AppState.lowerGraphMode === 'phasicDriver') {
-        AppState.lowerGraphMode = 'phasic';
-      }
-      if (sel.value === 'phasicDriver') {
-        sel.value = 'signal';
-        Controllers.events?.applyGraphView();
-      }
-    }
+    this._syncConditionalOption({
+      enabled: Boolean(AppState.analyzer?.phasicDriver?.length),
+      graphValue: 'phasicDriver',
+    });
   },
 
   /**
-   * Enable or disable a paired `#graphView` and `#mapColoringMetric` option,
-   * falling back cleanly to `'signal'` / `'phasic'` / `'gsr'` when disabled.
+   * Enable or disable a paired `#graphView` and optional `#mapColoringMetric`
+   * option, falling back cleanly to `'signal'` / `'phasic'` / `'gsr'` when disabled.
+   * @param {{enabled: boolean, graphValue: string, mapValue?: string}} opts
    * @private
    */
   _syncConditionalOption({ enabled, graphValue, mapValue }) {
@@ -102,6 +89,7 @@ export const StatsPanelUI = {
       }
     }
 
+    if (!mapValue) return;
     const mapSel = /** @type {HTMLSelectElement} */ (
       typeof document !== 'undefined' &&
         document.getElementById('mapColoringMetric')

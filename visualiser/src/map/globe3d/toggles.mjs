@@ -23,9 +23,8 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
   /**
    * Toggle 3D peak spires
    */
-  togglePeaks(visible, minQuality = 0.0) {
+  togglePeaks(visible) {
     this.showPeaks = visible;
-    this.minPeakQuality = minQuality;
     this._syncPeakEntities();
   }
 

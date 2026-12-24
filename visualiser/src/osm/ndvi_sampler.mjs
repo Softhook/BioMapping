@@ -67,7 +67,6 @@ export const NDVISampler = {
   // None of these feed the ndvi/ndvi_50m sampling columns — see file docstring.
   DEFAULT_TILE_URL,
   COPERNICUS_BASE_URL: 'https://sh.dataspace.copernicus.eu/ogc/wms',
-  NASA_GIBS_URL,
   DEFAULT_INSTANCE_ID: '', // Kept empty in codebase; stored strictly in user's browser localStorage
   DEFAULT_RAW_LAYER_ID: 'NDVI_RAW', // Raw FLOAT32 evalscript layer (sampling + map overlay)
   DEFAULT_TIME_RANGE: '2024-05-01/2024-09-30',
@@ -1204,7 +1203,6 @@ export const NDVISampler = {
 
     analyzer.isEnriched = true;
     analyzer.hasNdvi = true;
-    analyzer.hasNdvi50m = true;
     analyzer._dataVersion = (analyzer._dataVersion || 0) + 1;
 
     onProgress(
@@ -1360,7 +1358,6 @@ export const NDVISampler = {
           }
           a.isEnriched = true;
           a.hasNdvi = true;
-          a.hasNdvi50m = true;
           a._dataVersion = (a._dataVersion || 0) + 1;
           enrichedCount++;
         }

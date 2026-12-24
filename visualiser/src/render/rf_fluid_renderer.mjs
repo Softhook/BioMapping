@@ -48,7 +48,6 @@ export class RFFluidRenderer {
     this.canvas = null;
     this.ctx = null;
     this.drawPoints = [];
-    this.osmGeomsRef = null;
     this.buildingPolygons = []; // combined across all tracks in the last setData(For Tracks) call
     this.cachedNodes = []; // combined across all tracks in the last setData(For Tracks) call
     this.rssiStats = null;
@@ -200,7 +199,6 @@ export class RFFluidRenderer {
    */
   setData(drawPoints, osmGeoms) {
     this.drawPoints = drawPoints || [];
-    this.osmGeomsRef = osmGeoms;
     this.setDataForTracks([{ id: '__single__', drawPoints, osmGeoms }]);
   }
 
@@ -1016,64 +1014,32 @@ export class RFFluidRenderer {
         .join(' ');
 
       // Separate exports for individual frequency channels
-      const process815 = mode === 'triband' || mode === '815';
-      const process868 = mode === 'triband' || mode === '868';
-      const process915 = mode === 'triband' || mode === '915';
+      const rfBands = [
+        [815, 'has815', 'r815', 255, 0, 0],
+        [868, 'has868', 'r868', 0, 255, 0],
+        [915, 'has915', 'r915', 0, 0, 255],
+      ];
+      for (const [band, hasKey, valKey, r, g, b] of rfBands) {
+        if ((mode !== 'triband' && mode !== String(band)) || !node[hasKey]) {
+          continue;
+        }
+        const nVal = this._normDbm(node[valKey], band, node.floors);
+        const alpha = Math.min(1.0, nVal * 0.95);
+        if (alpha > 0) {
+          addGradientAndPoly(
+            `rfGrad_${band}_node_${i}`,
+            r,
+            g,
+            b,
+            alpha,
+            ptsStr,
+            effectiveRadius,
+            originPx,
+            String(band),
+          );
+        }
+      }
       const processFog = mode === 'fog';
-
-      if (process815 && node.has815) {
-        const n815 = this._normDbm(node.r815, 815, node.floors);
-        const alpha815 = Math.min(1.0, n815 * 0.95);
-        if (alpha815 > 0) {
-          addGradientAndPoly(
-            `rfGrad_815_node_${i}`,
-            255,
-            0,
-            0,
-            alpha815,
-            ptsStr,
-            effectiveRadius,
-            originPx,
-            '815',
-          );
-        }
-      }
-
-      if (process868 && node.has868) {
-        const n868 = this._normDbm(node.r868, 868, node.floors);
-        const alpha868 = Math.min(1.0, n868 * 0.95);
-        if (alpha868 > 0) {
-          addGradientAndPoly(
-            `rfGrad_868_node_${i}`,
-            0,
-            255,
-            0,
-            alpha868,
-            ptsStr,
-            effectiveRadius,
-            originPx,
-            '868',
-          );
-        }
-      }
-
-      if (process915 && node.has915) {
-        const n915 = this._normDbm(node.r915, 915, node.floors);
-        const alpha915 = Math.min(1.0, n915 * 0.95);
-        if (alpha915 > 0) {
-          addGradientAndPoly(
-            `rfGrad_915_node_${i}`,
-            0,
-            0,
-            255,
-            alpha915,
-            ptsStr,
-            effectiveRadius,
-            originPx,
-            '915',
-          );
-        }
-      }
 
       if (processFog && node.hasFog && node.fog > 0) {
         const nFog = Math.min(1, Math.max(0, node.fog / 100.0));

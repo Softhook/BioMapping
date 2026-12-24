@@ -1432,20 +1432,18 @@ export const GSRCSVParser = {
 
     // Store the recording start clock time (Unix epoch seconds).
     // If already restored from a metadata line (re-import), don't overwrite it.
+    const startTime = rawDataList[0].time;
     if (recordingStartTime === 0) {
-      recordingStartTime = rawDataList.length > 0 ? rawDataList[0].time : 0;
+      recordingStartTime = startTime;
     }
 
-    // Offset timestamps relative to session start (0.0s)
-    if (rawDataList.length > 0) {
-      // Rounded to the microsecond: the subtraction leaves float noise
-      // (6.9 − 6.6 = 0.3000000000000007) that a saved file, written to the
-      // millisecond, doesn't have, and that can tip threshold tests.
-      const startTime = rawDataList[0].time;
-      rawDataList.forEach((d) => {
-        d.time = Math.round((d.time - startTime) * 1e6) / 1e6;
-      });
-    }
+    // Offset timestamps relative to session start (0.0s).
+    // Rounded to the microsecond: the subtraction leaves float noise
+    // (6.9 − 6.6 = 0.3000000000000007) that a saved file, written to the
+    // millisecond, doesn't have, and that can tip threshold tests.
+    rawDataList.forEach((d) => {
+      d.time = Math.round((d.time - startTime) * 1e6) / 1e6;
+    });
 
     // Build imported peak label and exclusion lookup (time→label/excluded, after offset).
     // Labels and exclusions were captured in importedPeakEntries during row parsing,

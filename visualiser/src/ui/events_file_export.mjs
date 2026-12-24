@@ -9,6 +9,8 @@
  */
 import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { GSRFileSaver } from '../core/file_saver.mjs';
+import { GSRFullscreen } from '../core/fullscreen.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DExport } from '../map/globe3d/exporters.mjs';
 import { GSRMapExporter } from '../map/map_exporter.mjs';
@@ -24,7 +26,7 @@ export const FileExportEvents = {
     // ── File Upload Handlers ──────────────────────────────────────────────────
     // Save browser fullscreen state before the file dialog opens (browser exits fullscreen)
     AppState.fileInput.addEventListener('click', () => {
-      GSRTrackManager._browserFsSave = AppState.isBrowserFullscreen;
+      GSRTrackManager._browserFsSave = GSRFullscreen.active;
     });
     AppState.fileInput.addEventListener(
       'change',
@@ -40,13 +42,13 @@ export const FileExportEvents = {
         // Intercept clicks on the drop zone and its <label for="fileInput">
         // so showOpenFilePicker captures file handles for same-folder saving.
         e.preventDefault();
-        GSRTrackManager._browserFsSave = AppState.isBrowserFullscreen;
+        GSRTrackManager._browserFsSave = GSRFullscreen.active;
         GSRTrackManager.openFilesWithPicker();
         return;
       }
       if (!e.target.closest('label')) {
         // Save browser fullscreen state before the file dialog opens
-        GSRTrackManager._browserFsSave = AppState.isBrowserFullscreen;
+        GSRTrackManager._browserFsSave = GSRFullscreen.active;
         AppState.fileInput.click();
       }
     });
@@ -116,16 +118,14 @@ export const FileExportEvents = {
         ? Controllers.ui._exportFilenameBase()
         : 'biomapping_track';
     if (kind === 'kml') {
-      GSRGlobe3DExport.download(
+      GSRFileSaver.saveFile(
         GSRGlobe3DExport.buildKml(analyzer, drawPoints, opts),
         `${baseName}_3d.kml`,
-        'application/vnd.google-earth.kml+xml',
       );
     } else {
-      GSRGlobe3DExport.download(
+      GSRFileSaver.saveFile(
         GSRGlobe3DExport.buildCzml(analyzer, drawPoints, opts),
         `${baseName}_3d.czml`,
-        'application/json',
       );
     }
   },

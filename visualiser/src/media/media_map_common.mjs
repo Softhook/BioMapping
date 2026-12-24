@@ -26,12 +26,16 @@ import { describeItemTime } from './track_media.mjs';
  */
 export const drawnOn = new WeakMap();
 
+function pausePinAudio(pin) {
+  stopPlayheadAudio(pin.audio);
+  pin.audio?.pause?.();
+}
+
 /** Remove the active media layer group and any zoom listener from `mapManager`. */
 export function teardownDrawn(mapManager, state) {
   if (!state) return;
   for (const pin of state.pins.values()) {
-    stopPlayheadAudio(pin.audio);
-    pin.audio?.pause?.();
+    pausePinAudio(pin);
   }
   if (state.onZoom && typeof mapManager.map?.off === 'function') {
     mapManager.map.off('zoom', state.onZoom);
@@ -45,8 +49,7 @@ export function teardownDrawn(mapManager, state) {
 /** Shut any open photo or voice-note popup, and pause any playing audio. */
 export function closeMediaPopups(mapManager) {
   for (const pin of drawnOn.get(mapManager)?.pins.values() ?? []) {
-    stopPlayheadAudio(pin.audio);
-    pin.audio?.pause?.();
+    pausePinAudio(pin);
     pin.marker.closePopup();
   }
 }
@@ -197,10 +200,7 @@ export function bindMediaPopup(marker, pin, buildContent) {
     maxWidth: 300,
     className: 'media-leaflet-popup',
   });
-  marker.on('popupclose', () => {
-    stopPlayheadAudio(pin.audio);
-    pin.audio?.pause?.();
-  });
+  marker.on('popupclose', () => pausePinAudio(pin));
 }
 
 /** Remove pins whose keys are no longer in `wanted`; returns true if any were removed. */
@@ -208,8 +208,7 @@ export function pruneRemovedPins(state, wanted) {
   let removed = false;
   for (const [key, pin] of state.pins) {
     if (wanted.has(key)) continue;
-    stopPlayheadAudio(pin.audio);
-    pin.audio?.pause?.();
+    pausePinAudio(pin);
     state.group.removeLayer(pin.marker);
     state.pins.delete(key);
     removed = true;

@@ -182,7 +182,7 @@ export const PeaksTableUI = {
       peak.onsetTime - delay - 2,
     );
 
-    const hasGps = AppState.analyzer.raw?.some((d) => d.hasGps);
+    const hasGps = this.hasActiveSpatialData();
 
     // 1. Expand relevant panels first so a collapsed events table builds its
     //    rows before we try to highlight and scroll to peakRow-${idx}.
@@ -326,17 +326,6 @@ export const PeaksTableUI = {
   },
 
   /**
-   * Update header icons and classes according to the active sort state.
-   */
-  updatePeaksTableSortHeaders() {
-    updateSortHeaders(
-      'peaksTable',
-      AppState.peakSortColumn || 'index',
-      AppState.peakSortDirection || 'asc',
-    );
-  },
-
-  /**
    * The peaks as { p, idx } pairs in the table's sort order (ties keep peak
    * order), without reordering analyzer.peaks.
    */
@@ -428,8 +417,7 @@ export const PeaksTableUI = {
    * Populate the peak events table below the graph.
    */
   updatePeaksTable() {
-    clearTimeout(this._peaksTableTimer);
-    this._peaksTableTimer = null;
+    this.cancelPeaksTableSoon();
     this._peaksTableDirty = false;
     const peaks = AppState.analyzer?.peaks ? AppState.analyzer.peaks : [];
     const tb = AppState.tableBody;
@@ -441,7 +429,11 @@ export const PeaksTableUI = {
       tb.innerHTML = AppState.analyzer?.raw?.length
         ? '<tr class="empty-row"><td colspan="7">No peaks detected. Try reducing the Peak Amplitude threshold.</td></tr>'
         : '<tr class="empty-row"><td colspan="7">No data loaded yet. Upload a CSV file to view detected peaks.</td></tr>';
-      this.updatePeaksTableSortHeaders();
+      updateSortHeaders(
+        'peaksTable',
+        AppState.peakSortColumn || 'index',
+        AppState.peakSortDirection || 'asc',
+      );
       return;
     }
 
@@ -530,7 +522,11 @@ export const PeaksTableUI = {
     tb.innerHTML = rowsHtml;
 
     // Update header sort indicators
-    this.updatePeaksTableSortHeaders();
+    updateSortHeaders(
+      'peaksTable',
+      AppState.peakSortColumn || 'index',
+      AppState.peakSortDirection || 'asc',
+    );
 
     // Fit each label box to its text. All writes, then all reads, then all
     // writes: reading scrollHeight straight after a write makes the browser

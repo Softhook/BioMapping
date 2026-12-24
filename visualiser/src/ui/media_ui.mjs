@@ -118,9 +118,11 @@ function changed(track) {
     track === AppState.activeTrack &&
     track.analyzer?.peaks?.some((p) => p.label?.trim())
   ) {
-    AppState.mapManager?.refreshPeakMarkers?.(track.analyzer, track, {
-      skipClustering: true,
-    });
+    AppState.mapManager?.refreshPeakMarkers?.(
+      track.analyzer,
+      track.gpsFilterParams,
+      { skipClustering: true },
+    );
   }
   AppState.emit('media:updated');
   redrawGraph();
@@ -181,9 +183,6 @@ export const GSRMediaUI = {
       if (mediaToggle) mediaToggle.hidden = true;
 
       const track = shownTrack();
-      if (!findItem(track, AppState.selectedMediaId)) {
-        AppState.selectedMediaId = null;
-      }
       if (track?.mediaItems.length) recomputeTrackMedia(track, routeOf(track));
       if (show(track)) placeTextAgain();
       // Their sound would go on behind the 3D view or inside a collapsed map.
@@ -194,7 +193,6 @@ export const GSRMediaUI = {
       if (!mapVisible) {
         GSRGlobe3DMedia.onTourEnd();
       }
-      GSRGraphMediaCard.refresh(track);
     });
   },
 
@@ -506,7 +504,7 @@ export const GSRMediaUI = {
 
   // ── Moving them all ────────────────────────────────────────────────────────
 
-  _setShift(offsetSec) {
+  setAllOffset(offsetSec) {
     const track = shownTrack();
     if (!track) return;
     lastMove = null;
@@ -514,16 +512,12 @@ export const GSRMediaUI = {
     changed(track);
   },
 
-  setAllOffset(offsetSec) {
-    GSRMediaUI._setShift(offsetSec);
-  },
-
   shiftAll(deltaSec) {
-    GSRMediaUI._setShift((shownTrack()?.mediaOffsetSec || 0) + deltaSec);
+    GSRMediaUI.setAllOffset((shownTrack()?.mediaOffsetSec || 0) + deltaSec);
   },
 
   resetShift() {
-    GSRMediaUI._setShift(0);
+    GSRMediaUI.setAllOffset(0);
   },
 
   acceptHours() {

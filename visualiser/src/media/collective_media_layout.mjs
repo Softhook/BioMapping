@@ -211,7 +211,7 @@ function haloSlots(place, idealAng, opts) {
  * overview so more of the map shows through; richer when zoomed in.
  * @param {number} zoom
  */
-export function collectivePinSizes(zoom) {
+function collectivePinSizes(zoom) {
   const z = Number.isFinite(zoom) ? zoom : 16;
   const photo = Math.round(clamp(30 + (z - 14) * 3.5, 30, 44));
   const audio = Math.round(photo * 0.78);

@@ -12,7 +12,7 @@
 import { GSRNotices } from '../core/notices.mjs';
 import { StreetStrip } from '../spatial/street_strip.mjs';
 
-const esc = (s) => GSRNotices.escapeHtml(String(s));
+const esc = (s) => GSRNotices.escapeHtml(s);
 const $ = (id) => document.getElementById(id);
 
 // Squares: walked with no reaction (a light warm grey) → strong (deep red).

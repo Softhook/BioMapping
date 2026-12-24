@@ -10,32 +10,19 @@
  * stay in globe3d_base.mjs since the wall renderer and the tour waypoint builder
  * read it too.
  */
-import { HEIGHT_CAPABLE_METRICS, isHiDpi } from './globe3d_base.mjs';
+import { isHiDpi } from './globe3d_base.mjs';
 import { GSRGlobeRf } from './rf.mjs';
 
 /** @import { GSRGlobeManager } from '../globe3d.mjs' */
 
 export class GSRGlobePeaks extends GSRGlobeRf {
   /**
-   * Ground position for a peak/hotspot marker: the Response delay back along
-   * the route (GSRAnalyzer.placeOf), as on the 2D map. Height and value still
-   * come from `peak.index` (the actual peak sample), matching the 2D map.
-   */
-  _placeCoords(analyzer, peak) {
-    return analyzer.placeOf(peak.index);
-  }
-
-  /**
    * Calculate 3D wall extrusion height for a peak sample.
    */
   _peakWallHeight(analyzer, peak) {
-    const metric = this.activeColoringMetric;
-    const heightMetric = HEIGHT_CAPABLE_METRICS.has(metric)
-      ? metric
-      : this.heightMetric;
     // The series is arranged by place (_getMetricSeries); the peak's spire
     // stands at its place.
-    const heightSeries = this._getMetricSeries(analyzer, heightMetric);
+    const heightSeries = this._getMetricSeries(analyzer, this._heightMetric());
     const at = analyzer.responseDelay
       ? analyzer.placeRowOf(peak.index)
       : peak.index;
@@ -134,8 +121,6 @@ export class GSRGlobePeaks extends GSRGlobeRf {
     );
 
     peaks.forEach((peak, i) => {
-      if (peak.qualityScore < this.minPeakQuality) return;
-
       // Only labelled peaks get floating text — an unlabelled peak is just its
       // circle (click it to add a label).
       const labelText = peak.label?.trim() ? peak.label.trim() : '';
@@ -151,7 +136,7 @@ export class GSRGlobePeaks extends GSRGlobeRf {
       const peakIdx = peakIndexOf.has(peak) ? peakIndexOf.get(peak) : -1;
 
       // Peak position — placed through the Response delay, like the 2D map.
-      const coords = this._placeCoords(analyzer, peak);
+      const coords = analyzer.placeOf(peak.index);
       if (!coords || isNaN(coords.lat) || isNaN(coords.lon)) return;
       const lat = coords.lat;
       const lon = coords.lon;
@@ -283,7 +268,7 @@ export class GSRGlobePeaks extends GSRGlobeRf {
       // memorableEvents itself may not have been recomputed since the toggle.
       if (peak.excluded) return;
 
-      const coords = this._placeCoords(analyzer, peak);
+      const coords = analyzer.placeOf(peak.index);
       if (!coords || isNaN(coords.lat) || isNaN(coords.lon)) return;
 
       const peakIdx = peakIndexOf.has(peak) ? peakIndexOf.get(peak) : -1;

@@ -11,7 +11,7 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRMediaGraph } from '../media/media_graph.mjs';
 import { MovementJolts } from '../signal/movement_jolts.mjs';
 import { ResponseDynamics } from '../signal/response_dynamics.mjs';
-import { EXCLUDE_BTN } from './renderer_constants.mjs';
+import { EXCLUDE_BTN, resolveMetricConfig } from './renderer_constants.mjs';
 
 export const RendererInteraction = {
   /**
@@ -58,33 +58,29 @@ export const RendererInteraction = {
     }
   },
 
+  _hitCircle(items, mx, my) {
+    if (!items || items.length === 0) return null;
+    for (const item of items) {
+      const dx = mx - item.x;
+      const dy = my - item.y;
+      if (dx * dx + dy * dy <= item.r * item.r) return item;
+    }
+    return null;
+  },
+
   /**
    * Return the exclude button under a canvas (mx, my), or null. Pure hit-test
    * shared by the click handler and the hover-cursor probe.
    */
   _hitExcludeButton(mx, my) {
-    const btns = AppState._peakExcludeButtons;
-    if (!btns || btns.length === 0) return null;
-    for (const btn of btns) {
-      const dx = mx - btn.x;
-      const dy = my - btn.y;
-      if (dx * dx + dy * dy <= btn.r * btn.r) return btn;
-    }
-    return null;
+    return this._hitCircle(AppState._peakExcludeButtons, mx, my);
   },
 
   /**
    * Return the peak click-target under a canvas (mx, my), or null.
    */
   _hitPeakTarget(mx, my) {
-    const targets = AppState._peakClickTargets;
-    if (!targets || targets.length === 0) return null;
-    for (const target of targets) {
-      const dx = mx - target.x;
-      const dy = my - target.y;
-      if (dx * dx + dy * dy <= target.r * target.r) return target;
-    }
-    return null;
+    return this._hitCircle(AppState._peakClickTargets, mx, my);
   },
 
   /**
@@ -242,32 +238,14 @@ export const RendererInteraction = {
     // When in Signal view, don't read a stale lowerGraphMode (avoids stray
     // tooltip rows and lazy heartRate/stepRate computation).
     const lowerMode = view !== 'signal' ? view : 'phasic';
-    let lowerCfg = GSR_CONST.LOWER_GRAPH_MODES?.[lowerMode] || {
-      label: 'Phasic (SCR)',
-      unit: 'μS',
-      decimals: 4,
-      colorVar: '--color-phasic',
-      colorDefault: '#008f3c',
-    };
-    // Matching pursuit's driver and cvxEDA's driver are different physical
-    // quantities (µS vs µS/s — see GSR_CONST.DRIVER_UNIT_BY_ALGORITHM's
-    // comment); pick the tooltip's unit/decimals by whichever detector
-    // actually produced the currently-plotted series.
-    if (lowerMode === 'phasicDriver' && GSR_CONST.DRIVER_UNIT_BY_ALGORITHM) {
-      const driverCfg =
-        GSR_CONST.DRIVER_UNIT_BY_ALGORITHM[
-          AppState.analyzer._driverAlgorithm
-        ] || GSR_CONST.DRIVER_UNIT_BY_ALGORITHM.matching_pursuit;
-      lowerCfg = {
-        ...lowerCfg,
-        unit: driverCfg.unit,
-        decimals: driverCfg.decimals,
-      };
-    }
-    const lowerSeries =
-      lowerMode === 'responseDynamics'
-        ? AppState.analyzer.phasic
-        : AppState.analyzer[lowerMode] || AppState.analyzer.phasic;
+    const {
+      cfg: baseCfg,
+      series: lowerSeries,
+      driverCfg,
+    } = resolveMetricConfig(lowerMode, AppState.analyzer, GSR_CONST);
+    const lowerCfg = driverCfg
+      ? { ...baseCfg, unit: driverCfg.unit, decimals: driverCfg.decimals }
+      : baseCfg;
     let dLower = lowerSeries[AppState.hoveredIndex] || dPhasic;
     // Pulse & Steps view: one dot, on whichever rate is found here.
     // Guarded on lowerMode so hovering in other views doesn't synchronously

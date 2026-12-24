@@ -28,32 +28,54 @@ const DISTANCE_INFO = {
   },
 };
 
-const CORR_CHART_METRICS = {
-  rPhasic: {
-    title: 'Phasic Arousal Correlation by Factor',
+const CORR_CHANNELS = [
+  {
     rKey: 'rPhasic',
+    pKey: 'pPhasic',
     qKey: 'qPhasic',
     mKey: 'mPhasic',
     kKey: 'kPhasic',
     i2Key: 'i2Phasic',
+    title: 'Phasic Arousal Correlation by Factor',
+    name: 'momentary arousal',
+    summaryLabel: 'momentary arousal (phasic)',
   },
-  rTonic: {
-    title: 'Tonic Level Correlation by Factor',
-    rKey: 'rTonic',
-    qKey: 'qTonic',
-    mKey: 'mTonic',
-    kKey: 'kTonic',
-    i2Key: 'i2Tonic',
-  },
-  rPeaks: {
-    title: 'Peak Rate Correlation by Factor',
+  {
     rKey: 'rPeaks',
+    pKey: 'pPeaks',
     qKey: 'qPeaks',
     mKey: 'mPeaks',
     kKey: 'kPeaks',
     i2Key: 'i2Peaks',
+    title: 'Peak Rate Correlation by Factor',
+    name: 'arousal-response rate',
+    summaryLabel: 'arousal peak rate',
   },
-};
+  {
+    rKey: 'rTonic',
+    pKey: 'pTonic',
+    qKey: 'qTonic',
+    mKey: 'mTonic',
+    kKey: 'kTonic',
+    i2Key: 'i2Tonic',
+    title: 'Tonic Level Correlation by Factor',
+    name: 'baseline arousal',
+    summaryLabel: 'baseline arousal (tonic)',
+  },
+];
+
+const CORR_CHART_METRICS = Object.fromEntries(
+  CORR_CHANNELS.map((c) => [c.rKey, c]),
+);
+
+const SCATTER_X_LABELS = Object.fromEntries([
+  ...GSR_CONST.OSM_METRICS.filter(
+    (m) => m.kind === 'continuous' || m.kind === 'binary',
+  ).map((m) => [m.field, m.unit ? `${m.label} (${m.unit})` : m.label]),
+  ...GSR_CONST.SATELLITE_METRICS.map((m) => [m.field, m.label]),
+  ['em_fog', 'EM Fog Index (0-100)'],
+  ['speed', 'Walking Speed (m/s)'],
+]);
 
 export const CorrelationTableUI = {
   /** Percentile of an already-ascending-sorted array (no copy, no re-sort). */
@@ -297,16 +319,18 @@ export const CorrelationTableUI = {
     if (!sel) return;
     const opts = GSR_CONST.OSM_METRICS.filter(
       (m) => m.kind === 'continuous' || m.kind === 'binary',
-    ).map((m) => ({
-      value: m.field,
-      label: m.unit ? `${m.label} (${m.unit})` : m.label,
-    }));
+    ).map((m) => ({ value: m.field, label: SCATTER_X_LABELS[m.field] }));
     if (hasNdvi) {
-      opts.push({ value: 'ndvi_50m', label: 'NDVI (50m Buffer)' });
-      opts.push({ value: 'ndvi', label: 'Point NDVI' });
+      for (const m of GSR_CONST.SATELLITE_METRICS) {
+        opts.push({ value: m.field, label: SCATTER_X_LABELS[m.field] });
+      }
     }
-    if (hasEmFog) opts.push({ value: 'em_fog', label: 'EM Fog Index (0-100)' });
-    if (hasSpeed) opts.push({ value: 'speed', label: 'Walking Speed (m/s)' });
+    if (hasEmFog) {
+      opts.push({ value: 'em_fog', label: SCATTER_X_LABELS.em_fog });
+    }
+    if (hasSpeed) {
+      opts.push({ value: 'speed', label: SCATTER_X_LABELS.speed });
+    }
 
     const signature = opts.map((o) => o.value).join(',');
     if (sel.dataset && sel.dataset.optionSig === signature) return; // already current
@@ -361,17 +385,6 @@ export const CorrelationTableUI = {
   },
 
   /**
-   * Update header icons and classes on correlationTable according to active sort state.
-   */
-  updateCorrelationTableSortHeaders() {
-    updateSortHeaders(
-      'correlationTable',
-      AppState.corrSortColumn,
-      AppState.corrSortDirection || 'asc',
-    );
-  },
-
-  /**
    * Render the cached correlation matrix to HTML. Effect-size band leads;
    * significance (or, with too few walks, effect size alone) only qualifies it.
    */
@@ -385,6 +398,8 @@ export const CorrelationTableUI = {
     // A cell's method is per channel; 'meta'/'single' carry a real verdict,
     // 'metaProvisional'/'fewWalks' are effect-size-only.
     const isTested = (m) => m === 'meta' || m === 'single';
+    const isSig = (m, q) =>
+      isTested(m) && typeof q === 'number' && isFinite(q) && q < 0.05;
 
     const noteEl = document.getElementById('correlationMethodNote');
     if (noteEl) {
@@ -439,50 +454,22 @@ export const CorrelationTableUI = {
     const getInterpretation = (row) => {
       if (!row.hasVariance)
         return 'Not enough variation to measure — this factor barely changes along the route';
-      const chans = [
-        {
-          q: row.qPhasic,
-          p: row.pPhasic,
-          r: row.rPhasic,
-          m: row.mPhasic,
-          k: row.kPhasic,
-          i2: row.i2Phasic,
-          name: 'momentary arousal',
-        },
-        {
-          q: row.qPeaks,
-          p: row.pPeaks,
-          r: row.rPeaks,
-          m: row.mPeaks,
-          k: row.kPeaks,
-          i2: row.i2Peaks,
-          name: 'arousal-response rate',
-        },
-        {
-          q: row.qTonic,
-          p: row.pTonic,
-          r: row.rTonic,
-          m: row.mTonic,
-          k: row.kTonic,
-          i2: row.i2Tonic,
-          name: 'baseline arousal',
-        },
-      ];
+      const chans = CORR_CHANNELS.map((c) => ({
+        q: row[c.qKey],
+        p: row[c.pKey],
+        r: row[c.rKey],
+        m: row[c.mKey],
+        k: row[c.kKey],
+        i2: row[c.i2Key],
+        name: c.name,
+      }));
       const byEffect = (a, b) => Math.abs(b.r) - Math.abs(a.r);
 
       const distClause = DISTANCE_INFO[row.key]
         ? ` ${DISTANCE_INFO[row.key].phrase}`
         : '';
 
-      const sig = chans
-        .filter(
-          (c) =>
-            isTested(c.m) &&
-            typeof c.q === 'number' &&
-            isFinite(c.q) &&
-            c.q < 0.05,
-        )
-        .sort(byEffect);
+      const sig = chans.filter((c) => isSig(c.m, c.q)).sort(byEffect);
       if (sig.length > 0) {
         const top = sig[0];
         const band = this.correlationBand(top.r);
@@ -679,33 +666,10 @@ export const CorrelationTableUI = {
           'None of the mapped environmental factors changed enough along this walk to measure a correlation.',
         );
       } else {
-        const channelMeta = [
-          {
-            rKey: 'rPhasic',
-            qKey: 'qPhasic',
-            mKey: 'mPhasic',
-            kKey: 'kPhasic',
-            label: 'momentary arousal (phasic)',
-          },
-          {
-            rKey: 'rPeaks',
-            qKey: 'qPeaks',
-            mKey: 'mPeaks',
-            kKey: 'kPeaks',
-            label: 'arousal peak rate',
-          },
-          {
-            rKey: 'rTonic',
-            qKey: 'qTonic',
-            mKey: 'mTonic',
-            kKey: 'kTonic',
-            label: 'baseline arousal (tonic)',
-          },
-        ];
         const strongHits = [];
         const hintHits = [];
         for (const row of varying) {
-          for (const ch of channelMeta) {
+          for (const ch of CORR_CHANNELS) {
             const rVal = row[ch.rKey];
             const qVal = row[ch.qKey];
             const mVal = row[ch.mKey];
@@ -720,14 +684,9 @@ export const CorrelationTableUI = {
               m: mVal,
               k: row[ch.kKey],
               band,
-              channel: ch.label,
+              channel: ch.summaryLabel,
             };
-            if (
-              isTested(mVal) &&
-              typeof qVal === 'number' &&
-              isFinite(qVal) &&
-              qVal < 0.05
-            ) {
+            if (isSig(mVal, qVal)) {
               strongHits.push(entry);
             } else {
               hintHits.push(entry);
@@ -816,13 +775,9 @@ export const CorrelationTableUI = {
               : 0;
           const qVal = row[cm.qKey];
           const mVal = row[cm.mKey];
-          const isSig =
-            isTested(mVal) &&
-            typeof qVal === 'number' &&
-            isFinite(qVal) &&
-            qVal < 0.05;
+          const rowIsSig = isSig(mVal, qVal);
           const band = this.correlationBand(rVal);
-          const limited = !isSig || band.key === 'negligible';
+          const limited = !rowIsSig || band.key === 'negligible';
           const pct = Math.min(50, (Math.abs(rVal) / maxAbsR) * 50);
           const isPos = rVal >= 0;
           const barStyle = isPos
@@ -832,7 +787,7 @@ export const CorrelationTableUI = {
             ? 'corr-bar-fill is-pos'
             : 'corr-bar-fill is-neg';
           const sign = rVal > 0 ? '+' : rVal < 0 ? '−' : '';
-          const tip = isSig
+          const tip = rowIsSig
             ? `${row.name}: r = ${rVal.toFixed(3)} (${band.label}, q = ${formatP(qVal)})`
             : `${row.name}: r = ${rVal.toFixed(3)} (${band.label}, not statistically reliable — shown faded)`;
 
@@ -854,7 +809,11 @@ export const CorrelationTableUI = {
       }
     }
 
-    this.updateCorrelationTableSortHeaders();
+    updateSortHeaders(
+      'correlationTable',
+      AppState.corrSortColumn,
+      AppState.corrSortDirection || 'asc',
+    );
   },
 
   /**
@@ -914,19 +873,6 @@ export const CorrelationTableUI = {
 
     const { m, c, r2 } = StatsMath.calculateLinearRegression(xVals, yVals);
 
-    // Axis labels from GSR_CONST.OSM_METRICS (continuous + binary, unit in
-    // parens where present) plus EM Fog.
-    const xLabels = {};
-    GSR_CONST.OSM_METRICS.filter(
-      (m) => m.kind === 'continuous' || m.kind === 'binary',
-    ).forEach((m) => {
-      xLabels[m.field] = m.unit ? `${m.label} (${m.unit})` : m.label;
-    });
-    xLabels.em_fog = 'EM Fog Index (0-100)';
-    xLabels.speed = 'Walking Speed (m/s)';
-    xLabels.ndvi_50m = 'NDVI (50m Buffer)';
-    xLabels.ndvi = 'Point NDVI';
-
     const yLabels = {
       phasic: 'Phasic (momentary arousal)',
       tonic: 'Tonic (baseline arousal)',
@@ -939,7 +885,7 @@ export const CorrelationTableUI = {
       m,
       c,
       r2,
-      xLabels[scatterXMetric],
+      SCATTER_X_LABELS[scatterXMetric],
       yLabels[scatterYMetric],
       isBinaryX,
       walkIds.size,
@@ -956,7 +902,7 @@ export const CorrelationTableUI = {
         const yName = yIsTonic
           ? 'baseline arousal (tonic)'
           : 'momentary arousal (phasic)';
-        const factorLabel = xLabels[scatterXMetric] || scatterXMetric;
+        const factorLabel = SCATTER_X_LABELS[scatterXMetric] || scatterXMetric;
         const subject = DISTANCE_INFO[scatterXMetric]
           ? `Walking <strong>${esc(DISTANCE_INFO[scatterXMetric].phrase)}</strong>`
           : `<strong>${esc(factorLabel)}</strong>`;

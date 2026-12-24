@@ -84,7 +84,6 @@ export const TrackList = {
 
       const placeholder = document.getElementById('canvasPlaceholder');
       if (placeholder) placeholder.style.display = 'flex';
-      noLoop();
       GSRRenderer.drawPlaceholder();
       return;
     }

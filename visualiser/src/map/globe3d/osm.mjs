@@ -8,6 +8,7 @@
  * geometry is built by GSRGlobe3DBuildings (src/map/globe3d/buildings.mjs).
  */
 
+import { GSRNotices } from '../../core/notices.mjs';
 import { OSMEnricher } from '../../osm/osm_enrichment.mjs';
 import { GSRGlobe3DBuildings } from './buildings.mjs';
 import { GSRGlobeBase } from './globe3d_base.mjs';
@@ -96,7 +97,7 @@ export class GSRGlobeOsm extends GSRGlobeBase {
         this.viewer.scene.primitives.add(this.buildingsTileset);
       } catch (err) {
         if (onStatus) onStatus('');
-        this._notifyError(err);
+        GSRNotices.report(err, 'globe3d');
         this.show3DBuildings = false;
         return;
       }

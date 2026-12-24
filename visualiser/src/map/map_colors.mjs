@@ -1,12 +1,29 @@
 /**
  * Color scale and LUT helpers for the Bio Mapping GSR analyser map.
  */
+import { GSR_CONST } from '../core/constants.mjs';
 import { ResponseDynamics } from '../signal/response_dynamics.mjs';
 
 function normalize(val, minVal, maxVal) {
   if (maxVal === minVal) return 0;
   return Math.max(0, Math.min(1, (val - minVal) / (maxVal - minVal)));
 }
+
+const RAW_FIELD_MAP = (() => {
+  const map = new Map([
+    ['gsr', 'val'],
+    ['hdopQuality', 'hdop'],
+    ['em_fog', 'em_fog'],
+    ['emFog', 'em_fog'],
+  ]);
+  for (const table of [GSR_CONST.OSM_METRICS, GSR_CONST.SATELLITE_METRICS]) {
+    if (!Array.isArray(table)) continue;
+    for (const m of table) {
+      if (m?.key) map.set(m.key, m.field);
+    }
+  }
+  return map;
+})();
 
 export const MapColors = {
   _colorLutCache: new Map(),
@@ -151,6 +168,15 @@ export const MapColors = {
   },
 
   /**
+   * Resolve the row field name for a non-derived colouring metric
+   * (e.g. `'greenPct'` → `'osm_green_pct_50m'`, `'hdopQuality'` → `'hdop'`).
+   * Returns `null` when unknown.
+   */
+  rawFieldFor(metric) {
+    return RAW_FIELD_MAP.get(metric) ?? null;
+  },
+
+  /**
    * Convert HSL color values to hex string (#rrggbb).
    *
    * @param {number} h - Hue [0, 360).
@@ -159,16 +185,9 @@ export const MapColors = {
    * @returns {string} Hex color string.
    */
   hslToHex(h, s = 100, l = 50) {
-    const lFrac = l / 100;
-    const a = (s * Math.min(lFrac, 1 - lFrac)) / 100;
-    const f = (n) => {
-      const k = (n + h / 30) % 12;
-      const color = lFrac - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
-      return Math.round(255 * color)
-        .toString(16)
-        .padStart(2, '0');
-    };
-    return `#${f(0)}${f(8)}${f(4)}`;
+    return `#${MapColors.hslToRgb(h, s, l)
+      .map((c) => c.toString(16).padStart(2, '0'))
+      .join('')}`;
   },
 
   /**
@@ -320,7 +339,7 @@ export const MapColors = {
       return `hsl(${hue}, 85%, 55%)`;
     }
 
-    if (metric === 'ndvi' || metric === 'ndvi_50m' || metric === 'ndvi50m') {
+    if (metric === 'ndvi' || metric === 'ndvi_50m') {
       // Barren / built (earthy tan) to lush vegetation (deep canopy green)
       const hue = 35 + ratio * 95;
       const sat = 50 + ratio * 35;

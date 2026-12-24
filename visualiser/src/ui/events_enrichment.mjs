@@ -92,48 +92,36 @@ export const EnrichmentEvents = {
         defaultBadge.style.display = hasId ? 'none' : 'inline-block';
     };
 
-    if (copernicusInstanceInput) {
-      const activeId = NDVISampler.getInstanceId();
-      if (activeId) copernicusInstanceInput.value = activeId;
-      copernicusInstanceInput.addEventListener('change', () => {
-        SafeStorage.set(
-          'copernicus_instance_id',
-          copernicusInstanceInput.value.trim(),
-        );
-        syncCopernicusBadge();
+    const bindCopernicusInput = (el, initial, storageKey, after) => {
+      if (!el) return;
+      if (initial) el.value = initial;
+      el.addEventListener('change', () => {
+        SafeStorage.set(storageKey, el.value.trim());
+        if (after) after();
         if (AppState.mapManager?.ndviTileLayer) {
           AppState.mapManager.showNdviLayer();
         }
       });
-    }
-    if (copernicusRawLayerInput) {
-      const activeRawLayer = NDVISampler.getRawLayerId();
-      if (activeRawLayer) copernicusRawLayerInput.value = activeRawLayer;
-      copernicusRawLayerInput.addEventListener('change', () => {
-        SafeStorage.set(
-          'copernicus_raw_layer_id',
-          copernicusRawLayerInput.value.trim(),
-        );
-        // The map overlay renders this same raw layer directly (see
-        // manager/osm.mjs: showNdviLayer) — re-render it if visible.
-        if (AppState.mapManager?.ndviTileLayer) {
-          AppState.mapManager.showNdviLayer();
-        }
-      });
-    }
-    if (copernicusTimeInput) {
-      const activeTime = NDVISampler.getTimeRange();
-      if (activeTime) copernicusTimeInput.value = activeTime;
-      copernicusTimeInput.addEventListener('change', () => {
-        SafeStorage.set(
-          'copernicus_time_range',
-          copernicusTimeInput.value.trim(),
-        );
-        if (AppState.mapManager?.ndviTileLayer) {
-          AppState.mapManager.showNdviLayer();
-        }
-      });
-    }
+    };
+
+    bindCopernicusInput(
+      copernicusInstanceInput,
+      NDVISampler.getInstanceId(),
+      'copernicus_instance_id',
+      syncCopernicusBadge,
+    );
+    // The map overlay renders this same raw layer directly (see
+    // manager/osm.mjs: showNdviLayer) — re-render it if visible.
+    bindCopernicusInput(
+      copernicusRawLayerInput,
+      NDVISampler.getRawLayerId(),
+      'copernicus_raw_layer_id',
+    );
+    bindCopernicusInput(
+      copernicusTimeInput,
+      NDVISampler.getTimeRange(),
+      'copernicus_time_range',
+    );
 
     const btnClearCreds = document.getElementById('btnClearCopernicusCreds');
     if (btnClearCreds) {

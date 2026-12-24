@@ -7,6 +7,7 @@ import { GSRMediaGraph } from '../media/media_graph.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { GSRCollectiveManager } from '../spatial/collective_manager.mjs';
 import { GSRRenderer } from './renderer.mjs';
+import { resolveMetricConfig } from './renderer_constants.mjs';
 import {
   initInputRedraws,
   installCanvasInputListeners,
@@ -435,26 +436,11 @@ function openWalkPeakThreshold() {
  * See GSR_CONST.LOWER_GRAPH_MODES.
  */
 function _metricSeries() {
-  const mode = AppState.lowerGraphMode || 'phasic';
-  const cfg =
-    GSR_CONST.LOWER_GRAPH_MODES[mode] || GSR_CONST.LOWER_GRAPH_MODES.phasic;
-  const series =
-    mode === 'responseDynamics'
-      ? AppState.analyzer.phasic
-      : AppState.analyzer[mode] || AppState.analyzer.phasic;
-
-  // 'phasicDriver' has no single static display config: matching pursuit's
-  // driver and cvxEDA's driver are different physical quantities (µS vs
-  // µS/s — see GSR_CONST.DRIVER_UNIT_BY_ALGORITHM's comment), so pick it by
-  // whichever detector actually produced the currently-plotted series.
-  const driverCfg =
-    mode === 'phasicDriver'
-      ? GSR_CONST.DRIVER_UNIT_BY_ALGORITHM?.[
-          AppState.analyzer._driverAlgorithm
-        ] || GSR_CONST.DRIVER_UNIT_BY_ALGORITHM.matching_pursuit
-      : null;
-
-  return { mode, cfg, series, driverCfg };
+  return resolveMetricConfig(
+    AppState.lowerGraphMode || 'phasic',
+    AppState.analyzer,
+    GSR_CONST,
+  );
 }
 
 /** Y range (padded) for the single-metric view. */

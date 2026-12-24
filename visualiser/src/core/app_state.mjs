@@ -174,7 +174,6 @@ export const AppState = {
 
   // ── Interaction state ──────────────────────────────────────────────────────
   isDragging: false,
-  isBrowserFullscreen: false,
   dragStartMouseX: 0,
   dragStartViewStart: 0,
   hoveredIndex: -1,

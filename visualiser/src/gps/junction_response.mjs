@@ -43,6 +43,8 @@
  */
 import { StatsMath } from '../signal/stats_math.mjs';
 
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+
 /**
  * @typedef {{metric: string, nJunction: number, nRoad: number,
  *   nTracks: number, meanJunction: number, meanRoad: number, diff: number,
@@ -195,7 +197,6 @@ export const JunctionResponse = {
   pairedPermutation(groups, seed = 1) {
     const n = groups.length;
     if (n < 2) return { n, meanDiff: NaN, p: 1 };
-    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
     const stat = (gs) => mean(gs.map((g) => mean(g.turn) - mean(g.straight)));
     const observed = stat(groups);
     if (!Number.isFinite(observed)) return { n, meanDiff: NaN, p: 1 };
@@ -310,7 +311,6 @@ export const JunctionResponse = {
       if (!by.has(r.trackId)) by.set(r.trackId, []);
       by.get(r.trackId).push(r);
     }
-    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
     const usable = [...by.values()].filter((rs) => {
       const groups = new Set(rs.map(group));
       return groups.size >= 2;
@@ -376,7 +376,6 @@ export const JunctionResponse = {
     );
     const tvsRecs = recs.filter((r) => r.decision !== 'control');
     const nControl = recs.filter((r) => r.decision === 'control').length;
-    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
     const count = (items, d) => items.filter((x) => x.r.decision === d).length;
 
     const rows = [];

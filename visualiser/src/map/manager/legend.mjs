@@ -18,6 +18,15 @@ import { ResponseDynamics } from '../../signal/response_dynamics.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { GSRMapViewport } from './viewport.mjs';
 
+const TWO_STOP_METRICS = new Set([
+  'greenPct',
+  'distWater',
+  'distGreen',
+  'canopyPct',
+  'treeDensity',
+  'em_fog',
+]);
+
 /**
  * GSRMapManager: the whole class chain, for calls to methods that later links define.
  * @import { GSRMapManager } from '../map.mjs'
@@ -207,63 +216,19 @@ export class GSRMapLegend extends GSRMapViewport {
         const minV = this._legendMinVal;
         const maxV = this._legendMaxVal;
 
-        let gradient;
-        switch (metric) {
-          case 'greenPct':
-            gradient =
-              'linear-gradient(90deg, hsl(30,80%,45%), hsl(130,80%,45%))';
-            break;
-          case 'buildingDensity':
-            gradient =
-              'linear-gradient(90deg, hsl(120,85%,50%), hsl(60,85%,50%), hsl(0,85%,50%))';
-            break;
-          case 'distMajorRoad':
-            gradient =
-              'linear-gradient(90deg, hsl(0,85%,50%), hsl(60,85%,50%), hsl(120,85%,50%))';
-            break;
-          case 'distWater':
-            gradient =
-              'linear-gradient(90deg, hsl(200,80%,45%), hsl(30,80%,45%))';
-            break;
-          case 'distGreen':
-            gradient =
-              'linear-gradient(90deg, hsl(130,70%,45%), hsl(35,30%,45%))';
-            break;
-          case 'canopyPct':
-            gradient =
-              'linear-gradient(90deg, hsl(95,25%,55%), hsl(135,80%,33%))';
-            break;
-          case 'treeDensity':
-            gradient =
-              'linear-gradient(90deg, hsl(60,30%,45%), hsl(140,90%,45%))';
-            break;
-          case 'amenityCount':
-            gradient =
-              'linear-gradient(90deg, hsl(240,85%,55%), hsl(120,85%,55%), hsl(0,85%,55%))';
-            break;
-          case 'motionEffort':
-            gradient =
-              'linear-gradient(90deg, hsl(185,80%,48%), hsl(100,80%,48%), hsl(15,80%,48%))';
-            break;
-          case 'em_fog':
-            gradient =
-              'linear-gradient(90deg, hsl(220,90%,55%), hsl(300,90%,55%))';
-            break;
-          case 'ndvi':
-          case 'ndvi_50m':
-            gradient =
-              'linear-gradient(90deg, hsl(35,50%,50%), hsl(75,65%,45%), hsl(130,85%,35%))';
-            break;
-          case 'hdopQuality':
-            // Gradient left = best accuracy (green), right = worst (red)
-            gradient =
-              'linear-gradient(90deg, hsl(120,90%,45%), hsl(60,90%,45%), hsl(0,90%,45%))';
-            break;
-          default: // gsr
-            gradient =
-              'linear-gradient(90deg, hsl(120,90%,50%), hsl(60,90%,50%), hsl(0,90%,50%))';
-            break;
-        }
+        const sampleMetric =
+          MapColors.getColorForMetric(metric, 0, 0, 1) === '#666666'
+            ? 'gsr'
+            : metric;
+        const stops = TWO_STOP_METRICS.has(sampleMetric) ? [0, 1] : [0, 0.5, 1];
+        const gradient = `linear-gradient(90deg, ${stops
+          .map((t) =>
+            MapColors.getColorForMetric(sampleMetric, t, 0, 1).replace(
+              /\s+/g,
+              '',
+            ),
+          )
+          .join(', ')})`;
 
         // EDASymp is µS² (band power ~0.001–0.08), so it needs more decimals
         // than the 3-decimal fallback to not round the whole range to a

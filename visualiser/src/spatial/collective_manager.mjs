@@ -858,14 +858,17 @@ export class GSRCollectiveManager {
     // CONTOUR_MAX_POINTS=20,000 points x gridResolution^2 cells, unindexed).
     // Per-walk scratch (reset over each walk's touched window, as in the
     // coverage field above), folded into one vote per walk per cell.
-    const sumWeightedVal = new Float64Array(rows * cols);
-    const sumWeight = new Float64Array(rows * cols);
-    const exactMatchVal = new Float64Array(rows * cols);
-    const hasExactMatch = new Uint8Array(rows * cols);
-    const voteSum = new Float64Array(rows * cols);
-    const voteCount = new Float64Array(rows * cols);
-    const localMaxArr = new Float64Array(rows * cols).fill(-Infinity);
+    let voteSum;
+    let voteCount;
+    let localMaxArr;
     if (topographySource !== 'peaks') {
+      const sumWeightedVal = new Float64Array(rows * cols);
+      const sumWeight = new Float64Array(rows * cols);
+      const exactMatchVal = new Float64Array(rows * cols);
+      const hasExactMatch = new Uint8Array(rows * cols);
+      voteSum = new Float64Array(rows * cols);
+      voteCount = new Float64Array(rows * cols);
+      localMaxArr = new Float64Array(rows * cols).fill(-Infinity);
       const idwRadius = isolationRadius * 1.5;
       // Envelope (local-max) contributions are distance-decayed with the same Gaussian
       // shape as the "Peak Arousal Hotspots" KDE, sigma tied to idwRadius so it reaches
