@@ -197,7 +197,9 @@ export class GSRMapBase {
 
   _getMetricKey(metric) {
     // Derived metrics (phasic/tonic/peakDensity/phasicAUC/arousalIndex) are
-    // read from per-sample analyzer arrays, not drawPoint fields.
+    // read from per-sample analyzer arrays, not drawPoint fields: drawPoints
+    // are cached on the GPS settings alone, so a value copied onto them would
+    // go stale as soon as a GSR slider moved.
     return MapColors.rawFieldFor(metric) || 'val';
   }
 }

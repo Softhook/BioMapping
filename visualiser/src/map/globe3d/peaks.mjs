@@ -136,6 +136,7 @@ export class GSRGlobePeaks extends GSRGlobeRf {
       const peakIdx = peakIndexOf.has(peak) ? peakIndexOf.get(peak) : -1;
 
       // Peak position — placed through the Response delay, like the 2D map.
+      // Its height and value still come from peak.index, the peak's own reading.
       const coords = analyzer.placeOf(peak.index);
       if (!coords || isNaN(coords.lat) || isNaN(coords.lon)) return;
       const lat = coords.lat;

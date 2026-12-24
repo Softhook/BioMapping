@@ -44,7 +44,8 @@ export const PARK_EDGE_TOLERANCE_M = 15;
 /**
  * Resolve the single-metric graph series, display config, and (for the
  * deconvolution driver) the unit/decimals config of whichever detector
- * produced it. Shared by sketch.mjs and renderer_interaction.mjs.
+ * produced it: matching pursuit's driver is in µS and cvxEDA's in µS/s, so
+ * they can't share one. Shared by sketch.mjs and renderer_interaction.mjs.
  */
 export function resolveMetricConfig(mode, analyzer, gsrConst) {
   const modes = gsrConst.LOWER_GRAPH_MODES;

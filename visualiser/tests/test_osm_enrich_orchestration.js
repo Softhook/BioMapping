@@ -347,3 +347,29 @@ test('enrichTrack: in-memory OSM JSON is reused only while it covers the current
   assert.deepStrictEqual(calls, ['A', 'A']);
   RealAppState.sliders = prevSliders;
 });
+
+test('enrichTrack: an unexpected error leaves a full red bar with the reason', async () => {
+  const els = installDom();
+  installOsmStubs();
+  const { GSRNotices } = require('../src/core/notices.mjs');
+  const { report } = GSRNotices;
+  const { rerenderMap } = GSRUI;
+  GSRNotices.report = () => {};
+  Object.assign(RealAppState, {
+    viewMode: 'collective',
+    collectiveManager: { getActiveTracks: () => [fakeTrack('A')] },
+  });
+  GSRUI.refreshOsmControls = () => {};
+  GSRUI.rerenderMap = () => {
+    throw new Error('simulated redraw failure');
+  };
+  try {
+    await GSRUI.enrichTrack();
+  } finally {
+    GSRNotices.report = report;
+    GSRUI.rerenderMap = rerenderMap;
+  }
+  assert.strictEqual(els.osmProgressBar.style.width, '100%');
+  assert.strictEqual(els.osmProgressBar.style.backgroundColor, 'var(--danger)');
+  assert.match(els.osmStatusMessage.innerText, /simulated redraw failure/);
+});

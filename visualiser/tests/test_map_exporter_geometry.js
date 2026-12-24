@@ -20,7 +20,7 @@
  * _esc, _img.
  *
  * NOT covered here (left for a Tier-D-style DOM/async pass, if/when that's
- * done): exportToSvg, _validate, _gather, _tiles, _inlineImg, _download,
+ * done): exportToSvg, _validate, _gather, _tiles, _inlineImg, _saveExport,
  * _vectors, _markers, _dotSvg, _labelSvg — these orchestrate a live Leaflet
  * map, DOM tile images, and file-save I/O rather than doing pure computation.
  *
@@ -71,4 +71,34 @@ test('_img: builds an <image> tag with both href and xlink:href escaped identica
   assert.ok(svg.includes('href="http://x.test/a&amp;b.png"'));
   assert.ok(svg.includes('xlink:href="http://x.test/a&amp;b.png"'));
   assert.ok(svg.includes('x="1" y="2" width="3" height="4"'));
+});
+
+// ── _buildVectorMesh ────────────────────────────────────────────────────
+test('_buildVectorMesh: a second export follows a changed hillshade strength', () => {
+  const surfaceData = {
+    grid: [
+      [0, 1, 4],
+      [1, 3, 6],
+      [2, 5, 8],
+    ],
+    minVal: 0,
+    maxVal: 8,
+    bounds: { minLat: 51, maxLat: 51.01, minLon: 0, maxLon: 0.01 },
+    sortedVals: [0, 1, 1, 2, 3, 4, 5, 6, 8],
+  };
+  const meshAt = (_hillshadeStrength, data) =>
+    GSRMapExporter._buildVectorMesh(
+      {
+        mgr: { _hillshadeStrength },
+        project: ([lat, lon]) => ({ x: lon * 1000, y: lat * 1000 }),
+      },
+      data,
+    );
+
+  const flat = meshAt(0, surfaceData);
+  const shaded = meshAt(1, surfaceData);
+  assert.strictEqual(flat.length, 9);
+  assert.notDeepStrictEqual(shaded, flat);
+  assert.deepStrictEqual(shaded, meshAt(1, { ...surfaceData }));
+  assert.deepStrictEqual(meshAt(0, surfaceData), flat);
 });

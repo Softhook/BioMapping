@@ -10,7 +10,7 @@
  * _computeTourWaypoints visits analyzer.memorableEvents (the curated Hotspot
  * subset — same star markers the map/graph show) in walk order, falling back
  * to generic evenly-spaced track sampling when there are no hotspots; reads
- * this.currentAnalyzer/_getMetricSeries/_placeCoords/_peakWallHeight.
+ * this.currentAnalyzer/_getMetricSeries/_nearestDrawPoint/_peakWallHeight.
  * _executeTourStep drives the camera the same way flyToPeak does but with its
  * own dwell/timeout bookkeeping (this._tourStepTimeout etc.) and a side-on
  * angled shot per hotspot instead of a fixed offset.
@@ -48,6 +48,13 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
     return this._isTouring;
   }
 
+  /**
+   * Local track bearing at drawn-point index `idx`: looks `lookAheadSteps`
+   * points ahead along the path (or behind, near the very end) so the
+   * heading is smoothed rather than jittering sample-to-sample. Shared by
+   * both waypoint builders so a hotspot's camera framing and the generic
+   * track tour agree on what "facing forward" means at a given point.
+   */
   _trackBearingAt(pts, idx, lookAheadSteps) {
     const p = pts[idx];
     if (idx < pts.length - 1) {
@@ -101,7 +108,7 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
    * during the walk) so the tour replays the journey rather than jumping
    * around by rank. Each waypoint's position/height reuse the exact same
    * helpers the hotspot star markers themselves are drawn with
-   * (_placeCoords/_peakWallHeight), so the camera lands exactly where the
+   * (GSRAnalyzer.placeOf/_peakWallHeight), so the camera lands exactly where the
    * star is. Local track bearing (for camera framing) is read from the
    * nearest drawn track sample.
    */

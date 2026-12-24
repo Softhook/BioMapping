@@ -1378,7 +1378,7 @@ test('flushSettledSegments: holds a segment back until its packet is BOTH metric
   `,
   );
 
-  // Recent (delta < PHASIC_COLOR_LAG_S) and no phasic yet — held back.
+  // Recent (delta < LIVE_SETTLE_TAIL_S) and no phasic yet — held back.
   run(
     context,
     'LiveState.packets = [{ timestamp: 0 }, { timestamp: 3 }]; flushSettledSegments();',
@@ -1530,7 +1530,7 @@ test('end-to-end: a walking session draws only settled trail segments; the recen
   );
   assert.ok(
     result.oldestPendingAge < 8,
-    `the oldest still-pending segment should be within PHASIC_COLOR_LAG_S, got ${result.oldestPendingAge}`,
+    `the oldest still-pending segment should be within LIVE_SETTLE_TAIL_S, got ${result.oldestPendingAge}`,
   );
 });
 

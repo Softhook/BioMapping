@@ -21,6 +21,14 @@ function fitToText(box) {
 
 const riseTime = (p) => p.riseTime ?? p.time - p.onsetTime;
 
+/** Show the table's current sort column and direction in its headers. */
+const syncSortHeaders = () =>
+  updateSortHeaders(
+    'peaksTable',
+    AppState.peakSortColumn || 'index',
+    AppState.peakSortDirection || 'asc',
+  );
+
 export const PeaksTableUI = {
   /** Whether a mouse press that began in the events table is still down. */
   _peakTablePressed: false,
@@ -429,11 +437,7 @@ export const PeaksTableUI = {
       tb.innerHTML = AppState.analyzer?.raw?.length
         ? '<tr class="empty-row"><td colspan="7">No peaks detected. Try reducing the Peak Amplitude threshold.</td></tr>'
         : '<tr class="empty-row"><td colspan="7">No data loaded yet. Upload a CSV file to view detected peaks.</td></tr>';
-      updateSortHeaders(
-        'peaksTable',
-        AppState.peakSortColumn || 'index',
-        AppState.peakSortDirection || 'asc',
-      );
+      syncSortHeaders();
       return;
     }
 
@@ -522,11 +526,7 @@ export const PeaksTableUI = {
     tb.innerHTML = rowsHtml;
 
     // Update header sort indicators
-    updateSortHeaders(
-      'peaksTable',
-      AppState.peakSortColumn || 'index',
-      AppState.peakSortDirection || 'asc',
-    );
+    syncSortHeaders();
 
     // Fit each label box to its text. All writes, then all reads, then all
     // writes: reading scrollHeight straight after a write makes the browser

@@ -3,8 +3,8 @@
  * Class layer for GSRGlobeManager camera fly-to/focus and turntable orbit
  * (`GSRGlobeNavigation extends GSRGlobeToggles`).
  *
- * flyToPeak/focusOnPeakLocation read _placeCoords/_peakWallHeight inherited
- * from GSRGlobePeaks.
+ * flyToPeak/focusOnPeakLocation place the peak with GSRAnalyzer.placeOf and
+ * read _peakWallHeight inherited from GSRGlobePeaks.
  */
 import { AppState } from '../../core/app_state.mjs';
 import { GSRGlobeToggles } from './toggles.mjs';

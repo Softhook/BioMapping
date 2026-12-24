@@ -34,6 +34,14 @@ const verdictChipHtml = (r, supportedTitle, suggestiveTitle, noneTitle) =>
       ? `<span class="mag-chip mag-moderate" title="${suggestiveTitle}">Weak hint</span>`
       : `<span class="mag-chip mag-negligible mag-ns" title="${noneTitle}">No clear difference</span>`;
 
+/** Show the table's current sort column and direction in its headers. */
+const syncSortHeaders = () =>
+  updateSortHeaders(
+    'junctionsTable',
+    AppState.junctionSortColumn,
+    AppState.junctionSortDirection || 'asc',
+  );
+
 export const JunctionsTableUI = {
   /**
    * Sort the Junctions contrast table by column key.
@@ -273,11 +281,7 @@ export const JunctionsTableUI = {
         </td>
       `;
       tbody.appendChild(tr);
-      updateSortHeaders(
-        'junctionsTable',
-        AppState.junctionSortColumn,
-        AppState.junctionSortDirection || 'asc',
-      );
+      syncSortHeaders();
       return;
     }
 
@@ -548,10 +552,6 @@ export const JunctionsTableUI = {
       tbody.appendChild(tr);
     });
 
-    updateSortHeaders(
-      'junctionsTable',
-      AppState.junctionSortColumn,
-      AppState.junctionSortDirection || 'asc',
-    );
+    syncSortHeaders();
   },
 };

@@ -12,8 +12,9 @@
 
 // Trailing seconds of the analysed buffer whose tonic/phasic/peaks are still
 // provisional — decomposeTonicPhasic is zero-phase and has a ±6s look-ahead
-// local-floor pass, so the newest samples haven't settled. Matches
-// PHASIC_COLOR_LAG_S. Peak / hotspot markers are not drawn inside this tail.
+// local-floor pass, so the newest samples haven't settled. Peak / hotspot
+// markers are not drawn inside this tail, and the live map waits this long
+// before drawing a tonic/phasic-coloured segment.
 // Lives here (rather than live_view.mjs, its logical "owner") so live_graph.mjs
 // and live_map.mjs — both of which need it — can read it from a leaf module
 // instead of importing live_view.mjs directly, which would reintroduce the

@@ -299,7 +299,7 @@ export function drawGraph() {
   //    regression keys off names.lastIndexOf('beginPath')). Nothing is drawn
   //    inside the unsettled tail — decomposeTonicPhasic's zero-phase +
   //    ±6s look-ahead means the newest peaks aren't trustworthy yet
-  //    (LIVE_SETTLE_TAIL_S, same idea as the map's PHASIC_COLOR_LAG_S).
+  //    (LIVE_SETTLE_TAIL_S, which the map waits out before colouring too).
   //
   //    Styling mirrors the single-track GSR graph (render/renderer_markers.mjs's
   //    drawPeakMarkers / drawHotspotMarkers): a plain peak is a small filled

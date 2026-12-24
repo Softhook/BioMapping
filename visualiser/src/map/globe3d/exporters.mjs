@@ -144,18 +144,4 @@ ${coords.trim()}
   </Document>
 </kml>`;
   },
-
-  /** Trigger a browser download of `text` as `filename`. No-op outside a DOM. */
-  download(text, filename, mime) {
-    if (typeof document === 'undefined' || !document.body) return;
-    const blob = new Blob([text], { type: mime || 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.download = filename;
-    link.href = url;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  },
 };

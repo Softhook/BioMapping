@@ -226,62 +226,6 @@ test('defaults are applied when opts omit baseHeight / extrusionScale / metric',
   assert.deepStrictEqual(h, [2, 10, 18, 26]);
 });
 
-test('download(): builds a Blob anchor and clicks it, then revokes the URL after a delay', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const calls = { created: 0, clicked: 0, revoked: 0, appended: 0, removed: 0 };
-  const anchor = {
-    click() {
-      calls.clicked++;
-    },
-    set href(v) {
-      this._href = v;
-    },
-    get href() {
-      return this._href;
-    },
-  };
-  global.Blob = function (parts, opts) {
-    this.parts = parts;
-    this.type = opts?.type;
-  };
-  global.URL = {
-    createObjectURL: () => {
-      calls.created++;
-      return 'blob:x';
-    },
-    revokeObjectURL: () => {
-      calls.revoked++;
-    },
-  };
-  global.document = {
-    createElement: () => anchor,
-    body: {
-      appendChild: () => {
-        calls.appended++;
-      },
-      removeChild: () => {
-        calls.removed++;
-      },
-    },
-  };
-
-  GSRGlobe3DExport.download('hello', 'a.czml', 'application/json');
-  assert.deepStrictEqual(calls, {
-    created: 1,
-    clicked: 1,
-    revoked: 0,
-    appended: 1,
-    removed: 1,
-  });
-  t.mock.timers.tick(10000);
-  assert.strictEqual(calls.revoked, 1);
-  assert.strictEqual(anchor.download, 'a.czml');
-
-  delete global.Blob;
-  delete global.URL;
-  delete global.document;
-});
-
 // ── rf_expanse.mjs ─────────────────────────────────────────────────────────
 
 test('GSRGlobe3DRf.buildPrimitive: one Primitive, slug count capped at MAX_SLUGS', () => {
