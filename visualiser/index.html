@@ -25,12 +25,12 @@
 
   <!-- Leaflet Map CSS and JS -->
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
-  <script src="vendor/leaflet/leaflet.js"></script>
+  <script defer src="vendor/leaflet/leaflet.js"></script>
   
   <!-- Libraries (p5.js for canvas rendering, JSZip for project bundles) -->
-  <script src="vendor/p5/p5.min.js"></script>
-  <script src="vendor/jszip/jszip.min.js"></script>
-  <script src="vendor/html-to-image/html-to-image.js"></script>
+  <script defer src="vendor/p5/p5.min.js"></script>
+  <script defer src="vendor/jszip/jszip.min.js"></script>
+  <script defer src="vendor/html-to-image/html-to-image.js"></script>
 </head>
 <body>
 
@@ -1374,11 +1374,11 @@
           </button>
         </div>
         <div class="streetview-iframe-container" id="svIframeContainer">
-          <iframe id="svIframe" title="Mapillary street-level view" allowfullscreen></iframe>
+          <iframe id="svIframe" title="Mapillary street-level view" referrerpolicy="no-referrer" allowfullscreen></iframe>
         </div>
         <div class="streetview-google-container" id="svGoogleContainer" style="display:none;">
           <div class="streetview-iframe-container" id="svGoogleIframeContainer" style="display:none;">
-            <iframe id="svGoogleIframe" title="Google Street View panorama" allowfullscreen></iframe>
+            <iframe id="svGoogleIframe" title="Google Street View panorama" referrerpolicy="no-referrer" allowfullscreen></iframe>
           </div>
           <div class="streetview-google-fallback" id="svGoogleFallback">
             <p><i class="fa-solid fa-key"></i> Enter your Google Maps API key to embed Street View panoramas here.</p>

@@ -275,7 +275,7 @@ export class GSRMapOsm extends GSRMapLegend {
       maxNativeZoom: 16,
       attribution:
         activeProvider?.attribution ||
-        'Satellite imagery © <a href="https://s2maps.eu" target="_blank">Sentinel-2 cloudless / EOX</a>',
+        'Satellite imagery © <a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 cloudless / EOX</a>',
       crossOrigin: 'anonymous',
     };
 

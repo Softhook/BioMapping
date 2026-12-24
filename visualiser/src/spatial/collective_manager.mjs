@@ -950,8 +950,36 @@ export class GSRCollectiveManager {
       }
     }
 
+    let peakDensityGrid = null;
+    if (topographySource === 'peaks' && peaks.length > 0) {
+      // Splat each peak only over its 4σ window (exp(-8) ≈ 3.35e-4 at the edge),
+      // avoiding an O(rows * cols * peaks) full-grid scan.
+      peakDensityGrid = new Float64Array(rows * cols);
+      const peakCutoff = 4 * peakSigma;
+      const twoPeakSigmaSq = 2 * peakSigma * peakSigma;
+      for (const pk of peaks) {
+        const weight = GSRSpatialClustering.relativeAmplitudeWeight(
+          pk.amplitude,
+          peaksRefAmplitude,
+        );
+        const w = cellWindowFor(pk.lat, pk.lon, peakCutoff);
+        for (let r = w.rMin; r <= w.rMax; r++) {
+          const gLat = gridLatOf(r);
+          const rOff = r * cols;
+          for (let c = w.cMin; c <= w.cMax; c++) {
+            const idx = rOff + c;
+            if (!nearTrack[idx]) continue;
+            const d = getDistanceMeters(gLat, gridLonOf(c), pk.lat, pk.lon);
+            if (d <= peakCutoff) {
+              peakDensityGrid[idx] +=
+                weight * Math.exp(-(d * d) / twoPeakSigmaSq);
+            }
+          }
+        }
+      }
+    }
+
     for (let r = 0; r < rows; r++) {
-      const gridLat = gridLatOf(r);
       const rowOff = r * cols;
       for (let c = 0; c < cols; c++) {
         const idx = rowOff + c;
@@ -959,24 +987,9 @@ export class GSRCollectiveManager {
           grid[r][c] = null;
           continue;
         }
-        const gridLon = gridLonOf(c);
 
         if (topographySource === 'peaks') {
-          // Peak count is typically far smaller than the point set above
-          // (dozens-to-hundreds vs up to 20,000) — left as a direct scan,
-          // not restructured; see this phase's status note for why this
-          // branch wasn't prioritised.
-          let density = 0;
-          for (const pk of peaks) {
-            const d = getDistanceMeters(gridLat, gridLon, pk.lat, pk.lon);
-            const weight = GSRSpatialClustering.relativeAmplitudeWeight(
-              pk.amplitude,
-              peaksRefAmplitude,
-            );
-            density +=
-              weight * Math.exp(-(d * d) / (2 * peakSigma * peakSigma));
-          }
-          grid[r][c] = density;
+          grid[r][c] = peakDensityGrid ? peakDensityGrid[idx] : 0;
         } else if (voteCount[idx] > 0) {
           const walkerMean = voteSum[idx] / (voteCount[idx] + prior);
           // Blend the smooth IDW mean with the local peak envelope (the highest single
