@@ -789,3 +789,22 @@ test('getConcaveBlob: three peaks spanning near/mid/far distances all get correc
     );
   }
 });
+
+test('compactClusters treats null and empty-string params as defaults, not 0', () => {
+  // ~50m apart: with default (R=35, SEP=1.8 -> min sep 63m) they form one cluster;
+  // if separationFactor coerced null/'' to 0 -> clamped to 1 (min sep 35m), they would split.
+  const peaks = [
+    { lat: 51.5, lon: 0 },
+    { lat: 51.5 + 50 / 111320, lon: 0 },
+  ];
+  const expected = GSRSpatialClustering.compactClusters(peaks, 35, 1.8);
+  assert.strictEqual(expected.length, 1);
+  assert.strictEqual(
+    GSRSpatialClustering.compactClusters(peaks, null, null).length,
+    expected.length,
+  );
+  assert.strictEqual(
+    GSRSpatialClustering.compactClusters(peaks, '', '').length,
+    expected.length,
+  );
+});

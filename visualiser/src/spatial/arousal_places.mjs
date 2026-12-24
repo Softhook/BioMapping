@@ -10,8 +10,7 @@
  * racks up peaks without the place being especially arousing; dividing by
  * dwell cancels that.
  *
- * Pure module: no DOM, no Leaflet. GeoUtils is the only dependency and is
- * typeof-guarded so host tests can run without it.
+ * Pure module: no DOM, no Leaflet. Uses GeoUtils for geodesic helpers.
  */
 import { GeoUtils } from '../gps/geo_utils.mjs';
 
@@ -201,12 +200,16 @@ export const GSRArousalPlaces = {
     // is filed at the row, bit 2: a cuffs-off one. A row with no reading at
     // all is left as it is in every walk.)
     if (connected) {
-      const filed = new Uint8Array(n);
-      for (let i = 0; i < n; i++) {
-        const j = placeRowOf ? placeRowOf(i) : i;
-        if (j >= 0) filed[j] |= connected[i] ? 1 : 2;
+      if (placeRowOf) {
+        const filed = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          const j = placeRowOf(i);
+          if (j >= 0) filed[j] |= connected[i] ? 1 : 2;
+        }
+        for (let j = 0; j < n; j++) if (filed[j] === 2) flags[j] = 0;
+      } else {
+        for (let i = 0; i < n; i++) if (!connected[i]) flags[i] = 0;
       }
-      for (let j = 0; j < n; j++) if (filed[j] === 2) flags[j] = 0;
     }
     flat = {
       lats,
@@ -239,14 +242,14 @@ export const GSRArousalPlaces = {
     for (let cIdx = 0; cIdx < clusters.length; cIdx++) {
       const cluster = clusters[cIdx];
       const members = Array.isArray(cluster) ? cluster : [];
-      const trackIds = [];
+      const seenTracks = new Set();
       for (let i = 0; i < members.length; i++) {
         const tid = members[i].trackId != null ? members[i].trackId : 'single';
-        if (!trackIds.includes(tid)) trackIds.push(tid);
+        seenTracks.add(tid);
       }
-      if (members.length < minMembers && trackIds.length < 2) continue;
-      if (trackIds.length < minWalks) continue;
-      candidates.push({ cluster, members, trackIds });
+      if (members.length < minMembers && seenTracks.size < 2) continue;
+      if (seenTracks.size < minWalks) continue;
+      candidates.push({ cluster, members, trackIds: [...seenTracks] });
     }
     return candidates;
   },

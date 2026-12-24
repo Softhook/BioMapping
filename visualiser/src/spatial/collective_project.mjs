@@ -33,6 +33,12 @@ import {
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
 import { GSRStorage } from '../ui/storage.mjs';
 
+/** @type {import('jszip').JSZipFileOptions} */
+const ZIP_DEFLATE_OPTS = {
+  compression: 'DEFLATE',
+  compressionOptions: { level: 6 },
+};
+
 export const GSRCollectiveProject = {
   MANIFEST_VERSION: 2,
 
@@ -154,17 +160,122 @@ export const GSRCollectiveProject = {
     };
   },
 
+  _requireJSZip(action) {
+    if (typeof JSZip !== 'undefined') return true;
+    GSRNotices.report(
+      `Zip support failed to load (check your internet connection) — cannot ${action} a project bundle right now.`,
+    );
+    return false;
+  },
+
+  _canPaint() {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.HTMLCanvasElement === 'function'
+    );
+  },
+
+  async _importTracksFromZip(zip, manifest, canPaint) {
+    let newActiveId = null;
+    const failedTracks = [];
+    const lostMedia = [];
+    let deadline =
+      (typeof performance !== 'undefined' ? performance.now() : 0) + 32;
+    for (let i = 0; i < manifest.tracks.length; i++) {
+      if (manifest.tracks.length > 1) {
+        BusyOverlay.setLabel(
+          `Importing walk ${i + 1} of ${manifest.tracks.length}…`,
+        );
+      }
+      if (
+        i > 0 &&
+        canPaint &&
+        typeof performance !== 'undefined' &&
+        performance.now() >= deadline
+      ) {
+        await BusyOverlay.yieldToBrowser();
+        deadline = performance.now() + 32;
+      }
+      const entry = manifest.tracks[i];
+      try {
+        const csvEntry = entry.file ? zip.file(entry.file) : null;
+        if (!csvEntry) throw new Error(`missing CSV "${entry.file}" in zip`);
+        const csvText = await csvEntry.async('string');
+
+        const analyzer = new GSRAnalyzer();
+        analyzer.parseCSV(csvText); // restores filterParams/gpsFilterParams/labels/exclusions from the CSV's own embedded headers
+
+        const trackId = `track_${Date.now()}_${Math.floor(Math.random() * 1000)}_${i}`;
+        const newTrack = Controllers.trackManager.createTrackObject(
+          trackId,
+          entry.name || entry.file,
+          entry.color || AppState.getNextTrackColor(),
+          analyzer,
+        );
+        newTrack.enabled = entry.enabled !== false;
+        newTrack.isMemoryOnly = true;
+        analyzer.analyze(newTrack.filterParams); // repopulate filtered/tonic/phasic/peaks so the track is ready to render immediately
+        AppState.collectiveManager.addTrack(newTrack);
+        if (i === manifest.activeTrackIndex) newActiveId = trackId;
+        lostMedia.push(
+          ...(await restoreTrackMediaFromZip(newTrack, entry, zip)),
+        );
+      } catch (trackErr) {
+        console.warn(
+          `Skipping track "${entry.name || entry.file}" — failed to load:`,
+          trackErr,
+        );
+        failedTracks.push(entry.name || entry.file || `track #${i + 1}`);
+      }
+    }
+    return { newActiveId, failedTracks, lostMedia };
+  },
+
+  _restoreProjectState(manifest, newActiveId) {
+    Controllers.trackManager.switchActiveTrack(
+      newActiveId || AppState.collectiveManager.tracks[0].id,
+    );
+
+    if (manifest.settings) {
+      for (const [key, val] of Object.entries(
+        this._collectiveSliderValues(manifest.settings.sliders),
+      )) {
+        const n = Number(val);
+        if (Number.isFinite(n)) AppState.collectivePlaces[key] = n;
+      }
+      this._applyValues(AppState.contourControls, manifest.settings.contour);
+    }
+    if (AppState.viewMode === 'collective') {
+      GSRStorage.showCollectivePlaces();
+    }
+    if (manifest.settings || AppState.viewMode === 'collective') {
+      Controllers.events?.initializeLabels?.();
+    }
+
+    Controllers.street?.importStreets(manifest.streets);
+    Controllers.events?.showView(this.openingView(AppState.viewMode, manifest));
+
+    if (manifest.viewToggles && AppState.mapManager) {
+      Object.entries(manifest.viewToggles).forEach(([btnId, active]) => {
+        const el = document.getElementById(btnId);
+        const toggleMethod = this.VIEW_TOGGLE_BUTTONS[btnId];
+        if (!el || !toggleMethod) return;
+        el.classList.toggle('active', !!active);
+        if (typeof AppState.mapManager[toggleMethod] === 'function') {
+          AppState.mapManager[toggleMethod](!!active);
+        }
+      });
+    }
+
+    Controllers.trackManager.renderTrackList();
+  },
+
   /**
    * Save every open walk, with its photos and voice notes, as one .zip.
    * @returns {Promise<boolean>} false if it wasn't saved
    */
   async exportProject() {
-    if (typeof JSZip === 'undefined') {
-      GSRNotices.report(
-        'Zip support failed to load (check your internet connection) — cannot export a project bundle right now.',
-      );
-      return false;
-    }
+    if (!this._requireJSZip('export')) return false;
 
     const tracks = AppState.collectiveManager.tracks;
     if (tracks.length === 0) {
@@ -183,10 +294,7 @@ export const GSRCollectiveProject = {
     const failedTrackIds = new Set();
 
     try {
-      const canPaint =
-        typeof window !== 'undefined' &&
-        typeof window.HTMLCanvasElement === 'function';
-      if (canPaint) await BusyOverlay.nextPaint();
+      if (this._canPaint()) await BusyOverlay.nextPaint();
 
       const zip = new JSZip();
       const manifestTracks = [];
@@ -219,10 +327,7 @@ export const GSRCollectiveProject = {
         }
         const slug = `${String(i + 1).padStart(2, '0')}_${this._sanitizeName(track.name)}`;
         const filename = `${slug}.csv`;
-        zip.file(filename, csvText, {
-          compression: 'DEFLATE',
-          compressionOptions: { level: 6 },
-        });
+        zip.file(filename, csvText, ZIP_DEFLATE_OPTS);
 
         const media = await serializeTrackMediaForZip(track, slug, zip);
         if (media.failed.length) {
@@ -241,10 +346,11 @@ export const GSRCollectiveProject = {
       }
 
       const manifest = this._buildManifest(manifestTracks);
-      zip.file('manifest.json', JSON.stringify(manifest, null, 2), {
-        compression: 'DEFLATE',
-        compressionOptions: { level: 6 },
-      });
+      zip.file(
+        'manifest.json',
+        JSON.stringify(manifest, null, 2),
+        ZIP_DEFLATE_OPTS,
+      );
 
       const blob = await zip.generateAsync({ type: 'blob' });
       const stamp = new Date().toISOString().slice(0, 10);
@@ -277,12 +383,7 @@ export const GSRCollectiveProject = {
   },
 
   async importProject(file) {
-    if (typeof JSZip === 'undefined') {
-      GSRNotices.report(
-        'Zip support failed to load (check your internet connection) — cannot import a project bundle right now.',
-      );
-      return;
-    }
+    if (!this._requireJSZip('import')) return;
     if (!file) return;
 
     if (AppState.collectiveManager.tracks.length > 0) {
@@ -307,9 +408,7 @@ export const GSRCollectiveProject = {
 
     const releaseBusy = BusyOverlay.begin('Importing project…');
     try {
-      const canPaint =
-        typeof window !== 'undefined' &&
-        typeof window.HTMLCanvasElement === 'function';
+      const canPaint = this._canPaint();
       if (canPaint) await BusyOverlay.nextPaint();
       const zip = await JSZip.loadAsync(file);
       const manifestEntry = zip.file('manifest.json');
@@ -325,74 +424,14 @@ export const GSRCollectiveProject = {
         throw new Error('Not a valid project file — manifest has no tracks.');
       }
 
-      // Once we get past manifest validation we're committed to replacing the
-      // session — clearedExisting flags that for the catch block below, so a
-      // failure partway through still leaves the UI reflecting reality
-      // (whatever tracks did load, or a clean empty state) instead of the
-      // stale pre-import track list.
       Controllers.trackManager.clearAllTracks();
       clearedExisting = true;
 
-      // The project's Response delay, before any walk is analysed (a project
-      // saved without one opens at the default).
       AppState.setResponseDelay(manifest.settings?.responseDelay);
       GSRStorage.showResponseDelay();
 
-      let newActiveId = null;
-      const failedTracks = [];
-      const lostMedia = [];
-      let deadline =
-        (typeof performance !== 'undefined' ? performance.now() : 0) + 32;
-      for (let i = 0; i < manifest.tracks.length; i++) {
-        if (manifest.tracks.length > 1) {
-          BusyOverlay.setLabel(
-            `Importing walk ${i + 1} of ${manifest.tracks.length}…`,
-          );
-        }
-        if (
-          i > 0 &&
-          canPaint &&
-          typeof performance !== 'undefined' &&
-          performance.now() >= deadline
-        ) {
-          await BusyOverlay.yieldToBrowser();
-          deadline = performance.now() + 32;
-        }
-        const entry = manifest.tracks[i];
-        try {
-          const csvEntry = entry.file ? zip.file(entry.file) : null;
-          if (!csvEntry) throw new Error(`missing CSV "${entry.file}" in zip`);
-          const csvText = await csvEntry.async('string');
-
-          const analyzer = new GSRAnalyzer();
-          analyzer.parseCSV(csvText); // restores filterParams/gpsFilterParams/labels/exclusions from the CSV's own embedded headers
-
-          const trackId = `track_${Date.now()}_${Math.floor(Math.random() * 1000)}_${i}`;
-          const newTrack = Controllers.trackManager.createTrackObject(
-            trackId,
-            entry.name || entry.file,
-            entry.color || AppState.getNextTrackColor(),
-            analyzer,
-          );
-          newTrack.enabled = entry.enabled !== false;
-          newTrack.isMemoryOnly = true;
-          analyzer.analyze(newTrack.filterParams); // repopulate filtered/tonic/phasic/peaks so the track is ready to render immediately
-          AppState.collectiveManager.addTrack(newTrack);
-          if (i === manifest.activeTrackIndex) newActiveId = trackId;
-          lostMedia.push(
-            ...(await restoreTrackMediaFromZip(newTrack, entry, zip)),
-          );
-        } catch (trackErr) {
-          // One bad track (corrupt CSV, missing file) shouldn't sink the
-          // whole batch — skip it and keep going, same policy
-          // loadFilesSequentially() already uses for ordinary CSV drops.
-          console.warn(
-            `Skipping track "${entry.name || entry.file}" — failed to load:`,
-            trackErr,
-          );
-          failedTracks.push(entry.name || entry.file || `track #${i + 1}`);
-        }
-      }
+      const { newActiveId, failedTracks, lostMedia } =
+        await this._importTracksFromZip(zip, manifest, canPaint);
 
       if (AppState.collectiveManager.tracks.length === 0) {
         throw new Error('No tracks could be recovered from this project file.');
@@ -411,63 +450,7 @@ export const GSRCollectiveProject = {
         );
       }
 
-      // Make a track active first — this loads *that track's own* GSR/GPS
-      // sliders and re-analyses, exactly like opening any track normally
-      // would. In Collective view every track is analysed with its own
-      // settings, so no track takes on the active one's.
-      Controllers.trackManager.switchActiveTrack(
-        newActiveId || AppState.collectiveManager.tracks[0].id,
-      );
-
-      // Restore Collective view's own settings: its Places settings (kept
-      // apart from every walk's — see _collectiveSliderValues) and the
-      // contour sliders. The Places sliders show them once the view is
-      // Collective; contour applies *after* switchActiveTrack().
-      if (manifest.settings) {
-        for (const [key, val] of Object.entries(
-          this._collectiveSliderValues(manifest.settings.sliders),
-        )) {
-          const n = Number(val);
-          if (Number.isFinite(n)) AppState.collectivePlaces[key] = n;
-        }
-        this._applyValues(AppState.contourControls, manifest.settings.contour);
-        // _applyValues() sets el.value directly, which does NOT fire an
-        // 'input' event — so the on-screen text labels (e.g. "40 × 40" next
-        // to Grid Resolution) and filter-off dim states never got the
-        // memo, even though the slider thumb itself (native browser
-        // behavior, always reflects the live .value) was already showing
-        // the real restored value. Same fix storage.mjs's applyPreset()
-        // already applies via syncSliderValueDisplays() after doing the
-        // exact same direct .value assignment.
-        Controllers.events?.initializeLabels?.();
-      }
-      // Even with no saved Places settings: clearAllTracks() reset them, and
-      // the sliders must not keep showing the previous project's.
-      if (AppState.viewMode === 'collective') {
-        GSRStorage.showCollectivePlaces();
-        Controllers.events?.initializeLabels?.();
-      }
-
-      // A project without streets clears the last one's.
-      Controllers.street?.importStreets(manifest.streets);
-
-      Controllers.events?.showView(
-        this.openingView(AppState.viewMode, manifest),
-      );
-
-      if (manifest.viewToggles && AppState.mapManager) {
-        Object.entries(manifest.viewToggles).forEach(([btnId, active]) => {
-          const el = document.getElementById(btnId);
-          const toggleMethod = this.VIEW_TOGGLE_BUTTONS[btnId];
-          if (!el || !toggleMethod) return;
-          el.classList.toggle('active', !!active);
-          if (typeof AppState.mapManager[toggleMethod] === 'function') {
-            AppState.mapManager[toggleMethod](!!active);
-          }
-        });
-      }
-
-      Controllers.trackManager.renderTrackList();
+      this._restoreProjectState(manifest, newActiveId);
 
       if (AppState.viewMode === 'collective') {
         Controllers.ui.updateCollectiveMap();

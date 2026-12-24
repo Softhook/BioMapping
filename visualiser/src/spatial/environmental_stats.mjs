@@ -118,19 +118,19 @@ export const EnvironmentalStats = {
     const roadProfile = S.roadProfile(allData, activeTracks);
     const roadComparison = S.compareRoadExtremes(roadProfile);
     if (roadComparison) {
-      roadComparison.nWalks = new Set(
-        allData
-          .filter((d) => {
-            const tierKey = d.osm_road_class
-              ? RoadTypes.tierFor(d.osm_road_class)?.key
-              : null;
-            return (
-              tierKey === roadComparison.highKey ||
-              tierKey === roadComparison.lowKey
-            );
-          })
-          .map((d) => d.trackId),
-      ).size;
+      const seen = new Set();
+      for (const d of allData) {
+        const tierKey = d.osm_road_class
+          ? RoadTypes.tierFor(d.osm_road_class)?.key
+          : null;
+        if (
+          tierKey === roadComparison.highKey ||
+          tierKey === roadComparison.lowKey
+        ) {
+          seen.add(d.trackId);
+        }
+      }
+      roadComparison.nWalks = seen.size;
     }
     for (const p of roadProfile) delete p._sePhasic; // internal, not cached
     return { allData, correlationMatrix, roadProfile, roadComparison };
@@ -355,10 +355,11 @@ export const EnvironmentalStats = {
         const bin = Math.floor(row.time / PEAK_BIN_S);
         let bx = b.binX.get(bin);
         if (!bx) {
-          bx = [];
+          bx = { sum: 0, count: 0 };
           b.binX.set(bin, bx);
         }
-        bx.push(xP);
+        bx.sum += xP;
+        bx.count++;
         b.binPk.set(bin, peakCounts[i] || 0);
       }
     }
@@ -368,10 +369,8 @@ export const EnvironmentalStats = {
     for (const b of walks) {
       b.peakBinX = [];
       b.peakBinY = [];
-      for (const [bin, xs] of b.binX) {
-        let s = 0;
-        for (const v of xs) s += v;
-        b.peakBinX.push(s / xs.length);
+      for (const [bin, acc] of b.binX) {
+        b.peakBinX.push(acc.sum / acc.count);
         b.peakBinY.push(b.binPk.get(bin) || 0);
       }
     }
@@ -430,20 +429,23 @@ export const EnvironmentalStats = {
       if (s) speedBase = StatsMath.calculatePearsonCorrelation(s.x, s.y).r;
       chTonicSpeed = { r: pc.r, p: pc.p, method: 'single' };
     } else {
-      const usableMeta = (s) => StatsMath.metaCorrelation([s]).k > 0;
-      const paired = walks
-        .map(EnvironmentalStats._speedSeries)
-        .filter((s) => s !== null && usableMeta(s))
-        .map((s) => ({
-          raw: s,
-          residual: EnvironmentalStats._speedResiduals(s),
-        }))
-        .filter(({ residual }) => usableMeta(residual));
-      if (paired.length) {
-        speedBase = StatsMath.metaCorrelation(paired.map((p) => p.raw)).r;
-        chTonicSpeed = gradeMeta(
-          StatsMath.metaCorrelation(paired.map((p) => p.residual)),
+      const rawEntries = [];
+      const resEntries = [];
+      for (const w of walks) {
+        const s = EnvironmentalStats._speedSeries(w);
+        if (!s) continue;
+        const rawEntry = StatsMath._metaGroupEntry(s);
+        if (!rawEntry) continue;
+        const resEntry = StatsMath._metaGroupEntry(
+          EnvironmentalStats._speedResiduals(s),
         );
+        if (!resEntry) continue;
+        rawEntries.push(rawEntry);
+        resEntries.push(resEntry);
+      }
+      if (rawEntries.length) {
+        speedBase = StatsMath._poolMetaEntries(rawEntries).r;
+        chTonicSpeed = gradeMeta(StatsMath._poolMetaEntries(resEntries));
       } else {
         chTonicSpeed = { r: NaN, p: NaN, method: 'fewWalks' };
       }
@@ -598,23 +600,22 @@ export const EnvironmentalStats = {
 
   /** @private */
   _roadClassStats(key, val) {
-    const n = val.phasicVals.length;
-    const nT = val.tonicVals.length;
-    const meanPhasic = val.phasicVals.reduce((s, v) => s + v, 0) / n;
-    const meanTonic =
-      nT > 0 ? val.tonicVals.reduce((s, v) => s + v, 0) / nT : 0;
     // Sample SD (n − 1): it feeds a standard error, and dividing by n
     // narrows the interval on thinly-sampled road classes.
-    const stdPhasic = Math.sqrt(
-      val.phasicVals.reduce((s, v) => s + (v - meanPhasic) ** 2, 0) / (n - 1),
-    );
-    const stdTonic =
-      nT > 1
-        ? Math.sqrt(
-            val.tonicVals.reduce((s, v) => s + (v - meanTonic) ** 2, 0) /
-              (nT - 1),
-          )
-        : 0;
+    const meanAndSampleSd = (arr) => {
+      const len = arr.length;
+      if (len === 0) return { mean: 0, sd: 0 };
+      let sum = 0;
+      for (let i = 0; i < len; i++) sum += arr[i];
+      const mean = sum / len;
+      if (len < 2) return { mean, sd: 0 };
+      let sq = 0;
+      for (let i = 0; i < len; i++) sq += (arr[i] - mean) ** 2;
+      return { mean, sd: Math.sqrt(sq / (len - 1)) };
+    };
+    const n = val.phasicVals.length;
+    const { mean: meanPhasic, sd: stdPhasic } = meanAndSampleSd(val.phasicVals);
+    const { mean: meanTonic, sd: stdTonic } = meanAndSampleSd(val.tonicVals);
     // CI uses the effective sample size, not the raw second count:
     // consecutive 1 Hz EDA samples are correlated, so sqrt(n) overstates
     // precision. Effective N is summed over per-walk estimates so the

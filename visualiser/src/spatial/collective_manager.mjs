@@ -12,6 +12,16 @@ import { SpatialGrid } from './spatial_grid.mjs';
 
 const isTriIndex = (s) => s === 'tri_index' || s === 'triIndex';
 
+function cubicInterpolate(p0, p1, p2, p3, t) {
+  return (
+    0.5 *
+    ((-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+      (-p0 + p2) * t +
+      2 * p1)
+  );
+}
+
 /**
  * O(N) running-sum moving average over `{ val }` series entries. Rows that
  * `mask` marks 0 (no real reading) are left out like missing values.
@@ -140,16 +150,6 @@ export class GSRCollectiveManager {
       new Array(targetCols).fill(null),
     );
 
-    function cubicInterpolate(p0, p1, p2, p3, t) {
-      return (
-        0.5 *
-        ((-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t +
-          (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
-          (-p0 + p2) * t +
-          2 * p1)
-      );
-    }
-
     for (let r = 0; r < targetRows; r++) {
       const srcR = (r / (targetRows - 1)) * (rows - 1);
       const r0 = Math.floor(srcR);
@@ -257,7 +257,9 @@ export class GSRCollectiveManager {
     const { bounds, active } = boundsResult;
 
     const { points, peaks, trackPointRanges, peaksRefAmplitude, peakSigma } =
-      this._collectContourPoints(active, params);
+      this._collectContourPoints(active, params, {
+        includePeaks: params.topographySource === 'peaks',
+      });
     if (points.length === 0) return [];
 
     const gridCtx = this._buildContourGrid(
@@ -378,7 +380,7 @@ export class GSRCollectiveManager {
    * `params`. Also derives the peak reference amplitude/sigma used by the
    * 'peaks' topography source.
    */
-  _collectContourPoints(active, params) {
+  _collectContourPoints(active, params, { includePeaks = true } = {}) {
     const { temporalSmoothingWindow, useNormalization, topographySource } =
       params;
 
@@ -550,24 +552,26 @@ export class GSRCollectiveManager {
         trackPointRanges.push({ start: trackStartIdx, end: points.length });
       }
 
-      // If normalising, scale peak amplitudes by the cached standard deviation of the participant's phasic values.
-      // This is a standard psychophysiological normalisation (SCR amplitude in units of background variance).
-      const phasicStd = !useNormalization
-        ? 1
-        : range
-          ? perTrackNorm(t.analyzer.phasic || [], range, mask)?.std || 1
-          : t.analyzer.phasicStd || 1;
+      if (includePeaks) {
+        // If normalising, scale peak amplitudes by the cached standard deviation of the participant's phasic values.
+        // This is a standard psychophysiological normalisation (SCR amplitude in units of background variance).
+        const phasicStd = !useNormalization
+          ? 1
+          : range
+            ? perTrackNorm(t.analyzer.phasic || [], range, mask)?.std || 1
+            : t.analyzer.phasicStd || 1;
 
-      t.analyzer.peaks.forEach((pk) => {
-        if (pk.excluded) return;
-        const coords = t.analyzer.placeOf(pk.index);
-        if (coords) {
-          const amplitude = useNormalization
-            ? pk.amplitude / phasicStd
-            : pk.amplitude;
-          peaks.push({ lat: coords.lat, lon: coords.lon, amplitude });
-        }
-      });
+        t.analyzer.peaks.forEach((pk) => {
+          if (pk.excluded) return;
+          const coords = t.analyzer.placeOf(pk.index);
+          if (coords) {
+            const amplitude = useNormalization
+              ? pk.amplitude / phasicStd
+              : pk.amplitude;
+            peaks.push({ lat: coords.lat, lon: coords.lon, amplitude });
+          }
+        });
+      }
     }
 
     // Reference (mean) amplitude across all active peaks, for the same clamped
@@ -598,13 +602,17 @@ export class GSRCollectiveManager {
     const latMid = (bounds.minLat + bounds.maxLat) / 2;
     const scale = GeoUtils.getGeodesicScale(latMid);
     const { degToMeterLat: DEG_TO_M_LAT, degToMeterLon: DEG_TO_M_LON } = scale;
-    const getDistanceMeters = (lat1, lon1, lat2, lon2) =>
-      GeoUtils.distanceMeters(lat1, lon1, lat2, lon2, scale);
 
-    const gridLatOf = (r) =>
-      bounds.minLat + (r / (rows - 1)) * (bounds.maxLat - bounds.minLat);
-    const gridLonOf = (c) =>
-      bounds.minLon + (c / (cols - 1)) * (bounds.maxLon - bounds.minLon);
+    const lats = new Float64Array(rows);
+    for (let r = 0; r < rows; r++) {
+      lats[r] =
+        bounds.minLat + (r / (rows - 1)) * (bounds.maxLat - bounds.minLat);
+    }
+    const lons = new Float64Array(cols);
+    for (let c = 0; c < cols; c++) {
+      lons[c] =
+        bounds.minLon + (c / (cols - 1)) * (bounds.maxLon - bounds.minLon);
+    }
     // Window (in grid rows/cols) that could possibly fall within `meters` of
     // a point at (lat, lon) — delegates to shared SpatialGrid.computeCellWindow.
     const cellWindowFor = (lat, lon, meters) =>
@@ -619,41 +627,27 @@ export class GSRCollectiveManager {
         DEG_TO_M_LON,
       );
 
-    // Boundary mask — is this cell within isolationRadius of ANY (sampled)
-    // walk-track point? Splat each sampled point onto its own small window
-    // of nearby cells instead of, per cell, scanning every sampled point
-    // with an early break — same "is any point near" answer (see below),
-    // computed without the O(rows*cols*sampledPoints) worst case (a cell
-    // far from every track — which happens for most of the grid outside a
-    // track's own corridor — used to scan the ENTIRE sampled point set
-    // before concluding "not near").
-    //
-    // Equivalence: the original's fallback `minTrackDist > isolationRadius`
-    // check only ever runs when `!isNearTrack` — i.e. no sampled point was
-    // within isolationRadius — which by construction already means every
-    // sampled distance exceeded isolationRadius, so minTrackDist (their min)
-    // must exceed it too. The fallback condition is therefore always true
-    // exactly when isNearTrack is false, making the mask equivalent to
-    // "was any sampled point within isolationRadius of this cell" — which is
-    // what the splat below computes directly. Verified empirically against
-    // the original cell-major scan on real tracks, not just by this
-    // derivation (see tests/test_collective_manager.js).
+    // Splat each sampled point onto its local window: equivalent to checking
+    // whether any sampled point lies within `isolationRadius` of each cell,
+    // without scanning all points for cells far from every walk.
     const checkStep = Math.max(
       1,
       Math.floor(points.length / (rows * cols * 2)),
     );
+    const isoSq = isolationRadius * isolationRadius;
     const nearTrack = new Uint8Array(rows * cols);
     for (let i = 0; i < points.length; i += checkStep) {
       const p = points[i];
       const w = cellWindowFor(p.lat, p.lon, isolationRadius);
       for (let r = w.rMin; r <= w.rMax; r++) {
-        const gridLat = gridLatOf(r);
+        const dy = (lats[r] - p.lat) * DEG_TO_M_LAT;
+        const dy2 = dy * dy;
         const rowOff = r * cols;
         for (let c = w.cMin; c <= w.cMax; c++) {
           const idx = rowOff + c;
           if (nearTrack[idx]) continue;
-          const dist = getDistanceMeters(gridLat, gridLonOf(c), p.lat, p.lon);
-          if (dist <= isolationRadius) nearTrack[idx] = 1;
+          const dx = (lons[c] - p.lon) * DEG_TO_M_LON;
+          if (dy2 + dx * dx <= isoSq) nearTrack[idx] = 1;
         }
       }
     }
@@ -662,9 +656,10 @@ export class GSRCollectiveManager {
       rows,
       cols,
       grid,
-      getDistanceMeters,
-      gridLatOf,
-      gridLonOf,
+      lats,
+      lons,
+      degToMeterLat: DEG_TO_M_LAT,
+      degToMeterLon: DEG_TO_M_LON,
       cellWindowFor,
       nearTrack,
     };
@@ -685,10 +680,11 @@ export class GSRCollectiveManager {
     const {
       rows,
       cols,
+      lats,
+      lons,
+      degToMeterLat,
+      degToMeterLon,
       cellWindowFor,
-      gridLatOf,
-      gridLonOf,
-      getDistanceMeters,
       nearTrack,
     } = gridCtx;
 
@@ -709,6 +705,7 @@ export class GSRCollectiveManager {
     let upsampledCoverageRatioGrid = null;
     if (coverageWeighting > 0) {
       const coverageRadius = isolationRadius * 1.5; // same spatial scale as the IDW/envelope radius below
+      const covRadiusSq = coverageRadius * coverageRadius;
       const coverageSigma = coverageRadius / 3;
       const twoCovSigmaSq = 2 * coverageSigma * coverageSigma;
       const coverageGrid = new Float64Array(rows * cols);
@@ -727,12 +724,15 @@ export class GSRCollectiveManager {
           if (w.cMin < touchedMinC) touchedMinC = w.cMin;
           if (w.cMax > touchedMaxC) touchedMaxC = w.cMax;
           for (let r = w.rMin; r <= w.rMax; r++) {
-            const gridLat = gridLatOf(r);
+            const dy = (lats[r] - p.lat) * degToMeterLat;
+            const dy2 = dy * dy;
+            if (dy2 > covRadiusSq) continue;
             const rowOff = r * cols;
             for (let c = w.cMin; c <= w.cMax; c++) {
-              const d = getDistanceMeters(gridLat, gridLonOf(c), p.lat, p.lon);
-              if (d > coverageRadius) continue;
-              const decay = Math.exp(-(d * d) / twoCovSigmaSq);
+              const dx = (lons[c] - p.lon) * degToMeterLon;
+              const dSq = dy2 + dx * dx;
+              if (dSq > covRadiusSq) continue;
+              const decay = Math.exp(-dSq / twoCovSigmaSq);
               const idx = rowOff + c;
               if (decay > trackMaxArr[idx]) trackMaxArr[idx] = decay;
             }
@@ -837,9 +837,10 @@ export class GSRCollectiveManager {
     const {
       rows,
       cols,
-      gridLatOf,
-      gridLonOf,
-      getDistanceMeters,
+      lats,
+      lons,
+      degToMeterLat,
+      degToMeterLon,
       nearTrack,
       cellWindowFor,
     } = gridCtx;
@@ -870,6 +871,7 @@ export class GSRCollectiveManager {
       voteCount = new Float64Array(rows * cols);
       localMaxArr = new Float64Array(rows * cols).fill(-Infinity);
       const idwRadius = isolationRadius * 1.5;
+      const idwRadiusSq = idwRadius * idwRadius;
       // Envelope (local-max) contributions are distance-decayed with the same Gaussian
       // shape as the "Peak Arousal Hotspots" KDE, sigma tied to idwRadius so it reaches
       // ~0 near the cutoff. Without this, a raw (non-decayed) max would stay flat right
@@ -907,25 +909,29 @@ export class GSRCollectiveManager {
           if (w.cMin < touchedMinC) touchedMinC = w.cMin;
           if (w.cMax > touchedMaxC) touchedMaxC = w.cMax;
           for (let r = w.rMin; r <= w.rMax; r++) {
-            const gridLat = gridLatOf(r);
+            const dy = (lats[r] - p.lat) * degToMeterLat;
+            const dy2 = dy * dy;
+            if (dy2 > idwRadiusSq) continue;
             const rowOff = r * cols;
             for (let c = w.cMin; c <= w.cMax; c++) {
               const idx = rowOff + c;
               if (!nearTrack[idx] || hasExactMatch[idx]) continue;
-              const d = getDistanceMeters(gridLat, gridLonOf(c), p.lat, p.lon);
-              if (softening === 0 && d < 1e-3) {
+              const dx = (lons[c] - p.lon) * degToMeterLon;
+              const dSq = dy2 + dx * dx;
+              if (softening === 0 && dSq < 1e-6) {
                 exactMatchVal[idx] = pointVal;
                 if (pointVal > localMaxArr[idx]) localMaxArr[idx] = pointVal;
                 hasExactMatch[idx] = 1;
                 continue;
               }
-              if (d <= idwRadius) {
+              if (dSq <= idwRadiusSq) {
+                const d = Math.sqrt(dSq);
                 const wt = 1.0 / (d + softening) ** idwExponent;
                 sumWeightedVal[idx] += wt * pointVal;
                 sumWeight[idx] += wt;
                 const envelopeVal =
                   envFloor +
-                  (pointVal - envFloor) * Math.exp(-(d * d) / twoEnvSigmaSq);
+                  (pointVal - envFloor) * Math.exp(-dSq / twoEnvSigmaSq);
                 if (envelopeVal > localMaxArr[idx])
                   localMaxArr[idx] = envelopeVal;
               }
@@ -959,6 +965,7 @@ export class GSRCollectiveManager {
       // avoiding an O(rows * cols * peaks) full-grid scan.
       peakDensityGrid = new Float64Array(rows * cols);
       const peakCutoff = 4 * peakSigma;
+      const peakCutoffSq = peakCutoff * peakCutoff;
       const twoPeakSigmaSq = 2 * peakSigma * peakSigma;
       for (const pk of peaks) {
         const weight = GSRSpatialClustering.relativeAmplitudeWeight(
@@ -967,15 +974,17 @@ export class GSRCollectiveManager {
         );
         const w = cellWindowFor(pk.lat, pk.lon, peakCutoff);
         for (let r = w.rMin; r <= w.rMax; r++) {
-          const gLat = gridLatOf(r);
+          const dy = (lats[r] - pk.lat) * degToMeterLat;
+          const dy2 = dy * dy;
+          if (dy2 > peakCutoffSq) continue;
           const rOff = r * cols;
           for (let c = w.cMin; c <= w.cMax; c++) {
             const idx = rOff + c;
             if (!nearTrack[idx]) continue;
-            const d = getDistanceMeters(gLat, gridLonOf(c), pk.lat, pk.lon);
-            if (d <= peakCutoff) {
-              peakDensityGrid[idx] +=
-                weight * Math.exp(-(d * d) / twoPeakSigmaSq);
+            const dx = (lons[c] - pk.lon) * degToMeterLon;
+            const dSq = dy2 + dx * dx;
+            if (dSq <= peakCutoffSq) {
+              peakDensityGrid[idx] += weight * Math.exp(-dSq / twoPeakSigmaSq);
             }
           }
         }

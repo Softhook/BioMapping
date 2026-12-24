@@ -120,16 +120,7 @@ export const StreetStrip = {
   },
 
   _rowAt(raw, time) {
-    if (!raw.length) return -1;
-    let lo = 0;
-    let hi = raw.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (raw[mid].time < time) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo > 0 && time - raw[lo - 1].time < raw[lo].time - time) lo--;
-    return lo;
+    return StatsMath.findClosestTimeIndex(raw, time);
   },
 
   /** `pts` every `step` metres, with distance along: [{x, y, s}]. */

@@ -7,6 +7,8 @@ import { GeoUtils } from '../gps/geo_utils.mjs';
 import { MarchingSquares } from '../render/marching_squares.mjs';
 import { SpatialGrid } from './spatial_grid.mjs';
 
+const toNum = (v) => (typeof v === 'number' ? v : parseFloat(v));
+
 export const GSRSpatialClustering = {
   /**
    * Compact spatial clustering for the Arousal Places layer.
@@ -41,21 +43,18 @@ export const GSRSpatialClustering = {
   compactClusters(peaks, radiusMeters = 35, separationFactor = 1.8) {
     if (!peaks || peaks.length === 0) return [];
     const n = peaks.length;
-    const R =
-      isNaN(parseFloat(radiusMeters)) || parseFloat(radiusMeters) <= 0
-        ? 35
-        : parseFloat(radiusMeters);
-    const SEP = isNaN(parseFloat(separationFactor))
-      ? 1.8
-      : Math.max(1, parseFloat(separationFactor));
+    const rNum = parseFloat(radiusMeters);
+    const R = isNaN(rNum) || rNum <= 0 ? 35 : rNum;
+    const sepNum = parseFloat(separationFactor);
+    const SEP = isNaN(sepNum) ? 1.8 : Math.max(1, sepNum);
     const sepR2 = R * SEP * (R * SEP);
 
     // Project to a local metric plane (metres) centred on the mean position.
     let latSum = 0,
       lonSum = 0;
     for (let i = 0; i < n; i++) {
-      latSum += parseFloat(peaks[i].lat);
-      lonSum += parseFloat(peaks[i].lon);
+      latSum += toNum(peaks[i].lat);
+      lonSum += toNum(peaks[i].lon);
     }
     const latMid = latSum / n;
     const lonMid = lonSum / n;
@@ -64,8 +63,8 @@ export const GSRSpatialClustering = {
     const x = new Float64Array(n);
     const y = new Float64Array(n);
     for (let i = 0; i < n; i++) {
-      x[i] = (parseFloat(peaks[i].lon) - lonMid) * scale.degToMeterLon;
-      y[i] = (parseFloat(peaks[i].lat) - latMid) * scale.degToMeterLat;
+      x[i] = (toNum(peaks[i].lon) - lonMid) * scale.degToMeterLon;
+      y[i] = (toNum(peaks[i].lat) - latMid) * scale.degToMeterLat;
     }
 
     // Uniform grid index, cell = R, so a neighbour query only scans a 3x3 block.
@@ -182,7 +181,7 @@ export const GSRSpatialClustering = {
    * Generates rounded, concave boundary polygons for a cluster of peaks.
    * Uses a local density grid calculation and Marching Squares.
    *
-   * @param {Array<{lat: number, lon: number}>} cluster - List of peaks in this cluster.
+   * @param {Array<{lat: number, lon: number, amplitude?: number}>} cluster - List of peaks in this cluster.
    * @param {number} sigma - Gaussian kernel standard deviation in meters.
    * @param {number} thresholdRadius - Desired boundary radius in meters around a single peak.
    * @param {number|null} [refAmplitude=null] - Reference (e.g. mean) peak amplitude across the
@@ -200,13 +199,6 @@ export const GSRSpatialClustering = {
     refAmplitude = null,
   ) {
     if (!cluster || cluster.length === 0) return [];
-
-    // Per-peak relative-severity weighting — see relativeAmplitudeWeight() above for the
-    // shared clamp rationale. Note this preserves the isolevel-reachability guarantee that
-    // motivated the 0.55 floor (a lone peak's density should still reach the boundary
-    // isolevel given the default sigma/thresholdRadius pairing), just centralized.
-    const weightForPeak = (pk) =>
-      GSRSpatialClustering.relativeAmplitudeWeight(pk.amplitude, refAmplitude);
 
     let s = parseFloat(sigma);
     if (isNaN(s) || s <= 0) s = 15;
@@ -278,9 +270,12 @@ export const GSRSpatialClustering = {
     // Calculate density at each grid cell, one peak's window at a time.
     for (let i = 0; i < m; i++) {
       const pk = cluster[i];
-      const w = weightForPeak(pk);
-      const pkLat = parseFloat(pk.lat);
-      const pkLon = parseFloat(pk.lon);
+      const w = GSRSpatialClustering.relativeAmplitudeWeight(
+        pk.amplitude,
+        refAmplitude,
+      );
+      const pkLat = toNum(pk.lat);
+      const pkLon = toNum(pk.lon);
       const { rMin, rMax, cMin, cMax } = SpatialGrid.computeCellWindow(
         pkLat,
         pkLon,
@@ -445,15 +440,17 @@ export const GSRSpatialClustering = {
         tailNode = a === tailNode ? b : a;
         pts.push(segments[e][far]);
       }
+      const headPts = [];
       for (let e = nextFrom(headNode); e !== -1; e = nextFrom(headNode)) {
         usedSeg[e] = 1;
         const [a, b] = segEnds[e];
         const far = a === headNode ? 1 : 0;
         headNode = a === headNode ? b : a;
-        pts.unshift(segments[e][far]);
+        headPts.push(segments[e][far]);
       }
+      const fullPts = headPts.length ? headPts.reverse().concat(pts) : pts;
 
-      if (pts.length >= 3) paths.push(pts);
+      if (fullPts.length >= 3) paths.push(fullPts);
     }
 
     return paths;

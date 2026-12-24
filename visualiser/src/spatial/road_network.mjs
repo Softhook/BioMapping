@@ -150,8 +150,12 @@ export const RoadNetwork = {
       for (let gx = x0; gx <= x1; gx++)
         for (let gy = y0; gy <= y1; gy++) {
           const key = `${gx},${gy}`;
-          if (!net.grid.has(key)) net.grid.set(key, []);
-          net.grid.get(key).push(s);
+          let cell = net.grid.get(key);
+          if (!cell) {
+            cell = [];
+            net.grid.set(key, cell);
+          }
+          cell.push(s);
         }
     }
     return net;
@@ -225,12 +229,14 @@ export const RoadNetwork = {
       [pA, p.u * lp],
       [pB, (1 - p.u) * lp],
     ];
-    for (const [k, c] of start)
-      if (!dist.has(k) || c < dist.get(k)) {
+    for (const [k, c] of start) {
+      const prevDist = dist.get(k);
+      if (prevDist === undefined || c < prevDist) {
         dist.set(k, c);
         prev.set(k, A);
         heap.push(c, k);
       }
+    }
     // Either end of the target's piece leads on to the target itself.
     const toB = new Map([
       [qA, q.u * lq],
@@ -245,15 +251,17 @@ export const RoadNetwork = {
       done.add(k);
       const dk = dist.get(k);
       if (dk >= found) break;
-      if (toB.has(k) && dk + toB.get(k) < found) {
-        found = dk + toB.get(k);
+      const goalCost = toB.get(k);
+      if (goalCost !== undefined && dk + goalCost < found) {
+        found = dk + goalCost;
         via = k;
       }
       const list = adj[k];
       for (let i = 0; i < list.length; i += 2) {
         const m = list[i];
         const c = dk + list[i + 1];
-        if (!dist.has(m) || c < dist.get(m)) {
+        const prevDist = dist.get(m);
+        if (prevDist === undefined || c < prevDist) {
           dist.set(m, c);
           prev.set(m, k);
           heap.push(c, m);
