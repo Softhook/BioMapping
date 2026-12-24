@@ -3,7 +3,7 @@
  * Handles rate limits, backoffs, retries, mirror fallback, and network queries.
  */
 
-import { backoffMs, retryAfterMs } from './http_retry.mjs';
+import { backoffMs, retryAfterMs, sleep } from './http_retry.mjs';
 
 export const OverpassClient = {
   // Tried in order. Transient server errors (502/503/504), rate limits (429),
@@ -165,6 +165,14 @@ out skel qt;`;
     await OverpassClient._enforceRateLimit(endpoint, onProgress);
 
     const maxRetries = 3;
+    const retryWait = (attempt, waitMs, label) => {
+      if (onProgress) {
+        onProgress(
+          `${label} ${Math.ceil(waitMs / 1000)}s… (attempt ${attempt + 1}/${maxRetries})`,
+        );
+      }
+      return sleep(waitMs);
+    };
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       let timeoutId;
@@ -205,11 +213,11 @@ out skel qt;`;
           );
 
           if (attempt < maxRetries) {
-            const msg =
-              `Overpass API rate-limited (HTTP ${response.status}). ` +
-              `Waiting ${Math.ceil(cooldownMs / 1000)}s… (attempt ${attempt + 1}/${maxRetries})`;
-            if (onProgress) onProgress(msg);
-            await new Promise((r) => setTimeout(r, cooldownMs));
+            await retryWait(
+              attempt,
+              cooldownMs,
+              `Overpass API rate-limited (HTTP ${response.status}). Waiting`,
+            );
             continue;
           }
 
@@ -221,14 +229,11 @@ out skel qt;`;
 
         if (response.status === 504) {
           if (attempt < maxRetries) {
-            const waitMs = backoffMs(attempt, 5000);
-            if (onProgress) {
-              onProgress(
-                `Overpass API timed out (504). Retrying in ${Math.ceil(waitMs / 1000)}s… ` +
-                  `(attempt ${attempt + 1}/${maxRetries})`,
-              );
-            }
-            await new Promise((r) => setTimeout(r, waitMs));
+            await retryWait(
+              attempt,
+              backoffMs(attempt, 5000),
+              'Overpass API timed out (504). Retrying in',
+            );
             continue;
           }
           throw new Error(
@@ -240,14 +245,11 @@ out skel qt;`;
 
         if (response.status === 502 || response.status === 503) {
           if (attempt < maxRetries) {
-            const waitMs = backoffMs(attempt, 2000);
-            if (onProgress) {
-              onProgress(
-                `Overpass API unavailable (HTTP ${response.status}). Retrying in ${Math.ceil(waitMs / 1000)}s… ` +
-                  `(attempt ${attempt + 1}/${maxRetries})`,
-              );
-            }
-            await new Promise((r) => setTimeout(r, waitMs));
+            await retryWait(
+              attempt,
+              backoffMs(attempt, 2000),
+              `Overpass API unavailable (HTTP ${response.status}). Retrying in`,
+            );
             continue;
           }
           throw new Error(
@@ -266,14 +268,11 @@ out skel qt;`;
         throw new Error(hint);
       } catch (err) {
         if (err.name === 'AbortError' && attempt < maxRetries) {
-          const waitMs = backoffMs(attempt, 5000);
-          if (onProgress) {
-            onProgress(
-              `Request timed out. Retrying in ${Math.ceil(waitMs / 1000)}s… ` +
-                `(attempt ${attempt + 1}/${maxRetries})`,
-            );
-          }
-          await new Promise((r) => setTimeout(r, waitMs));
+          await retryWait(
+            attempt,
+            backoffMs(attempt, 5000),
+            'Request timed out. Retrying in',
+          );
           continue;
         }
         throw err;

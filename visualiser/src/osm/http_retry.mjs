@@ -30,3 +30,22 @@ export function retryAfterMs(response, fallbackMs) {
   if (!isNaN(sec) && sec > 0) return Math.round(sec * 1000);
   return fallbackMs;
 }
+
+/**
+ * Wait `ms` milliseconds, resolving early if `signal` aborts.
+ * @param {number} ms
+ * @param {AbortSignal|null} [signal]
+ * @returns {Promise<void>}
+ */
+export function sleep(ms, signal = null) {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener?.('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener?.('abort', done, { once: true });
+  });
+}

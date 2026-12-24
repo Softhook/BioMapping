@@ -39,6 +39,29 @@ const TYPE_SIZES = {
   12: 8,
 };
 
+const HOST_LITTLE_ENDIAN = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+function readOneValue(view, type, off, little) {
+  switch (type) {
+    case 1:
+    case 6:
+    case 7:
+      return view.getUint8(off);
+    case 3:
+    case 8:
+      return view.getUint16(off, little);
+    case 4:
+    case 9:
+      return view.getUint32(off, little);
+    case 11:
+      return view.getFloat32(off, little);
+    case 12:
+      return view.getFloat64(off, little);
+    default:
+      return view.getUint32(off, little);
+  }
+}
+
 /**
  * Read a single TIFF IFD entry's value(s), following the offset pointer
  * when the value doesn't fit inline (TIFF 6.0 §2, "Value/Offset").
@@ -54,30 +77,12 @@ function readTagValue(view, entryOffset, little) {
       ? valueFieldOffset
       : view.getUint32(valueFieldOffset, little);
 
-  const readOne = (off) => {
-    switch (type) {
-      case 1:
-      case 6:
-      case 7:
-        return view.getUint8(off);
-      case 3:
-      case 8:
-        return view.getUint16(off, little);
-      case 4:
-      case 9:
-        return view.getUint32(off, little);
-      case 11:
-        return view.getFloat32(off, little);
-      case 12:
-        return view.getFloat64(off, little);
-      default:
-        return view.getUint32(off, little);
-    }
-  };
-
-  const vals = [];
-  for (let i = 0; i < count; i++) vals.push(readOne(dataOffset + i * elemSize));
-  return count === 1 ? vals[0] : vals;
+  if (count === 1) return readOneValue(view, type, dataOffset, little);
+  const vals = new Array(count);
+  for (let i = 0; i < count; i++) {
+    vals[i] = readOneValue(view, type, dataOffset + i * elemSize, little);
+  }
+  return vals;
 }
 
 const first = (v) => (Array.isArray(v) ? v[0] : v);
@@ -332,10 +337,23 @@ export async function decodeFloat32Tiff(buffer) {
     throw new Error('TIFF has neither strip nor tile data.');
   }
 
-  const pixelView = new DataView(pixelBytes.buffer);
-  const data = new Float32Array(width * height);
-  for (let i = 0; i < data.length; i++) {
-    data[i] = pixelView.getFloat32(i * 4, little);
+  let data;
+  if (little === HOST_LITTLE_ENDIAN && pixelBytes.byteOffset % 4 === 0) {
+    data = new Float32Array(
+      pixelBytes.buffer,
+      pixelBytes.byteOffset,
+      width * height,
+    );
+  } else {
+    const pixelView = new DataView(
+      pixelBytes.buffer,
+      pixelBytes.byteOffset,
+      pixelBytes.byteLength,
+    );
+    data = new Float32Array(width * height);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = pixelView.getFloat32(i * 4, little);
+    }
   }
 
   return { width, height, data };

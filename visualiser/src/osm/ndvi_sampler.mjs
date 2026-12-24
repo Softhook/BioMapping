@@ -46,7 +46,7 @@
 import { SafeStorage } from '../core/safe_storage.mjs';
 import { GeoUtils } from '../gps/geo_utils.mjs';
 import { GpsPipeline } from '../gps/gps_pipeline.mjs';
-import { backoffMs, retryAfterMs } from './http_retry.mjs';
+import { backoffMs, retryAfterMs, sleep } from './http_retry.mjs';
 import { OSMEnricher } from './osm_enrichment.mjs';
 import {
   decodeFloat32Tiff,
@@ -481,12 +481,13 @@ export const NDVISampler = {
     const { width, height, data } = rasterTile;
     const imgData = ctx.createImageData(width, height);
     const out = imgData.data;
+    const thresh = this.NODATA_SENTINEL_THRESHOLD;
     const range = this.NDVI_GREYSCALE_MAX - this.NDVI_GREYSCALE_MIN;
 
     for (let i = 0; i < data.length; i++) {
       const v = data[i];
       const o = i * 4;
-      if (!this._isValidNdvi(v)) {
+      if (!(v > thresh)) {
         out[o + 3] = 0; // transparent nodata
         continue;
       }
@@ -514,16 +515,7 @@ export const NDVISampler = {
   _providerRateLimits: new Map(),
 
   _sleepWithSignal(ms, signal) {
-    if (signal?.aborted) return Promise.resolve();
-    return new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        signal?.removeEventListener?.('abort', done);
-        resolve(undefined);
-      };
-      const timer = setTimeout(done, ms);
-      signal?.addEventListener?.('abort', done, { once: true });
-    });
+    return sleep(ms, signal);
   },
 
   /**
@@ -558,6 +550,11 @@ export const NDVISampler = {
     const signal = options.signal || null;
     const onRetry = options.onRetry || (() => {});
 
+    const retry = async (attempt, waitMs, reason) => {
+      onRetry(attempt + 1, waitMs, reason);
+      await this._sleepWithSignal(waitMs, signal);
+    };
+
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (signal?.aborted) return null;
       await this._enforceRateLimit(providerId, signal);
@@ -577,9 +574,11 @@ export const NDVISampler = {
         } catch (networkErr) {
           if (signal?.aborted) return null;
           if (attempt < maxRetries) {
-            const waitMs = backoffMs(attempt, 400);
-            onRetry(attempt + 1, waitMs, networkErr.message || 'Network error');
-            await this._sleepWithSignal(waitMs, signal);
+            await retry(
+              attempt,
+              backoffMs(attempt, 400),
+              networkErr.message || 'Network error',
+            );
             continue;
           }
           return null;
@@ -600,13 +599,11 @@ export const NDVISampler = {
               buf === undefined || err instanceof TiffDamagedError;
             if (!damaged) throw err;
             if (attempt < maxRetries) {
-              const waitMs = backoffMs(attempt, 400);
-              onRetry(
-                attempt + 1,
-                waitMs,
+              await retry(
+                attempt,
+                backoffMs(attempt, 400),
                 err.message || 'Tile arrived damaged',
               );
-              await this._sleepWithSignal(waitMs, signal);
               continue;
             }
             return null;
@@ -617,12 +614,11 @@ export const NDVISampler = {
           const retryAfter = retryAfterMs(response, 5000 * 2 ** attempt);
           this._providerRateLimits.set(providerId, Date.now() + retryAfter);
           if (attempt < maxRetries) {
-            onRetry(
-              attempt + 1,
+            await retry(
+              attempt,
               retryAfter,
               `Rate limited (HTTP ${response.status})`,
             );
-            await this._sleepWithSignal(retryAfter, signal);
             continue;
           }
           return null;
@@ -630,13 +626,11 @@ export const NDVISampler = {
 
         if (response.status >= 500) {
           if (attempt < maxRetries) {
-            const waitMs = backoffMs(attempt, 500);
-            onRetry(
-              attempt + 1,
-              waitMs,
+            await retry(
+              attempt,
+              backoffMs(attempt, 500),
               `Server error (HTTP ${response.status})`,
             );
-            await this._sleepWithSignal(waitMs, signal);
             continue;
           }
           return null;
@@ -935,6 +929,7 @@ export const NDVISampler = {
     const intCx = Math.floor(cx);
     const intCy = Math.floor(cy);
 
+    const thresh = this.NODATA_SENTINEL_THRESHOLD;
     let sum = 0;
     let count = 0;
 
@@ -943,7 +938,7 @@ export const NDVISampler = {
       const y = intCy + offsets[i + 1];
       if (x >= 0 && x < width && y >= 0 && y < height) {
         const val = data[y * width + x];
-        if (this._isValidNdvi(val)) {
+        if (val > thresh) {
           sum += val;
           count++;
         }
@@ -954,7 +949,7 @@ export const NDVISampler = {
       const cX = Math.max(0, Math.min(width - 1, intCx));
       const cY = Math.max(0, Math.min(height - 1, intCy));
       const cVal = data[cY * width + cX];
-      return this._isValidNdvi(cVal) ? Math.round(cVal * 1000) / 1000 : NaN;
+      return cVal > thresh ? Math.round(cVal * 1000) / 1000 : NaN;
     }
 
     return Math.round((sum / count) * 1000) / 1000;
@@ -1267,42 +1262,42 @@ export const NDVISampler = {
       };
     }
 
-    // Combine all positions across all tracks (using loops to prevent call-stack overflow)
-    const combinedPositions = [];
-    for (const t of validTracks) {
-      for (const v of positionsByTrack.get(t)) combinedPositions.push(v.pt);
-    }
-
-    const bufferDistanceM = radiusM + 50;
-    const unionBBox = this.calculateBBox(combinedPositions, bufferDistanceM);
-    const unionAreaKm2 = unionBBox
-      ? this.calculateBBoxAreaKm2(unionBBox)
-      : Infinity;
-
-    // Determine tile bounds for the union footprint
+    let unionBBox = null;
+    let unionAreaKm2 = Infinity;
     let unionBounds = null;
-    if (unionBBox) {
-      unionBounds = this._calculateTileBounds(
-        unionBBox,
-        requestedZoom,
-        maxMosaicTiles,
-        true,
+    let canUseUnifiedMosaic = false;
+    if (validTracks.length > 1) {
+      // Combine all positions across all tracks (using loops to prevent call-stack overflow)
+      const combinedPositions = [];
+      for (const t of validTracks) {
+        for (const v of positionsByTrack.get(t)) combinedPositions.push(v.pt);
+      }
+
+      const bufferDistanceM = radiusM + 50;
+      unionBBox = this.calculateBBox(combinedPositions, bufferDistanceM);
+      unionAreaKm2 = unionBBox
+        ? this.calculateBBoxAreaKm2(unionBBox)
+        : Infinity;
+      if (unionBBox) {
+        unionBounds = this._calculateTileBounds(
+          unionBBox,
+          requestedZoom,
+          maxMosaicTiles,
+          true,
+        );
+      }
+      canUseUnifiedMosaic = Boolean(
+        unionBBox &&
+          unionAreaKm2 <= maxMosaicAreaKm2 &&
+          unionBounds &&
+          unionBounds.totalTiles <= maxMosaicTiles,
       );
     }
-
-    // Determine if Unified Mosaic Mode is eligible:
-    // Fits under area cap and fits under tile budget
-    const canUseUnifiedMosaic = Boolean(
-      unionBBox &&
-        unionAreaKm2 <= maxMosaicAreaKm2 &&
-        unionBounds &&
-        unionBounds.totalTiles <= maxMosaicTiles,
-    );
 
     // =========================================================================
     // Mode 1: Unified Mosaic Batch Mode (Co-located Walks)
     // =========================================================================
-    if (canUseUnifiedMosaic && validTracks.length > 1) {
+    if (canUseUnifiedMosaic) {
       const zoom = unionBounds.zoom;
       const { startTileX, startTileY, totalTiles } = unionBounds;
 
@@ -1336,31 +1331,28 @@ export const NDVISampler = {
         const t = validTracks[i];
         const a = t.analyzer || t;
         const validPoints = positionsByTrack.get(t);
-
-        if (validPoints.length > 0) {
-          const results = this._samplePointsOnGrid(
-            a.raw,
-            validPoints,
-            grid,
-            gridWidth,
-            gridHeight,
-            startTileX,
-            startTileY,
-            zoom,
-            radiusM,
-          );
-          if (!results.enrichedCount && !results.bufferCount) {
-            failedTracks.push({
-              name: t.name || t.id || `Walk ${i + 1}`,
-              error: 'No usable NDVI readings were found for this walk.',
-            });
-            continue;
-          }
-          a.isEnriched = true;
-          a.hasNdvi = true;
-          a._dataVersion = (a._dataVersion || 0) + 1;
-          enrichedCount++;
+        const results = this._samplePointsOnGrid(
+          a.raw,
+          validPoints,
+          grid,
+          gridWidth,
+          gridHeight,
+          startTileX,
+          startTileY,
+          zoom,
+          radiusM,
+        );
+        if (!results.enrichedCount && !results.bufferCount) {
+          failedTracks.push({
+            name: t.name || t.id || `Walk ${i + 1}`,
+            error: 'No usable NDVI readings were found for this walk.',
+          });
+          continue;
         }
+        a.isEnriched = true;
+        a.hasNdvi = true;
+        a._dataVersion = (a._dataVersion || 0) + 1;
+        enrichedCount++;
       }
 
       onProgress(

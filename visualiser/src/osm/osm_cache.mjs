@@ -60,6 +60,15 @@
  */
 import { GeoUtils } from '../gps/geo_utils.mjs';
 
+function runRead(db, storeName, fn) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = fn(tx.objectStore(storeName));
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
 function runTx(db, stores, fn) {
   return /** @type {Promise<void>} */ (
     new Promise((resolve, reject) => {
@@ -290,33 +299,18 @@ export const OsmCache = {
     }
   },
 
-  _getAll(db, storeName) {
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, 'readonly');
-      const req = tx.objectStore(storeName).getAll();
-      req.onsuccess = () => resolve(req.result || []);
-      req.onerror = () => reject(req.error);
-    });
+  async _getAll(db, storeName) {
+    return (await runRead(db, storeName, (s) => s.getAll())) || [];
   },
 
   _get(db, storeName, key) {
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(storeName, 'readonly');
-      const req = tx.objectStore(storeName).get(key);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
+    return runRead(db, storeName, (s) => s.get(key));
   },
 
   _putOne(db, storeName, record) {
-    return /** @type {Promise<void>} */ (
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite');
-        tx.objectStore(storeName).put(record);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      })
-    );
+    return runTx(db, storeName, (tx) => {
+      tx.objectStore(storeName).put(record);
+    });
   },
 
   /**
@@ -432,11 +426,12 @@ export const OsmCache = {
   async store(bbox, data, supersedes = []) {
     try {
       const db = await this._openDb();
+      const now = Date.now();
       const meta = {
         bbox,
         queryVersion: this.QUERY_VERSION,
-        fetchedAt: Date.now(),
-        lastAccess: Date.now(),
+        fetchedAt: now,
+        lastAccess: now,
       };
       await this._putEntry(db, meta, data, supersedes);
 

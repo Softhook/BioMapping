@@ -174,10 +174,18 @@ function _isWaterSpace(geom) {
   );
 }
 
-/** Extract highway classification from a way, or null. */
-function _classifyRoad(way) {
-  return way.tags?.highway ? way.tags.highway : null;
-}
+const TIMELINE_FIELDS = [
+  ['osm_road_class', 'roadClass', 'step', null],
+  ['osm_in_park', 'inPark', 'step', NaN],
+  ['osm_dist_major_road', 'distMajorRoad', 'dist', NaN],
+  ['osm_green_pct_50m', 'greenSpacePct', 'lerp', NaN],
+  ['osm_dist_green', 'distGreen', 'dist', NaN],
+  ['osm_canopy_pct_50m', 'canopyPct', 'lerp', NaN],
+  ['osm_building_density_50m', 'buildingDensity', 'step', NaN],
+  ['osm_dist_water', 'distWater', 'dist', NaN],
+  ['osm_tree_density_50m', 'treeDensity', 'step', NaN],
+  ['osm_amenity_count_50m', 'amenityCount', 'step', NaN],
+];
 
 // Carriageway width is rarely tagged in OSM, so it's estimated from lanes.
 const LANE_WIDTH_M = 3.25;
@@ -266,36 +274,36 @@ function _isOpenWay(way) {
   return !!n?.length && n[0] !== n[n.length - 1];
 }
 
+// Precomputed unit-circle sampling offsets; each point is weighted by the share
+// of the buffer's area its annulus covers so outer rings don't dominate the vote.
+const SAMPLING_UNIT_POINTS = (() => {
+  const K = SAMPLING_RINGS;
+  const centreR = 0.5 / K;
+  const pts = [{ sinF: 0, cosF: 0, w: centreR * centreR }];
+  for (let r = 1; r <= K; r++) {
+    const frac = r / K;
+    const nPts = POINTS_PER_RING[r];
+    const inner = (r - 0.5) / K;
+    const outer = Math.min(1, (r + 0.5) / K);
+    const w = (outer * outer - inner * inner) / nPts;
+    for (let p = 0; p < nPts; p++) {
+      const a = (p / nPts) * 2 * Math.PI;
+      pts.push({
+        sinF: frac * Math.sin(a),
+        cosF: frac * Math.cos(a),
+        w,
+      });
+    }
+  }
+  return pts;
+})();
+
 /**
  * Point-in-polygon test that handles both way and relation (multipolygon)
  * geometries. Returns true if the point lies inside the green space.
  */
 function _isPointInGreenSpace(geom, lat, lon) {
-  if (geom.type === 'way' && geom.coordinates && geom.coordinates.length > 2) {
-    if (_isOpenWay(geom)) return false;
-    return GeoUtils.pointInPolygon(lat, lon, geom.coordinates);
-  }
-  if (geom.type === 'relation' && geom.outerWays) {
-    for (const way of geom.outerWays) {
-      if (_isOpenWay(way)) continue;
-      if (GeoUtils.pointInPolygon(lat, lon, way.coordinates)) {
-        // verify not inside an inner island ring
-        if (geom.innerWays) {
-          let inIsland = false;
-          for (const iway of geom.innerWays) {
-            if (_isOpenWay(iway)) continue;
-            if (GeoUtils.pointInPolygon(lat, lon, iway.coordinates)) {
-              inIsland = true;
-              break;
-            }
-          }
-          if (inIsland) continue;
-        }
-        return true;
-      }
-    }
-  }
-  return false;
+  return GeoUtils.pointInOsmGeom(lat, lon, geom);
 }
 
 /**
@@ -306,30 +314,14 @@ function _buildSamplingGrid(lat, lon, radiusMeters) {
   const { degToMeterLat, degToMeterLon } = GeoUtils.getGeodesicScale(lat);
   const radLat = radiusMeters / degToMeterLat;
   const radLon = radiusMeters / degToMeterLon;
-  // Each point carries the share of the buffer's AREA it stands for: ring k
-  // (radius k/K) covers the annulus between the midpoints to its neighbours
-  // (the outermost ring stops at the buffer edge), the centre the disc inside
-  // the first midpoint. Unweighted, the 16 perimeter points were 64% of the
-  // vote for ~44% of the area, so the "% within r" read as "% on the edge".
-  const K = SAMPLING_RINGS;
-  const centreR = 0.5 / K;
-  const points = [{ lat, lon, w: centreR * centreR }]; // centre
-  for (let r = 1; r <= K; r++) {
-    const frac = r / K;
-    const rLat = radLat * frac;
-    const rLon = radLon * frac;
-    const nPts = POINTS_PER_RING[r];
-    const inner = (r - 0.5) / K;
-    const outer = Math.min(1, (r + 0.5) / K);
-    const w = (outer * outer - inner * inner) / nPts;
-    for (let p = 0; p < nPts; p++) {
-      const a = (p / nPts) * 2 * Math.PI;
-      points.push({
-        lat: lat + rLat * Math.sin(a),
-        lon: lon + rLon * Math.cos(a),
-        w,
-      });
-    }
+  const points = new Array(SAMPLING_UNIT_POINTS.length);
+  for (let i = 0; i < SAMPLING_UNIT_POINTS.length; i++) {
+    const u = SAMPLING_UNIT_POINTS[i];
+    points[i] = {
+      lat: lat + radLat * u.sinF,
+      lon: lon + radLon * u.cosF,
+      w: u.w,
+    };
   }
   return points;
 }
@@ -374,8 +366,8 @@ function _assembleRings(ways) {
   for (const start of open) {
     if (used.has(start)) continue;
     used.add(start);
-    let nodes = start.nodes.slice();
-    let coords = start.coordinates.slice();
+    const nodes = start.nodes.slice();
+    const coords = start.coordinates.slice();
     let pieces = 1;
     // Grow from the tail, then (after flipping the chain) from the head.
     for (let pass = 0; pass < 2; pass++) {
@@ -389,8 +381,10 @@ function _assembleRings(ways) {
         const wn = forward ? w.nodes : w.nodes.slice().reverse();
         const wc = forward ? w.coordinates : w.coordinates.slice().reverse();
         // The shared end node is already in the chain.
-        nodes = nodes.concat(wn.slice(1));
-        coords = coords.concat(wc.slice(1));
+        for (let k = 1; k < wn.length; k++) {
+          nodes.push(wn[k]);
+          coords.push(wc[k]);
+        }
       }
       if (nodes[0] === nodes[nodes.length - 1]) break;
       nodes.reverse();
@@ -515,47 +509,47 @@ export const OSMEnricher = {
     const ways = [];
     const points = [];
     const relations = [];
+    const rawWays = [];
+    const rawRelations = [];
 
-    // 1. Index nodes
+    // Bucket elements in a single pass; nodes must be indexed before ways
+    // resolve coordinates, and ways before relations assemble rings.
     for (const el of osmJson.elements) {
       if (el.type === 'node') {
         nodeMap.set(el.id, { lat: el.lat, lon: el.lon });
         if (el.tags) points.push(el);
+      } else if (el.type === 'way') {
+        rawWays.push(el);
+      } else if (el.type === 'relation' && el.members) {
+        rawRelations.push(el);
       }
     }
 
-    // 2. Resolve ways and index by ID
-    for (const el of osmJson.elements) {
-      if (el.type === 'way') {
-        const coords = [];
-        for (const nid of el.nodes) {
-          const n = nodeMap.get(nid);
-          if (n) coords.push(n);
-        }
-        el.coordinates = coords;
-        ways.push(el);
-        wayMap.set(el.id, el);
+    for (const el of rawWays) {
+      const coords = [];
+      for (const nid of el.nodes) {
+        const n = nodeMap.get(nid);
+        if (n) coords.push(n);
       }
+      el.coordinates = coords;
+      ways.push(el);
+      wayMap.set(el.id, el);
     }
 
-    // 3. Resolve relations (multipolygons) — O(1) way lookup — and join
-    //    member ways that only enclose an area together (_assembleRings).
-    for (const el of osmJson.elements) {
-      if (el.type === 'relation' && el.members) {
-        const outerWays = [],
-          innerWays = [];
-        for (const mem of el.members) {
-          if (mem.type === 'way') {
-            const way = wayMap.get(mem.ref);
-            if (way && way.coordinates.length > 0) {
-              (mem.role === 'inner' ? innerWays : outerWays).push(way);
-            }
+    for (const el of rawRelations) {
+      const outerWays = [],
+        innerWays = [];
+      for (const mem of el.members) {
+        if (mem.type === 'way') {
+          const way = wayMap.get(mem.ref);
+          if (way && way.coordinates.length > 0) {
+            (mem.role === 'inner' ? innerWays : outerWays).push(way);
           }
         }
-        el.outerWays = _assembleRings(outerWays);
-        el.innerWays = _assembleRings(innerWays);
-        relations.push(el);
       }
+      el.outerWays = _assembleRings(outerWays);
+      el.innerWays = _assembleRings(innerWays);
+      relations.push(el);
     }
 
     const geoms = { nodeMap, ways, points, relations };
@@ -724,6 +718,11 @@ export const OSMEnricher = {
     const { degToMeterLat, degToMeterLon } = GeoUtils.getGeodesicScale(lat);
     const reachLat = reachM / degToMeterLat;
     const reachLon = reachM / degToMeterLon;
+    const buildingLat = (radiusMeters + 1) / degToMeterLat;
+    const buildingLon = (radiusMeters + 1) / degToMeterLon;
+    const canopyReachM = radiusMeters + CANOPY_BUFFER_M + 1;
+    const canopyLat = canopyReachM / degToMeterLat;
+    const canopyLon = canopyReachM / degToMeterLon;
 
     for (const geom of nearby) {
       const tags = geom.tags;
@@ -749,7 +748,7 @@ export const OSMEnricher = {
         const d = _minDistanceToWay(lat, lon, geom);
         if (d < minRoadDist) {
           minRoadDist = d;
-          nearestRoadClass = _classifyRoad(geom);
+          nearestRoadClass = tags.highway;
         }
         if (VEHICULAR_ROAD_CLASSES.has(tags.highway) && d < minVehRoadDist) {
           minVehRoadDist = d;
@@ -769,7 +768,14 @@ export const OSMEnricher = {
       // whose wall is metres away but whose centre is far is exactly the
       // "enclosure" this metric is meant to capture. `relation["building"]`
       // multipolygons (reconstructed into outerWays) count too.
-      if (tags.building) {
+      if (
+        tags.building &&
+        (!bb ||
+          (lat >= bb.minLat - buildingLat &&
+            lat <= bb.maxLat + buildingLat &&
+            lon >= bb.minLon - buildingLon &&
+            lon <= bb.maxLon + buildingLon))
+      ) {
         if (_minDistanceToGeom(lat, lon, geom) <= radiusMeters) buildingCount++;
       }
 
@@ -780,11 +786,11 @@ export const OSMEnricher = {
       }
 
       // -- Trees --
-      if (geom.type === 'node' && tags.natural === 'tree') {
-        if (
-          GeoUtils.haversineMeters(lat, lon, geom.lat, geom.lon) <= radiusMeters
-        )
-          treeCount++;
+      let treeDist = Infinity;
+      const isTreeNode = geom.type === 'node' && tags.natural === 'tree';
+      if (isTreeNode) {
+        treeDist = GeoUtils.haversineMeters(lat, lon, geom.lat, geom.lon);
+        if (treeDist <= radiusMeters) treeCount++;
       }
 
       // -- Amenities / shops / bus stops --
@@ -825,6 +831,20 @@ export const OSMEnricher = {
       if (_isCanopy(geom)) {
         const isNode = geom.type === 'node';
         const isLinear = geom.tags.natural === 'tree_row';
+        if (isNode) {
+          const nodeDist = isTreeNode
+            ? treeDist
+            : GeoUtils.haversineMeters(lat, lon, geom.lat, geom.lon);
+          if (nodeDist > canopyReachM) continue;
+        } else if (
+          bb &&
+          (lat < bb.minLat - canopyLat ||
+            lat > bb.maxLat + canopyLat ||
+            lon < bb.minLon - canopyLon ||
+            lon > bb.maxLon + canopyLon)
+        ) {
+          continue;
+        }
         for (const sPt of samplingPoints) {
           if (sPt._canopyHit) continue;
           let hit = false;
@@ -916,25 +936,16 @@ export const OSMEnricher = {
    */
   _projectToTimeline(raw, computedMetrics, positions = null) {
     if (computedMetrics.length === 0) return;
-    const FIELDS = [
-      ['osm_road_class', 'roadClass', 'step', null],
-      ['osm_in_park', 'inPark', 'step', NaN],
-      ['osm_dist_major_road', 'distMajorRoad', 'dist', NaN],
-      ['osm_green_pct_50m', 'greenSpacePct', 'lerp', NaN],
-      ['osm_dist_green', 'distGreen', 'dist', NaN],
-      ['osm_canopy_pct_50m', 'canopyPct', 'lerp', NaN],
-      ['osm_building_density_50m', 'buildingDensity', 'step', NaN],
-      ['osm_dist_water', 'distWater', 'dist', NaN],
-      ['osm_tree_density_50m', 'treeDensity', 'step', NaN],
-      ['osm_amenity_count_50m', 'amenityCount', 'step', NaN],
-    ];
     const { first: firstPos, last: lastPos } = this._positionedRange(
       raw,
       positions,
     );
-    for (let i = 0; i < raw.length; i++) {
-      if (i >= firstPos && i <= lastPos) continue;
-      for (const [rawKey, , , blank] of FIELDS) raw[i][rawKey] = blank;
+    const blankTo = Math.min(firstPos, raw.length);
+    for (let i = 0; i < blankTo; i++) {
+      for (const [rawKey, , , blank] of TIMELINE_FIELDS) raw[i][rawKey] = blank;
+    }
+    for (let i = Math.max(blankTo, lastPos + 1); i < raw.length; i++) {
+      for (const [rawKey, , , blank] of TIMELINE_FIELDS) raw[i][rawKey] = blank;
     }
 
     let segIdx = 1;
@@ -956,7 +967,7 @@ export const OSMEnricher = {
       const p = prev.metrics;
       const n = next.metrics;
 
-      for (const [rawKey, mKey, mode] of FIELDS) {
+      for (const [rawKey, mKey, mode] of TIMELINE_FIELDS) {
         const a = p[mKey];
         const b = n[mKey];
         if (
