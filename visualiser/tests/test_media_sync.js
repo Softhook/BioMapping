@@ -1480,7 +1480,18 @@ describe('In the app', () => {
     );
     const { parseJpegExif } = await import('../src/media/exif_reader.mjs');
 
-    assert.equal(isAudioFile({ name: 'VID_1.mp4', type: 'video/mp4' }), false);
+    // Browsers label these voice notes video/*, so the name counts too.
+    for (const [name, type] of [
+      ['note.mp4', 'video/mp4'],
+      ['note.webm', 'video/webm'],
+      ['note.3gp', 'video/3gpp'],
+    ]) {
+      assert.equal(isAudioFile({ name, type }), true, name);
+    }
+    assert.equal(
+      isAudioFile({ name: 'clip.mov', type: 'video/quicktime' }),
+      false,
+    );
     assert.equal(isPhotoFile({ name: 'IMG.HEIC', type: 'image/heic' }), false);
 
     const videoBuf = buildSyntheticMp4WithVideo('vide');
@@ -1492,7 +1503,7 @@ describe('In the app', () => {
       {
         name: 'clip.mp4',
         size: videoBuf.byteLength,
-        type: '',
+        type: 'video/mp4',
         lastModified: 1700000000000,
         arrayBuffer: async () => videoBuf,
       },

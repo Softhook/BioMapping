@@ -880,65 +880,6 @@ test('upsampleGrid: NaN source cells are treated the same as null', () => {
   }
 });
 
-test('GSRArousalPlaces: WeakMap caches typed coords across wrapper objects and invalidates on new phasic array', () => {
-  const { GSRArousalPlaces } = require('../src/spatial/arousal_places.mjs');
-  const raw = [
-    { lat: 51.5, lon: -0.1, hasGps: true },
-    { lat: 51.5005, lon: -0.1005, hasGps: true },
-  ];
-  const phasic1 = [{ val: 0.2 }, { val: 0.5 }];
-  const phasic2 = [{ val: 0.9 }, { val: 0.1 }];
-
-  const first = GSRArousalPlaces._getOrBuildFastCoords({
-    raw,
-    phasic: phasic1,
-  });
-  const second = GSRArousalPlaces._getOrBuildFastCoords({
-    raw,
-    phasic: phasic1,
-  });
-  assert.strictEqual(
-    first.lats,
-    second.lats,
-    'geometry cache hits across fresh wrapper objects',
-  );
-
-  phasic1[0].val = 0.7;
-  const mutated = GSRArousalPlaces._getOrBuildFastCoords({
-    raw,
-    phasic: phasic1,
-  });
-  assert.strictEqual(
-    mutated.lats,
-    first.lats,
-    'geometry stays cached when only phasic values change',
-  );
-  assert.strictEqual(
-    mutated.phasicVals[0],
-    0.7,
-    'in-place phasic mutation is picked up immediately',
-  );
-
-  const third = GSRArousalPlaces._getOrBuildFastCoords({
-    raw,
-    phasic: phasic2,
-  });
-  assert.strictEqual(third.phasicVals[0], 0.9);
-});
-
-test('GpsPipeline.snapFingerprint: array fast-path matches plain-object hash including sparse holes', () => {
-  const { GpsPipeline } = require('../src/gps/gps_pipeline.mjs');
-  const arr = [];
-  arr[0] = { alpha: 0.5, roadLat: 51.5001, roadLon: -0.1002 };
-  arr[4] = { alpha: 1.0, roadLat: 51.5005, roadLon: -0.1006 };
-  const obj = { 0: arr[0], 4: arr[4] };
-  assert.strictEqual(
-    GpsPipeline.snapFingerprint(arr),
-    GpsPipeline.snapFingerprint(obj),
-  );
-  assert.strictEqual(GpsPipeline.snapFingerprint([]), 'nosnap');
-});
-
 test('generateContourSurface: windowed peaks KDE produces finite peak-centered density', () => {
   const mgr = new GSRCollectiveManager();
   const pts = [

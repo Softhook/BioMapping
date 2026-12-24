@@ -94,8 +94,9 @@ export function isPhotoFile(file) {
   );
 }
 
+/** Goes by the name as well as the type: browsers call .mp4, .webm and .3gp
+ * voice notes `video/…`. readAudio() turns away an MP4 that has a picture. */
 export function isAudioFile(file) {
-  if (/^video\//i.test(file?.type || '')) return false;
   return Boolean(
     /^audio\//i.test(file?.type || '') || AUDIO_EXT_RE.test(file?.name || ''),
   );

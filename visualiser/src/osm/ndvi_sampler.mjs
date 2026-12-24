@@ -85,7 +85,7 @@ export const NDVISampler = {
       type: 'xyz',
       urlTemplate: DEFAULT_TILE_URL,
       attribution:
-        'Satellite imagery © <a href="https://s2maps.eu" target="_blank" rel="noopener noreferrer">Sentinel-2 / EOX</a>',
+        'Satellite imagery © <a href="https://s2maps.eu" target="_blank">Sentinel-2 / EOX</a>',
     },
     nasa_gibs: {
       id: 'nasa_gibs',

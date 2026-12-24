@@ -329,7 +329,8 @@ export const GSRLabelManager = {
       }
 
       T *= 0.995;
-      if (T < 0.01) T = 0.01;
+      // Heat it up again on a long run: a crowded map seats more labels so.
+      if (T < 0.01) T = 50;
     }
 
     // ── Settle ─────────────────────────────────────────────────────────────

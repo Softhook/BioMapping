@@ -24,8 +24,6 @@ import { GeoUtils } from '../gps/geo_utils.mjs';
  *   One Arousal Place (GSRArousalPlaces.buildPlaces).
  */
 
-const _fastCoordsCache = new WeakMap();
-
 export const GSRArousalPlaces = {
   /**
    * @param {Array<Array<object>>} clusters - Output of
@@ -142,81 +140,52 @@ export const GSRArousalPlaces = {
         : null;
     const connected =
       trk.connected && trk.connected.length === n ? trk.connected : null;
-    const phasic = Array.isArray(trk.phasic) ? trk.phasic : null;
-    let flat = _fastCoordsCache.get(raw);
+    let flat = trk._fastCoords;
     if (
-      !flat ||
-      flat.len !== n ||
-      flat.rawRef !== raw ||
-      flat.pathRef !== path ||
-      flat.delay !== delay ||
-      flat.connectedRef !== connected
-    ) {
-      const lats = new Float64Array(n);
-      const lons = new Float64Array(n);
-      const flags = new Uint8Array(n); // 1 = valid GPS sample
-      let minLat = Infinity,
-        maxLat = -Infinity,
-        minLon = Infinity,
-        maxLon = -Infinity;
+      flat &&
+      flat.len === n &&
+      flat.rawRef === raw &&
+      flat.pathRef === path &&
+      flat.delay === delay &&
+      flat.connectedRef === connected
+    )
+      return flat;
 
-      // Bounding box, so _scorePlace can skip walks that never came near a place.
-      for (let i = 0; i < n; i++) {
-        let lat = NaN;
-        let lon = NaN;
-        const f = path?.[i];
-        if (f && Number.isFinite(f.lat) && Number.isFinite(f.lon)) {
-          lat = f.lat;
-          lon = f.lon;
-        } else {
-          const s = raw[i];
-          if (s && s.hasGps !== false && s.lat != null && s.lon != null) {
-            lat = +s.lat;
-            lon = +s.lon;
-          }
-        }
-        if (Number.isFinite(lat) && Number.isFinite(lon)) {
-          lats[i] = lat;
-          lons[i] = lon;
-          flags[i] = 1;
-          if (lat < minLat) minLat = lat;
-          if (lat > maxLat) maxLat = lat;
-          if (lon < minLon) minLon = lon;
-          if (lon > maxLon) maxLon = lon;
-        }
-      }
-      // A place row whose readings were all taken with the cuffs off is not
-      // time there: nothing was measured, calm or not. (Bit 1: a real reading
-      // is filed at the row, bit 2: a cuffs-off one. A row with no reading at
-      // all is left as it is in every walk.)
-      if (connected) {
-        const filed = new Uint8Array(n);
-        for (let i = 0; i < n; i++) {
-          const j = placeRowOf ? placeRowOf(i) : i;
-          if (j >= 0) filed[j] |= connected[i] ? 1 : 2;
-        }
-        for (let j = 0; j < n; j++) if (filed[j] === 2) flags[j] = 0;
-      }
-      flat = {
-        lats,
-        lons,
-        flags,
-        minLat,
-        maxLat,
-        minLon,
-        maxLon,
-        len: n,
-        rawRef: raw,
-        pathRef: path,
-        delay,
-        connectedRef: connected,
-      };
-      _fastCoordsCache.set(raw, flat);
-    }
-
-    // Phasic values are refilled in place by analyze() (and tests), so
-    // rebuild the shifted phasic sum fresh while reusing cached geometry.
+    const lats = new Float64Array(n);
+    const lons = new Float64Array(n);
     const phasicVals = new Float64Array(n);
+    const flags = new Uint8Array(n); // 1 = valid GPS sample
+    let minLat = Infinity,
+      maxLat = -Infinity,
+      minLon = Infinity,
+      maxLon = -Infinity;
+    const phasic = Array.isArray(trk.phasic) ? trk.phasic : null;
+
+    // Bounding box, so _scorePlace can skip walks that never came near a place.
+    for (let i = 0; i < n; i++) {
+      let lat = NaN;
+      let lon = NaN;
+      const f = path?.[i];
+      if (f && Number.isFinite(f.lat) && Number.isFinite(f.lon)) {
+        lat = f.lat;
+        lon = f.lon;
+      } else {
+        const s = raw[i];
+        if (s && s.hasGps !== false && s.lat != null && s.lon != null) {
+          lat = +s.lat;
+          lon = +s.lon;
+        }
+      }
+      if (Number.isFinite(lat) && Number.isFinite(lon)) {
+        lats[i] = lat;
+        lons[i] = lon;
+        flags[i] = 1;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+      }
+    }
     if (phasic) {
       const m = Math.min(n, phasic.length);
       for (let i = 0; i < m; i++) {
@@ -227,7 +196,35 @@ export const GSRArousalPlaces = {
         if (j >= 0) phasicVals[j] += v;
       }
     }
-    return { ...flat, phasicVals };
+    // A place row whose readings were all taken with the cuffs off is not
+    // time there: nothing was measured, calm or not. (Bit 1: a real reading
+    // is filed at the row, bit 2: a cuffs-off one. A row with no reading at
+    // all is left as it is in every walk.)
+    if (connected) {
+      const filed = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const j = placeRowOf ? placeRowOf(i) : i;
+        if (j >= 0) filed[j] |= connected[i] ? 1 : 2;
+      }
+      for (let j = 0; j < n; j++) if (filed[j] === 2) flags[j] = 0;
+    }
+    flat = {
+      lats,
+      lons,
+      phasicVals,
+      flags,
+      minLat,
+      maxLat,
+      minLon,
+      maxLon,
+      len: n,
+      rawRef: raw,
+      pathRef: path,
+      delay,
+      connectedRef: connected,
+    };
+    trk._fastCoords = flat;
+    return flat;
   },
 
   /**

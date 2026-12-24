@@ -18,7 +18,7 @@ function overlayText(transfer) {
     .filter((i) => i.kind === 'file')
     .map((i) => i.type);
   const allMedia =
-    types.length > 0 && types.every((t) => /^(image|audio)\//.test(t));
+    types.length > 0 && types.every((t) => /^(image|audio|video)\//.test(t));
   if (!allMedia) return 'Drop to open';
   if (
     AppState.viewMode === 'collective' &&

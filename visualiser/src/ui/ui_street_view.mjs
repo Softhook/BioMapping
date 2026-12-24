@@ -67,8 +67,6 @@ export const GSRStreetView = {
   _nextId: 1,
   _frame: null,
   _roadSourceRefs: null,
-  _netGeoms: null,
-  _netFrame: null,
   _walks: [],
   _results: new Map(),
   /** Passes per street id, from the last time it was worked out. */
@@ -239,18 +237,10 @@ export const GSRStreetView = {
           .map((t) => StreetStrip.prepareWalk(t, this._frame))
           .filter((w) => w.pathX.some(Number.isFinite))
       : [];
-    if (!this._roadGeoms || !this._frame) {
-      this._net = null;
-      this._netGeoms = null;
-      this._netFrame = null;
-    } else if (
-      this._netGeoms !== this._roadGeoms ||
-      this._netFrame !== this._frame
-    ) {
-      this._net = RoadNetwork.build(this._roadGeoms, this._frame);
-      this._netGeoms = this._roadGeoms;
-      this._netFrame = this._frame;
-    }
+    this._net =
+      this._roadGeoms && this._frame
+        ? RoadNetwork.build(this._roadGeoms, this._frame)
+        : null;
     this._results.clear();
   },
 

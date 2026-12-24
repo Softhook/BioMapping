@@ -993,11 +993,7 @@ export const GSRGlobe3DView = {
         osmJson = await OSMEnricher.fetchOSMData(plan.fetchBBox, (m) =>
           GSRGlobe3DView._setStatus(m),
         );
-        if (osmJson) {
-          await OsmCache.store(plan.fetchBBox, osmJson, plan.mergeIds).catch(
-            (e) => console.warn('OSM cache write failed:', e),
-          );
-        }
+        if (osmJson) OsmCache.store(plan.fetchBBox, osmJson, plan.mergeIds);
         coveredBBox = plan.fetchBBox;
       }
       // shared with GSRUI.enrichTrack's in-memory reuse
