@@ -148,8 +148,7 @@ export function drawGraph() {
   // streaming; freeze once disconnected (the user left the Live view, which
   // drops the BLE link but keeps the buffer) so the last two minutes stay
   // visible instead of scrolling off the left edge.
-  const streaming =
-    LiveState.status === 'connected' || LiveState.status === 'reconnecting';
+  const streaming = LiveState.isStreaming();
   const elapsed =
     Controllers.liveView.lastPacketArrivalTime && streaming
       ? (Date.now() - Controllers.liveView.lastPacketArrivalTime) / 1000
@@ -318,34 +317,29 @@ export function drawGraph() {
   const peakCol = graphThemeColor('--color-peak', '#d10024');
   const hotspotCol = graphThemeColor('--color-hotspot', '#ff1744');
   const canvasBg = graphThemeColor('--canvas-bg', '#ffffff');
-  const drawPeakDot = (list) => {
+  const forEachSettledMarker = (list, fn) => {
     if (!list) return;
-    ctx.fillStyle = peakCol;
     for (let k = 0; k < list.length; k++) {
       const p = list[k];
-      if (p.excluded) continue;
-      if (p.time < t0 || p.time > settledBefore) continue;
+      if (p.excluded || p.time < t0 || p.time > settledBefore) continue;
       const s = markerSeries[p.index];
-      if (!s) continue;
-      ctx.beginPath();
-      ctx.arc(xForT(p.time), yForV(s.val), 3.2, 0, Math.PI * 2);
-      ctx.fill();
+      if (s) fn(xForT(p.time), yForV(s.val));
     }
   };
+  const drawPeakDot = (list) => {
+    ctx.fillStyle = peakCol;
+    forEachSettledMarker(list, (x, y) => {
+      ctx.beginPath();
+      ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  };
   const drawHotspot = (list) => {
-    if (!list) return;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.font =
       '700 11px "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    for (let k = 0; k < list.length; k++) {
-      const p = list[k];
-      if (p.excluded) continue;
-      if (p.time < t0 || p.time > settledBefore) continue;
-      const s = markerSeries[p.index];
-      if (!s) continue;
-      const x = xForT(p.time),
-        y = yForV(s.val);
+    forEachSettledMarker(list, (x, y) => {
       ctx.beginPath();
       ctx.arc(x, y, 6, 0, Math.PI * 2);
       ctx.fillStyle = canvasBg;
@@ -355,7 +349,7 @@ export function drawGraph() {
       ctx.stroke();
       ctx.fillStyle = hotspotCol;
       ctx.fillText('★', x, y - 11);
-    }
+    });
   };
   // Peaks first so a hotspot's bolder ring + star sit on top where they overlap.
   if (Controllers.liveView.liveGsrView.showPeaks) drawPeakDot(A.peaks);

@@ -26,6 +26,16 @@ import { describeItemTime } from './track_media.mjs';
  */
 export const drawnOn = new WeakMap();
 
+/** Square obstacle box centred at `(cx, cy)` with half-width `half`. */
+export function boxFromCenter(cx, cy, half) {
+  return {
+    left: cx - half,
+    top: cy - half,
+    right: cx + half,
+    bottom: cy + half,
+  };
+}
+
 function pausePinAudio(pin) {
   stopPlayheadAudio(pin.audio);
   pin.audio?.pause?.();

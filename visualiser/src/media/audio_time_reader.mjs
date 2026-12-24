@@ -16,13 +16,20 @@
 // Seconds between 1904-01-01 00:00:00 UTC (MP4/QuickTime epoch) and 1970-01-01
 const MP4_EPOCH_OFFSET_S = 2082844800;
 // Sanity floor: ignore 0 / 1970 / pre-2000 unset timestamps
-const MIN_VALID_EPOCH_S = 946684800; // 2000-01-01T00:00:00Z
+export const MIN_VALID_EPOCH_S = 946684800; // 2000-01-01T00:00:00Z
 // The box types an MP4/M4A file can start with.
 const MP4_FIRST_BOXES = new Set(['ftyp', 'moov', 'mdat', 'free', 'wide']);
 // Far more than any recording's `moov` box; a bigger one is a broken file.
 const MAX_MOOV_BYTES = 32 * 1024 * 1024;
 // Upper bound on top-level MP4 boxes to avoid spinning on malformed files.
 const MAX_TOP_LEVEL_BOXES = 256;
+
+function readUint64(view, offset) {
+  return (
+    view.getUint32(offset, false) * 4294967296 +
+    view.getUint32(offset + 4, false)
+  );
+}
 
 function readFourCC(view, offset) {
   return (
@@ -55,7 +62,7 @@ export async function readMp4Header(file) {
     if (size === 0) size = file.size - offset;
     else if (size === 1) {
       if (head.byteLength < 16) return null;
-      size = head.getUint32(8, false) * 4294967296 + head.getUint32(12, false);
+      size = readUint64(head, 8);
     }
     if (size < headerSize) return null;
     if (type === 'moov') {
@@ -83,9 +90,7 @@ function _visitBoxes(view, start, end, visit) {
     let headerSize = 8;
     if (size === 1) {
       if (pos + 16 > end) break;
-      size =
-        view.getUint32(pos + 8, false) * 4294967296 +
-        view.getUint32(pos + 12, false);
+      size = readUint64(view, pos + 8);
       headerSize = 16;
     } else if (size === 0) {
       size = end - pos;
@@ -172,16 +177,10 @@ function _findMvhdInMoov(view, start, end) {
       durationRaw = view.getUint32(payload + 16, false);
     } else if (version === 1) {
       if (payload + 32 > boxEnd) return true;
-      creationTimeMp4 =
-        view.getUint32(payload + 4, false) * 4294967296 +
-        view.getUint32(payload + 8, false);
-      modificationTimeMp4 =
-        view.getUint32(payload + 12, false) * 4294967296 +
-        view.getUint32(payload + 16, false);
+      creationTimeMp4 = readUint64(view, payload + 4);
+      modificationTimeMp4 = readUint64(view, payload + 12);
       timescale = view.getUint32(payload + 20, false);
-      durationRaw =
-        view.getUint32(payload + 24, false) * 4294967296 +
-        view.getUint32(payload + 28, false);
+      durationRaw = readUint64(view, payload + 24);
     } else {
       return true;
     }
@@ -218,36 +217,21 @@ export function parseFilenameTimestamp(filename) {
   if (!filename || typeof filename !== 'string') return null;
 
   // Pattern 1: 4-digit year YYYY[-_]?MM[-_]?DD[_ -T]HH[-_.:]?MM[-_.:]?SS[mmm]
-  let m = filename.match(
-    /(?:^|[^\d])(20\d{2})[-_]?(\d{2})[-_]?(\d{2})[_ T-](\d{2})[-_.:]?(\d{2})[-_.:]?(\d{2})(?:\d{3})?(?:[^\d]|$)/,
-  );
-  let year;
-  let month;
-  let day;
-  let hour;
-  let minute;
-  let second;
-
-  if (m) {
-    year = Number(m[1]);
-    month = Number(m[2]);
-    day = Number(m[3]);
-    hour = Number(m[4]);
-    minute = Number(m[5]);
-    second = Number(m[6]);
-  } else {
-    // Pattern 2: 2-digit year YYMMDD_HHMMSS (e.g. Samsung "Voice 261214_105512.m4a")
-    m = filename.match(
+  // Pattern 2: 2-digit year YYMMDD_HHMMSS (e.g. Samsung "Voice 261214_105512.m4a")
+  const m =
+    filename.match(
+      /(?:^|[^\d])(20\d{2})[-_]?(\d{2})[-_]?(\d{2})[_ T-](\d{2})[-_.:]?(\d{2})[-_.:]?(\d{2})(?:\d{3})?(?:[^\d]|$)/,
+    ) ||
+    filename.match(
       /(?:^|[^\d])(\d{2})(\d{2})(\d{2})[_ -](\d{2})(\d{2})(\d{2})(?:[^\d]|$)/,
     );
-    if (!m) return null;
-    year = 2000 + Number(m[1]);
-    month = Number(m[2]);
-    day = Number(m[3]);
-    hour = Number(m[4]);
-    minute = Number(m[5]);
-    second = Number(m[6]);
-  }
+  if (!m) return null;
+  const year = m[1].length === 2 ? 2000 + Number(m[1]) : Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = Number(m[6]);
 
   if (
     year < 2000 ||

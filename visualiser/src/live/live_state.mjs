@@ -48,6 +48,10 @@ export const LiveState = {
     this.emit('status', status);
   },
 
+  isStreaming() {
+    return this.status === 'connected' || this.status === 'reconnecting';
+  },
+
   reset() {
     this.packets = [];
     this.gapCount = 0;

@@ -14,6 +14,7 @@
 
 import {
   extractAudioTimestamp,
+  MIN_VALID_EPOCH_S,
   mp4HasVideoTrack,
   parseFilenameTimestamp,
   probeAudioDuration,
@@ -48,7 +49,7 @@ const AUDIO_EXT_RE = extRe(AUDIO_EXTENSIONS);
 // EXIF sits at the start of a JPEG: no need to read a whole 6 MB photo for it.
 const EXIF_SLICE_BYTES = 131072;
 // File dates before 2000 are unset clocks.
-const MIN_FILE_DATE_MS = 946684800000;
+const MIN_FILE_DATE_MS = MIN_VALID_EPOCH_S * 1000;
 const MEDIA_CONCURRENCY = 4;
 
 let nextId = 1;
@@ -110,19 +111,12 @@ const hasDetail = (file) => Number(file.size) > 0;
 const fileKey = (name, size, modified) => `${name}|${size}|${modified || 0}`;
 const itemKey = (m) => fileKey(m.name, m.fileSize, m.fileLastModified);
 
-/** The EXIF or MP4 header bytes of a file, or null if it has none / can't be read. */
-async function readHeader(file, isPhoto) {
-  if (!isPhoto) return readMp4Header(file);
-  const part = file.slice ? file.slice(0, EXIF_SLICE_BYTES) : file;
-  return part.arrayBuffer();
-}
-
 async function readPhoto(file, { skipThumbnail = false } = {}) {
   // Read EXIF header in parallel with thumbnail decoding. Throws when the
   // browser can't show the picture (unless thumbnailing is deferred).
   const [thumbUrl, header] = await Promise.all([
     skipThumbnail ? Promise.resolve(null) : createOrbThumbnail(file),
-    readHeader(file, true),
+    (file.slice ? file.slice(0, EXIF_SLICE_BYTES) : file).arrayBuffer(),
   ]);
   const exif = parseJpegExif(header);
   const fromName = parseFilenameTimestamp(file.name);
@@ -160,7 +154,7 @@ async function readPhoto(file, { skipThumbnail = false } = {}) {
 
 async function readAudio(file) {
   const [header, duration] = await Promise.all([
-    readHeader(file, false),
+    readMp4Header(file),
     probeAudioDuration(file),
   ]);
   if (header && mp4HasVideoTrack(header)) {

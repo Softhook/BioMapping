@@ -60,6 +60,14 @@ const BLE_RX_CHAR_UUID = '19ed82ae-ed21-4c9d-4145-228e61fe0000'; // Flipper TX /
 // HCI_LE_Create_Connection for 15 seconds.
 export const BLE_SUBSCRIBE_TIMEOUT_MS = 5000;
 
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 export class GSRLiveBluetoothManager {
   constructor(onStatusText, options = {}) {
     this.device = null;
@@ -144,18 +152,10 @@ export class GSRLiveBluetoothManager {
   // connection attempt for the radio.
   abandon() {
     this._abandoned = true;
-    this._userDisconnected = true;
-    this._intentionalClose = true;
-    this._reconnecting = false;
-    this._stopBackgroundWatch();
-    this._wakeRetryWait();
     // Unlike disconnect() (also used for a temporary, same-instance pause
     // that manualReconnect() later resumes on the SAME device+listener),
     // this instance is being permanently retired — so this is the one place
-    // that must also drop its 'gattserverdisconnected' listener. Otherwise,
-    // since getDevices() typically hands back the identical BluetoothDevice
-    // across a session, each "New Connection" cycle would leave one more
-    // listener permanently attached to it.
+    // that must also drop its 'gattserverdisconnected' listener.
     if (this.device) {
       this.device.removeEventListener(
         'gattserverdisconnected',
@@ -202,15 +202,12 @@ export class GSRLiveBluetoothManager {
     // longer means what it did when this attempt began.
     const device = this.device;
     const token = ++this._attemptToken;
-    let timer;
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('BLE subscribe timed out')),
-        BLE_SUBSCRIBE_TIMEOUT_MS,
-      );
-    });
     try {
-      await Promise.race([this._doSubscribe(), timeout]);
+      await withTimeout(
+        this._doSubscribe(),
+        BLE_SUBSCRIBE_TIMEOUT_MS,
+        'BLE subscribe timed out',
+      );
     } catch (e) {
       // gatt.disconnect() fires its own 'gattserverdisconnected' event (real
       // Web Bluetooth does this for a cancelled in-flight connect, same as
@@ -245,8 +242,6 @@ export class GSRLiveBluetoothManager {
         }
       }
       throw e;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -612,15 +607,8 @@ export class GSRLiveBluetoothManager {
       'gattserverdisconnected',
       this._onDisconnected,
     );
-    let timer;
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error('Resume attempt timed out')),
-        3500,
-      );
-    });
     try {
-      await Promise.race([this._subscribe(), timeout]);
+      await withTimeout(this._subscribe(), 3500, 'Resume attempt timed out');
       this._setStatus('connected');
       return true;
     } catch (_e) {
@@ -640,8 +628,6 @@ export class GSRLiveBluetoothManager {
         this.device = null;
       }
       return false;
-    } finally {
-      clearTimeout(timer);
     }
   }
 }

@@ -440,10 +440,7 @@ function releaseWakeLock() {
 function startAnimationLoop() {
   if (animationFrameId) return;
   function frame() {
-    if (
-      viewActive &&
-      (LiveState.status === 'connected' || LiveState.status === 'reconnecting')
-    ) {
+    if (viewActive && LiveState.isStreaming()) {
       drawGraph();
     }
     animationFrameId = requestAnimationFrame(frame);
@@ -660,18 +657,26 @@ const LIVE_GSR_TOGGLES = [
   ['liveBtnToggleHotspots', 'showHotspots'],
 ];
 
+function toggleLiveLayer(key, btn = null) {
+  liveGsrView[key] = !liveGsrView[key];
+  const target =
+    btn ||
+    (() => {
+      const pair = LIVE_GSR_TOGGLES.find(([, k]) => k === key);
+      return pair ? document.getElementById(pair[0]) : null;
+    })();
+  if (target) target.classList.toggle('active', liveGsrView[key]);
+  renderFabMenu();
+  drawGraph();
+  renderLiveMapMarkers();
+}
+
 function bindLiveGsrControls() {
   for (const [id, key] of LIVE_GSR_TOGGLES) {
     const btn = /** @type {HTMLElement} */ (document.getElementById(id));
     if (!btn) continue;
     btn.classList.toggle('active', !!liveGsrView[key]);
-    btn.addEventListener('click', () => {
-      liveGsrView[key] = !liveGsrView[key];
-      btn.classList.toggle('active', liveGsrView[key]);
-      renderFabMenu();
-      drawGraph();
-      renderLiveMapMarkers();
-    });
+    btn.addEventListener('click', () => toggleLiveLayer(key, btn));
   }
   const sel = /** @type {HTMLSelectElement} */ (
     document.getElementById('liveGraphView')
@@ -810,16 +815,7 @@ function bindLiveFab() {
       setLiveGraphMetric(btn.dataset.metric);
       closeFabMenu();
     } else if (btn.dataset.toggle) {
-      const prop = btn.dataset.toggle;
-      liveGsrView[prop] = !liveGsrView[prop];
-      const match = LIVE_FAB_TOGGLES.find((t) => t.key === prop);
-      if (match) {
-        const headerBtn = document.getElementById(match.id);
-        if (headerBtn) headerBtn.classList.toggle('active', liveGsrView[prop]);
-      }
-      renderFabMenu();
-      drawGraph();
-      renderLiveMapMarkers();
+      toggleLiveLayer(btn.dataset.toggle);
     } else if (btn.dataset.action === 'graph') {
       setMapVisible(false);
       closeFabMenu();
@@ -920,19 +916,14 @@ function bindLiveStateListeners() {
   GSRFullscreen.init();
 
   document.addEventListener('visibilitychange', async () => {
-    if (document.visibilityState === 'visible') {
-      if (
-        LiveState.status === 'connected' ||
-        LiveState.status === 'reconnecting'
-      ) {
-        await requestWakeLock();
-      }
+    if (document.visibilityState === 'visible' && LiveState.isStreaming()) {
+      await requestWakeLock();
     }
   });
 
   LiveState.on('status', (status) => {
     renderStatus(status);
-    if (status === 'connected' || status === 'reconnecting') {
+    if (LiveState.isStreaming()) {
       startAnimationLoop();
       requestWakeLock();
     } else {
@@ -1169,10 +1160,7 @@ export const GSRLiveView = {
       liveMap.invalidateSize();
     }
     drawGraph();
-    if (
-      LiveState.status === 'connected' ||
-      LiveState.status === 'reconnecting'
-    ) {
+    if (LiveState.isStreaming()) {
       startAnimationLoop();
     }
   },
@@ -1189,10 +1177,7 @@ export const GSRLiveView = {
       // Fires renderStatus() (Reconnect / New Connection buttons) + a final
       // drawGraph(), now frozen at the last packet — see drawGraph()'s
       // `streaming` gate. A no-op if we were already disconnected.
-      if (
-        LiveState.status === 'connected' ||
-        LiveState.status === 'reconnecting'
-      ) {
+      if (LiveState.isStreaming()) {
         LiveState.setStatus('disconnected');
       }
     }

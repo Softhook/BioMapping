@@ -193,6 +193,10 @@ export async function cacheCurrentMapArea() {
     document.getElementById('cacheMapBtn')
   );
   const originalText = cacheMapBtn.textContent;
+  const restoreBtn = () => {
+    cacheMapBtn.disabled = false;
+    cacheMapBtn.textContent = originalText;
+  };
   cacheMapBtn.disabled = true;
   cacheMapBtn.textContent = 'Caching...';
 
@@ -204,8 +208,7 @@ export async function cacheCurrentMapArea() {
   });
 
   if (!tileLayerInstance) {
-    cacheMapBtn.disabled = false;
-    cacheMapBtn.textContent = originalText;
+    restoreBtn();
     return;
   }
 
@@ -216,16 +219,11 @@ export async function cacheCurrentMapArea() {
     const maxTile = latLngToTileCoords(bounds.getSouthEast(), z);
 
     const numTiles = 2 ** z;
-    const minX = Math.max(0, Math.min(numTiles - 1, minTile.x));
-    const maxX = Math.max(0, Math.min(numTiles - 1, maxTile.x));
-    const minY = Math.max(
-      0,
-      Math.min(numTiles - 1, Math.min(minTile.y, maxTile.y)),
-    );
-    const maxY = Math.max(
-      0,
-      Math.min(numTiles - 1, Math.max(minTile.y, maxTile.y)),
-    );
+    const clampTile = (v) => Math.max(0, Math.min(numTiles - 1, v));
+    const minX = clampTile(minTile.x);
+    const maxX = clampTile(maxTile.x);
+    const minY = clampTile(Math.min(minTile.y, maxTile.y));
+    const maxY = clampTile(Math.max(minTile.y, maxTile.y));
 
     for (let x = minX; x <= maxX; x++) {
       for (let y = minY; y <= maxY; y++) {
@@ -238,8 +236,7 @@ export async function cacheCurrentMapArea() {
 
   const totalTiles = tileUrls.length;
   if (totalTiles === 0) {
-    cacheMapBtn.disabled = false;
-    cacheMapBtn.textContent = originalText;
+    restoreBtn();
     GSRNotices.warn('No tiles to cache in the current view.');
     return;
   }
@@ -253,8 +250,7 @@ export async function cacheCurrentMapArea() {
       tone: 'info',
     });
     if (proceed !== 'download') {
-      cacheMapBtn.disabled = false;
-      cacheMapBtn.textContent = originalText;
+      restoreBtn();
       return;
     }
   }

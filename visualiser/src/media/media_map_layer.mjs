@@ -18,6 +18,7 @@ import { GSRNotices } from '../core/notices.mjs';
 import { guard } from './media_guard.mjs';
 import {
   bindMediaPopup,
+  boxFromCenter,
   buildMediaPreview,
   buildPopupHeader,
   buildSingleMediaActions,
@@ -232,12 +233,8 @@ export function showMediaOnMap(mapManager, itemId, { popup = true } = {}) {
   ) {
     return false;
   }
-  if (popup) {
-    if (pin.marker.isPopupOpen?.()) {
-      mapManager.map.panInside(pin.marker.getLatLng(), { padding: [60, 60] });
-    } else {
-      pin.marker.openPopup();
-    }
+  if (popup && !pin.marker.isPopupOpen?.()) {
+    pin.marker.openPopup();
   } else {
     mapManager.map.panInside(pin.marker.getLatLng(), { padding: [60, 60] });
   }
@@ -269,14 +266,7 @@ export function getSingleMediaObstacleBoxes(
       const [dx, dy] = offsets.get(item.id) || [0, STEM_PX];
       const half =
         (item.type === 'photo' ? SINGLE_PHOTO_PX : SINGLE_VOICE_PX) / 2 + pad;
-      const cx = pt.x + dx;
-      const cy = pt.y + dy;
-      boxes.push({
-        left: cx - half,
-        top: cy - half,
-        right: cx + half,
-        bottom: cy + half,
-      });
+      boxes.push(boxFromCenter(pt.x + dx, pt.y + dy, half));
     }
     return boxes;
   }, []);

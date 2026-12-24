@@ -59,6 +59,17 @@ function fallsInWalk(track, t, lengthSec = 0) {
   );
 }
 
+/** Whether a Unix-second clock time falls within `track` (with margin). */
+function clockFallsInWalk(track, epochSec, lengthSec = 0) {
+  const start = walkStart(track);
+  if (start === null) return false;
+  return fallsInWalk(
+    track,
+    epochSec + (track.mediaOffsetSec || 0) - start,
+    lengthSec,
+  );
+}
+
 /**
  * Of a file's possible clock times (Unix s, best first), the first that falls
  * within the walk, else the first. Files often don't say which time zone they
@@ -66,13 +77,9 @@ function fallsInWalk(track, t, lengthSec = 0) {
  */
 export function pickSourceTime(track, candidates, lengthSec = 0) {
   const times = candidates.filter((t) => Number.isFinite(t));
-  const start = walkStart(track);
-  if (start === null) return times[0] ?? null;
-  const shift = (track.mediaOffsetSec || 0) - start;
+  if (walkStart(track) === null) return times[0] ?? null;
   return (
-    times.find((t) => fallsInWalk(track, t + shift, lengthSec)) ??
-    times[0] ??
-    null
+    times.find((t) => clockFallsInWalk(track, t, lengthSec)) ?? times[0] ?? null
   );
 }
 
@@ -160,12 +167,7 @@ export function matchTrackForMedia(tracks, candidates, lengthSec = 0) {
   if (!Array.isArray(tracks) || !candidates?.length) return null;
   const times = candidates.filter((t) => Number.isFinite(t));
   for (const t of times) {
-    const track = tracks.find((walk) => {
-      const start = walkStart(walk);
-      if (start === null) return false;
-      const shift = (walk.mediaOffsetSec || 0) - start;
-      return fallsInWalk(walk, t + shift, lengthSec);
-    });
+    const track = tracks.find((walk) => clockFallsInWalk(walk, t, lengthSec));
     if (track) return track;
   }
   return null;

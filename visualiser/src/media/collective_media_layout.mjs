@@ -151,6 +151,9 @@ const HALO_TURNS = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8].map(
   (k) => (k * Math.PI) / 12,
 );
 const HALO_RINGS = 6;
+const HALO_SLOTS = Array.from({ length: HALO_RINGS }, (_, ring) =>
+  HALO_TURNS.map((ang) => ({ ang, ring })),
+).flat();
 
 /**
  * The slots of a pin on a place's halo. The ideal one is straight out from
@@ -180,13 +183,10 @@ function haloSlots(place, idealAng, opts) {
       py: place.y + Math.sin(idealAng + ang) * r,
     };
   };
-  const home = { ang: 0, ring: 0 };
+  const homeSpot = at({ ang: 0, ring: 0 });
   return {
     at,
-    slots: () =>
-      Array.from({ length: HALO_RINGS }, (_, ring) =>
-        HALO_TURNS.map((ang) => ({ ang, ring })),
-      ).flat(),
+    slots: () => HALO_SLOTS,
     first(obstacles) {
       for (let ring = 0; ring < HALO_RINGS; ring++) {
         for (const ang of HALO_TURNS) {
@@ -200,8 +200,7 @@ function haloSlots(place, idealAng, opts) {
     },
     away(slot) {
       const a = at(slot);
-      const b = at(home);
-      return Math.hypot(a.px - b.px, a.py - b.py);
+      return Math.hypot(a.px - homeSpot.px, a.py - homeSpot.py);
     },
   };
 }
@@ -219,6 +218,9 @@ function collectivePinSizes(zoom) {
 }
 
 const STANDOFF_RINGS = 7;
+const STANDOFF_SLOTS = Array.from({ length: STANDOFF_RINGS }, (_, ring) =>
+  ANGLES_16.map((ang) => ({ ang, ring })),
+).flat();
 
 /**
  * The slots of a pin that stands off from its own spot: 16 directions, 7 rings
@@ -295,10 +297,7 @@ function standoffSlots(entry, allEntries, opts) {
 
   return {
     at,
-    slots: () =>
-      Array.from({ length: STANDOFF_RINGS }, (_, ring) =>
-        ANGLES_16.map((ang) => ({ ang, ring })),
-      ).flat(),
+    slots: () => STANDOFF_SLOTS,
     first,
     away: ({ ring }) => radius(ring),
   };
@@ -488,19 +487,22 @@ export function computeCollectiveMediaLayout(entries, places = [], opts = {}) {
     const pins = [...byPlace.values()]
       .flat()
       .sort((a, b) => a.key.localeCompare(b.key))
-      .map((entry) => ({
-        key: entry.key,
-        size: sizeOf(entry),
-        discs: [],
-        was: previous.get(entry.key)?.releasedSlot ?? null,
-        held: opts.hold,
-        ...standoffSlots(entry, entries, {
-          minStandoff,
-          ringStep,
-          pad,
-          size: sizeOf(entry),
-        }),
-      }));
+      .map((entry) => {
+        const size = sizeOf(entry);
+        return {
+          key: entry.key,
+          size,
+          discs: [],
+          was: previous.get(entry.key)?.releasedSlot ?? null,
+          held: opts.hold,
+          ...standoffSlots(entry, entries, {
+            minStandoff,
+            ringStep,
+            pad,
+            size,
+          }),
+        };
+      });
     const slots = standPins(pins, [], pad);
     for (const pin of pins) {
       const slot = slots.get(pin.key);

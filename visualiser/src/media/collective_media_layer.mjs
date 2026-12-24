@@ -21,6 +21,7 @@ import { computeCollectiveMediaLayout } from './collective_media_layout.mjs';
 import { guard } from './media_guard.mjs';
 import {
   bindMediaPopup,
+  boxFromCenter,
   buildMediaPreview,
   buildPopupHeader,
   createMediaMarker,
@@ -51,32 +52,55 @@ function pinFootprint(entry, layout) {
   const cx = entry.x + layout.dx;
   const cy = entry.y + layout.dy;
   const out = [{ cx, cy, half: layout.size / 2 }];
-  const addLine = (toX, toY) => {
-    const len = Math.hypot(toX - cx, toY - cy);
-    if (len < 8) return;
+  const len = Math.hypot(layout.stemDx, layout.stemDy);
+  if (len >= 8) {
     const steps = Math.ceil(len / 10);
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       out.push({
-        cx: cx + (toX - cx) * t,
-        cy: cy + (toY - cy) * t,
+        cx: cx + layout.stemDx * t,
+        cy: cy + layout.stemDy * t,
         half: 2,
         line: true,
       });
     }
-  };
-  addLine(cx + layout.stemDx, cy + layout.stemDy);
+  }
   return out;
 }
 
 /** A footprint square as a label obstacle, with `pad` of air around a pin. */
 function footprintBox(b, pad) {
-  const half = b.half + (b.line ? 3 : pad);
+  return boxFromCenter(b.cx, b.cy, b.half + (b.line ? 3 : pad));
+}
+
+function mapZoom(map) {
+  return typeof map?.getZoom === 'function' ? map.getZoom() : 16;
+}
+
+function boxesAreFresh(state, map, zoom) {
+  return (
+    state?.mode === 'collective' &&
+    state.boxesZoom === zoom &&
+    state.boxesOrigin === pixelOriginKey(map)
+  );
+}
+
+function pinGeometry(layout) {
+  const { size, dx, dy, stemDx, stemDy, mode } = layout;
+  const stemLen = Math.hypot(stemDx, stemDy);
+  const stemAngle = Math.atan2(stemDy, stemDx);
+  const traceLen = Math.hypot(-dx, -dy);
+  const traceAngle = Math.atan2(-dy, -dx);
+  const showTrace = mode === 'halo' && traceLen > 2;
   return {
-    left: b.cx - half,
-    top: b.cy - half,
-    right: b.cx + half,
-    bottom: b.cy + half,
+    size,
+    dx,
+    dy,
+    stemLen,
+    stemAngle,
+    traceLen,
+    traceAngle,
+    showTrace,
   };
 }
 
@@ -166,15 +190,11 @@ function buildCollectiveIcon(track, item, layout) {
   const color = GSRNotices.escapeHtml(
     track.color || (isPhoto ? '#0d9488' : '#7c3aed'),
   );
-  const { size, dx, dy, stemDx, stemDy, mode } = layout;
-  const stemLen = Math.hypot(stemDx, stemDy);
-  const stemAngle = Math.atan2(stemDy, stemDx);
+  const { size, dx, dy, stemLen, stemAngle, traceLen, traceAngle, showTrace } =
+    pinGeometry(layout);
   const stem = `<span class="media-pin-stem" style="width:${stemLen}px;transform:rotate(${stemAngle}rad);--pin-colour:${color}"></span>`;
   // Always emit the trace span so zoom updates can mutate it in place without
   // recreating the marker DOM or re-decoding the <img>.
-  const traceLen = Math.hypot(-dx, -dy);
-  const traceAngle = Math.atan2(-dy, -dx);
-  const showTrace = mode === 'halo' && traceLen > 2;
   const trace = `<span class="media-pin-trace" style="width:${traceLen}px;transform:rotate(${traceAngle}rad);--pin-colour:${color}"${showTrace ? '' : ' hidden'}></span>`;
   return L.divIcon({
     className: `media-pin collective ${isPhoto ? 'photo' : 'voice'}`,
@@ -198,7 +218,8 @@ function buildCollectiveIcon(track, item, layout) {
 function updateCollectivePinDom(pin, layout) {
   const el = pin.marker.getElement?.();
   if (!el) return false;
-  const { size, dx, dy, stemDx, stemDy, mode } = layout;
+  const { size, dx, dy, stemLen, stemAngle, traceLen, traceAngle, showTrace } =
+    pinGeometry(layout);
   const anchorX = size / 2 - dx;
   const anchorY = size / 2 - dy;
   el.style.width = `${size}px`;
@@ -215,17 +236,15 @@ function updateCollectivePinDom(pin, layout) {
 
   const stem = el.querySelector('.media-pin-stem');
   if (stem) {
-    stem.style.width = `${Math.hypot(stemDx, stemDy)}px`;
-    stem.style.transform = `rotate(${Math.atan2(stemDy, stemDx)}rad)`;
+    stem.style.width = `${stemLen}px`;
+    stem.style.transform = `rotate(${stemAngle}rad)`;
   }
   const trace = el.querySelector('.media-pin-trace');
   if (trace) {
-    const traceLen = Math.hypot(-dx, -dy);
-    const showTrace = mode === 'halo' && traceLen > 2;
     trace.hidden = !showTrace;
     if (showTrace) {
       trace.style.width = `${traceLen}px`;
-      trace.style.transform = `rotate(${Math.atan2(-dy, -dx)}rad)`;
+      trace.style.transform = `rotate(${traceAngle}rad)`;
     }
   }
   return true;
@@ -529,12 +548,9 @@ export function refreshCollectiveMediaOnZoom(mapManager) {
   guard('laying them out on the map', () => {
     const cur = drawnOn.get(mapManager);
     if (cur?.mode !== 'collective') return;
-    const z = mapManager.map?.getZoom?.() ?? 16;
+    const z = mapZoom(mapManager.map);
     // The media layer's own zoom listener may have laid the pins out already.
-    if (
-      cur.boxesZoom === z &&
-      cur.boxesOrigin === pixelOriginKey(mapManager.map)
-    ) {
+    if (boxesAreFresh(cur, mapManager.map, z)) {
       return;
     }
     syncCollectiveMediaOnMap(mapManager, cur.tracks, {
@@ -562,15 +578,10 @@ export function getCollectiveMediaObstacleBoxes(
     if (!mapManager?.map || mapManager.showMedia === false || !tracks) {
       return [];
     }
-    const zoom =
-      typeof mapManager.map.getZoom === 'function'
-        ? mapManager.map.getZoom()
-        : 16;
+    const zoom = mapZoom(mapManager.map);
     const curState = drawnOn.get(mapManager);
     if (
-      curState?.mode === 'collective' &&
-      curState.boxesZoom === zoom &&
-      curState.boxesOrigin === pixelOriginKey(mapManager.map) &&
+      boxesAreFresh(curState, mapManager.map, zoom) &&
       Array.isArray(curState.boxes)
     ) {
       return curState.boxes.map((b) => footprintBox(b, pad));

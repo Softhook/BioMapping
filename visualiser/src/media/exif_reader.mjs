@@ -165,6 +165,8 @@ function readIfd(view, tiffStart, ifdOffset, le) {
   return entries;
 }
 
+const TIFF_TYPE_SIZES = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
+
 /**
  * Resolve the byte offset of an IFD entry's value payload.
  * @param {DataView} view
@@ -174,8 +176,7 @@ function readIfd(view, tiffStart, ifdOffset, le) {
  * @returns {number}
  */
 function resolveEntryOffset(view, tiffStart, entry, le) {
-  const typeSizes = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
-  const byteSize = (typeSizes[entry.type] || 1) * entry.count;
+  const byteSize = (TIFF_TYPE_SIZES[entry.type] || 1) * entry.count;
   if (byteSize <= 4) return entry.valueFieldPos;
   return tiffStart + view.getUint32(entry.valueFieldPos, le);
 }
@@ -262,53 +263,25 @@ export function parseJpegExif(buffer) {
         const gpsIfd =
           gpsPtr !== null ? readIfd(view, tiffStart, gpsPtr, le) : new Map();
 
+        const str = (ifd, tag) =>
+          readEntryString(view, tiffStart, ifd.get(tag), le);
         const dateStr =
-          readEntryString(
-            view,
-            tiffStart,
-            exifIfd.get(TAG_DATETIME_ORIGINAL),
-            le,
-          ) ||
-          readEntryString(
-            view,
-            tiffStart,
-            exifIfd.get(TAG_DATETIME_DIGITIZED),
-            le,
-          ) ||
-          readEntryString(view, tiffStart, ifd0.get(TAG_DATETIME), le);
+          str(exifIfd, TAG_DATETIME_ORIGINAL) ||
+          str(exifIfd, TAG_DATETIME_DIGITIZED) ||
+          str(ifd0, TAG_DATETIME);
 
-        const subSecStr = readEntryString(
-          view,
-          tiffStart,
-          exifIfd.get(TAG_SUBSEC_TIME_ORIGINAL),
-          le,
-        );
+        const subSecStr = str(exifIfd, TAG_SUBSEC_TIME_ORIGINAL);
         const offsetStr =
-          readEntryString(
-            view,
-            tiffStart,
-            exifIfd.get(TAG_OFFSET_TIME_ORIGINAL),
-            le,
-          ) ||
-          readEntryString(view, tiffStart, exifIfd.get(TAG_OFFSET_TIME), le);
+          str(exifIfd, TAG_OFFSET_TIME_ORIGINAL) ||
+          str(exifIfd, TAG_OFFSET_TIME);
 
         const wallEpoch = parseExifDateString(dateStr, subSecStr);
         const tzSec = parseExifOffsetSeconds(offsetStr);
         const utcEpoch =
           wallEpoch !== null && tzSec !== null ? wallEpoch - tzSec : null;
 
-        const latRef = readEntryString(
-          view,
-          tiffStart,
-          gpsIfd.get(GPS_LAT_REF),
-          le,
-        );
-        const lonRef = readEntryString(
-          view,
-          tiffStart,
-          gpsIfd.get(GPS_LON_REF),
-          le,
-        );
+        const latRef = str(gpsIfd, GPS_LAT_REF);
+        const lonRef = str(gpsIfd, GPS_LON_REF);
         let lat = readGpsDms(view, tiffStart, gpsIfd.get(GPS_LAT), latRef, le);
         let lon = readGpsDms(view, tiffStart, gpsIfd.get(GPS_LON), lonRef, le);
         if (
