@@ -27,6 +27,7 @@ import { PeakDetectors } from './peak_detectors.mjs';
 import { ResponseDelay } from './response_delay.mjs';
 import { ResponseDynamics } from './response_dynamics.mjs';
 import { SpectralEDA } from './spectral_eda.mjs';
+import { StatsMath } from './stats_math.mjs';
 
 /**
  * Keep the closest {t, pk, diff} pairs first, each store key `t` and each
@@ -289,85 +290,46 @@ export class GSRAnalyzer {
    * @private
    */
   _ensureSeriesPool(raw, n) {
-    if (
-      this._seriesPoolRaw === raw &&
-      this._rawValsPool &&
-      this._rawValsPool.length === n
-    ) {
-      return;
-    }
+    const sameRaw = this._seriesPoolRaw === raw && this._rawValsPool;
+    const curN = sameRaw ? this._rawValsPool.length : 0;
+    if (sameRaw && curN === n) return;
 
-    if (
-      this._seriesPoolRaw === raw &&
-      this._rawValsPool &&
-      this._rawValsPool.length > 0 &&
-      this._rawValsPool.length < n
-    ) {
-      const oldN = this._rawValsPool.length;
-      let mn = this._rawGlobalRange.min,
-        mx = this._rawGlobalRange.max;
-      for (let i = oldN; i < n; i++) {
-        const v = raw[i].val;
-        this._rawValsPool.push(v);
-        if (v < mn) mn = v;
-        if (v > mx) mx = v;
-      }
-      this._rawGlobalRange = { min: mn, max: mx };
-      for (const key of ['filtered', 'tonic', 'phasic', 'tonicZ', 'phasicZ']) {
-        const arr = this._seriesPool[key];
-        for (let i = oldN; i < n; i++) arr.push({ time: raw[i].time, val: 0 });
-      }
-      const efArr = this._seriesPool.em_fog;
-      let efMn = this._emFogGlobalRange ? this._emFogGlobalRange.min : Infinity;
-      let efMx = this._emFogGlobalRange
-        ? this._emFogGlobalRange.max
-        : -Infinity;
-      for (let i = oldN; i < n; i++) {
-        const e = raw[i].em_fog;
-        const v = e !== undefined && !isNaN(e) ? e : 0;
-        efArr.push({ time: raw[i].time, val: v });
-        if (v < efMn) efMn = v;
-        if (v > efMx) efMx = v;
-      }
-      this._emFogGlobalRange = { min: efMn, max: efMx };
-      // Sub-sample depends on the full length; ~300 pushes, redo it wholesale.
-      const tl = [];
-      const step = Math.max(1, Math.floor(n / 300));
-      for (let i = 0; i < n; i += step) tl.push(raw[i]);
-      this._timelinePointsCache = tl;
-      // The appended rows haven't been filtered yet — the pristine prefix
-      // result no longer spans the whole buffer, so stages 1–3 must re-run.
-      this._prefixCache = null;
-      this._lastAnalyzeMemo = null;
-      this._wasDeconv = false;
-      return;
-    }
-
-    const rawVals = new Array(n);
-    let mn = Infinity,
-      mx = -Infinity;
-    for (let i = 0; i < n; i++) {
+    const isGrow = sameRaw && curN > 0 && curN < n;
+    const startIdx = isGrow ? curN : 0;
+    const rawVals = isGrow ? this._rawValsPool : new Array(n);
+    let mn = isGrow ? this._rawGlobalRange.min : Infinity;
+    let mx = isGrow ? this._rawGlobalRange.max : -Infinity;
+    for (let i = startIdx; i < n; i++) {
       const v = raw[i].val;
-      rawVals[i] = v;
+      if (isGrow) rawVals.push(v);
+      else rawVals[i] = v;
       if (v < mn) mn = v;
       if (v > mx) mx = v;
     }
     this._rawValsPool = rawVals;
     this._rawGlobalRange = { min: mn, max: mx };
 
-    this._seriesPool = {};
+    if (!isGrow) this._seriesPool = {};
     for (const key of ['filtered', 'tonic', 'phasic', 'tonicZ', 'phasicZ']) {
-      const arr = new Array(n);
-      for (let i = 0; i < n; i++) arr[i] = { time: raw[i].time, val: 0 };
-      this._seriesPool[key] = arr;
+      const arr = isGrow ? this._seriesPool[key] : new Array(n);
+      for (let i = startIdx; i < n; i++) {
+        const pt = { time: raw[i].time, val: 0 };
+        if (isGrow) arr.push(pt);
+        else arr[i] = pt;
+      }
+      if (!isGrow) this._seriesPool[key] = arr;
     }
-    const efArr = new Array(n);
-    let efMn = Infinity,
-      efMx = -Infinity;
-    for (let i = 0; i < n; i++) {
+    const efArr = isGrow ? this._seriesPool.em_fog : new Array(n);
+    let efMn =
+      isGrow && this._emFogGlobalRange ? this._emFogGlobalRange.min : Infinity;
+    let efMx =
+      isGrow && this._emFogGlobalRange ? this._emFogGlobalRange.max : -Infinity;
+    for (let i = startIdx; i < n; i++) {
       const e = raw[i].em_fog;
       const v = e !== undefined && !isNaN(e) ? e : 0;
-      efArr[i] = { time: raw[i].time, val: v };
+      const pt = { time: raw[i].time, val: v };
+      if (isGrow) efArr.push(pt);
+      else efArr[i] = pt;
       if (v < efMn) efMn = v;
       if (v > efMx) efMx = v;
     }
@@ -382,11 +344,12 @@ export class GSRAnalyzer {
     }
     this._timelinePointsCache = tl;
     this._prefixCache = null; // pooled prefix result is tied to this raw data
-    this._deconvSolveCache = null; // ditto (keyed on the prefix's phasic array)
+    if (!isGrow) {
+      this._deconvSolveCache = null; // ditto (keyed on the prefix's phasic array)
+      this._seriesPoolRaw = raw;
+    }
     this._lastAnalyzeMemo = null;
-    this._wasDeconv = false; // fresh zeroed pool buffers — no deconvolution state to carry
-
-    this._seriesPoolRaw = raw;
+    this._wasDeconv = false;
   }
 
   /**
@@ -439,17 +402,24 @@ export class GSRAnalyzer {
    * @returns {Map<number, GSRPeak>} store key -> peak
    * @private
    */
-  _matchLabelEntriesToPeaks() {
+  _matchMapToPeaks(peaks, map, accept) {
     const pairs = [];
-    for (const pk of this.peaks || []) {
-      const text = GSRCSVParser.cleanLabel(pk.label);
-      if (!text) continue;
-      for (const [t, stored] of this._userPeakLabels) {
+    for (const pk of peaks || []) {
+      for (const [t, val] of map) {
         const diff = Math.abs(pk.time - t);
-        if (stored === text && diff <= 1.0) pairs.push({ t, pk, diff });
+        if (diff <= 1.0 && (!accept || accept(pk, val))) {
+          pairs.push({ t, pk, diff });
+        }
       }
     }
     return closestOneToOne(pairs);
+  }
+
+  _matchLabelEntriesToPeaks() {
+    return this._matchMapToPeaks(this.peaks, this._userPeakLabels, (pk, s) => {
+      const text = GSRCSVParser.cleanLabel(pk.label);
+      return !!text && s === text;
+    });
   }
 
   /**
@@ -512,13 +482,7 @@ export class GSRAnalyzer {
     // hotspot stars dim in place instead of vanishing mid-triage (see
     // test_map_layer_ownership.js); the next analyze() re-selects them.
     if (this._hasAnalyzed && this.raw.length > 0) {
-      const totalDur = this.raw[this.raw.length - 1].time - this.raw[0].time;
-      this._timelinePeakPct =
-        totalDur > 0
-          ? this.peaks
-              .filter((pk) => !pk.excluded)
-              .map((pk) => pk.time / totalDur)
-          : [];
+      this._timelinePeakPct = this._computeTimelinePeakPct();
       const densityWin =
         this._lastDensityWin ?? GSR_CONST.GSR_DEFAULT.peakDensityWindow;
       this.peakDensity = this.computeTemporalPeakDensity(densityWin);
@@ -551,14 +515,7 @@ export class GSRAnalyzer {
    * @private
    */
   _matchExclusionEntriesToPeaks() {
-    const pairs = [];
-    for (const pk of this.peaks || []) {
-      for (const t of this._userPeakExclusions.keys()) {
-        const diff = Math.abs(pk.time - t);
-        if (diff <= 1.0) pairs.push({ t, pk, diff });
-      }
-    }
-    return closestOneToOne(pairs);
+    return this._matchMapToPeaks(this.peaks, this._userPeakExclusions);
   }
 
   /** Apply the stored exclusion decisions to freshly detected peaks. @package */
@@ -590,15 +547,11 @@ export class GSRAnalyzer {
    */
   _assignLabelsToPeaks(peaks) {
     if (!peaks?.length || !this._userPeakLabels?.size) return;
-    const pairs = [];
-    for (const pk of peaks) {
-      for (const [t, label] of this._userPeakLabels) {
-        if (!label) continue;
-        const diff = Math.abs(pk.time - t);
-        if (diff <= 1.0) pairs.push({ t, pk, diff });
-      }
-    }
-    for (const [t, pk] of closestOneToOne(pairs)) {
+    for (const [t, pk] of this._matchMapToPeaks(
+      peaks,
+      this._userPeakLabels,
+      (_pk, label) => !!label,
+    )) {
       pk.label = this._userPeakLabels.get(t);
     }
   }
@@ -607,22 +560,7 @@ export class GSRAnalyzer {
    * Binary search the raw data array for the index closest to a target time.
    */
   findClosestIndex(targetTime) {
-    const data = this.raw;
-    if (!data || data.length === 0) return -1;
-    const last = data.length - 1;
-    if (targetTime <= data[0].time) return 0;
-    if (targetTime >= data[last].time) return last;
-
-    let lo = 0;
-    let hi = last;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (data[mid].time < targetTime) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo > 0 && targetTime - data[lo - 1].time < data[lo].time - targetTime
-      ? lo - 1
-      : lo;
+    return StatsMath.findClosestTimeIndex(this.raw, targetTime);
   }
 
   /**
@@ -1085,7 +1023,7 @@ export class GSRAnalyzer {
     const aiCfg = GSR_CONST.AROUSAL_INDEX;
     const triCfg = GSR_CONST.TRI_INDEX;
 
-    if (params.useDeconvolution || params.useCvxEDA || params.useSparsEDA) {
+    if (this._wasDeconv) {
       this.phasicAUC = this.computePhasicAUC(); // integrates the driver → sets phasicAUCIsISCR
       this.arousalIndex = this.computeCombinedArousalIndex(
         aiCfg.wTonic,
@@ -1390,15 +1328,16 @@ export class GSRAnalyzer {
     this._timelinePoints = this._timelinePointsCache || [];
 
     // Timeline peak positions as fraction of total duration (exclude excluded peaks)
-    this._timelinePeakPct = [];
-    if (this.peaks.length > 0 && this.raw.length > 0) {
-      const totalDur = this.raw[this.raw.length - 1].time - this.raw[0].time;
-      if (totalDur > 0) {
-        this._timelinePeakPct = this.peaks
-          .filter((pk) => !pk.excluded)
-          .map((pk) => pk.time / totalDur);
-      }
-    }
+    this._timelinePeakPct = this._computeTimelinePeakPct();
+  }
+
+  _computeTimelinePeakPct() {
+    if (!this.peaks.length || !this.raw.length) return [];
+    const totalDur = this.raw[this.raw.length - 1].time - this.raw[0].time;
+    if (!(totalDur > 0)) return [];
+    return this.peaks
+      .filter((pk) => !pk.excluded)
+      .map((pk) => pk.time / totalDur);
   }
 
   /** Set the Response delay (s) this walk is shown at; see response_delay.mjs. */
@@ -1760,6 +1699,11 @@ export class GSRAnalyzer {
       : null;
   }
 
+  _setLazyOverride(field, val) {
+    if (!this._lazyOverrides) this._lazyOverrides = {};
+    this._lazyOverrides[field] = val;
+  }
+
   get edasymp() {
     if (this._lazyOverrides && 'edasymp' in this._lazyOverrides) {
       return this._lazyOverrides.edasymp;
@@ -1768,8 +1712,7 @@ export class GSRAnalyzer {
     return vals ? this._computeEDASymp(vals) : [];
   }
   set edasymp(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.edasymp = val;
+    this._setLazyOverride('edasymp', val);
   }
 
   _ensureHeartCacheField(field, fallback) {
@@ -1786,32 +1729,28 @@ export class GSRAnalyzer {
     return this._ensureHeartCacheField('heartRate', []);
   }
   set heartRate(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.heartRate = val;
+    this._setLazyOverride('heartRate', val);
   }
 
   get heartSummary() {
     return this._ensureHeartCacheField('heartSummary', null);
   }
   set heartSummary(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.heartSummary = val;
+    this._setLazyOverride('heartSummary', val);
   }
 
   get stepRate() {
     return this._ensureHeartCacheField('stepRate', []);
   }
   set stepRate(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.stepRate = val;
+    this._setLazyOverride('stepRate', val);
   }
 
   get stepSummary() {
     return this._ensureHeartCacheField('stepSummary', null);
   }
   set stepSummary(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.stepSummary = val;
+    this._setLazyOverride('stepSummary', val);
   }
 
   get motionSummary() {
@@ -1819,28 +1758,31 @@ export class GSRAnalyzer {
     return GpsPipeline.getMotion(this, this.raw);
   }
 
+  _cachedMotionSeries(cacheProp, getVal, requireField) {
+    if (!this.hasMotionData || !this.raw || this.raw.length === 0) return [];
+    const cache = this[cacheProp];
+    if (cache && cache.raw === this.raw && cache.len === this.raw.length) {
+      return cache.series;
+    }
+    const summary = GpsPipeline.getMotion(this, this.raw);
+    if (!summary || (requireField && !summary[requireField])) return [];
+    const n = this.raw.length;
+    const series = new Array(n);
+    for (let i = 0; i < n; i++) {
+      series[i] = { time: this.raw[i].time, val: getVal(summary, i) };
+    }
+    this[cacheProp] = { raw: this.raw, len: n, series };
+    return series;
+  }
+
   /**
    * Per-sample dynamic acceleration `(|a| - 1 g) * 1000` in mg for the Motion
    * graph view (NaN where motion readings are missing). Cached on raw identity.
    */
   get motion() {
-    if (!this.hasMotionData || !this.raw || this.raw.length === 0) return [];
-    const cache = this._motionSeriesCache;
-    if (cache && cache.raw === this.raw && cache.len === this.raw.length) {
-      return cache.series;
-    }
-    const summary = GpsPipeline.getMotion(this, this.raw);
-    if (!summary) return [];
-    const n = this.raw.length;
-    const series = new Array(n);
-    for (let i = 0; i < n; i++) {
-      series[i] = {
-        time: this.raw[i].time,
-        val: summary.valid[i] ? (summary.amagG[i] - 1) * 1000 : NaN,
-      };
-    }
-    this._motionSeriesCache = { raw: this.raw, len: n, series };
-    return series;
+    return this._cachedMotionSeries('_motionSeriesCache', (s, i) =>
+      s.valid[i] ? (s.amagG[i] - 1) * 1000 : NaN,
+    );
   }
 
   /**
@@ -1848,23 +1790,11 @@ export class GSRAnalyzer {
    * for the Motion graph view (NaN where motion readings are missing).
    */
   get motionEffort() {
-    if (!this.hasMotionData || !this.raw || this.raw.length === 0) return [];
-    const cache = this._motionEffortCache;
-    if (cache && cache.raw === this.raw && cache.len === this.raw.length) {
-      return cache.series;
-    }
-    const summary = GpsPipeline.getMotion(this, this.raw);
-    if (!summary?.madMg) return [];
-    const n = this.raw.length;
-    const series = new Array(n);
-    for (let i = 0; i < n; i++) {
-      series[i] = {
-        time: this.raw[i].time,
-        val: summary.madMg[i],
-      };
-    }
-    this._motionEffortCache = { raw: this.raw, len: n, series };
-    return series;
+    return this._cachedMotionSeries(
+      '_motionEffortCache',
+      (s, i) => s.madMg[i],
+      'madMg',
+    );
   }
 
   get movementJolts() {
@@ -1875,8 +1805,7 @@ export class GSRAnalyzer {
     return vals ? this._computeMovementJolts(vals) : [];
   }
   set movementJolts(val) {
-    if (!this._lazyOverrides) this._lazyOverrides = {};
-    this._lazyOverrides.movementJolts = val;
+    this._setLazyOverride('movementJolts', val);
   }
 
   /**

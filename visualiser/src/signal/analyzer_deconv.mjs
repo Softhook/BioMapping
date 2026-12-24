@@ -17,6 +17,30 @@ import { GsrFilter } from './gsr_filter.mjs';
  * Commit a reconstructed phasic curve onto `analyzer`, refreshing `phasicZ`,
  * `phasicStd`, and `_seriesRange.phasic`.
  */
+function toSeries(vals, times) {
+  const n = vals.length;
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = { time: times[i], val: vals[i] };
+  return out;
+}
+
+function resolveApex(vals, onsetIdx, kPeakIdx, halfWin) {
+  const n = vals.length;
+  const predicted = Math.min(n - 1, onsetIdx + kPeakIdx);
+  // Clamp lower bound to onsetIdx so near end-of-walk we never return an apex before onset.
+  const lo = Math.max(0, onsetIdx, predicted - halfWin);
+  const hi = Math.min(n - 1, predicted + halfWin);
+  let bestIdx = Math.max(onsetIdx, predicted);
+  let bestVal = vals[bestIdx] || 0;
+  for (let i = lo; i <= hi; i++) {
+    if (vals[i] > bestVal) {
+      bestVal = vals[i];
+      bestIdx = i;
+    }
+  }
+  return { apexIdx: bestIdx, apexVal: bestVal };
+}
+
 function commitCleanPhasic(analyzer, cleanVals, times) {
   const n = cleanVals.length;
   analyzer.phasicClean = new Array(n);
@@ -151,10 +175,7 @@ export const AnalyzerDeconv = {
         analyzer.gsrConnectedMask,
       );
 
-      analyzer.phasicDriver = new Array(n);
-      for (let i = 0; i < n; i++) {
-        analyzer.phasicDriver[i] = { time: times[i], val: res.driver[i] };
-      }
+      analyzer.phasicDriver = toSeries(res.driver, times);
       analyzer.phasicDriverPeaks = [];
       // cvx-prefixed overrides let this driver-domain candidate scan be tuned
       // independently of the matching-pursuit path below, which shares the
@@ -219,20 +240,9 @@ export const AnalyzerDeconv = {
         Math.round((scf.cvxApexSearchHalfWinSec ?? 0.5) * analyzer.sampleRate),
       );
       const cvxCandidateIndices = analyzer.phasicDriverPeaks.map(
-        ({ index }) => {
-          const predicted = Math.min(n - 1, index + cvxKPeakIdx);
-          const lo = Math.max(0, index, predicted - cvxApexSearchHalfWin);
-          const hi = Math.min(n - 1, predicted + cvxApexSearchHalfWin);
-          let bestIdx = Math.max(index, predicted),
-            bestVal = cleanVals[bestIdx] || 0;
-          for (let j = lo; j <= hi; j++) {
-            if (cleanVals[j] > bestVal) {
-              bestVal = cleanVals[j];
-              bestIdx = j;
-            }
-          }
-          return bestIdx;
-        },
+        ({ index }) =>
+          resolveApex(cleanVals, index, cvxKPeakIdx, cvxApexSearchHalfWin)
+            .apexIdx,
       );
 
       // cvxEDA solves the convex problem to a residual tolerance; a run that
@@ -307,10 +317,7 @@ export const AnalyzerDeconv = {
     // this if peak counts look low for a long/busy recording.
     analyzer.phasicDeconvTruncated = !result.converged;
 
-    analyzer.phasicDriver = new Array(n);
-    for (let i = 0; i < n; i++) {
-      analyzer.phasicDriver[i] = { time: times[i], val: result.driver[i] };
-    }
+    analyzer.phasicDriver = toSeries(result.driver, times);
     let reconstructionImpulses;
     let cleanValsRaw;
     if (algorithm === 'sparseda') {
@@ -420,26 +427,8 @@ export const AnalyzerDeconv = {
         1,
         Math.round(0.5 * analyzer.sampleRate),
       );
-      const resolveApex = (onsetIdx) => {
-        const predicted = Math.min(n - 1, onsetIdx + kPeakIdx);
-        // Clamp the search window's lower bound to onsetIdx itself, not just
-        // predicted-halfWin: near the end of a recording, `predicted` gets
-        // clamped down to n-1, which can pull predicted-halfWin below onsetIdx
-        // — without this, the search could return an apex earlier than its own
-        // onset, which is physically nonsensical and breaks anything iterating
-        // the [onsetIndex, index] range (e.g. the graph's shaded-region draw).
-        const lo = Math.max(0, onsetIdx, predicted - apexSearchHalfWin);
-        const hi = Math.min(n - 1, predicted + apexSearchHalfWin);
-        let bestIdx = Math.max(onsetIdx, predicted),
-          bestVal = phasicVals[bestIdx] || 0;
-        for (let i = lo; i <= hi; i++) {
-          if (phasicVals[i] > bestVal) {
-            bestVal = phasicVals[i];
-            bestIdx = i;
-          }
-        }
-        return { apexIdx: bestIdx, apexVal: bestVal };
-      };
+      const resolveApexFor = (onsetIdx) =>
+        resolveApex(phasicVals, onsetIdx, kPeakIdx, apexSearchHalfWin);
 
       // Gate which raw impulses feed the reconstruction: the same amplitude
       // threshold (peakThreshold), plus a check that each impulse matches a
@@ -456,7 +445,10 @@ export const AnalyzerDeconv = {
       const threshold = params.peakThreshold;
       const minApexVal = scf.minApexVal ?? 0.001;
       const impulses = rawImpulses
-        .map((imp) => ({ imp, ...resolveApex(dominantTrueIndex(imp.index)) }))
+        .map((imp) => ({
+          imp,
+          ...resolveApexFor(dominantTrueIndex(imp.index)),
+        }))
         .filter(
           ({ imp, apexVal }) =>
             imp.amplitude >= threshold && apexVal >= minApexVal,

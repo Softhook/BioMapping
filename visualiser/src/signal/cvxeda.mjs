@@ -50,8 +50,6 @@
 
 import { GSR_CONST } from '../core/constants.mjs';
 
-('use strict');
-
 export const CVXEDA = {
   /**
    * Decompose an electrodermal activity signal into tonic, phasic and driver.
@@ -571,7 +569,6 @@ export const CVXEDA = {
     const computeResiduals = () => {
       applyM(q, eModel);
       for (let i = 0; i < n; i++) eModel[i] += xs[0] + xs[1] * cRamp[i];
-      bl.fill(0);
       applyB(xs.subarray(2), bl);
       for (let i = 0; i < n; i++) eModel[i] += bl[i] - y[i];
 

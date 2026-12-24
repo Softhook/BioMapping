@@ -15,6 +15,7 @@
 import { GSR_CONST } from '../core/constants.mjs';
 import { calcEmFog, SUB_GHZ_BANDS } from './em_fog.mjs';
 import { detectAndRepairGsrDisconnects } from './gsr_disconnect_repair.mjs';
+import { GsrFilter } from './gsr_filter.mjs';
 import { detectRfPeakIndices } from './rf_peaks.mjs';
 
 /**
@@ -123,19 +124,9 @@ export const GSRCSVParser = {
     // Settled offset: the median over the window either side, kept in a
     // sorted array as the window slides. The window is the same size on both
     // sides (smaller near the ends), so the ends don't lean towards one side.
-    const win = [];
-    const insertAt = (v) => {
-      let lo = 0;
-      let hi = win.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (win[mid] < v) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo;
-    };
-    const add = (j) => win.splice(insertAt(err[j]), 0, err[j]);
-    const drop = (j) => win.splice(insertAt(err[j]), 1);
+    const { window: win, insert, remove } = GsrFilter.createSortedWindow();
+    const add = (j) => insert(err[j]);
+    const drop = (j) => remove(err[j]);
     const hMin = Math.round(this.SETTLE_MIN_S / tick);
     let lo = 0;
     let hi = -1;
@@ -465,7 +456,7 @@ export const GSRCSVParser = {
       }
     }
 
-    if (gpsIndices.length === 0) return;
+    if (gpsIndices.length === 0) return false;
 
     // Rows before the first fix keep no position (hasGps false, NaN): the
     // walker's location is unknown, so they are left off the map and out of
@@ -500,6 +491,7 @@ export const GSRCSVParser = {
         d.hasGps = true;
       }
     }
+    return true;
   },
 
   /**
@@ -743,8 +735,18 @@ export const GSRCSVParser = {
     let preKalmanLat = -1;
     let preKalmanLon = -1;
 
+    let peakLabelColIndex = -1;
+    let isPeakColIndex = -1;
+    let peakExcludedColIndex = -1;
+
     for (let i = 0; i < headers.length; i++) {
       const h = headers[i];
+      if (h.includes('peaklabel') || h.includes('peak_label'))
+        peakLabelColIndex = i;
+      if (h.includes('ispeak') || h.includes('is_peak')) isPeakColIndex = i;
+      if (h.includes('peakexcluded') || h.includes('peak_excluded'))
+        peakExcludedColIndex = i;
+
       if (GSR_CONST.TIME_KEYWORDS.some((kw) => h.includes(kw))) {
         if (colIndices.timestamp === -1) colIndices.timestamp = i;
       } else if (
@@ -777,18 +779,6 @@ export const GSRCSVParser = {
     }
     if (colIndices.timestamp === -1) colIndices.timestamp = 0;
 
-    let peakLabelColIndex = -1;
-    let isPeakColIndex = -1;
-    let peakExcludedColIndex = -1;
-    for (let i = 0; i < headers.length; i++) {
-      const h = headers[i];
-      if (h.includes('peaklabel') || h.includes('peak_label'))
-        peakLabelColIndex = i;
-      if (h.includes('ispeak') || h.includes('is_peak')) isPeakColIndex = i;
-      if (h.includes('peakexcluded') || h.includes('peak_excluded'))
-        peakExcludedColIndex = i;
-    }
-
     // Explicit genuine-fix marker (re-imported processed CSV only). Without this,
     // a reimported track's dense Latitude/Longitude columns would make every row
     // look like a genuine fix, collapsing the anchor-only Kalman input in
@@ -806,10 +796,9 @@ export const GSRCSVParser = {
       rfColIdx[band] = headers.indexOf(band);
       if (rfColIdx[band] !== -1) activeRfBands.push(band);
     }
+    const emFogDirect = headers.indexOf('em_fog');
     const emFogColIdx =
-      headers.indexOf('em_fog') !== -1
-        ? headers.indexOf('em_fog')
-        : headers.indexOf('subghz_em_fog');
+      emFogDirect !== -1 ? emFogDirect : headers.indexOf('subghz_em_fog');
     const motionCols = GSR_CONST.MOTION_COLUMNS.map((c) => c.field);
     const motionColIdx = {};
     let hasAnyMotion = false;
@@ -919,25 +908,27 @@ export const GSRCSVParser = {
       );
     }
 
+    const nRows = rawDataList.length;
     let timeReversals = 0;
-    for (let i = 1; i < rawDataList.length; i++) {
-      if (rawDataList[i].time < rawDataList[i - 1].time) timeReversals++;
+    let gsrMin = Infinity;
+    let gsrMax = -Infinity;
+    let gsrSum = 0;
+    let zeroGps = 0;
+    for (let i = 0; i < nRows; i++) {
+      const d = rawDataList[i];
+      if (i > 0 && d.time < rawDataList[i - 1].time) timeReversals++;
+      const v = d.val;
+      if (v < gsrMin) gsrMin = v;
+      if (v > gsrMax) gsrMax = v;
+      gsrSum += v;
+      if (!isNaN(d.lat) && !isNaN(d.lon) && d.lat === 0 && d.lon === 0) {
+        zeroGps++;
+      }
     }
     if (timeReversals > 0) {
       warnings.push(
         `Timestamps are non-monotonic (${timeReversals} reversals). Data may be corrupted.`,
       );
-    }
-
-    let gsrMin = Infinity;
-    let gsrMax = -Infinity;
-    let gsrSum = 0;
-    const nRows = rawDataList.length;
-    for (let i = 0; i < nRows; i++) {
-      const v = rawDataList[i].val;
-      if (v < gsrMin) gsrMin = v;
-      if (v > gsrMax) gsrMax = v;
-      gsrSum += v;
     }
 
     // No GSR in this file. A GPS + RF recording (its "# Mode" line) never has
@@ -1005,9 +996,6 @@ export const GSRCSVParser = {
       }
     }
 
-    const zeroGps = rawDataList.filter(
-      (d) => !isNaN(d.lat) && !isNaN(d.lon) && d.lat === 0 && d.lon === 0,
-    ).length;
     if (zeroGps > 0) {
       warnings.push(
         `${zeroGps} GPS points at (0, 0) — likely startup sentinel values.`,
@@ -1170,6 +1158,8 @@ export const GSRCSVParser = {
     }
     // Rows that had no GSR value and were given the stand-in below.
     let gsrMissing = 0;
+    let hasRfData = false;
+    let hasMotionData = false;
 
     for (let i = dataStartLine + 1; i < rowsEnd; i++) {
       const line = lines[i];
@@ -1286,8 +1276,9 @@ export const GSRCSVParser = {
       if (hasAnyMotion) {
         for (const field of motionCols) {
           const idx = motionColIdx[field];
-          motionRow[field] =
-            idx !== -1 && cols[idx] ? parseFloat(cols[idx]) : NaN;
+          const mv = idx !== -1 && cols[idx] ? parseFloat(cols[idx]) : NaN;
+          motionRow[field] = mv;
+          if (!isNaN(mv)) hasMotionData = true;
         }
       }
 
@@ -1384,6 +1375,7 @@ export const GSRCSVParser = {
           row[c.field] = parseFloat(cell);
         }
       }
+      if (anyRfReading || !isNaN(em_fog)) hasRfData = true;
       rawDataList.push(row);
       if (tickDts) tickDts.push(parseFloat(cols[tickDtColIdx]));
     }
@@ -1487,21 +1479,11 @@ export const GSRCSVParser = {
     // ─────────────────────────────────────────────────────────────────────────
     // Linear Interpolation for Sparse 10 Hz GPS Coordinates
     // ─────────────────────────────────────────────────────────────────────────
-    GSRCSVParser._interpolateGPS(rawDataList);
+    const hasGpsData = GSRCSVParser._interpolateGPS(rawDataList);
 
-    const hasRfData = hasAnyRf
-      ? rawDataList.some(
-          (r) =>
-            SUB_GHZ_BANDS.some((b) => !isNaN(r[b.prop])) || !isNaN(r.em_fog),
-        )
-      : false;
     const rfPeakIndices = hasRfData
       ? detectRfPeakIndices(rawDataList, activeRfBands)
       : new Set();
-    const hasMotionData = hasAnyMotion
-      ? rawDataList.some((r) => motionCols.some((f) => !isNaN(r[f])))
-      : false;
-    const hasGpsData = rawDataList.some((r) => r.hasGps);
 
     // Check if imported CSV is already enriched
     const isEnriched = [

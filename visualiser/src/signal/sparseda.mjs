@@ -412,6 +412,20 @@ export const SparsEDA = {
     }
 
     const res = Float64Array.from(s);
+    const activate = (indices, recordHist) => {
+      for (const idx of indices) {
+        iterations++;
+        const updated = this._updateChol(RI, columns, activeSet, idx, zeroTol);
+        RI = updated.RI;
+        if (updated.flag) collinear.add(idx);
+        else {
+          activeSet.push(idx);
+          isActive[idx] = 1;
+          if (recordHist) activationHist.push(idx);
+        }
+      }
+    };
+
     let done = false;
     let rolledBack = false;
     while (!done) {
@@ -424,22 +438,7 @@ export const SparsEDA = {
         for (const j of activeSet) isActive[j] = 0;
         activeSet.length = 0;
         RI = null;
-        for (const idx of newIndices) {
-          iterations++;
-          const updated = this._updateChol(
-            RI,
-            columns,
-            activeSet,
-            idx,
-            zeroTol,
-          );
-          RI = updated.RI;
-          if (updated.flag) collinear.add(idx);
-          else {
-            activeSet.push(idx);
-            isActive[idx] = 1;
-          }
-        }
+        activate(newIndices, false);
         activationHist.push(...activeSet);
       } else if (activeSet.length > 0) {
         lambda = c[activeSet[0]];
@@ -454,23 +453,7 @@ export const SparsEDA = {
           if (!collinear.has(j) && Math.abs(c[j] - lambda) < zeroTol)
             newIndices.push(j);
         }
-        for (const idx of newIndices) {
-          iterations++;
-          const updated = this._updateChol(
-            RI,
-            columns,
-            activeSet,
-            idx,
-            zeroTol,
-          );
-          RI = updated.RI;
-          if (updated.flag) collinear.add(idx);
-          else {
-            activeSet.push(idx);
-            isActive[idx] = 1;
-            activationHist.push(idx);
-          }
-        }
+        activate(newIndices, true);
         if (activeSet.length === 0) break;
       }
 
@@ -568,24 +551,7 @@ export const SparsEDA = {
         }
         collinear.clear();
       } else {
-        for (const idx of newIndices) {
-          iterations++;
-          const updated = this._updateChol(
-            RI,
-            columns,
-            activeSet,
-            idx,
-            zeroTol,
-          );
-          RI = updated.RI;
-          if (updated.flag) {
-            collinear.add(idx);
-          } else {
-            activeSet.push(idx);
-            isActive[idx] = 1;
-            activationHist.push(idx);
-          }
-        }
+        activate(newIndices, true);
       }
       if (iterations >= maxIter) {
         done = true;
@@ -779,7 +745,9 @@ export const SparsEDA = {
         const coeff = beta[j];
         if (coeff === 0) continue;
         const col = columns[j];
-        for (let i = 0; i < N; i++) signalEst[i] += coeff * col[i];
+        const r0 = col._e !== undefined ? col._s : 0;
+        const r1 = col._e !== undefined ? col._e : N;
+        for (let i = r0; i < r1; i++) signalEst[i] += coeff * col[i];
       }
 
       const remAout = new Float64Array(N);
@@ -823,7 +791,9 @@ export const SparsEDA = {
         const coeff = beta[j];
         if (coeff === 0) continue;
         const col = columns[j];
-        for (let i = 0; i < N; i++) scl[i] += coeff * col[i];
+        const r0 = col._e !== undefined ? col._s : 0;
+        const r1 = col._e !== undefined ? col._e : N;
+        for (let i = r0; i < r1; i++) scl[i] += coeff * col[i];
       }
       const driverChunk = new Float64Array(Lreg);
       const bandChunks = Array.from(
@@ -1027,37 +997,37 @@ export const SparsEDA = {
       });
     }
 
-    const impulseLog = Array.from(driver)
-      .map((amp, i) => {
-        if (amp <= 0) return null;
-        const dom = workDominant.get(i);
-        const bandIdx = dom ? dom.band : 2;
-        const height = dom ? dom.height : amp;
-        // Band b stretches the kernel in time by stretches[b] (0.5 = the
-        // fastest response). The atom's own speed uses the same rule as a
-        // peak's (ResponseDynamics.speedFor): its dominant kernel's rise time,
-        // relative to what is typical for its height. Peaks are normally
-        // labelled from their rebuilt bump instead; this is the fallback.
-        const speed = ResponseDynamics.speedFor(templateRise[bandIdx], height);
-        return {
-          clampedIndex: i,
-          trueIndex: i,
-          amplitude: amp,
-          // Peak height of this atom's bump in signal units (summed over
-          // bands) — comparable across bands, unlike `amplitude`.
-          height,
-          // Exact onset time and per-band coefficients, so the response's
-          // own bump can be rebuilt from bandKernels (see
-          // ResponseDynamics.riseTimeOf).
-          onsetSec: dom ? dom.onsetSec : i / sampleRate,
-          bandAmps: dom ? dom.bandAmps : null,
-          bandIdx,
-          durationScale: stretches[bandIdx],
-          scaleFactor: speed.scaleFactor,
-          speedLabel: speed.speedLabel,
-        };
-      })
-      .filter(Boolean);
+    const impulseLog = [];
+    for (let i = 0; i < driver.length; i++) {
+      const amp = driver[i];
+      if (amp <= 0) continue;
+      const dom = workDominant.get(i);
+      const bandIdx = dom ? dom.band : 2;
+      const height = dom ? dom.height : amp;
+      // Band b stretches the kernel in time by stretches[b] (0.5 = the
+      // fastest response). The atom's own speed uses the same rule as a
+      // peak's (ResponseDynamics.speedFor): its dominant kernel's rise time,
+      // relative to what is typical for its height. Peaks are normally
+      // labelled from their rebuilt bump instead; this is the fallback.
+      const speed = ResponseDynamics.speedFor(templateRise[bandIdx], height);
+      impulseLog.push({
+        clampedIndex: i,
+        trueIndex: i,
+        amplitude: amp,
+        // Peak height of this atom's bump in signal units (summed over
+        // bands) — comparable across bands, unlike `amplitude`.
+        height,
+        // Exact onset time and per-band coefficients, so the response's
+        // own bump can be rebuilt from bandKernels (see
+        // ResponseDynamics.riseTimeOf).
+        onsetSec: dom ? dom.onsetSec : i / sampleRate,
+        bandAmps: dom ? dom.bandAmps : null,
+        bandIdx,
+        durationScale: stretches[bandIdx],
+        scaleFactor: speed.scaleFactor,
+        speedLabel: speed.speedLabel,
+      });
+    }
 
     return {
       driver,

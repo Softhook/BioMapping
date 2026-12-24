@@ -11,6 +11,7 @@
 import { GSR_CONST } from '../core/constants.mjs';
 import { GSRCSVParser } from './csv_parser.mjs';
 import { SUB_GHZ_BANDS } from './em_fog.mjs';
+import { StatsMath } from './stats_math.mjs';
 
 export const AnalyzerExport = {
   /**
@@ -55,40 +56,66 @@ export const AnalyzerExport = {
     }
 
     const hasFilteredGps = filteredGps && filteredGps.length === raw.length;
-    // GPS quality fields (hdop/pdop/hacc_m/fix_type/sats/speed_kts/course_deg) feed the
-    // Kalman noise model and the maxHdop/maxSpeed/minFixType gates (gps_cv_kalman.mjs,
-    // gps_pipeline.mjs). Without them a reloaded processed CSV can't be meaningfully
-    // reprocessed with different GPS slider values, so preserve them when present.
-    const hasGpsQuality = raw.some(
-      (d) =>
-        !isNaN(d.hdop) ||
-        !isNaN(d.pdop) ||
-        !isNaN(d.hacc) ||
-        !isNaN(d.speedKts) ||
-        !isNaN(d.course) ||
-        d.fixType ||
-        d.sats,
-    );
-    const hasGpsPositions = raw.some(
-      (d) => Number.isFinite(d.lat) || Number.isFinite(d.lon),
-    );
-
-    const activeBands = SUB_GHZ_BANDS.filter((b) =>
-      raw.some((d) => !isNaN(d[b.prop])),
-    );
-    const hasEmFog = raw.some((d) => !isNaN(d.em_fog));
-    const hasRf = activeBands.length > 0 || hasEmFog;
     const motionCols = GSR_CONST.MOTION_COLUMNS;
-    const hasMotion = raw.some((d) =>
-      motionCols.some(
-        (c) => typeof d[c.field] === 'number' && !isNaN(d[c.field]),
-      ),
-    );
-    const hasNdvi = raw.some(
-      (d) =>
-        (typeof d.ndvi === 'number' && !isNaN(d.ndvi)) ||
-        (typeof d.ndvi_50m === 'number' && !isNaN(d.ndvi_50m)),
-    );
+    let hasGpsQuality = false;
+    let hasGpsPositions = false;
+    let hasEmFog = false;
+    let hasMotion = false;
+    let hasNdvi = false;
+    const bandActive = SUB_GHZ_BANDS.map(() => false);
+    let remaining = 5 + SUB_GHZ_BANDS.length;
+    for (let i = 0; i < raw.length && remaining > 0; i++) {
+      const d = raw[i];
+      if (
+        !hasGpsQuality &&
+        (!isNaN(d.hdop) ||
+          !isNaN(d.pdop) ||
+          !isNaN(d.hacc) ||
+          !isNaN(d.speedKts) ||
+          !isNaN(d.course) ||
+          d.fixType ||
+          d.sats)
+      ) {
+        hasGpsQuality = true;
+        remaining--;
+      }
+      if (
+        !hasGpsPositions &&
+        (Number.isFinite(d.lat) || Number.isFinite(d.lon))
+      ) {
+        hasGpsPositions = true;
+        remaining--;
+      }
+      for (let b = 0; b < SUB_GHZ_BANDS.length; b++) {
+        if (!bandActive[b] && !isNaN(d[SUB_GHZ_BANDS[b].prop])) {
+          bandActive[b] = true;
+          remaining--;
+        }
+      }
+      if (!hasEmFog && !isNaN(d.em_fog)) {
+        hasEmFog = true;
+        remaining--;
+      }
+      if (
+        !hasMotion &&
+        motionCols.some(
+          (c) => typeof d[c.field] === 'number' && !isNaN(d[c.field]),
+        )
+      ) {
+        hasMotion = true;
+        remaining--;
+      }
+      if (
+        !hasNdvi &&
+        ((typeof d.ndvi === 'number' && !isNaN(d.ndvi)) ||
+          (typeof d.ndvi_50m === 'number' && !isNaN(d.ndvi_50m)))
+      ) {
+        hasNdvi = true;
+        remaining--;
+      }
+    }
+    const activeBands = SUB_GHZ_BANDS.filter((_, b) => bandActive[b]);
+    const hasRf = activeBands.length > 0 || hasEmFog;
 
     // Preserve recording start time and configurations for re-import
     let csv = `# RecordingStartTime:${recordingStartTime}\n`;
@@ -152,14 +179,7 @@ export const AnalyzerExport = {
     // settings go on the nearest row free for them (IsPeak 0) so saving keeps
     // them; re-import reads PeakLabel / PeakExcluded on any row.
     const nearestFreeRow = (time, taken) => {
-      let lo = 0;
-      let hi = raw.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (raw[mid].time < time) lo = mid + 1;
-        else hi = mid;
-      }
-      if (lo > 0 && time - raw[lo - 1].time < raw[lo].time - time) lo--;
+      const lo = StatsMath.findClosestTimeIndex(raw, time);
       for (let d = 0; d < raw.length; d++) {
         if (lo + d < raw.length && !taken(lo + d)) return lo + d;
         if (lo - d >= 0 && !taken(lo - d)) return lo - d;
@@ -182,6 +202,9 @@ export const AnalyzerExport = {
       );
       if (row !== -1) hiddenExcludedRows.add(row);
     }
+
+    const fmt = (v, d) =>
+      v !== null && v !== undefined && !isNaN(v) ? v.toFixed(d) : '';
 
     for (let i = 0; i < raw.length; i++) {
       let isPeak = 0;
@@ -212,22 +235,10 @@ export const AnalyzerExport = {
         lonVal = filteredGps[i].lon;
       }
 
-      const latStr =
-        latVal !== null && latVal !== undefined && !isNaN(latVal)
-          ? latVal.toFixed(7)
-          : '';
-      const lonStr =
-        lonVal !== null && lonVal !== undefined && !isNaN(lonVal)
-          ? lonVal.toFixed(7)
-          : '';
-      const rawLatStr =
-        rawLatVal !== null && rawLatVal !== undefined && !isNaN(rawLatVal)
-          ? rawLatVal.toFixed(7)
-          : '';
-      const rawLonStr =
-        rawLonVal !== null && rawLonVal !== undefined && !isNaN(rawLonVal)
-          ? rawLonVal.toFixed(7)
-          : '';
+      const latStr = fmt(latVal, 7);
+      const lonStr = fmt(lonVal, 7);
+      const rawLatStr = fmt(rawLatVal, 7);
+      const rawLonStr = fmt(rawLonVal, 7);
 
       csv +=
         `${raw[i].time.toFixed(3)},` +
@@ -248,19 +259,15 @@ export const AnalyzerExport = {
 
       if (hasGpsQuality) {
         const r = raw[i];
-        // Only genuine fix rows carry real quality metadata — interpolated rows
-        // are step-held in memory (see the interpolation pass in parseCSV) but
-        // exporting that fabricated data would make every reimported row look
-        // like an independent anchor, collapsing the map's anchor-only Kalman
-        // input back down to the dense interpolated grid. Leaving them blank
-        // mirrors how the original device CSV itself encodes "no fix this tick".
+        // Only genuine fix rows carry real quality metadata; leaving
+        // interpolated rows blank prevents re-imported tracks from collapsing
+        // the anchor-only Kalman input onto the dense interpolated grid.
         const isFix = !!r._isGpsFix;
-        const hdopStr = isFix && !isNaN(r.hdop) ? r.hdop.toFixed(2) : '';
-        const pdopStr = isFix && !isNaN(r.pdop) ? r.pdop.toFixed(2) : '';
-        const haccStr = isFix && !isNaN(r.hacc) ? r.hacc.toFixed(2) : '';
-        const speedKtsStr =
-          isFix && !isNaN(r.speedKts) ? r.speedKts.toFixed(2) : '';
-        const courseStr = isFix && !isNaN(r.course) ? r.course.toFixed(1) : '';
+        const hdopStr = isFix ? fmt(r.hdop, 2) : '';
+        const pdopStr = isFix ? fmt(r.pdop, 2) : '';
+        const haccStr = isFix ? fmt(r.hacc, 2) : '';
+        const speedKtsStr = isFix ? fmt(r.speedKts, 2) : '';
+        const courseStr = isFix ? fmt(r.course, 1) : '';
         const fixTypeStr = isFix ? r.fixType || 0 : '';
         const satsStr = isFix ? r.sats || 0 : '';
         csv += `,${hdopStr},${pdopStr},${haccStr},${fixTypeStr},${satsStr},${speedKtsStr},${courseStr}`;

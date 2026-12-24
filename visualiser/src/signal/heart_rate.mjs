@@ -385,10 +385,10 @@ export const HeartRate = {
     for (let d = 0; d <= H.MAX_JUMP_BPM; d++) jumpCost[d] = H.JUMP_PENALTY * d;
     const back = new Array(F);
     let cost = new Float64Array(nStates);
+    let nextCost = new Float64Array(nStates);
     for (let s = 0; s < nStates; s++)
       cost[s] = Math.log(frames[0].score[s] + 1e-9);
     for (let f = 1; f < F; f++) {
-      const nc = new Float64Array(nStates);
       const bk = new Int16Array(nStates);
       for (let j = 0; j < nStates; j++) {
         let best = -Infinity;
@@ -402,10 +402,12 @@ export const HeartRate = {
             bi = i;
           }
         }
-        nc[j] = best + Math.log(frames[f].score[j] + 1e-9);
+        nextCost[j] = best + Math.log(frames[f].score[j] + 1e-9);
         bk[j] = bi;
       }
-      cost = nc;
+      const tmp = cost;
+      cost = nextCost;
+      nextCost = tmp;
       back[f] = bk;
     }
     const path = new Int32Array(F);
@@ -440,11 +442,12 @@ export const HeartRate = {
     const H = HeartRate;
     const hopSec = Math.max(1, Math.round(H.HOP_SEC * fs)) / fs;
     const h = Math.max(1, Math.round(H.FOUND_HALF_SEC / hopSec));
+    const snrs = [];
     const ok = win.map((_, i) => {
       if (win[i].skipped) return false;
       const a = Math.max(0, i - h);
       const b = Math.min(win.length - 1, i + h);
-      const snrs = [];
+      snrs.length = 0;
       let agree = 0;
       let lo = Infinity;
       let hi = -Infinity;

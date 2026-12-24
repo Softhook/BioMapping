@@ -10,23 +10,15 @@ import { StatsMath } from './stats_math.mjs';
 
 export const GsrFilter = {
   /**
-   * Create a sliding sorted window pre-seeded with the first `half+1` elements
-   * of `arr`. Returns `{ window, insert, remove }` where `insert`/`remove` keep
-   * the window sorted via binary search — O(log n + n) per op (splice dominates).
+   * Create a sliding sorted window optionally pre-seeded with `initial`.
+   * Returns `{ window, insert, remove }` where `insert`/`remove` keep the
+   * window sorted via binary search — O(log n + n) per op (splice dominates).
    *
-   * Factored out of applyMedianFilter and applyPercentileFilter which were
-   * carrying byte-for-byte duplicate copies of this machinery.
-   *
-   * @param {Array<number>} arr  - Source data array
-   * @param {number} half        - Floor of windowSize / 2
+   * @param {Array<number>|null} [initial] - Optional initial elements
    * @returns {{ window: Array<number>, insert: Function, remove: Function }}
    */
-  _makeSortedWindow(arr, half) {
-    const win = [];
-    for (let i = 0; i <= Math.min(half, arr.length - 1); i++) {
-      win.push(arr[i]);
-    }
-    win.sort((a, b) => a - b);
+  createSortedWindow(initial = null) {
+    const win = initial ? [...initial].sort((a, b) => a - b) : [];
 
     function lowerBound(val) {
       let lo = 0;
@@ -49,6 +41,12 @@ export const GsrFilter = {
     }
 
     return { window: win, insert, remove };
+  },
+
+  _makeSortedWindow(arr, half) {
+    return this.createSortedWindow(
+      arr.slice(0, Math.min(half, arr.length - 1) + 1),
+    );
   },
 
   applyMedianFilter(arr, windowSize) {
@@ -399,9 +397,26 @@ export const GsrFilter = {
    */
   maskedStats(values, mask = null) {
     if (!mask) return StatsMath.calculateStats(values);
-    const kept = [];
-    for (let i = 0; i < values.length; i++) if (mask[i]) kept.push(values[i]);
-    return StatsMath.calculateStats(kept);
+    const n = values.length;
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < n; i++) {
+      if (mask[i]) {
+        sum += values[i];
+        count++;
+      }
+    }
+    if (count === 0) return { mean: 0, std: 0, variance: 0 };
+    const mean = sum / count;
+    let sumSq = 0;
+    for (let i = 0; i < n; i++) {
+      if (mask[i]) {
+        const d = values[i] - mean;
+        sumSq += d * d;
+      }
+    }
+    const variance = sumSq / count;
+    return { mean, variance, std: Math.sqrt(variance) };
   },
 
   /**
@@ -410,9 +425,33 @@ export const GsrFilter = {
    * every row is scored.
    */
   standardizeSignal(signal, out = null, mask = null) {
-    const vals = signal.map((d) => d.val);
-    const stats = GsrFilter.maskedStats(vals, mask);
     const n = signal.length;
+    let stats;
+    if (n === 0) {
+      stats = { mean: 0, std: 0 };
+    } else {
+      let sum = 0;
+      let count = 0;
+      for (let i = 0; i < n; i++) {
+        if (!mask || mask[i]) {
+          sum += signal[i].val;
+          count++;
+        }
+      }
+      if (count === 0) {
+        stats = { mean: 0, std: 0 };
+      } else {
+        const mean = sum / count;
+        let sumSq = 0;
+        for (let i = 0; i < n; i++) {
+          if (!mask || mask[i]) {
+            const d = signal[i].val - mean;
+            sumSq += d * d;
+          }
+        }
+        stats = { mean, std: Math.sqrt(sumSq / count) };
+      }
+    }
     // A constant signal has std 0; dividing by 1 instead z-scores it to all zeros.
     const safeStd = stats.std || 1;
     // Reuse the caller's {time,val} array when one of the right length is

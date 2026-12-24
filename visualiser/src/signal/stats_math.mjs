@@ -309,6 +309,108 @@ export const StatsMath = {
   },
 
   /**
+   * Binary search a time-ordered row array for the index closest to `targetTime`.
+   * Returns -1 for an empty array; clamps out-of-range targets to 0 or length - 1.
+   */
+  findClosestTimeIndex(rows, targetTime) {
+    if (!rows || rows.length === 0) return -1;
+    const last = rows.length - 1;
+    if (targetTime <= rows[0].time) return 0;
+    if (targetTime >= rows[last].time) return last;
+
+    let lo = 0;
+    let hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (rows[mid].time < targetTime) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo > 0 && targetTime - rows[lo - 1].time < rows[lo].time - targetTime
+      ? lo - 1
+      : lo;
+  },
+
+  /**
+   * Compute one walk's Fisher-z meta-analysis entry ({ r, z, v }) or null when
+   * it lacks enough effective variation/samples to contribute.
+   */
+  _metaGroupEntry(g, minPerGroup = 10) {
+    const n = Math.min(g.x ? g.x.length : 0, g.y ? g.y.length : 0);
+    if (n < minPerGroup) return null;
+    const x = g.x.slice(0, n),
+      y = g.y.slice(0, n);
+    if (
+      !(this.calculateStats(x).variance > 0) ||
+      !(this.calculateStats(y).variance > 0)
+    )
+      return null;
+    const { r } = this.calculatePearsonCorrelation(x, y);
+    if (!isFinite(r)) return null;
+    const nCov = Math.max(0, g.nCovariates || 0);
+    const nEff = this.correlationEffectiveN(x, y) - nCov;
+    // A walk whose predictor barely varies, or varies as one slow ramp, has
+    // an effective pair count near the Fisher-z floor of 3 — it can't give an
+    // independent read of the effect, so drop it rather than let a
+    // high-leverage r_i in on a near-singular weight.
+    if (nEff < 4) return null;
+    const rc = Math.max(-0.9999, Math.min(0.9999, r));
+    return { r, z: Math.atanh(rc), v: 1 / (nEff - 3) };
+  },
+
+  /**
+   * Pool precomputed Fisher-z group entries via DerSimonian–Laird random
+   * effects with modified Knapp–Hartung standard error.
+   */
+  _poolMetaEntries(entries) {
+    const k = entries.length;
+    if (k < 3) {
+      let sumR = 0;
+      for (const e of entries) sumR += e.r;
+      return { r: k ? sumR / k : 0, p: 1, k, tau2: NaN, i2: NaN };
+    }
+
+    // Fixed-effect (inverse-variance) pooled z, then Cochran's Q.
+    let sw = 0,
+      swz = 0,
+      sw2 = 0;
+    for (const e of entries) {
+      const w = 1 / e.v;
+      sw += w;
+      swz += w * e.z;
+      sw2 += w * w;
+    }
+    const zFixed = swz / sw;
+    let Q = 0;
+    for (const e of entries) Q += (1 / e.v) * (e.z - zFixed) ** 2;
+
+    // DerSimonian–Laird between-walk variance, and Higgins & Thompson's I².
+    const df = k - 1;
+    const C = sw - sw2 / sw;
+    const tau2 = C > 0 ? Math.max(0, (Q - df) / C) : 0;
+    const i2 = Q > 0 ? Math.max(0, (Q - df) / Q) * 100 : 0;
+
+    // Random-effects pooled z with tau^2 folded into every weight.
+    let swr = 0,
+      swrz = 0;
+    for (const e of entries) {
+      const w = 1 / (e.v + tau2);
+      swr += w;
+      swrz += w * e.z;
+    }
+    const zRE = swrz / swr;
+
+    // Weighted residual dispersion for the Knapp–Hartung scale.
+    let hk = 0;
+    for (const e of entries) hk += (1 / (e.v + tau2)) * (e.z - zRE) ** 2;
+    // Modified Knapp–Hartung: only widen, never narrow, the random-effects SE.
+    const seRE = Math.sqrt(1 / swr);
+    const seHK = Math.sqrt(hk / (df * swr));
+    const se = Math.max(seRE, seHK);
+    const t = zRE / se;
+    return { r: Math.tanh(zRE), p: StatsMath._tTestPValue(t, df), k, tau2, i2 };
+  },
+
+  /**
    * Random-effects meta-analysis of a Pearson correlation across independent
    * groups (e.g. separate walks). For each group: r_i = Pearson(x_i, y_i),
    * Fisher-z z_i = atanh(r_i) with variance 1/(nEff_i - 3), where nEff_i is
@@ -338,81 +440,12 @@ export const StatsMath = {
    *   heterogeneity at all).
    */
   metaCorrelation(groups, minPerGroup = 10) {
-    const entries = []; // { z, v } per usable group
-    let sumR = 0,
-      nR = 0;
+    const entries = [];
     for (const g of groups || []) {
-      const n = Math.min(g.x ? g.x.length : 0, g.y ? g.y.length : 0);
-      if (n < minPerGroup) continue;
-      const x = g.x.slice(0, n),
-        y = g.y.slice(0, n);
-      if (
-        !(this.calculateStats(x).variance > 0) ||
-        !(this.calculateStats(y).variance > 0)
-      )
-        continue;
-      const { r } = this.calculatePearsonCorrelation(x, y);
-      if (!isFinite(r)) continue;
-      const nCov = Math.max(0, g.nCovariates || 0);
-      const nEff = this.correlationEffectiveN(x, y) - nCov;
-      // A walk whose predictor barely varies, or varies as one slow ramp, has
-      // an effective pair count near the Fisher-z floor of 3 — it can't give an
-      // independent read of the effect, so drop it rather than let a
-      // high-leverage r_i in on a near-singular weight.
-      if (nEff < 4) continue;
-      sumR += r;
-      nR++;
-      const rc = Math.max(-0.9999, Math.min(0.9999, r));
-      const v = 1 / (nEff - 3); // var(Fisher-z), covariate dfs already removed
-      entries.push({ z: Math.atanh(rc), v });
+      const entry = this._metaGroupEntry(g, minPerGroup);
+      if (entry) entries.push(entry);
     }
-    const k = entries.length;
-    if (k < 3) return { r: nR ? sumR / nR : 0, p: 1, k, tau2: NaN, i2: NaN };
-
-    // Fixed-effect (inverse-variance) pooled z, then Cochran's Q.
-    let sw = 0,
-      swz = 0,
-      sw2 = 0;
-    for (const e of entries) {
-      const w = 1 / e.v;
-      sw += w;
-      swz += w * e.z;
-      sw2 += w * w;
-    }
-    const zFixed = swz / sw;
-    let Q = 0;
-    for (const e of entries) Q += (1 / e.v) * (e.z - zFixed) ** 2;
-
-    // DerSimonian–Laird between-walk variance, and Higgins & Thompson's I² —
-    // the share of Q not explained by each walk's own sampling error alone.
-    const df = k - 1;
-    const C = sw - sw2 / sw;
-    const tau2 = C > 0 ? Math.max(0, (Q - df) / C) : 0;
-    const i2 = Q > 0 ? Math.max(0, (Q - df) / Q) * 100 : 0;
-
-    // Random-effects pooled z with tau^2 folded into every weight.
-    let swr = 0,
-      swrz = 0;
-    for (const e of entries) {
-      const w = 1 / (e.v + tau2);
-      swr += w;
-      swrz += w * e.z;
-    }
-    const zRE = swrz / swr;
-
-    // Weighted residual dispersion for the Knapp–Hartung scale.
-    let hk = 0;
-    for (const e of entries) hk += (1 / (e.v + tau2)) * (e.z - zRE) ** 2;
-    // Modified Knapp–Hartung: the KH standard error can only widen, never
-    // narrow, the plain random-effects interval (the standard safeguard
-    // against its occasional anti-conservative case). When every walk gave
-    // the same z, seHK is 0 and the random-effects SE stands alone — each
-    // walk's own sampling error still bounds the certainty.
-    const seRE = Math.sqrt(1 / swr);
-    const seHK = Math.sqrt(hk / (df * swr));
-    const se = Math.max(seRE, seHK);
-    const t = zRE / se;
-    return { r: Math.tanh(zRE), p: StatsMath._tTestPValue(t, df), k, tau2, i2 };
+    return this._poolMetaEntries(entries);
   },
 
   /**

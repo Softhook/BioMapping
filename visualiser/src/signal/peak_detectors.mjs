@@ -220,15 +220,24 @@ export const PeakDetectors = {
       cand.push({ i, prominence: prom[i] });
     }
 
-    // Minimum-gap non-max suppression — largest prominence wins, same
-    // convention as detectPeaksFullScan()'s refractory skip-ahead.
-    cand.sort((a, b) => b.prominence - a.prominence || a.i - b.i);
+    // Minimum-gap non-max suppression — largest score wins, ascending index tie-breaker.
+    const kept = PeakDetectors._suppressByGap(cand, 'prominence', minGap);
+    return kept.map((c) => c.i);
+  },
+
+  /**
+   * Minimum-gap non-max suppression: keep candidates in descending `scoreKey`
+   * order (breaking ties by ascending sample index `i`) when no already-kept
+   * candidate is within `minGap` samples, then return survivors ascending by `i`.
+   */
+  _suppressByGap(candidates, scoreKey, minGap) {
+    candidates.sort((a, b) => b[scoreKey] - a[scoreKey] || a.i - b.i);
     const kept = [];
-    for (const c of cand) {
+    for (const c of candidates) {
       if (!kept.some((k) => Math.abs(k.i - c.i) < minGap)) kept.push(c);
     }
     kept.sort((a, b) => a.i - b.i);
-    return kept.map((c) => c.i);
+    return kept;
   },
 
   /**
@@ -465,12 +474,7 @@ export const PeakDetectors = {
     }
 
     // Refractory-period NMS — largest rise from its own onset wins its window.
-    cand.sort((a, b) => b.amplitude - a.amplitude || a.i - b.i);
-    const kept = [];
-    for (const c of cand) {
-      if (!kept.some((k) => Math.abs(k.i - c.i) < minGap)) kept.push(c);
-    }
-    kept.sort((a, b) => a.i - b.i);
+    const kept = PeakDetectors._suppressByGap(cand, 'amplitude', minGap);
 
     const peaks = [];
     for (const c of kept) {
