@@ -873,6 +873,13 @@ export const GSRStreetView = {
       );
       return;
     }
+    // A street is drawn on the map above, so expand it right away (before
+    // waiting on Overpass) so the map and status hint are immediately visible.
+    const mapPanel = document.getElementById('mapPanel');
+    if (mapPanel?.classList.contains('collapsed')) {
+      document.getElementById('btnMapCollapse')?.click();
+      AppState.mapManager?.map?.invalidateSize?.();
+    }
     if (this._drawMode === 'road' && !(await this._waitForRoads()))
       this._syncModeButtons('straight');
     if (!this.isActive() || !this._layers || this._drawing) return;

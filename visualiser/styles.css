@@ -590,8 +590,13 @@ input[type="range"]:focus-visible,
   color: #ffffff;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: #333333;
+}
+
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .btn-secondary {
@@ -625,13 +630,18 @@ input[type="range"]:focus-visible,
   border-color: var(--text-primary);
 }
 
-.btn-outline:hover {
+.btn-outline:hover:not(:disabled) {
   background: #f5f4f0;
 }
 
 /* A chosen button stays black under the pointer (its text is white). */
-.btn-outline.active:hover {
+.btn-outline.active:hover:not(:disabled) {
   background: var(--text-primary);
+}
+
+.btn-outline:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .export-buttons {
