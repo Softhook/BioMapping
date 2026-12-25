@@ -135,6 +135,8 @@ export const ModalsUI = {
     );
     const googleFallback = document.getElementById('svGoogleFallback');
     const mapillaryExtLink = document.getElementById('svMapillaryExtLink');
+    const changeKeyBtn = document.getElementById('svChangeKeyBtn');
+    const apiKey = SafeStorage.get('bioMappingGoogleMapsKey') || this._svApiKey;
 
     mapillaryTab.classList.toggle('active', tab === 'mapillary');
     googleTab.classList.toggle('active', tab === 'google');
@@ -143,10 +145,11 @@ export const ModalsUI = {
     if (mapillaryExtLink) {
       mapillaryExtLink.style.display = tab === 'mapillary' ? '' : 'none';
     }
+    if (changeKeyBtn) {
+      changeKeyBtn.style.display = tab === 'google' && apiKey ? '' : 'none';
+    }
 
     if (tab === 'google' && this._svLat != null && this._svLon != null) {
-      const apiKey =
-        SafeStorage.get('bioMappingGoogleMapsKey') || this._svApiKey;
       if (apiKey) {
         googleIframeContainer.style.display = '';
         googleFallback.style.display = 'none';
@@ -175,6 +178,22 @@ export const ModalsUI = {
         googleIframe.src = '';
       }
     }
+  },
+
+  /**
+   * Bring the key box back in place of the embedded view, so a wrong key can be
+   * put right: the page can't tell that Google refused one. The Google tab, or
+   * saving, goes back to the view.
+   */
+  changeGoogleMapsKey() {
+    const input = /** @type {HTMLInputElement} */ (
+      document.getElementById('svApiKeyInput')
+    );
+    document.getElementById('svGoogleIframeContainer').style.display = 'none';
+    document.getElementById('svGoogleFallback').style.display = '';
+    document.getElementById('svChangeKeyBtn').style.display = 'none';
+    input.focus();
+    input.select();
   },
 
   /**

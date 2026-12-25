@@ -759,6 +759,40 @@ test('rfFluidMode stays hidden until active view has RF data and RF overlay is t
   assert.strictEqual(mode.hidden, true, 'hidden again when RF is toggled off');
 });
 
+test('Street View: Change key brings the key box back, so a wrong key can be put right', async () => {
+  const { window, $, click } = await boot();
+  const shown = (id) => $(id).style.display !== 'none';
+  try {
+    window.GSRUI._svApiKey = null;
+    window.GSRUI.openStreetView(51.5, -0.1, 'Wrong Key Spot', 0);
+    assert.ok(!shown('svChangeKeyBtn'), 'nothing to change before a key');
+
+    $('svApiKeyInput').value = 'wrong-key';
+    click($('svApiKeySaveBtn'));
+    assert.ok(shown('svChangeKeyBtn'));
+    assert.ok(!shown('svGoogleFallback'));
+
+    click($('svTabMapillary'));
+    assert.ok(!shown('svChangeKeyBtn'), 'not on the Mapillary tab');
+    click($('svTabGoogle'));
+
+    click($('svChangeKeyBtn'));
+    assert.ok(shown('svGoogleFallback'), 'the key box is back');
+    assert.ok(!shown('svGoogleIframeContainer'));
+    assert.ok(!shown('svChangeKeyBtn'));
+    assert.strictEqual($('svApiKeyInput').value, 'wrong-key');
+
+    $('svApiKeyInput').value = 'right-key';
+    click($('svApiKeySaveBtn'));
+    await new Promise((r) => setTimeout(r, 5));
+    assert.ok(shown('svGoogleIframeContainer'));
+    assert.match($('svGoogleIframe').src, /key=right-key&/);
+    window.GSRUI.closeStreetViewModal();
+  } finally {
+    window.GSRUI._svApiKey = null;
+  }
+});
+
 test('saveGoogleMapsKey still embeds Street View in-session when localStorage throws', async () => {
   const { window, $ } = await boot();
   const prevStorageDesc = Object.getOwnPropertyDescriptor(

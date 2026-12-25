@@ -17,6 +17,7 @@ export const ModalEvents = {
     const tabGoogle = document.getElementById('svTabGoogle');
     const tabMapillary = document.getElementById('svTabMapillary');
     const saveKeyBtn = document.getElementById('svApiKeySaveBtn');
+    const changeKeyBtn = document.getElementById('svChangeKeyBtn');
 
     if (modal) {
       modal.addEventListener('click', (event) => {
@@ -47,6 +48,12 @@ export const ModalEvents = {
     if (saveKeyBtn) {
       saveKeyBtn.addEventListener('click', () => {
         Controllers.ui?.saveGoogleMapsKey?.();
+      });
+    }
+
+    if (changeKeyBtn) {
+      changeKeyBtn.addEventListener('click', () => {
+        Controllers.ui?.changeGoogleMapsKey?.();
       });
     }
 
