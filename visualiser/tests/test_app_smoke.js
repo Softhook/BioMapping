@@ -556,6 +556,21 @@ test('collective view: no walk is selected; clicking one zooms the map to it wit
   assert.strictEqual(active[0].dataset.trackId, singleViewTrack);
 });
 
+test('a click in the name box of a walk that is not open leaves it being renamed', async () => {
+  const { window, document, anna, ben } = await bootWithAnnaAndBen();
+  const openWalk = window.AppState.activeTrackId;
+  const other = openWalk === anna.id ? ben : anna;
+  const row = document.querySelector(
+    `#trackList [data-track-id="${other.id}"]`,
+  );
+  row.querySelector('.edit-btn').click();
+  row
+    .querySelector('.track-name-input')
+    .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  assert.strictEqual(window.AppState.activeTrackId, openWalk);
+  assert.strictEqual(window.AppState._renamingTrackId, other.id);
+});
+
 test('collective view: radius/snap re-enrichment checks every walk for OSM data, not a hidden selection', async () => {
   const { window, anna, ben, click } = await bootWithAnnaAndBen();
   click('btnCollectiveView');

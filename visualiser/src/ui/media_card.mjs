@@ -8,6 +8,7 @@
  */
 
 import { AppState } from '../core/app_state.mjs';
+import { editMediaName } from '../media/media_name.mjs';
 import {
   describeItemTime,
   formatOffsetSeconds,
@@ -43,27 +44,26 @@ let sliderAnchorOffset = 0;
 let rows = new Map();
 let bannerKey = '';
 
-function smallButton(label, title, className, onClick) {
+/** One of the buttons at the end of a row. */
+function rowButton(className, title, html, onClick) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = className;
-  b.textContent = label;
   b.title = title;
-  b.setAttribute('aria-label', title);
+  b.innerHTML = html;
   b.addEventListener('click', onClick);
   return b;
 }
 
+/** A row that looks and works like a walk's in the Track Library. */
 function makeRow(item) {
+  const isPhoto = item.type === 'photo';
+  const kind = isPhoto ? 'photo' : 'voice note';
+  const open = () => actions.openItem(item.id);
   const el = document.createElement('li');
-  el.className = 'media-row';
 
-  const main = document.createElement('button');
-  main.type = 'button';
-  main.className = 'media-row-main';
-  main.addEventListener('click', () => actions.openItem(item.id));
   let icon;
-  if (item.type === 'photo') {
+  if (isPhoto) {
     icon = document.createElement('img');
     icon.src = item.thumbUrl || item.objectUrl || '';
     icon.alt = '';
@@ -73,31 +73,44 @@ function makeRow(item) {
     icon.innerHTML = '<i class="fa-solid fa-microphone"></i>';
   }
   icon.className = 'media-row-icon';
-  const text = document.createElement('span');
-  text.className = 'media-row-text';
-  const name = document.createElement('span');
-  name.className = 'media-row-name';
-  name.textContent = mediaName(item);
-  name.title = mediaName(item);
-  const time = document.createElement('span');
-  time.className = 'media-row-time';
-  text.append(name, time);
-  main.append(icon, text);
+  icon.addEventListener('click', open);
 
-  const place = smallButton(
-    'Place',
+  const details = document.createElement('div');
+  details.className = 'track-details';
+  details.title = `Click to open this ${kind}`;
+  details.addEventListener('click', open);
+  const name = document.createElement('button'); // for the keyboard
+  name.type = 'button';
+  name.className = 'track-name';
+  const time = document.createElement('span');
+  time.className = 'track-meta';
+  details.append(name, time);
+
+  const place = rowButton(
+    'track-action-btn',
     'Put it on the walk, in the middle of what the graph shows. Then drag it to the right place.',
-    'media-row-btn',
+    '<i class="fa-solid fa-location-dot"></i>',
     () => actions.placeItem(item.id),
   );
-  const remove = smallButton(
-    '×',
-    `Remove ${mediaName(item)}`,
-    'media-row-btn media-row-remove',
-    () => actions.removeItem(item.id),
+  const buttons = document.createElement('div');
+  buttons.className = 'track-actions';
+  buttons.append(
+    place,
+    rowButton(
+      'track-action-btn edit-btn',
+      `Rename ${kind}`,
+      '<i class="fa-solid fa-pencil"></i>',
+      () => editMediaName(item, name),
+    ),
+    rowButton(
+      'track-action-btn delete-btn',
+      `Remove ${kind}`,
+      '<i class="fa-solid fa-trash-can"></i>',
+      () => actions.removeItem(item.id),
+    ),
   );
-  el.append(main, place, remove);
-  return { el, time, place };
+  el.append(icon, details, buttons);
+  return { el, name, time, place };
 }
 
 /** The lists, reusing the rows that are already there. */
@@ -107,10 +120,16 @@ function drawRows(track) {
     const els = items.map((item) => {
       const row = rows.get(item.id) ?? makeRow(item);
       next.set(item.id, row);
-      const when = describeItemTime(track, item);
-      if (row.time.textContent !== when) row.time.textContent = when;
+      const when = describeItemTime(track, item, { brief: true });
+      if (row.time.textContent !== when) {
+        row.time.textContent = when;
+        row.time.title = when; // in case it is cut short
+      }
+      const name = mediaName(item);
+      if (row.name.textContent !== name) row.name.textContent = name;
       row.place.hidden = item.matched;
-      row.el.classList.toggle('selected', AppState.selectedMediaId === item.id);
+      const active = AppState.selectedMediaId === item.id;
+      row.el.className = `track-item ${active ? 'active' : ''}`;
       return row.el;
     });
     const list = $(listId);

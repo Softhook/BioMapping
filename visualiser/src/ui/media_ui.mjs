@@ -32,15 +32,16 @@ import {
   showMediaOnMap,
   syncMediaOnMap,
 } from '../media/media_map_layer.mjs';
+import { refreshMediaNames } from '../media/media_name.mjs';
 import {
   describeItemTime,
   matchTrackForMedia,
-  mediaName,
   moveOthersLike,
   placedItems,
   recomputeTrackMedia,
   releaseMediaItem,
   removeMediaItem,
+  renameMediaItem,
   resetMediaItem,
   restoreTiming,
   setMediaItemTime,
@@ -389,6 +390,17 @@ export const GSRMediaUI = {
     if (track && removeMediaItem(track, itemId)) changed(track);
   },
 
+  /** Give an item another name; an empty one takes it back to its file's. */
+  renameItem(item, name) {
+    const track = AppState.collectiveManager?.tracks.find((t) =>
+      t.mediaItems?.includes(item),
+    );
+    if (!track || !renameMediaItem(item, name)) return;
+    track.hasUnsavedMedia = true;
+    refreshMediaNames(item);
+    GSRMediaUI.sync();
+  },
+
   /** Remove everything that isn't on the walk, after asking. */
   async removeOutside() {
     const track = shownTrack();
@@ -590,12 +602,15 @@ export const GSRMediaUI = {
         ? popupText(track, item)
         : describeItemTime(track, item)
       : '';
-    const parts = [
-      AppState.viewMode === 'collective' && track?.name,
-      mediaName(item),
-      timeText,
-    ].filter(Boolean);
-    GSRMediaViewer.open(item, parts.join(' · '), whenClosed);
+    const walk = AppState.viewMode === 'collective' && track?.name;
+    GSRMediaViewer.open(
+      item,
+      {
+        before: walk ? `${walk} · ` : '',
+        after: timeText ? ` · ${timeText}` : '',
+      },
+      whenClosed,
+    );
   },
 
   /** Jump from a Collective media pin to its walk in Single view. */

@@ -151,6 +151,8 @@ export const TrackList = {
         }
         e.stopPropagation();
       });
+      // A click in the box moves the cursor; on the row it opens the walk.
+      nameInput.addEventListener('click', (e) => e.stopPropagation());
       nameInput.addEventListener('blur', () => {
         TM.finishRenameTrack(track.id, nameInput.value.trim() || track.name);
       });

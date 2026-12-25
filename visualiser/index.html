@@ -100,7 +100,7 @@
             </div>
 
             <div class="track-list-container" id="trackListContainer" style="display: none; margin-top: 12px;">
-              <ul class="track-list" id="trackList" style="list-style: none; display: flex; flex-direction: column; gap: 8px;">
+              <ul class="track-list" id="trackList">
                 <!-- Dynamically populated track list items -->
               </ul>
 
@@ -154,14 +154,14 @@
               <input type="range" id="mediaOffsetSlider" class="media-offset-slider" min="-60" max="60" step="1" value="0" aria-label="Fine sync offset in seconds">
             </div>
 
-            <ul class="media-list" id="mediaItemList"></ul>
+            <ul class="track-list media-list" id="mediaItemList"></ul>
 
             <div class="media-outside" id="mediaOutsideWrap" hidden>
               <div class="media-outside-title">
                 <span id="mediaOutsideTitle"></span>
                 <button class="media-link-btn" id="btnMediaRemoveOutside" type="button">Remove all</button>
               </div>
-              <ul class="media-list" id="mediaOutsideList"></ul>
+              <ul class="track-list media-list" id="mediaOutsideList"></ul>
             </div>
 
             <div class="media-save">

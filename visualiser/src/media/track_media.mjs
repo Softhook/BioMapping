@@ -399,29 +399,45 @@ function isCameraName(name) {
   return /\d{4}/.test(name) && words.every((w) => CAMERA_WORDS.has(w));
 }
 
-/**
- * What to call an item on screen: its file name without the ".jpg" or ".m4a",
- * or just "Photo" when the name is only the number its camera gave it.
- */
-export function mediaName(item) {
+/** An item's file name without the ".jpg" or ".m4a", or just "Photo" when that
+ * is only the number its camera gave it. */
+function nameFromFile(item) {
   const name = item.name.replace(/(.)\.\w{2,5}$/, '$1');
   return item.type === 'photo' && isCameraName(name) ? 'Photo' : name;
 }
 
+/** What to call an item on screen: the name it was given, or else its file's. */
+export function mediaName(item) {
+  return item.label || nameFromFile(item);
+}
+
+/**
+ * Name an item. An empty name takes it back to the one from its file.
+ * @returns {boolean} whether its name changed
+ */
+export function renameMediaItem(item, name) {
+  const before = mediaName(item);
+  const label = name.trim();
+  item.label = label === nameFromFile(item) ? '' : label;
+  return mediaName(item) !== before;
+}
+
 /** When an item was taken, for its row in the sidebar and its popup: its clock
- * time on the walk, or how far outside the walk it was. */
-export function describeItemTime(track, item) {
+ * time on the walk, or how far outside the walk it was. `brief` leaves out "the
+ * walk", for where that is plain already. */
+export function describeItemTime(track, item, { brief = false } = {}) {
   // A copied or downloaded file's date is when it was copied, so say so.
   const doubt = item.timeSource === 'fileModified' ? ' (file date)' : '';
   if (item.matched) {
     const clock = track.analyzer?.formatClockTime?.(item.time) ?? '';
     const length =
-      item.durationSec > 0 ? ` · ${formatSpan(item.durationSec)} long` : '';
+      item.durationSec > 0 ? ` · ${formatSpan(item.durationSec)}` : '';
     return `${clock}${usesClock(track, item) ? doubt : ''}${length}`;
   }
   if (!Number.isFinite(item.sourceTimeEpoch)) return 'No time in this file';
   if (walkStart(track) === null) return 'This walk has no clock time';
+  const walk = brief ? '' : ' the walk';
   return item.time < 0
-    ? `${formatGap(-item.time - item.durationSec)} before the walk${doubt}`
-    : `${formatGap(item.time - getTrackDuration(track))} after the walk${doubt}`;
+    ? `${formatGap(-item.time - item.durationSec)} before${walk}${doubt}`
+    : `${formatGap(item.time - getTrackDuration(track))} after${walk}${doubt}`;
 }

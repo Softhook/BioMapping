@@ -181,6 +181,7 @@ function makeItem(type, blob, details) {
     typeof URL?.createObjectURL === 'function' && blob instanceof Blob;
   return {
     name: isPhoto ? 'photo.jpg' : 'voice.m4a',
+    label: '', // the name given to it in the app, if any
     fileSize: 0,
     fileLastModified: 0,
     thumbUrl: null,
@@ -314,6 +315,7 @@ export function attachMediaItems(track, read, drawPoints) {
 const SAVED_FIELDS = [
   'type',
   'name',
+  'label',
   'mime',
   'fileSize',
   'fileLastModified',
@@ -326,7 +328,7 @@ const SAVED_FIELDS = [
   'exifLon',
   'directionDeg',
 ];
-const TEXT_FIELDS = new Set(['type', 'name', 'mime', 'timeSource']);
+const TEXT_FIELDS = new Set(['type', 'name', 'label', 'mime', 'timeSource']);
 const ZERO_FIELDS = new Set([
   'fileSize',
   'fileLastModified',

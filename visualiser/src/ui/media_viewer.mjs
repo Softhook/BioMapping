@@ -18,6 +18,7 @@ import {
   popupButton,
   popupText,
 } from '../media/media_map_common.mjs';
+import { buildMediaName } from '../media/media_name.mjs';
 import {
   attachMediaErrorFallback,
   bindPlayheadAudio,
@@ -59,7 +60,7 @@ export const GSRMediaViewer = {
 
   /**
    * @param {any} item
-   * @param {string} caption
+   * @param {{before?: string, after?: string}} caption - text around its name
    * @param {() => void} [whenClosed]
    */
   open(item, caption, whenClosed) {
@@ -90,7 +91,11 @@ export const GSRMediaViewer = {
     attachMediaErrorFallback(content, item);
     body.replaceChildren(content);
     const text = $('mediaViewerCaption');
-    if (text) text.textContent = caption;
+    text?.replaceChildren(
+      caption.before ?? '',
+      buildMediaName(item),
+      caption.after ?? '',
+    );
 
     if (typeof dialog.showModal === 'function') dialog.showModal();
     else dialog.setAttribute('open', '');

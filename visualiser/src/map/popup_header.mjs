@@ -7,7 +7,7 @@
  * dot or an icon, then a title. A title too long for the row is cut short with
  * "…"; holding the mouse on it shows all of it.
  *
- * @param {string} title
+ * @param {string|HTMLElement} title - text, or an element that shows it
  * @param {{ dot?: string, icon?: string }} [mark] - `dot`: a CSS colour;
  *   `icon`: Font Awesome class names
  * @returns {HTMLDivElement}
@@ -24,8 +24,8 @@ export function buildPopupHeader(title, { dot, icon } = {}) {
   }
   const text = document.createElement('span');
   text.className = 'popup-header-title';
-  text.textContent = title;
-  text.title = title;
+  text.append(title);
+  if (typeof title === 'string') text.title = title;
   header.append(text);
   return header;
 }

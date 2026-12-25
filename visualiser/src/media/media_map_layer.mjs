@@ -30,6 +30,7 @@ import {
   popupText,
   projectPoint,
   pruneRemovedPins,
+  setPinTitle,
   teardownDrawn,
 } from './media_map_common.mjs';
 import { isMoved, mediaName, placedItems } from './track_media.mjs';
@@ -209,6 +210,7 @@ export function syncMediaOnMap(mapManager, track) {
         pin.offset = String(offset);
         pin.marker.setIcon(buildIcon(item, offset));
       }
+      setPinTitle(pin.marker, mediaName(item));
       refreshPopup(track, item, pin);
     }
     pin.marker

@@ -425,13 +425,15 @@ describe('Where it goes on the walk', () => {
       photoFile('before.jpg', '2026:12:10 10:00:00'),
       { ...photoFile('copied.jpg'), lastModified: (WALK_START + 60) * 1000 },
     ]);
-    const say = (name) =>
+    const say = (name, opts) =>
       describeItemTime(
         track,
         added.find((m) => m.name === name),
+        opts,
       );
     assert.equal(say('on.jpg'), 'clock 300');
     assert.equal(say('after.jpg'), '2h 10m after the walk');
+    assert.equal(say('after.jpg', { brief: true }), '2h 10m after');
     assert.equal(say('before.jpg'), '4 days before the walk');
     assert.equal(say('copied.jpg'), 'clock 60 (file date)');
   });
@@ -463,7 +465,8 @@ describe('Files in and out', () => {
     const JSZip = require('jszip');
     const { serializeTrackMediaForZip, restoreTrackMediaFromZip } =
       await files();
-    const { setMediaItemTime, setTrackMediaOffset } = await model();
+    const { renameMediaItem, setMediaItemTime, setTrackMediaOffset } =
+      await model();
     const track = makeTrack();
     const photo = photoFile('bridge view.jpg', '2026:12:14 10:02:00');
     const { added } = await add(track, [
@@ -474,6 +477,7 @@ describe('Files in and out', () => {
     setTrackMediaOffset(track, -12);
     setMediaItemTime(track, added[0].id, 112);
     added[0].directionDeg = 90;
+    renameMediaItem(added[0], 'Tower Bridge');
 
     const zip = new JSZip();
     const { fields, failed } = await serializeTrackMediaForZip(
@@ -499,11 +503,16 @@ describe('Files in and out', () => {
     assert.equal(back.mediaOffsetSec, -12);
     const [p, v] = back.mediaItems;
     assert.deepEqual(
-      [p.name, p.time, p.directionDeg],
-      ['bridge view.jpg', 112, 90],
+      [p.name, p.label, p.time, p.directionDeg],
+      ['bridge view.jpg', 'Tower Bridge', 112, 90],
     );
     assert.deepEqual([v.name, v.time, v.durationSec], ['note.m4a', 168, 14]);
-    assert.equal((await add(back, [photo])).duplicates, 1);
+    assert.equal(v.label, '');
+    assert.equal(
+      (await add(back, [photo])).duplicates,
+      1,
+      'a renamed photo is still known by its file',
+    );
   });
 
   it('loses only the item that cannot be saved or opened', async () => {
@@ -746,7 +755,7 @@ describe('In the 3D tours', () => {
       step(153); // one step passes a photo, then the start of a note
       assert.equal(shown(), 'same');
       assert.equal(player.playing, 1);
-      assert.match(card.textContent, /12s long/);
+      assert.match(card.textContent, /· 12s$/);
       assert.doesNotMatch(card.textContent, /note/, 'no file name');
       assert.equal(manager.tourVoice.walkTime(), 150, 'the clock waits for it');
       step(150);
@@ -914,6 +923,72 @@ describe('In the app', () => {
     assert.equal(track.mediaOffsetSec, 0);
     assert.equal(track.mediaItems[0].time, t0);
     assert.equal(reset.hidden, true);
+  });
+
+  it('a photo is renamed by clicking its name', async () => {
+    const { window, track, $, ui } = await bootWithWalk();
+    await ui.addFiles([
+      photoFile('IMG_20261214_100030.jpg', '2026:12:14 10:00:30', '+00:00', 1),
+      photoFile('two.jpg', '2026:12:14 10:01:15', '+00:00', 2),
+    ]);
+    const [item] = track.mediaItems;
+    const box = () =>
+      window.document.querySelector(
+        '.media-name + .track-name-input, #mediaItemList .track-name-input',
+      );
+    const press = (key) =>
+      box().dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    const row = () => $('mediaItemList').children[0];
+    const rowName = () => row().querySelector('.track-name');
+    const caption = $('mediaViewerCaption');
+    const inViewer = () => caption.querySelector('.media-name');
+
+    ui.openViewer(item);
+    assert.equal(inViewer().textContent, 'Photo');
+    track.hasUnsavedMedia = false;
+
+    inViewer().click();
+    assert.equal(box().value, 'Photo');
+    assert.equal(inViewer().hidden, true);
+    box().value = 'not this';
+    press('Escape');
+    assert.equal(box(), null);
+    assert.equal(inViewer().textContent, 'Photo');
+    assert.equal($('mediaViewer').hasAttribute('open'), true, 'still open');
+    assert.equal(window.document.activeElement, inViewer());
+    assert.equal(track.hasUnsavedMedia, false);
+
+    inViewer().click();
+    box().value = '  Canal bridge ';
+    press('Enter');
+    assert.equal(box(), null);
+    assert.match(caption.textContent, /^Canal bridge · /);
+    assert.equal(rowName().textContent, 'Canal bridge', 'in the list too');
+    assert.equal(item.name, 'IMG_20261214_100030.jpg', 'the file keeps its');
+    assert.equal(track.hasUnsavedMedia, true);
+
+    // An empty name goes back to the first one; leaving the box keeps it.
+    inViewer().click();
+    box().value = ' ';
+    box().dispatchEvent(new window.Event('blur'));
+    assert.equal(inViewer().textContent, 'Photo');
+
+    // In the list, as in the Track Library: the name opens it, the pencil renames.
+    rowName().click();
+    assert.equal(box(), null);
+    assert.ok(row().classList.contains('active'));
+    row().querySelector('.edit-btn').click();
+    assert.ok(row().contains(box()));
+    box().value = 'From the list';
+    press('Enter');
+    assert.equal(rowName().textContent, 'From the list');
+    assert.equal(rowName().hidden, false);
   });
 
   it('reopening the media viewer while open is not blanked by a queued close event', async () => {

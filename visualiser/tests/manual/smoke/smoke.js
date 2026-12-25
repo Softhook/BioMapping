@@ -270,7 +270,7 @@ async function runSteps(root, label) {
     await page.evaluate(() =>
       [...document.querySelectorAll('#mediaItemList li')]
         .at(-1)
-        ?.querySelector('.media-row-remove')
+        ?.querySelector('.delete-btn')
         ?.click(),
     );
     await B.sleep(1000);

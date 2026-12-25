@@ -11,6 +11,7 @@
 import { Controllers } from '../core/controllers.mjs';
 import { buildPopupHeader } from '../map/popup_header.mjs';
 import { exactLayerPoint } from '../map/smooth_wheel_zoom.mjs';
+import { buildMediaName } from './media_name.mjs';
 import {
   attachMediaErrorFallback,
   bindPlayheadAudio,
@@ -179,9 +180,9 @@ export function buildSingleMediaActions(item) {
   return { actions, reset };
 }
 
-/** Header row for one photo or voice note: its kind and its name. */
+/** Header row for one photo or voice note: its kind, and its name to click. */
 export function buildMediaHeader(item) {
-  return buildPopupHeader(mediaName(item), {
+  return buildPopupHeader(buildMediaName(item), {
     icon: item.type === 'photo' ? 'fa-camera' : 'fa-microphone',
   });
 }
@@ -205,6 +206,13 @@ export function createMediaMarker(item, icon, { draggable = false, title }) {
     riseOnHover: true,
     riseOffset: 2000,
   });
+}
+
+/** Set what the mouse shows over a pin. */
+export function setPinTitle(marker, title) {
+  if (!marker.options || marker.options.title === title) return;
+  marker.options.title = title; // for when Leaflet draws the pin anew
+  marker.getElement?.()?.setAttribute('title', title);
 }
 
 /** Bind a media popup with standard dimensions and pause audio when closed. */

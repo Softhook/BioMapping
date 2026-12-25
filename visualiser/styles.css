@@ -2629,7 +2629,14 @@ input[type="range"]:focus-visible,
   cursor: not-allowed;
 }
 
-/* Track List Container & Items */
+/* Track List Container & Items; the photo list's rows use them too */
+.track-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+
 .track-item {
   display: flex;
   align-items: center;
@@ -2679,7 +2686,19 @@ input[type="range"]:focus-visible,
   text-overflow: ellipsis;
 }
 
+/* A photo's name is a button, for the keyboard. */
+button.track-name {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The box a walk's, photo's or voice note's name is typed in */
 .track-name-input {
+  font-family: inherit;
   font-weight: 500;
   font-size: 0.8rem;
   color: var(--text-primary);
@@ -6042,11 +6061,12 @@ body:has(.live-mode) {
 
 /* Parts below set their own display, which would beat the hidden attribute. */
 #mediaCard[hidden],
+.track-action-btn[hidden],
 .media-banner[hidden],
 .media-offset-box[hidden],
 .media-offset-reset[hidden],
 .media-popup-btn[hidden],
-.media-row-btn[hidden],
+.media-name[hidden],
 .g3d-tour-media-card[hidden],
 .gsr-media-card[hidden],
 .file-drop-overlay[hidden] {
@@ -6244,9 +6264,55 @@ body:has(.live-mode) {
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--text-primary);
+}
+
+/* A name with a pencil, to click and type anew (media/media_name.mjs) */
+.media-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+.media-name-text {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.media-name i {
+  flex: none;
+  font-size: 0.85em;
+  opacity: 0.6;
+}
+
+.media-name:hover i {
+  opacity: 1;
+}
+
+/* A line under it, as a box around it would touch the letters. */
+.media-name:focus-visible,
+.track-name:focus-visible {
+  outline: none;
+}
+
+.media-name:focus-visible .media-name-text,
+.track-name:focus-visible {
+  text-decoration: underline 2px;
+  text-underline-offset: 2px;
+}
+
+.media-viewer-caption .track-name-input {
+  width: min(320px, 60vw);
 }
 
 .media-popup-sub {
@@ -6263,8 +6329,7 @@ body:has(.live-mode) {
   border-top: 1px solid var(--popup-border);
 }
 
-.media-popup-btn,
-.media-row-btn {
+.media-popup-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6283,8 +6348,7 @@ body:has(.live-mode) {
     border-color 0.15s ease;
 }
 
-.media-popup-btn:hover,
-.media-row-btn:hover {
+.media-popup-btn:hover {
   background: var(--bg-sidebar);
   border-color: var(--text-muted);
 }
@@ -6341,46 +6405,16 @@ body:has(.live-mode) {
   font-size: 0.72rem;
 }
 
+/* Its rows are the Track Library's (.track-item). */
 .media-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
-  margin: 0;
-  padding: 0;
+  max-height: 320px;
   overflow-y: auto;
-  list-style: none;
 }
 
-.media-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-right: 4px;
-  border-radius: 6px;
-}
-
-.media-row:hover {
-  background: rgba(128, 128, 128, 0.1);
-}
-
-.media-row.selected {
-  background: rgba(13, 148, 136, 0.15);
-}
-
-.media-row-main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 5px 6px;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.media-list .track-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .media-row-icon {
@@ -6388,49 +6422,17 @@ body:has(.live-mode) {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   object-fit: cover;
   color: #ffffff;
-  font-size: 11px;
+  font-size: 16px;
+  cursor: pointer;
 }
 
 span.media-row-icon {
   background: var(--color-voice);
-}
-
-.media-row-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.media-row-name {
-  font-size: 0.76rem;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.media-row-time {
-  font-size: 0.68rem;
-  color: var(--text-muted);
-}
-
-.media-row-btn {
-  flex-shrink: 0;
-}
-
-.media-row-remove {
-  border-color: transparent;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-}
-
-.media-row-remove:hover {
-  color: var(--danger);
 }
 
 .media-outside,

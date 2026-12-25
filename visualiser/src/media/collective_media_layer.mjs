@@ -32,8 +32,10 @@ import {
   popupText,
   projectPoint,
   pruneRemovedPins,
+  setPinTitle,
   teardownDrawn,
 } from './media_map_common.mjs';
+import { buildMediaName } from './media_name.mjs';
 import { mediaName, placedItems } from './track_media.mjs';
 
 /** Leaflet's pixel origin moves on any re-centre, so cached boxes go with it. */
@@ -348,8 +350,7 @@ function buildCollectivePopup(track, item, pin) {
   );
   const name = document.createElement('div');
   name.className = 'media-popup-name';
-  name.textContent = mediaName(item);
-  name.title = mediaName(item);
+  name.append(buildMediaName(item));
   const sub = buildMediaSubtitle(track, item);
 
   const actions = document.createElement('div');
@@ -365,13 +366,15 @@ function buildCollectivePopup(track, item, pin) {
   return root;
 }
 
+const pinTitle = (track, item) => `${track.name}: ${mediaName(item)}`;
+
 function addCollectivePin(state, track, item, layout) {
   const marker = createMediaMarker(
     item,
     buildCollectiveIcon(track, item, layout),
     {
       draggable: false,
-      title: `${track.name}: ${mediaName(item)}`,
+      title: pinTitle(track, item),
     },
   );
   const pin = {
@@ -483,6 +486,7 @@ export function syncCollectiveMediaOnMap(
         pin.marker.setLatLng([entry.lat, entry.lon]);
       }
       if (pin.layoutSig !== sig) layOutPin(pin, layout, zoomBy);
+      setPinTitle(pin.marker, pinTitle(entry.track, entry.item));
       if (pin.popupParts?.sub) {
         pin.popupParts.sub.textContent = popupText(entry.track, entry.item);
       }
