@@ -5,8 +5,7 @@
 // which way up the Cardputer is (orientation.h), which turns the screen
 // off face down (backlight_cardputer.h).
 //
-// Read straight from its registers, as the motion logger does
-// (firmware/cardputer_motion/), not through M5.Imu. At every start-up
+// Read straight from its registers, not through M5.Imu. At every start-up
 // M5Unified takes one reading as "lying still" and shifts every later
 // reading by it, so a Cardputer handled while it starts would read wrong
 // until the next restart (docs/motion_sensing.md). Here every recording

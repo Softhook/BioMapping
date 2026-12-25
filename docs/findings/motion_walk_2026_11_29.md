@@ -8,8 +8,9 @@ firmware, the visualiser and the GPS is in the overview,
 
 - **The test:** a 22-minute walk with a bare Cardputer ADV carried screen
   down, the way it will be carried once the GPS board faces the sky. The
-  motion logger ([`firmware/cardputer_motion/`](../../firmware/cardputer_motion/))
-  saved its motion sensor 200 times a second.
+  motion logger (`firmware/cardputer_motion/`, removed once motion logging
+  moved into the main firmware; still in git history) saved its motion
+  sensor 200 times a second.
 - **The log is clean.** Nothing was lost, there were no empty fields, and
   every problem count in the `# End` line is 0.
 - **Screen down is steady.** It stayed within about 10° of flat the whole
@@ -41,7 +42,8 @@ Bottom: tilt away from screen down. The pale blue bands are the stops.*
 | Sensor | BMI270, 200 readings a second, ±16 g, ±2000 °/s |
 | Carried | Screen down, by hand, all the way |
 
-The three scripts that produce the numbers and pictures below:
+The three scripts that produced the numbers and pictures below (kept in git
+history under `firmware/cardputer_motion/tools/`):
 
 ```
 python3 firmware/cardputer_motion/tools/analyze_motion.py tracks/motion/BioMapping-3E5C_motion_0002_2026-11-29_10-22-02.csv --svg out.svg

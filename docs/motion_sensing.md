@@ -45,14 +45,13 @@ The evidence is in the walk report,
 
 ## What we've done
 
-- **A separate test firmware**,
-  [`firmware/cardputer_motion/`](../firmware/cardputer_motion/), saves the
-  raw motion sensor 200 times a second to the SD card. Its README covers
-  flashing, the file format and getting logs off.
+- **A separate test firmware** (`firmware/cardputer_motion/`, removed once
+  motion logging moved into the main firmware; still in git history) saved
+  the raw motion sensor 200 times a second to the SD card.
 - **One 22-minute walk**, carried screen down, no GPS, analysed in the
   [walk report](findings/motion_walk_2026_11_29.md).
-- **Three scripts** in
-  [`firmware/cardputer_motion/tools/`](../firmware/cardputer_motion/tools/):
+- **Three analysis scripts** (kept in git history under
+  `firmware/cardputer_motion/tools/`):
 
   | Script | What it does | Needs |
   |---|---|---|
@@ -80,7 +79,7 @@ Six columns on every 100 ms row, with or without GPS:
 - **The Cardputer still works out which way up it is** (to turn the
   screen off face down), but doesn't save it. The visualiser can get tilt from the three
   pull columns.
-- **Read the sensor directly, as the motion logger does**, not through
+- **Read the sensor directly**, not through
   `M5.Imu.getAccel` / `getGyro`. At every start-up M5Unified takes one
   reading and treats it as lying still: that turning reading becomes
   "zero", and the pull is shifted so that reading is exactly 1 g. It never
@@ -708,9 +707,10 @@ After that, in either order:
 
 ## Still open
 
-- **Which way the sensor's x and y point.** Needs the edge test in the
-  motion logger's README. Screen up/down is already known: +z comes out of
-  the screen.
+- **Which way the sensor's x and y point.** Needs a quick edge check
+  (standing the Cardputer on each edge while recording and noting which axis
+  reads +1000 mg). Screen up/down is already known: +z comes out of the
+  screen.
 - **A correction for each direction of the pull sensor, if ENMO is ever
   wanted.** Still, it reads 1,027 mg instead of 1,000 mg (the 29 Nov
   walk). Steps, stops, tilt and MAD don't mind, but ENMO does. The device

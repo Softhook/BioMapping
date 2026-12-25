@@ -45,8 +45,8 @@ reserved as in a real recording. Every file was read back and was right.
 | ESP-IDF's driver, each block in one piece | 12.7 ms | 10.2 ms |
 | SdFat 2.3.1 | 10.1 ms | 7.8 ms |
 
-The test is in [cardputer_sd_speed](../firmware/cardputer_sd_speed/README.md),
-a separate firmware that can be run again at any time.
+The test was a separate firmware (`firmware/cardputer_sd_speed/`, removed
+after these measurements were recorded; still in git history if needed again).
 
 SdFat was set to send whole blocks (`USE_SPI_ARRAY_TRANSFER=1`) and to use
 checksums (`USE_SD_CRC=2`). As it comes, it sends one byte at a time here
@@ -113,8 +113,8 @@ For each 512-byte block:
 2. The next block's checksum is worked out while this one is being sent.
 3. "Are you still busy?" is asked 16 bytes at a time.
 
-The trial version is
-[block_writer.c](../firmware/cardputer_sd_speed/src/block_writer.c). It only
+A trial version (`block_writer.c`, in git history under
+`firmware/cardputer_sd_speed/src/`) only
 handles the case where all goes well, and only writes of several blocks. It
 still needs:
 
@@ -175,7 +175,8 @@ and a card that goes silent while a block is on its way.
 
 On a Cardputer:
 
-- The [speed test](../firmware/cardputer_sd_speed/README.md). The goal is
+- Re-run the speed test firmware (from git history under
+  `firmware/cardputer_sd_speed/`). The goal is
   13 ms or less at 80 MHz.
 - The failure test of 16 December
   ([SD card pauses](cardputer_port.md#sd-card-pauses)): every file whole,

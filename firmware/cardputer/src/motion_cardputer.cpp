@@ -30,7 +30,7 @@ static const uint8_t BMI270_CHIP_ID = 0x24;
 static const uint8_t INIT_OK = 0x01;
 static const uint8_t PWR_TEMP_ACC_GYR = 0x0E;
 static const uint8_t PWR_CONF_POWER_SAVE = 0x01;
-// 200 readings a second, as the motion logger. Bit 7: performance filter;
+// 200 readings a second. Bit 7: performance filter;
 // filter setting 2 (bits 6:4 for the accelerometer, 5:4 for the
 // gyroscope): the normal filter, which keeps up to about 89 Hz (pull) and
 // 77 Hz (turning) at 200 a second; the gyroscope's bit 6: low-noise mode.

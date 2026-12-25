@@ -127,8 +127,8 @@ Opportunistic (only when already editing these areas):
   the matching module suites.
 - Replace ad-hoc inline `style="..."` tweaks in `visualiser/index.html` and
   trim unnecessary `!important` overrides in `visualiser/styles.css`.
-- Optionally group the older experiment firmwares (`cardputer_motion/`,
-  `cardputer_sound/`) under `firmware/experiments/` if top-level `firmware/`
+- Optionally group the experiment firmwares (`cardputer_sound/`,
+  `cardputer_audio/`) under `firmware/experiments/` if top-level `firmware/`
   feels cluttered.
 
 ## Firmware architecture (structural refactor)
