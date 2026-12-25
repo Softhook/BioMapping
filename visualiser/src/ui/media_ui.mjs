@@ -35,6 +35,7 @@ import {
 import {
   describeItemTime,
   matchTrackForMedia,
+  mediaName,
   moveOthersLike,
   placedItems,
   recomputeTrackMedia,
@@ -591,7 +592,7 @@ export const GSRMediaUI = {
       : '';
     const parts = [
       AppState.viewMode === 'collective' && track?.name,
-      item.name,
+      mediaName(item),
       timeText,
     ].filter(Boolean);
     GSRMediaViewer.open(item, parts.join(' · '), whenClosed);

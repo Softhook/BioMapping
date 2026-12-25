@@ -16,6 +16,7 @@
 
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import { buildPopupHeader } from '../map/popup_header.mjs';
 import { isZoomSettling } from '../map/smooth_wheel_zoom.mjs';
 import { computeCollectiveMediaLayout } from './collective_media_layout.mjs';
 import { guard } from './media_guard.mjs';
@@ -23,7 +24,7 @@ import {
   bindMediaPopup,
   boxFromCenter,
   buildMediaPreview,
-  buildPopupHeader,
+  buildMediaSubtitle,
   createMediaMarker,
   drawnOn,
   mayGlide,
@@ -33,7 +34,7 @@ import {
   pruneRemovedPins,
   teardownDrawn,
 } from './media_map_common.mjs';
-import { placedItems } from './track_media.mjs';
+import { mediaName, placedItems } from './track_media.mjs';
 
 /** Leaflet's pixel origin moves on any re-centre, so cached boxes go with it. */
 function pixelOriginKey(map) {
@@ -333,31 +334,23 @@ function buildCollectivePopup(track, item, pin) {
   const root = document.createElement('div');
   root.className = 'media-popup media-popup-collective';
 
-  const walkBar = document.createElement('div');
-  walkBar.className = 'media-popup-walk';
-  const dot = document.createElement('span');
-  dot.className = 'media-popup-walk-dot';
-  dot.style.backgroundColor = track.color || '#0ea5e9';
-  const walkName = document.createElement('span');
-  walkName.className = 'media-popup-walk-name';
-  walkName.textContent = track.name || 'Walk';
-  walkName.title = track.name || 'Walk';
-  walkBar.append(dot, walkName);
+  const header = buildPopupHeader(track.name || 'Walk', {
+    dot: track.color || '#0ea5e9',
+  });
   if (pin.placeLabel) {
     const badge = document.createElement('span');
     badge.className = 'media-popup-place-badge';
     badge.textContent = pin.placeLabel;
-    walkBar.append(badge);
+    header.append(badge);
   }
-  root.append(
-    walkBar,
-    buildMediaPreview(item, pin, () =>
-      Controllers.mediaUi?.openViewer(item, undefined, track),
-    ),
+  const preview = buildMediaPreview(item, pin, () =>
+    Controllers.mediaUi?.openViewer(item, undefined, track),
   );
-
-  const { title, sub } = buildPopupHeader(item, popupText(track, item));
-  root.append(title, sub);
+  const name = document.createElement('div');
+  name.className = 'media-popup-name';
+  name.textContent = mediaName(item);
+  name.title = mediaName(item);
+  const sub = buildMediaSubtitle(track, item);
 
   const actions = document.createElement('div');
   actions.className = 'media-popup-actions';
@@ -366,7 +359,7 @@ function buildCollectivePopup(track, item, pin) {
       Controllers.mediaUi?.openWalkForItem(track.id, item.id),
     ),
   );
-  root.append(actions);
+  root.append(header, preview, name, sub, actions);
 
   pin.popupParts = { sub };
   return root;
@@ -378,7 +371,7 @@ function addCollectivePin(state, track, item, layout) {
     buildCollectiveIcon(track, item, layout),
     {
       draggable: false,
-      title: `${track.name}: ${item.name}`,
+      title: `${track.name}: ${mediaName(item)}`,
     },
   );
   const pin = {

@@ -412,7 +412,10 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
           sticky: true,
           className: 'contour-tooltip-label',
         });
-        poly.bindPopup(() => MapPopups.buildArousalPlacePopup(place, ctx));
+        poly.bindPopup(() => MapPopups.buildArousalPlacePopup(place, ctx), {
+          minWidth: 260,
+          maxWidth: 320,
+        });
         poly._gsrKind = 'arousalPlace';
         if (this.showClusters) poly.addTo(this.map);
         this.clusterLayers.push(poly);

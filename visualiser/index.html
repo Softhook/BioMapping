@@ -20,12 +20,12 @@
   <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
   
-  <!-- Styles -->
-  <link rel="stylesheet" href="styles.css">
-
-  <!-- Leaflet Map CSS and JS -->
+  <!-- Leaflet Map CSS (loaded before styles.css so app overrides win cleanly) -->
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
   <script defer src="vendor/leaflet/leaflet.js"></script>
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="styles.css">
   
   <!-- Libraries (p5.js for canvas rendering, JSZip for project bundles) -->
   <script defer src="vendor/p5/p5.min.js"></script>
@@ -905,7 +905,7 @@
             </div>
             <!-- Non-blocking photo/voice overlay for GSR-only mode or when the map is hidden (ui/media_viewer.mjs) -->
             <div class="gsr-media-card" id="gsrMediaCard" hidden>
-              <button class="gsr-media-card-close" id="btnGsrMediaCardClose" type="button" title="Close" aria-label="Close">&times;</button>
+              <button class="popup-close-btn" id="btnGsrMediaCardClose" type="button" title="Close" aria-label="Close"></button>
               <div class="gsr-media-card-body" id="gsrMediaCardBody"></div>
             </div>
           </div>
@@ -1037,7 +1037,7 @@
             <div class="map-legend globe3d-legend" id="g3dLegend"></div>
             <!-- The photo and voice note a 3D tour has reached; filled by media/globe3d_media.mjs -->
             <div class="g3d-tour-media-card" id="g3dTourMediaCard" hidden>
-              <button class="g3d-tour-media-close" id="g3dTourMediaClose" type="button" title="Close" aria-label="Close">&times;</button>
+              <button class="popup-close-btn g3d-tour-media-close" id="g3dTourMediaClose" type="button" title="Close" aria-label="Close"></button>
               <div data-slot="photo"></div>
               <div data-slot="voice"></div>
             </div>
@@ -1359,12 +1359,10 @@
        convenience on top of the header's real close button and the Escape
        key handler (events_modals.mjs), both already keyboard-operable. -->
   <div class="streetview-modal-overlay" id="streetviewModal" style="display:none;">
-    <div class="streetview-modal-content">
+    <div class="streetview-modal-content" role="dialog" aria-modal="true" aria-labelledby="streetviewModalTitle">
       <div class="streetview-modal-header">
         <h3><i class="fa-solid fa-street-view"></i> <span id="streetviewModalTitle">Street-Level View</span></h3>
-        <button class="icon-btn" id="svModalCloseBtn" title="Close" type="button">
-          <i class="fa-solid fa-xmark"></i>
-        </button>
+        <button class="popup-close-btn popup-close-btn--inline" id="svModalCloseBtn" title="Close" aria-label="Close" type="button"></button>
       </div>
       <div class="streetview-modal-body">
         <div class="streetview-tab-bar">
@@ -1423,7 +1421,7 @@
 
   <!-- One photo full size, or one voice note (ui/media_viewer.mjs) -->
   <dialog class="media-viewer" id="mediaViewer" aria-label="Photo or voice note">
-    <button class="media-viewer-close" id="btnMediaViewerClose" type="button" title="Close" aria-label="Close">&times;</button>
+    <button class="popup-close-btn popup-close-btn--inverse" id="btnMediaViewerClose" type="button" title="Close" aria-label="Close"></button>
     <div class="media-viewer-body" id="mediaViewerBody"></div>
     <div class="media-viewer-caption" id="mediaViewerCaption"></div>
   </dialog>

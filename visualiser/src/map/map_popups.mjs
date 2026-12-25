@@ -1,8 +1,8 @@
 /**
  * Peak-marker popup DOM builders for GSRMapManager.
  *
- * These build the editable "peak popup card" (a label textarea, Street View
- * link, and exclude button — no name/date/time/quality chrome) and hold no
+ * These build the editable "peak popup card" (a header saying which peak it
+ * is, a label textarea, Street View link, and save/exclude buttons) and hold no
  * map state. Used by the 2D Leaflet view (GSRMapManager peak/hotspot markers)
  * and by the 3D globe (globe3d_view.mjs _editPeakLabel, which shows the
  * identical card).
@@ -14,6 +14,7 @@
 import { Controllers } from '../core/controllers.mjs';
 import { GeoUtils } from '../gps/geo_utils.mjs';
 import { RoadTypes } from '../osm/road_types.mjs';
+import { buildPopupHeader } from './popup_header.mjs';
 
 export const MapPopups = {
   /**
@@ -98,6 +99,7 @@ export const MapPopups = {
       'button',
       'btn-external-link btn-icon-only streetview',
     );
+    btn.type = 'button';
     btn.title = 'View street-level imagery';
     btn.setAttribute('aria-label', 'View street-level imagery');
     btn.innerHTML = '<i class="fa-solid fa-street-view"></i>';
@@ -110,11 +112,9 @@ export const MapPopups = {
   },
 
   /**
-   * Shared popup builder used by both single-track and collective views. The
-   * label textarea IS the popup — no name/date/time/quality chrome — since
-   * labelling a peak from the map is the action this popup exists for.
+   * Shared popup builder used by both single-track and collective views.
    * @param {Object} opts
-   * @param {Object} opts.analyzerRef    - GSRAnalyzer instance (heading lookup for Street View)
+   * @param {Object} opts.analyzerRef    - GSRAnalyzer instance (hotspots, and the heading for Street View)
    * @param {Object} opts.peak           - Peak event object
    * @param {number} opts.index          - Peak index
    * @param {number} opts.lat            - Latitude
@@ -122,6 +122,8 @@ export const MapPopups = {
    * @param {Object} opts.marker         - Leaflet marker for 2D, or a plain
    *   { closePopup } shim for the 3D globe (globe3d_view.mjs _editPeakLabel)
    * @param {string} [opts.trackId]      - Track ID (collective); omitted for single
+   * @param {string} [opts.trackName]    - Track name shown in collective popup header
+   * @param {string} [opts.trackColor]   - Track colour dot shown in collective popup header
    * @param {string} [opts.extraClass]   - Extra CSS class, e.g. 'compact'
    * @param {Function} [opts.onResize]   - Called after the textarea's height
    *   changes, so the caller can reflow its OWN wrapper to fit: the 2D
@@ -139,6 +141,8 @@ export const MapPopups = {
       lon,
       marker,
       trackId,
+      trackName,
+      trackColor,
       extraClass,
       onResize,
     } = opts;
@@ -147,9 +151,23 @@ export const MapPopups = {
     const container = L.DomUtil.create('div');
     container.className = `map-popup-card${extraClass ? ` ${extraClass}` : ''}`;
 
-    // The label textarea IS the body of the popup. Empty (peak still at its
-    // default numbered name) shows the "Enter label…" placeholder; a
-    // previously-entered label shows as the value.
+    const isHotspot = Boolean(analyzerRef?.memorableEvents?.includes(peak));
+    const kindLabel = `${isHotspot ? 'Hotspot' : 'Peak'} #${index + 1}`;
+    container.append(
+      trackName
+        ? buildPopupHeader(`${trackName} · ${kindLabel}`, {
+            dot: trackColor || '#0ea5e9',
+          })
+        : buildPopupHeader(
+            kindLabel,
+            isHotspot
+              ? { icon: 'fa-star is-hotspot' }
+              : { dot: 'var(--color-peak)' },
+          ),
+    );
+
+    // Empty (peak still at its default numbered name) shows the "Enter label…"
+    // placeholder; a previously-entered label shows as the value.
     const input = L.DomUtil.create(
       'textarea',
       'popup-label-input peak-popup-label-input peak-popup-label-input-main',
@@ -158,6 +176,7 @@ export const MapPopups = {
     input.rows = 4;
     input.value = displayLabel;
     input.placeholder = 'Enter label…';
+    input.setAttribute('aria-label', 'Peak label');
     input.dataset.peakIdx = String(index);
     if (trackId != null) input.dataset.trackId = String(trackId);
 
@@ -191,10 +210,12 @@ export const MapPopups = {
     const actions = L.DomUtil.create('div', 'popup-actions', bottomRow);
 
     const saveBtn = L.DomUtil.create('button', 'btn-save-popup', actions);
+    saveBtn.type = 'button';
     saveBtn.title = 'Save label';
     saveBtn.innerHTML = '<i class="fa-solid fa-check"></i> Save';
 
     const excludeBtn = L.DomUtil.create('button', 'btn-exclude-popup', actions);
+    excludeBtn.type = 'button';
     excludeBtn.title = peak.excluded ? 'Include peak' : 'Exclude peak';
     excludeBtn.innerHTML = peak.excluded
       ? '<i class="fa-solid fa-plus"></i> Include'
@@ -273,6 +294,8 @@ export const MapPopups = {
       lon: lon,
       marker: marker,
       trackId: track.id,
+      trackName: track.name,
+      trackColor: track.color,
       extraClass: 'compact',
       onResize: () => MapPopups._reflowPopup(marker.getPopup()),
     });
@@ -291,9 +314,11 @@ export const MapPopups = {
     const container = L.DomUtil.create('div');
     container.className = 'map-popup-card compact';
 
-    const headerRow = L.DomUtil.create('div', 'popup-header-row', container);
-    L.DomUtil.create('h4', '', headerRow).textContent =
-      `${place.label} — ${place.memberCount} ${place.memberCount === 1 ? 'peak' : 'peaks'}`;
+    container.append(
+      buildPopupHeader(
+        `${place.label} — ${place.memberCount} ${place.memberCount === 1 ? 'peak' : 'peaks'}`,
+      ),
+    );
 
     const addRow = (tbl, k, v) => {
       const tr = L.DomUtil.create('tr', '', tbl);

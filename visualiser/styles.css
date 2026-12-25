@@ -57,6 +57,18 @@
     transparent 1px 6px
   );
 
+  /* Standardized Popup / Card / Modal Tokens */
+  --popup-bg: var(--bg-card);
+  --popup-border: var(--border-glass);
+  --popup-radius: 8px;
+  --popup-shadow:
+    0 8px 28px rgba(17, 17, 17, 0.18), 0 1px 3px rgba(17, 17, 17, 0.08);
+  --popup-shadow-modal:
+    0 16px 48px rgba(17, 17, 17, 0.28), 0 2px 8px rgba(17, 17, 17, 0.12);
+  --popup-padding: 12px;
+  --popup-close-size: 24px;
+  --popup-close-lane: calc(var(--popup-close-size) + 8px);
+
   /* Standardized Transitions */
   --transition-speed: 0.3s;
   --transition-timing: cubic-bezier(0.4, 0, 0.2, 1);
@@ -1497,60 +1509,52 @@ input[type="range"]:focus-visible,
   flex-shrink: 0;
 }
 
-/* Map popup exclude button */
+/* Map popup Save and Exclude buttons. Save is there so that "I'm done" has
+   something to press; the label also saves itself on blur and on Enter. */
+.btn-save-popup,
 .btn-exclude-popup {
   background: none;
   border: 1px solid transparent;
-  border-radius: 3px;
-  color: #d10024;
+  border-radius: 4px;
   cursor: pointer;
-  font-size: 0.85rem;
-  padding: 2px 5px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  min-height: 26px;
+  padding: 3px 8px;
   line-height: 1;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  transition: background 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.btn-exclude-popup {
+  color: var(--danger);
 }
 
 .btn-exclude-popup:hover {
   background: rgba(209, 0, 36, 0.08);
+  border-color: rgba(209, 0, 36, 0.22);
 }
 
-/* Map popup Save button — explicit commit affordance for the label
-   textarea (it also auto-saves on blur/Enter, but this gives an on-screen
-   "I'm done" action so the interaction isn't guesswork). */
 .btn-save-popup {
-  background: none;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  color: var(--color-phasic, #008f3c);
-  cursor: pointer;
-  font-size: 0.85rem;
-  padding: 2px 5px;
-  line-height: 1;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  transition: background 0.15s ease;
+  color: var(--success);
 }
 
 .btn-save-popup:hover {
   background: rgba(0, 143, 60, 0.08);
+  border-color: rgba(0, 143, 60, 0.24);
 }
 
-.popup-header-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.popup-header-row h4 {
-  flex: 1;
-  min-width: 0;
-  margin-bottom: 8px;
+.btn-exclude-popup:focus-visible,
+.btn-save-popup:focus-visible,
+.btn-external-link:focus-visible,
+.media-popup-btn:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 .peak-label-input::placeholder {
@@ -1560,12 +1564,12 @@ input[type="range"]:focus-visible,
 
 .popup-label-input {
   background: #ffffff;
-  border: 1px solid var(--border-glass);
-  border-radius: 2px;
+  border: 1px solid var(--popup-border);
+  border-radius: 4px;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 0.8rem;
-  padding: 4px 8px;
+  font-size: 0.82rem;
+  padding: 6px 8px;
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
@@ -1575,21 +1579,21 @@ input[type="range"]:focus-visible,
   resize: none;
   overflow-y: hidden;
   min-height: 28px;
-  line-height: 1.3;
+  line-height: 1.4;
 }
 
 .popup-label-input:focus {
   border-color: var(--border-focus);
 }
 
-/* Peak popup: the label textarea IS the popup body (map_popups.js
-   buildPeakPopup) — sized to dominate the card rather than sit in a table row. */
+/* The label box of a peak popup (map_popups.mjs buildPeakPopup), sized to be
+   the main thing on the card. */
 .peak-popup-label-input-main {
   display: block;
   width: 100%;
-  min-height: 100px;
-  font-size: 0.85rem;
-  margin-bottom: 4px;
+  min-height: 92px;
+  font-size: 0.84rem;
+  margin-bottom: 2px;
 }
 
 .popup-label-input::placeholder {
@@ -2035,67 +2039,243 @@ input[type="range"]:focus-visible,
   }
 }
 
-/* Override Leaflet Popup Styling to match Theme */
-.leaflet-popup-content-wrapper {
-  background: var(--bg-card) !important;
-  color: var(--text-primary) !important;
-  border: 1px solid var(--border-glass);
-  /* Match the 3D globe's floating peak popup (.globe3d-peak-popup) so the
-     card reads the same in both views. */
-  border-radius: 6px !important;
-  font-family: var(--font-sans);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28) !important;
+/* ─────────────────────────────────────────────────────────────────────────────
+ * Standardised Popups, Corner Close Crosses, Cards & Dialogs
+ * ───────────────────────────────────────────────────────────────────────────── */
+
+/* Crisp, font-independent geometric cross used across every popup, card, and
+   modal so the glyph is always dead-centre inside its hit box. */
+.popup-close-btn,
+.leaflet-container a.leaflet-popup-close-button {
+  position: absolute;
+  top: var(--popup-padding);
+  right: var(--popup-padding);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--popup-close-size);
+  height: var(--popup-close-size);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
-/* Leaflet's own default (13px 24px 13px 20px) is generous padding meant for
-   plain text; every popup in this app is a .map-popup-card (peak label or
-   Arousal Place), so shrink it globally to give the peak popup's label
-   textarea more room to actually hold text. !important because leaflet.css
-   loads AFTER this file (see index.html) — same selector specificity, so its
-   default would otherwise win the cascade on load order alone. */
-.leaflet-popup-content {
-  margin: 10px 12px !important;
+.popup-close-btn::before,
+.popup-close-btn::after,
+.leaflet-container a.leaflet-popup-close-button::before,
+.leaflet-container a.leaflet-popup-close-button::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 11px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  pointer-events: none;
 }
 
-.leaflet-popup-tip {
-  background: var(--bg-card) !important;
-  border: 1px solid var(--border-glass);
+.popup-close-btn::before,
+.leaflet-container a.leaflet-popup-close-button::before {
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
-.map-popup-card h4 {
-  font-family: var(--font-display);
-  font-size: 0.9rem;
-  margin-bottom: 8px;
-  color: var(--color-peak);
+.popup-close-btn::after,
+.leaflet-container a.leaflet-popup-close-button::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+/* Hide Leaflet's font-rendered × span while preserving its aria-label. */
+.leaflet-container a.leaflet-popup-close-button > span {
+  display: none;
+}
+
+/* Leaflet renders the close anchor as a sibling outside .leaflet-popup-content-wrapper,
+   so shift by the wrapper's 1px border to sit flush with the inner padding. */
+.leaflet-container a.leaflet-popup-close-button {
+  top: calc(var(--popup-padding) + 1px);
+  right: calc(var(--popup-padding) + 1px);
+}
+
+.popup-close-btn:hover,
+.leaflet-container a.leaflet-popup-close-button:hover {
+  background: rgba(17, 17, 17, 0.08);
+  color: var(--text-primary);
+}
+
+.popup-close-btn:active,
+.leaflet-container a.leaflet-popup-close-button:active {
+  background: rgba(17, 17, 17, 0.14);
+  color: var(--text-primary);
+}
+
+.popup-close-btn:focus-visible,
+.leaflet-container a.leaflet-popup-close-button:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  color: var(--text-primary);
+}
+
+.popup-close-btn--inline {
+  position: relative;
+  top: auto;
+  right: auto;
+  flex-shrink: 0;
+}
+
+.popup-close-btn--inverse {
+  top: 16px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.popup-close-btn--inverse::before,
+.popup-close-btn--inverse::after {
+  width: 15px;
+  height: 1.75px;
+}
+
+.popup-close-btn--inverse:hover {
+  background: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+
+.popup-close-btn--inverse:active {
+  background: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.popup-close-btn--inverse:focus-visible {
+  outline-color: #ffffff;
+  color: #ffffff;
+}
+
+/* Shared top header row reserving a right-side lane for the corner close cross */
+.popup-header {
   display: flex;
   align-items: center;
   gap: 6px;
-  word-break: break-word;
-  overflow-wrap: break-word;
-  max-width: 260px;
+  /* The row above the line is as tall as the cross, so the two sit level. */
+  min-height: calc(var(--popup-close-size) + 9px);
+  padding-right: var(--popup-close-lane);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--popup-border);
+  min-width: 0;
+}
+
+.popup-header-title {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.popup-header-icon {
+  flex: none;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.popup-header-icon.is-hotspot {
+  color: var(--color-hotspot);
+}
+
+.popup-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* Override Leaflet Popup Styling to match Swiss-grid Theme */
+.leaflet-popup-content-wrapper {
+  background: var(--popup-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--popup-border);
+  border-radius: var(--popup-radius);
+  padding: 0;
+  font-family: var(--font-sans);
+  box-shadow: var(--popup-shadow);
+}
+
+.leaflet-popup-content {
+  margin: var(--popup-padding);
+  line-height: 1.4;
+}
+
+.leaflet-popup-tip {
+  background: var(--popup-bg);
+  border-right: 1px solid var(--popup-border);
+  border-bottom: 1px solid var(--popup-border);
+  box-shadow: 2px 2px 6px rgba(17, 17, 17, 0.12);
+}
+
+.map-popup-card {
+  color: var(--text-primary);
+  font-family: var(--font-sans);
 }
 
 /* Collective peak popups are smaller (buildCollectivePeakPopup's 'compact'
-   extraClass) — only the peak popup's label textarea uses this now; the
-   Arousal Place popup's h4/.popup-table (below) never carries 'compact'. */
+   extraClass) — only the peak popup's label textarea uses this now. */
 .map-popup-card.compact .peak-popup-label-input-main {
-  font-size: 0.72rem;
-  min-height: 72px;
+  font-size: 0.78rem;
+  min-height: 76px;
+}
+
+.junction-debug-popup {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
 }
 
 .popup-table {
   width: 100%;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   border-collapse: collapse;
 }
 
+.popup-table tr + tr td {
+  border-top: 1px solid rgba(17, 17, 17, 0.06);
+}
+
 .popup-table td {
-  padding: 3px 0;
+  padding: 4px 0;
   color: var(--text-secondary);
+  vertical-align: top;
 }
 
 .popup-table td:first-child {
   padding-right: 12px;
+  white-space: nowrap;
+}
+
+.popup-table td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  font-weight: 500;
 }
 
 .popup-table td b {
@@ -2109,6 +2289,8 @@ input[type="range"]:focus-visible,
   justify-content: space-between;
   gap: 6px;
   margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--popup-border);
 }
 
 .popup-bottom-row .popup-external-links {
@@ -2124,16 +2306,19 @@ input[type="range"]:focus-visible,
   gap: 6px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--border-glass);
+  border-top: 1px solid var(--popup-border);
 }
 
 .btn-external-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
+  min-height: 26px;
   padding: 4px 10px;
   font-size: 0.75rem;
   font-weight: 500;
+  border: none;
   border-radius: 4px;
   text-decoration: none;
   transition: opacity var(--transition-standard);
@@ -2141,7 +2326,7 @@ input[type="range"]:focus-visible,
 }
 
 .btn-external-link:hover {
-  opacity: 0.8;
+  opacity: 0.85;
 }
 
 .btn-external-link.streetview {
@@ -2152,11 +2337,12 @@ input[type="range"]:focus-visible,
 /* Icon-only variant (currently just the Street View button): no label text,
    so give the icon a bit more presence and square the padding up. */
 .btn-external-link.btn-icon-only {
-  padding: 6px 10px;
+  min-width: 28px;
+  padding: 4px 8px;
 }
 
 .btn-external-link.btn-icon-only i {
-  font-size: 0.95rem;
+  font-size: 0.88rem;
 }
 
 .btn-external-link.mapillary {
@@ -2573,22 +2759,13 @@ input[type="range"]:focus-visible,
   pointer-events: none;
   width: 320px;
   max-width: calc(100vw - 32px);
-  background: #ffffff;
-  border: 1px solid var(--border-glass, #e2e8f0);
-  border-radius: 8px;
-  box-shadow:
-    0 10px 25px -5px rgba(0, 0, 0, 0.15),
-    0 8px 10px -6px rgba(0, 0, 0, 0.1);
-  padding: 12px;
-  font-family: var(
-    --font-sans,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    sans-serif
-  );
-  color: var(--text-primary, #1e293b);
+  background: var(--popup-bg);
+  border: 1px solid var(--popup-border);
+  border-radius: var(--popup-radius);
+  box-shadow: var(--popup-shadow);
+  padding: var(--popup-padding);
+  font-family: var(--font-sans);
+  color: var(--text-primary);
   box-sizing: border-box;
 }
 
@@ -2643,11 +2820,11 @@ input[type="range"]:focus-visible,
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  background: #f1f5f9;
-  color: var(--text-secondary, #475569);
+  background: var(--bg-sidebar);
+  color: var(--text-secondary);
   padding: 2px 6px;
   border-radius: 4px;
-  border: 1px solid rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--popup-border);
 }
 
 .tq-badge {
@@ -2684,8 +2861,9 @@ input[type="range"]:focus-visible,
   align-items: center;
   gap: 10px;
   font-size: 0.75rem;
-  color: var(--text-secondary, #64748b);
-  background: #f8fafc;
+  color: var(--text-secondary);
+  background: var(--bg-app);
+  border: 1px solid rgba(17, 17, 17, 0.06);
   padding: 6px 8px;
   border-radius: 4px;
 }
@@ -2778,9 +2956,9 @@ input[type="range"]:focus-visible,
 }
 
 .tq-tag-muted {
-  background: #f1f5f9;
-  color: #64748b;
-  border: 1px solid #cbd5e1;
+  background: var(--bg-sidebar);
+  color: var(--text-secondary);
+  border: 1px solid var(--popup-border);
 }
 
 .tq-sensor-detail {
@@ -2815,7 +2993,9 @@ input[type="range"]:focus-visible,
 }
 
 .map-popup-card .popup-subhead {
-  margin-top: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--popup-border);
   font-family: var(--font-display);
   font-size: 0.68rem;
   font-weight: 700;
@@ -4481,7 +4661,7 @@ body:has(.live-mode) {
   position: fixed;
   inset: 0;
   z-index: 10000;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(17, 17, 17, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4498,16 +4678,17 @@ body:has(.live-mode) {
 }
 
 .streetview-modal-content {
-  background: var(--bg-card);
-  border: 1px solid var(--border-glass);
-  border-radius: 8px;
+  background: var(--popup-bg);
+  border: 1px solid var(--popup-border);
+  border-radius: var(--popup-radius);
   width: 90vw;
   max-width: 900px;
   height: 80vh;
   max-height: 700px;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  box-shadow: var(--popup-shadow-modal);
   animation: sv-scale-in 0.2s ease;
 }
 
@@ -4526,32 +4707,26 @@ body:has(.live-mode) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border-glass);
+  gap: 12px;
+  padding: 10px var(--popup-padding) 10px 16px;
+  border-bottom: 1px solid var(--popup-border);
 }
 
 .streetview-modal-header h3 {
   font-family: var(--font-display);
-  font-size: 1rem;
+  font-size: 0.95rem;
   font-weight: 600;
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex: 1;
 }
 
-.streetview-modal-header .icon-btn {
-  padding: 6px 10px;
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text-muted);
-  border-radius: 4px;
-  font-size: 1.1rem;
-}
-
-.streetview-modal-header .icon-btn:hover {
-  background: rgba(17, 17, 17, 0.06);
-  color: var(--text-primary);
+.streetview-modal-header h3 span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .streetview-tab-bar {
@@ -5730,20 +5905,17 @@ body:has(.live-mode) {
 .globe3d-peak-popup {
   position: absolute;
   z-index: 6;
-  /* min-width (not just max-width): position:absolute with only left/top set
-     shrink-wraps to content by default, same issue as the 2D Leaflet popup
-     (see the matching comment on its bindPopup minWidth option) — without
-     this it settles at whatever the Street View button + Exclude row need
-     and ignores the (width:100%) textarea underneath it. */
-  min-width: 300px;
-  max-width: 300px;
-  padding: 10px 12px;
-  background: var(--bg-card, #fff);
-  color: var(--text-primary, #1a1a1a);
-  border: 1px solid var(--border-glass, #e0e0e0);
-  border-radius: 6px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
-  font-family: var(--font-sans, -apple-system, system-ui, sans-serif);
+  /* Matches 2D Leaflet's 300px content width + 12px padding each side + 1px border each side. */
+  width: 326px;
+  max-width: calc(100% - 16px);
+  padding: var(--popup-padding);
+  background: var(--popup-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--popup-border);
+  border-radius: var(--popup-radius);
+  box-shadow: var(--popup-shadow);
+  font-family: var(--font-sans);
+  box-sizing: border-box;
 }
 
 /* ── Busy overlay (src/core/busy_overlay.mjs) ────────────────────────────
@@ -5810,6 +5982,9 @@ body:has(.live-mode) {
    keeps the compact look. Placed late so it wins over the fixed 25px
    toolbar rules above. */
 @media (pointer: coarse) {
+  :root {
+    --popup-close-size: 32px;
+  }
   .app-header .view-tab,
   .panel-header .view-tab {
     min-height: 32px;
@@ -6017,29 +6192,6 @@ body:has(.live-mode) {
   opacity: 0.95;
 }
 
-.media-popup-walk {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-}
-
-.media-popup-walk-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-}
-
-.media-popup-walk-name {
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .media-popup-place-badge {
   margin-left: auto;
   padding: 1px 6px;
@@ -6058,13 +6210,18 @@ body:has(.live-mode) {
   gap: 6px;
 }
 
+/* Eliminate double gap when .popup-header sits inside a flex-column .media-popup */
+.media-popup > .popup-header {
+  margin-bottom: 2px;
+}
+
 /* A fixed height, so the map knows how much room the popup needs before the
    photo has loaded. */
 .media-popup-photo {
   display: block;
   height: 190px;
   padding: 0;
-  border: none;
+  border: 1px solid var(--popup-border);
   border-radius: 6px;
   overflow: hidden;
   background: #111827;
@@ -6083,9 +6240,10 @@ body:has(.live-mode) {
   height: 36px;
 }
 
-.media-popup-title {
-  font-size: 0.8rem;
+.media-popup-name {
+  font-size: 0.78rem;
   font-weight: 600;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6094,33 +6252,52 @@ body:has(.live-mode) {
 .media-popup-sub {
   font-size: 0.72rem;
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .media-popup-actions {
   display: flex;
+  align-items: center;
   gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid var(--popup-border);
 }
 
 .media-popup-btn,
 .media-row-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
   padding: 3px 8px;
-  border: 1px solid var(--border-glass);
+  border: 1px solid var(--popup-border);
   border-radius: 4px;
-  background: transparent;
-  color: inherit;
+  background: var(--bg-card);
+  color: var(--text-primary);
   font: inherit;
   font-size: 0.72rem;
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .media-popup-btn:hover,
 .media-row-btn:hover {
-  background: rgba(128, 128, 128, 0.14);
+  background: var(--bg-sidebar);
+  border-color: var(--text-muted);
 }
 
 .media-popup-btn.danger {
   margin-left: auto;
   color: var(--danger);
+  border-color: rgba(209, 0, 36, 0.25);
+}
+
+.media-popup-btn.danger:hover {
+  background: rgba(209, 0, 36, 0.08);
+  border-color: rgba(209, 0, 36, 0.45);
 }
 
 .media-popup-hint {
@@ -6377,15 +6554,22 @@ span.media-row-icon {
   gap: 12px;
 }
 
+.media-viewer:modal {
+  overscroll-behavior: contain;
+}
+
 .media-viewer::backdrop {
   background: rgba(8, 12, 22, 0.9);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .media-viewer-body img {
   display: block;
   max-width: 92vw;
   max-height: 82vh;
-  border-radius: 6px;
+  border-radius: var(--popup-radius);
+  box-shadow: var(--popup-shadow-modal);
 }
 
 .media-viewer-body audio {
@@ -6393,91 +6577,110 @@ span.media-row-icon {
 }
 
 .media-viewer-caption {
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.84rem;
+  max-width: 90vw;
+  text-align: center;
 }
 
-.media-viewer-close {
-  position: absolute;
-  top: 16px;
-  right: 22px;
-  width: 38px;
-  height: 38px;
-  border: none;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.media-viewer-close:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
-/* What a 3D tour has reached */
+/* What a 3D tour has reached: the photo on its own, and under it a bar with
+   the player while a voice note is heard. */
 .g3d-tour-media-card {
+  --view-height: 380px; /* kept up to date by media/globe3d_media.mjs */
+  /* Nearly all of a small 3D view, two thirds of a big one. */
+  --photo-height: min(
+    var(--view-height) -
+    36px,
+    max(344px, 0.65 * var(--view-height))
+  );
   position: absolute;
   left: 16px;
-  bottom: 42px;
+  bottom: 20px;
   z-index: 25;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 260px;
   max-width: calc(100% - 32px);
-  padding: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 12px;
-  background: rgba(15, 23, 42, 0.86);
-  color: #f8fafc;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
 }
 
+.g3d-tour-media-card [data-slot="photo"]:empty,
+.g3d-tour-media-card [data-slot="voice"]:empty {
+  display: none;
+}
+
+/* On a photo the cross shows only under the mouse or the keyboard, so that
+   there is nothing but the picture. */
 .g3d-tour-media-close {
-  position: absolute;
-  top: -10px;
-  right: -10px;
-  z-index: 2;
-  width: 26px;
-  height: 26px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  top: 8px;
+  right: 8px;
+  border-color: rgba(255, 255, 255, 0.25);
   border-radius: 50%;
-  background: #0f172a;
+  background: rgba(15, 23, 42, 0.72);
   color: #ffffff;
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
+}
+
+.g3d-tour-media-close:is(:hover, :active, :focus-visible) {
+  background: rgba(15, 23, 42, 0.9);
+  color: #ffffff;
+}
+
+@media (hover: hover) {
+  .g3d-tour-media-card:not(:hover, :has(:focus-visible, audio))
+    .g3d-tour-media-close {
+    opacity: 0;
+  }
+}
+
+/* With a voice note it always shows, beside the player. */
+.g3d-tour-media-card:has(audio) .g3d-tour-media-close {
+  top: auto;
+  bottom: calc(47px - var(--popup-close-size) / 2);
 }
 
 .g3d-tour-media-photo {
   display: block;
-  width: 100%;
   padding: 0;
   border: none;
+  border-radius: var(--popup-radius);
   background: transparent;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
   cursor: zoom-in;
 }
 
 .g3d-tour-media-photo img {
   display: block;
-  width: 100%;
-  max-height: 180px;
-  border-radius: 8px;
-  object-fit: cover;
+  max-width: min(100vw - 64px, max(480px, 45vw));
+  max-height: var(--photo-height);
+  border-radius: var(--popup-radius);
+}
+
+/* Room for the voice note's bar under it. */
+.g3d-tour-media-card:has(audio) .g3d-tour-media-photo img {
+  max-height: calc(var(--photo-height) - 86px);
+}
+
+.g3d-tour-media-card [data-slot="voice"]:not(:empty) {
+  width: 280px;
+  max-width: 100%;
+  padding: 10px 40px 10px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--popup-radius);
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
 }
 
 .g3d-tour-media-audio {
   display: block;
   width: 100%;
-  height: 34px;
+  height: 36px;
 }
 
 .g3d-tour-media-caption {
   margin-top: 4px;
   color: rgba(248, 250, 252, 0.8);
   font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6490,16 +6693,17 @@ span.media-row-icon {
   top: 10px;
   right: 12px;
   z-index: 20;
-  width: 276px;
+  width: 288px;
   max-width: calc(100% - 24px);
   max-height: calc(100% - 20px);
-  padding: 10px;
+  padding: var(--popup-padding);
   overflow-y: auto;
-  border: 1px solid var(--border-glass);
-  border-radius: 10px;
-  background: var(--bg-card);
+  border: 1px solid var(--popup-border);
+  border-radius: var(--popup-radius);
+  background: var(--popup-bg);
   color: var(--text-primary);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--popup-shadow);
+  box-sizing: border-box;
 }
 
 .gsr-media-card-body {
@@ -6508,37 +6712,105 @@ span.media-row-icon {
   gap: 6px;
 }
 
-.gsr-media-card-close {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 2;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--border-glass);
-  border-radius: 50%;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.gsr-media-card-close:hover {
-  background: rgba(128, 128, 128, 0.14);
+.gsr-media-card-body > .popup-header {
+  margin-bottom: 2px;
 }
 
 .gsr-media-card-nav {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding-right: 26px;
   font-size: 0.72rem;
   color: var(--text-secondary);
 }
 
 .gsr-media-card-counter {
   font-variant-numeric: tabular-nums;
+}
+
+/* Notice decision dialog (src/core/notices.mjs) — buttons reuse .btn* */
+.notice-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+  background: rgba(17, 17, 17, 0.55);
+  overscroll-behavior: contain;
+  animation: sv-fade-in 0.16s ease;
+}
+
+.notice-dialog-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 16px 18px 18px;
+  background: var(--popup-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--popup-border);
+  border-radius: var(--popup-radius);
+  box-shadow: var(--popup-shadow-modal);
+  font-family: var(--font-sans);
+  box-sizing: border-box;
+  animation: sv-scale-in 0.16s ease;
+}
+
+.notice-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--popup-border);
+}
+
+.notice-dialog-title {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.notice-dialog--warn .notice-dialog-title {
+  color: #a86200;
+}
+
+.notice-dialog--error .notice-dialog-title {
+  color: var(--danger);
+}
+
+.notice-dialog--info .notice-dialog-title {
+  color: var(--primary-color);
+}
+
+.notice-dialog-message {
+  margin: 0 0 18px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.notice-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notice-dialog-btn--danger {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.notice-dialog-btn--danger:hover {
+  opacity: 0.9;
 }
 
 .media-load-error {

@@ -372,11 +372,19 @@ test('GSRNotices.dialog: resolves with the clicked button value and removes the 
       tone: 'warn',
     });
 
-    const buttons = dom.window.document.querySelectorAll('button');
+    const buttons = dom.window.document.querySelectorAll(
+      '.notice-dialog-actions button',
+    );
     assert.strictEqual(
       buttons.length,
       3,
       'two action buttons plus a Cancel button',
+    );
+    assert.ok(
+      dom.window.document.querySelector(
+        '.notice-dialog-header .popup-close-btn',
+      ),
+      'corner close cross exists when dismissible',
     );
     assert.ok(
       dom.window.document.body.textContent.includes('Unsaved Labels'),
@@ -485,12 +493,12 @@ test('GSRNotices.dialog: is announced as a dialog and moves focus to its first b
       'aria-labelledby points at the title',
     );
     const firstButton = dom.window.document.querySelector(
-      '[role="dialog"] button',
+      '.notice-dialog-actions button',
     );
     assert.strictEqual(
       dom.window.document.activeElement,
       firstButton,
-      'focus moves into the dialog, on the first button',
+      'focus moves into the dialog, on the first action button',
     );
     firstButton.click();
     await p;
@@ -526,13 +534,95 @@ test('GSRNotices.dialog: restores focus to the trigger when it closes', async ()
       'focus leaves the trigger while the dialog is open',
     );
     // ...and returns after choosing.
-    dom.window.document.querySelector('[role="dialog"] button').click();
+    dom.window.document.querySelector('.notice-dialog-actions button').click();
     await p;
     assert.strictEqual(
       dom.window.document.activeElement,
       trigger,
       'focus is restored to the trigger',
     );
+  } finally {
+    delete global.document;
+    dom.window.close();
+  }
+});
+
+test('GSRNotices.dialog: corner close button resolves null and removes overlay', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  global.document = dom.window.document;
+  try {
+    const p = GSRNotices.dialog({
+      title: 'Confirm',
+      message: 'Proceed?',
+      buttons: [{ label: 'OK', value: 'ok', style: 'primary' }],
+    });
+    const closeBtn = dom.window.document.querySelector(
+      '.notice-dialog-header .popup-close-btn',
+    );
+    assert.ok(closeBtn, 'corner close button is rendered');
+    assert.strictEqual(closeBtn.getAttribute('aria-label'), 'Close');
+    closeBtn.click();
+    assert.strictEqual(await p, null, 'corner close resolves null');
+    assert.strictEqual(
+      dom.window.document.querySelectorAll('body *').length,
+      0,
+      'overlay is removed after closing',
+    );
+  } finally {
+    delete global.document;
+    dom.window.close();
+  }
+});
+
+test('GSRNotices.dialog: Tab stays inside, going round by the close cross', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  global.document = dom.window.document;
+  try {
+    const p = GSRNotices.dialog({
+      title: 'Confirm',
+      message: 'Proceed?',
+      buttons: [{ label: 'OK', value: 'ok', style: 'primary' }],
+    });
+    const doc = dom.window.document;
+    const inOrder = [...doc.querySelectorAll('[role="dialog"] button')];
+    const cross = doc.querySelector('.notice-dialog-header .popup-close-btn');
+    assert.strictEqual(inOrder[0], cross, 'the cross is first on the page');
+    const tab = (shiftKey) =>
+      doc.dispatchEvent(
+        new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey }),
+      );
+    inOrder.at(-1).focus(); // Cancel: the browser would leave from here
+    tab(false);
+    assert.strictEqual(doc.activeElement, cross);
+    tab(true);
+    assert.strictEqual(doc.activeElement, inOrder.at(-1));
+    cross.click();
+    await p;
+  } finally {
+    delete global.document;
+    dom.window.close();
+  }
+});
+
+test('GSRNotices.dialog: omits corner close button when dismissLabel is null', async () => {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  global.document = dom.window.document;
+  try {
+    const p = GSRNotices.dialog({
+      title: 'Done',
+      message: 'Area ready.',
+      buttons: [{ label: 'OK', value: true, style: 'primary' }],
+      dismissLabel: null,
+    });
+    assert.strictEqual(
+      dom.window.document.querySelector(
+        '.notice-dialog-header .popup-close-btn',
+      ),
+      null,
+      'no corner close button when dismissLabel is null',
+    );
+    dom.window.document.querySelector('.notice-dialog-actions button').click();
+    assert.strictEqual(await p, true);
   } finally {
     delete global.document;
     dom.window.close();

@@ -9,6 +9,7 @@
  */
 
 import { Controllers } from '../core/controllers.mjs';
+import { buildPopupHeader } from '../map/popup_header.mjs';
 import { exactLayerPoint } from '../map/smooth_wheel_zoom.mjs';
 import {
   attachMediaErrorFallback,
@@ -16,7 +17,7 @@ import {
   seekAudioLead,
   stopPlayheadAudio,
 } from './media_playback.mjs';
-import { describeItemTime } from './track_media.mjs';
+import { describeItemTime, mediaName } from './track_media.mjs';
 
 /**
  * Active media layer drawn on each map manager:
@@ -124,7 +125,7 @@ export function buildMediaPreview(item, pin, onPhotoClick) {
     frame.title = 'See it full size';
     const img = document.createElement('img');
     img.src = item.objectUrl || item.thumbUrl || '';
-    img.alt = item.name;
+    img.alt = mediaName(item);
     img.draggable = false;
     attachMediaErrorFallback(img, item);
     frame.append(img);
@@ -178,16 +179,19 @@ export function buildSingleMediaActions(item) {
   return { actions, reset };
 }
 
-/** Shared title + subtitle DOM nodes for Single & Collective media popups. */
-export function buildPopupHeader(item, subText = '') {
-  const title = document.createElement('div');
-  title.className = 'media-popup-title';
-  title.textContent = item.name;
-  title.title = item.name;
+/** Header row for one photo or voice note: its kind and its name. */
+export function buildMediaHeader(item) {
+  return buildPopupHeader(mediaName(item), {
+    icon: item.type === 'photo' ? 'fa-camera' : 'fa-microphone',
+  });
+}
+
+/** The line under a photo or a player: its time and skin reading. */
+export function buildMediaSubtitle(track, item) {
   const sub = document.createElement('div');
   sub.className = 'media-popup-sub';
-  if (subText) sub.textContent = subText;
-  return { title, sub };
+  sub.textContent = popupText(track, item);
+  return sub;
 }
 
 /** Create a Leaflet media pin marker with shared z-index and hover-rise behaviour. */
@@ -206,7 +210,7 @@ export function createMediaMarker(item, icon, { draggable = false, title }) {
 /** Bind a media popup with standard dimensions and pause audio when closed. */
 export function bindMediaPopup(marker, pin, buildContent) {
   marker.bindPopup(buildContent, {
-    minWidth: 240,
+    minWidth: 260,
     maxWidth: 300,
     className: 'media-leaflet-popup',
   });

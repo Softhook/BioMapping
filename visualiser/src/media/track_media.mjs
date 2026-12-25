@@ -385,6 +385,29 @@ function formatGap(sec) {
   return formatSpan(sec >= 3600 ? Math.round(sec / 60) * 60 : sec);
 }
 
+// The words that phones, cameras and WhatsApp put in the names they give photos.
+const CAMERA_WORDS = new Set(
+  (
+    'img mvimg pxl dsc dscn dscf cimg gopr sam p e wa hdr mp portrait night ' +
+    'burst cover whatsapp image at'
+  ).split(' '),
+);
+
+/** Whether nobody chose this name: a long number, and only camera words. */
+function isCameraName(name) {
+  const words = name.toLowerCase().match(/\p{L}+/gu) ?? [];
+  return /\d{4}/.test(name) && words.every((w) => CAMERA_WORDS.has(w));
+}
+
+/**
+ * What to call an item on screen: its file name without the ".jpg" or ".m4a",
+ * or just "Photo" when the name is only the number its camera gave it.
+ */
+export function mediaName(item) {
+  const name = item.name.replace(/(.)\.\w{2,5}$/, '$1');
+  return item.type === 'photo' && isCameraName(name) ? 'Photo' : name;
+}
+
 /** When an item was taken, for its row in the sidebar and its popup: its clock
  * time on the walk, or how far outside the walk it was. */
 export function describeItemTime(track, item) {

@@ -26,7 +26,7 @@
 import { Controllers } from '../core/controllers.mjs';
 import { guard } from './media_guard.mjs';
 import { seekAudioLead, stopPlayheadAudio } from './media_playback.mjs';
-import { describeItemTime, placedItems } from './track_media.mjs';
+import { describeItemTime, mediaName, placedItems } from './track_media.mjs';
 
 // How long a photo stays up during the replay.
 const PHOTO_SHOWN_MS = 4500;
@@ -157,10 +157,11 @@ function fillSlot(name, ...children) {
   }
 }
 
+/** When a voice note was recorded, and how long it is. */
 function caption(track, item) {
   const el = document.createElement('div');
   el.className = 'g3d-tour-media-caption';
-  el.textContent = `${describeItemTime(track, item)} · ${item.name}`;
+  el.textContent = describeItemTime(track, item);
   return el;
 }
 
@@ -180,13 +181,13 @@ function showPhoto(manager, track, item, { brief }) {
   button.title = 'See it full size';
   const img = document.createElement('img');
   img.src = item.objectUrl || item.thumbUrl || '';
-  img.alt = item.name;
+  img.alt = mediaName(item);
   img.draggable = false;
   button.append(img);
   button.addEventListener('click', () =>
     GSRGlobe3DMedia.open(manager, track, item),
   );
-  fillSlot('photo', button, caption(track, item));
+  fillSlot('photo', button);
   if (!brief) return;
   const hideLater = () => {
     photoTimer = setTimeout(
@@ -263,8 +264,14 @@ function clearCard() {
 }
 
 export const GSRGlobe3DMedia = {
-  /** Wire the card's close button. */
+  /** Wire the card's close button, and size its photo to the 3D view. */
   init() {
+    const card = document.getElementById('g3dTourMediaCard');
+    if (card?.parentElement && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(([view]) => {
+        card.style.setProperty('--view-height', `${view.contentRect.height}px`);
+      }).observe(card.parentElement);
+    }
     document
       .getElementById('g3dTourMediaClose')
       ?.addEventListener('click', () => {

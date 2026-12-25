@@ -11,8 +11,9 @@
 
 import { Controllers } from '../core/controllers.mjs';
 import {
+  buildMediaHeader,
   buildMediaPreview,
-  buildPopupHeader,
+  buildMediaSubtitle,
   buildSingleMediaActions,
   popupButton,
   popupText,
@@ -24,7 +25,7 @@ import {
   stopPlayheadAudio,
   tryPlayAudio,
 } from '../media/media_playback.mjs';
-import { isMoved } from '../media/track_media.mjs';
+import { isMoved, mediaName } from '../media/track_media.mjs';
 
 const $ = (id) => document.getElementById(id);
 
@@ -76,7 +77,7 @@ export const GSRMediaViewer = {
     let content;
     if (isPhoto) {
       content = document.createElement('img');
-      content.alt = item.name;
+      content.alt = mediaName(item);
       content.src = item.objectUrl || item.thumbUrl || '';
     } else {
       content = document.createElement('audio');
@@ -196,13 +197,13 @@ export const GSRGraphMediaCard = {
     const preview = buildMediaPreview(item, state, () =>
       Controllers.mediaUi?.openViewer(item),
     );
-    const { title, sub } = buildPopupHeader(item, popupText(track, item));
+    const sub = buildMediaSubtitle(track, item);
     const { actions, reset } = buildSingleMediaActions(item);
     reset.hidden = !isMoved(item);
     state.sub = sub;
     state.reset = reset;
 
-    body.replaceChildren(nav, preview, title, sub, actions);
+    body.replaceChildren(buildMediaHeader(item), nav, preview, sub, actions);
     cardState = state;
     updateCardNav(state);
     card.hidden = false;

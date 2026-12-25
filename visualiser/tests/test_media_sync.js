@@ -739,16 +739,19 @@ describe('In the 3D tours', () => {
       step(0);
       assert.equal(card.hidden, true);
       step(101);
-      assert.equal(shown(), 'bridge.jpg');
+      assert.equal(shown(), 'bridge');
+      assert.equal(card.textContent.trim(), '', 'the photo alone, no text');
       assert.equal(manager.tourVoice, null);
 
       step(153); // one step passes a photo, then the start of a note
-      assert.equal(shown(), 'same.jpg');
+      assert.equal(shown(), 'same');
       assert.equal(player.playing, 1);
+      assert.match(card.textContent, /12s long/);
+      assert.doesNotMatch(card.textContent, /note/, 'no file name');
       assert.equal(manager.tourVoice.walkTime(), 150, 'the clock waits for it');
       step(150);
       step(155.2);
-      assert.equal(shown(), 'during.jpg');
+      assert.equal(shown(), 'during');
       assert.ok(card.querySelector('audio'), 'and the note carries on');
 
       const audio = card.querySelector('audio');
@@ -772,7 +775,7 @@ describe('In the 3D tours', () => {
       step(90, { jumped: true });
       assert.equal(card.hidden, true);
       step(100);
-      assert.equal(shown(), 'bridge.jpg', 'shown again after going back');
+      assert.equal(shown(), 'bridge', 'shown again after going back');
     }));
 
   it('nothing leaves a tour waiting for a note that cannot finish', () =>
@@ -931,7 +934,7 @@ describe('In the app', () => {
     };
 
     ui.openViewer(track.mediaItems[0], () => closedA++);
-    assert.equal(body.querySelector('img')?.alt, 'one.jpg');
+    assert.equal(body.querySelector('img')?.alt, 'one');
 
     ui.openViewer(track.mediaItems[1], () => closedB++);
     await new Promise((r) => setTimeout(r, 10));
@@ -942,7 +945,7 @@ describe('In the app', () => {
       0,
       'second viewer was not closed by first close event',
     );
-    assert.equal(body.querySelector('img')?.alt, 'two.jpg');
+    assert.equal(body.querySelector('img')?.alt, 'two');
   });
 
   it('a badge sits at its place time and can be dragged and undone', async () => {
@@ -1316,7 +1319,7 @@ describe('In the app', () => {
       ui.selectItem(photoItem.id);
       assert.equal(card.hidden, false, 'docked graph card opened for photo');
       assert.equal(viewerOpened, 0, 'did not block graph with modal');
-      assert.equal(body.querySelector('img')?.alt, 'geo.jpg');
+      assert.equal(body.querySelector('img')?.alt, 'geo');
       assert.match(body.textContent, /μS/);
 
       // Clicking the preview button opens the full-size lightbox.

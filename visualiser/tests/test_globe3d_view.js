@@ -578,14 +578,19 @@ test('_editPeakLabel mounts the map peak popup in the globe container and closes
     pop?.querySelector('.map-popup-card'),
     'popup mounted with the map card',
   );
-  // No close button: it's redundant now that Escape/click-outside dismisses
-  // the popup (see _popupDismiss in globe3d_view.mjs), and it only ate into
-  // the label textarea's space.
-  assert.ok(
-    !pop.querySelector('.globe3d-peak-popup-close'),
-    'has no close button',
+  const closeBtn = pop.querySelector('.popup-close-btn');
+  assert.ok(closeBtn, 'has the corner close button');
+  assert.strictEqual(closeBtn.getAttribute('aria-label'), 'Close');
+  closeBtn.click();
+  assert.strictEqual(
+    window.document.getElementById('globe3dPeakPopup'),
+    null,
+    'closed via corner close button',
   );
 
+  // Also closes programmatically via _closePeakPopup().
+  V._editPeakLabel(0, { x: 30, y: 20 });
+  assert.ok(window.document.getElementById('globe3dPeakPopup'), 're-opened');
   V._closePeakPopup();
   assert.strictEqual(
     window.document.getElementById('globe3dPeakPopup'),

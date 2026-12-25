@@ -59,7 +59,6 @@ function attachPeakMarker(
   mgr._attachTrackLayer(track, marker, peakKind, shouldAdd, layerGroup);
   if (peak.excluded) GSRMapMarkers.dimPeakMarker(marker);
   marker.bindPopup(() => buildPopup(peak, index, coords, marker), {
-    closeButton: false,
     minWidth: 300,
     maxWidth: 300,
   });
@@ -375,10 +374,7 @@ export class GSRMapPeaks extends GSRMapPath {
       Boolean(this.showHotspots),
     );
 
-    // closeButton: false — see the matching comment on the peak-marker
-    // bindPopup() in _renderTrackPeaksCore(); click-away already dismisses it.
     marker.bindPopup(() => popupCallback(index, coords, marker), {
-      closeButton: false,
       minWidth: 300,
       maxWidth: 300,
     });

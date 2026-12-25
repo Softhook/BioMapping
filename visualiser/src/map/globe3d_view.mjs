@@ -751,9 +751,14 @@ export const GSRGlobe3DView = {
     pop.className = 'globe3d-peak-popup';
     pop.id = 'globe3dPeakPopup';
 
-    // No close button: Escape or a click/drag outside the popup already
-    // dismisses it (see _popupDismiss below), so a corner × would just be
-    // redundant chrome eating into the label textarea's space.
+    // The same corner cross as on the 2D map's popups.
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'popup-close-btn';
+    closeBtn.title = 'Close';
+    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.addEventListener('click', () => GSRGlobe3DView._closePeakPopup());
+    pop.appendChild(closeBtn);
     pop.appendChild(card);
     container.appendChild(pop);
 

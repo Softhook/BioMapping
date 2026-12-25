@@ -57,8 +57,8 @@ export const GSRNotices = {
 
   /**
    * Show a blocking decision dialog. Creates its own overlay + card on the
-   * fly, so it works anywhere a document exists — no index.html elements
-   * needed. This is the single place future pop-ups should go.
+   * fly, so no index.html elements are needed; the look is in styles.css
+   * (.notice-dialog-*). This is the single place future pop-ups should go.
    *
    * @param {{
    *   title?: string,
@@ -81,8 +81,6 @@ export const GSRNotices = {
       const message = options.message || '';
       const buttons = options.buttons || [];
       const tone = options.tone || 'warn';
-      const accent =
-        tone === 'error' ? '#b91c1c' : tone === 'info' ? '#1d4ed8' : '#b45309';
 
       // Remember what had focus so it can be restored when the dialog closes.
       const previouslyFocused = /** @type {HTMLElement} */ (
@@ -90,54 +88,29 @@ export const GSRNotices = {
       );
 
       const overlay = document.createElement('div');
-      Object.assign(overlay.style, {
-        position: 'fixed',
-        top: '0',
-        right: '0',
-        bottom: '0',
-        left: '0',
-        zIndex: '10001',
-        background: 'rgba(0,0,0,.55)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      });
+      overlay.className = 'notice-dialog-overlay';
 
       const card = document.createElement('div');
+      card.className = `notice-dialog-card notice-dialog--${tone}`;
       card.setAttribute('role', 'dialog');
       card.setAttribute('aria-modal', 'true');
-      Object.assign(card.style, {
-        background: '#fff',
-        color: '#111',
-        borderRadius: '10px',
-        maxWidth: '440px',
-        width: '90%',
-        padding: '20px 22px',
-        boxShadow: '0 12px 40px rgba(0,0,0,.4)',
-        font: '14px/1.5 system-ui, sans-serif',
-      });
+
+      const header = document.createElement('div');
+      header.className = 'notice-dialog-header';
 
       const titleEl = document.createElement('h3');
+      titleEl.className = 'notice-dialog-title';
       titleEl.id = 'gsr-notice-dialog-title';
       titleEl.textContent = title;
-      Object.assign(titleEl.style, {
-        margin: '0 0 8px',
-        color: accent,
-        fontSize: '16px',
-      });
       card.setAttribute('aria-labelledby', titleEl.id);
+      header.appendChild(titleEl);
 
       const msgEl = document.createElement('p');
+      msgEl.className = 'notice-dialog-message';
       msgEl.textContent = message;
-      Object.assign(msgEl.style, { margin: '0 0 18px', color: '#111' });
 
       const btnRow = document.createElement('div');
-      Object.assign(btnRow.style, {
-        display: 'flex',
-        gap: '8px',
-        justifyContent: 'flex-end',
-        flexWrap: 'wrap',
-      });
+      btnRow.className = 'notice-dialog-actions';
 
       // All focusable controls in the dialog, in DOM order, for the Tab trap.
       const focusables = [];
@@ -178,22 +151,14 @@ export const GSRNotices = {
 
       buttons.forEach((b) => {
         const btn = document.createElement('button');
-        btn.textContent = b.label;
-        const bg =
+        btn.type = 'button';
+        btn.className =
           b.style === 'primary'
-            ? '#1d4ed8'
+            ? 'btn btn-primary'
             : b.style === 'danger'
-              ? '#b91c1c'
-              : '#6b7280';
-        Object.assign(btn.style, {
-          background: bg,
-          color: '#fff',
-          border: 'none',
-          borderRadius: '6px',
-          padding: '8px 14px',
-          cursor: 'pointer',
-          fontSize: '13px',
-        });
+              ? 'btn notice-dialog-btn--danger'
+              : 'btn btn-secondary';
+        btn.textContent = b.label;
         btn.addEventListener('click', () => finish(b.value));
         btnRow.appendChild(btn);
         focusables.push(btn);
@@ -201,23 +166,24 @@ export const GSRNotices = {
 
       if (options.dismissLabel !== null) {
         const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'btn btn-secondary';
         cancel.textContent = options.dismissLabel || 'Cancel';
-        Object.assign(cancel.style, {
-          background: 'transparent',
-          color: '#6b7280',
-          border: '1px solid #d1d5db',
-          borderRadius: '6px',
-          padding: '8px 14px',
-          cursor: 'pointer',
-          fontSize: '13px',
-          marginRight: 'auto',
-        });
         cancel.addEventListener('click', () => finish(null));
         btnRow.appendChild(cancel);
         focusables.push(cancel);
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'popup-close-btn popup-close-btn--inline';
+        closeBtn.title = 'Close';
+        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.addEventListener('click', () => finish(null));
+        header.appendChild(closeBtn);
+        focusables.unshift(closeBtn);
       }
 
-      card.appendChild(titleEl);
+      card.appendChild(header);
       card.appendChild(msgEl);
       card.appendChild(btnRow);
       overlay.appendChild(card);
@@ -226,8 +192,9 @@ export const GSRNotices = {
       });
       document.body.appendChild(overlay);
       document.addEventListener('keydown', onKey);
-      // Move focus into the dialog so keyboard users are where the action is.
-      if (focusables.length > 0) focusables[0].focus();
+      // Move focus into the dialog so keyboard users are where the action is:
+      // on the first choice, not on the close cross.
+      btnRow.querySelector('button')?.focus();
     });
   },
 

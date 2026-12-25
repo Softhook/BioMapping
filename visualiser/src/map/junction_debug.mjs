@@ -163,14 +163,16 @@ export const JunctionDebug = {
           fill: false,
         })
           .bindPopup(
-            `<b>${p.decision}</b> (${p.kind})<br>` +
+            `<div class="map-popup-card compact junction-debug-popup">` +
+              `<div class="popup-header"><span class="popup-header-title">${GSRNotices.escapeHtml(p.decision)} (${GSRNotices.escapeHtml(p.kind)})</span></div>` +
               `track ${id}, t=${Math.round(p.time)}<br>` +
               `degree ${p.degree}, turn ${fmt(p.turnAngleDeg)} ` +
               `(raw ${fmt(p.rawTurnAngleDeg)}` +
               `${p.gyroTurnTimed ? `, gyro ${fmt(p.gyroTurnDeg)}` : ''})<br>` +
               `in ${GSRNotices.escapeHtml(p.inClass ?? '–')} → ` +
               `out ${GSRNotices.escapeHtml(p.outClass ?? '–')}<br>` +
-              `ways here:<br>&nbsp;&nbsp;${describeWays(p.key) || '–'}`,
+              `ways here:<br>&nbsp;&nbsp;${describeWays(p.key) || '–'}` +
+              `</div>`,
           )
           .addTo(group);
         total++;

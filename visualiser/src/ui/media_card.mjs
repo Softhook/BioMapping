@@ -12,6 +12,7 @@ import {
   describeItemTime,
   formatOffsetSeconds,
   formatSpan,
+  mediaName,
   suggestHourOffset,
   unmovedItems,
   usesClock,
@@ -76,8 +77,8 @@ function makeRow(item) {
   text.className = 'media-row-text';
   const name = document.createElement('span');
   name.className = 'media-row-name';
-  name.textContent = item.name;
-  name.title = item.name;
+  name.textContent = mediaName(item);
+  name.title = mediaName(item);
   const time = document.createElement('span');
   time.className = 'media-row-time';
   text.append(name, time);
@@ -91,7 +92,7 @@ function makeRow(item) {
   );
   const remove = smallButton(
     '×',
-    `Remove ${item.name}`,
+    `Remove ${mediaName(item)}`,
     'media-row-btn media-row-remove',
     () => actions.removeItem(item.id),
   );
@@ -138,10 +139,10 @@ function bannerFor(track, lastMove) {
     const { item } = lastMove;
     const own = usesClock(track, item) ? item.itemOffsetSec : 0;
     const buttons = [];
-    let text = `“${item.name}” moved.`;
+    let text = `“${mediaName(item)}” moved.`;
     if (Math.abs(own) >= 0.5) {
       const by = `${formatSpan(own)} ${own > 0 ? 'later' : 'earlier'}`;
-      text = `“${item.name}” is now ${by} than its own clock says.`;
+      text = `“${mediaName(item)}” is now ${by} than its own clock says.`;
       const others = unmovedItems(track).filter((m) => m !== item).length;
       if (others > 0) {
         buttons.push([

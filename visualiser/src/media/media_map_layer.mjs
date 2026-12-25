@@ -19,8 +19,9 @@ import { guard } from './media_guard.mjs';
 import {
   bindMediaPopup,
   boxFromCenter,
+  buildMediaHeader,
   buildMediaPreview,
-  buildPopupHeader,
+  buildMediaSubtitle,
   buildSingleMediaActions,
   closeMediaPopups,
   createMediaMarker,
@@ -31,7 +32,7 @@ import {
   pruneRemovedPins,
   teardownDrawn,
 } from './media_map_common.mjs';
-import { isMoved, placedItems } from './track_media.mjs';
+import { isMoved, mediaName, placedItems } from './track_media.mjs';
 
 export { closeMediaPopups };
 
@@ -50,18 +51,15 @@ const PIN_GAP_PX = 42;
 function buildPopup(track, item, pin) {
   const root = document.createElement('div');
   root.className = 'media-popup';
-  root.append(
-    buildMediaPreview(item, pin, () => Controllers.mediaUi?.openViewer(item)),
+  const preview = buildMediaPreview(item, pin, () =>
+    Controllers.mediaUi?.openViewer(item),
   );
-
-  const { title, sub } = buildPopupHeader(item);
-  root.append(title, sub);
-
+  const sub = buildMediaSubtitle(track, item);
   const { actions, reset } = buildSingleMediaActions(item);
   const hint = document.createElement('div');
   hint.className = 'media-popup-hint';
   hint.textContent = 'In the wrong place? Drag the pin along the route.';
-  root.append(actions, hint);
+  root.append(buildMediaHeader(item), preview, sub, actions, hint);
 
   pin.popupParts = { sub, reset };
   refreshPopup(track, item, pin);
@@ -130,7 +128,7 @@ function buildIcon(item, [dx, dy]) {
 function addPin(state, item, offset) {
   const marker = createMediaMarker(item, buildIcon(item, offset), {
     draggable: true,
-    title: item.name,
+    title: mediaName(item),
   });
   const pin = {
     marker,

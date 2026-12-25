@@ -62,6 +62,11 @@ export const ModalsUI = {
     // Set Mapillary external link
     mapillaryExtLink.href = `https://www.mapillary.com/app/?lat=${lat}&lng=${lon}&z=18`;
 
+    // Remember what had focus so it can be restored when the modal closes.
+    this._svPreviouslyFocused = /** @type {HTMLElement|null} */ (
+      document.activeElement
+    );
+
     // Show the modal first so that the browser does not pause/optimise away the iframe loading
     modal.style.display = 'flex';
     document.body.style.overflow = 'hidden';
@@ -83,6 +88,9 @@ export const ModalsUI = {
     if (keyInput && savedKey) {
       keyInput.value = savedKey;
     }
+
+    // Move keyboard focus into the modal.
+    document.getElementById('svTabGoogle')?.focus();
   },
 
   /**
@@ -103,6 +111,10 @@ export const ModalsUI = {
     this._svLon = null;
     this._svHeading = null;
     document.body.style.overflow = '';
+    if (this._svPreviouslyFocused?.isConnected) {
+      this._svPreviouslyFocused.focus();
+    }
+    this._svPreviouslyFocused = null;
   },
 
   /**
