@@ -33,6 +33,21 @@ export class GSRMapRfFluid extends GSRMapOsm {
   }
 
   /**
+   * Show the RF band dropdown only while the active view has RF data and the
+   * RF overlay is switched on.
+   */
+  _syncRfModeVisibility() {
+    const rfFluidMode = document.getElementById('rfFluidMode');
+    if (!rfFluidMode) return;
+    if (!this.hasRfData) {
+      rfFluidMode.setAttribute('disabled', 'disabled');
+    } else {
+      rfFluidMode.removeAttribute('disabled');
+    }
+    rfFluidMode.hidden = !(this.hasRfData && this.showRFFluid);
+  }
+
+  /**
    * Enable/disable the RF Fluid toggle button + mode select for the active
    * view (single-track or collective). Shared so collective mode doesn't
    * leave the button stuck disabled from whatever the last single-track
@@ -41,7 +56,6 @@ export class GSRMapRfFluid extends GSRMapOsm {
   _updateRfFluidButtonState(hasRf) {
     this.hasRfData = hasRf;
     const btnToggleRFFluid = document.getElementById('btnToggleRFFluid');
-    const rfFluidMode = document.getElementById('rfFluidMode');
     if (btnToggleRFFluid) {
       if (!hasRf) {
         btnToggleRFFluid.classList.remove('active');
@@ -66,13 +80,7 @@ export class GSRMapRfFluid extends GSRMapOsm {
         }
       }
     }
-    if (rfFluidMode) {
-      if (!hasRf) {
-        rfFluidMode.setAttribute('disabled', 'disabled');
-      } else {
-        rfFluidMode.removeAttribute('disabled');
-      }
-    }
+    this._syncRfModeVisibility();
   }
 
   toggleRFFluid(show) {
@@ -80,6 +88,7 @@ export class GSRMapRfFluid extends GSRMapOsm {
     if (this.rfFluidRenderer) {
       this.rfFluidRenderer.setVisible(this.showRFFluid);
     }
+    this._syncRfModeVisibility();
     this.updateLegend();
     return this.showRFFluid;
   }

@@ -3213,9 +3213,7 @@ input[type="range"]:focus-visible,
 .main-layout.collective-mode #peakDetectionCard,
 .main-layout.collective-mode #gpsFilteringCard,
 .main-layout.collective-mode #gpsTrackWeightGroup,
-.main-layout.collective-mode #btnExportPreset,
-.main-layout.collective-mode #btnApplyPreset,
-.main-layout.collective-mode #btnApplyActiveToAll,
+.main-layout.collective-mode .track-library-footer,
 .main-layout.collective-mode #exportCsvBtn,
 .main-layout.collective-mode #exportImageBtn,
 .main-layout.collective-mode #exportCzmlBtn,
@@ -3251,6 +3249,7 @@ input[type="range"]:focus-visible,
 #mapPanel:not([data-view="collective"]) #btnToggleMapTracks,
 #mapPanel:not([data-view="collective"]) #btnToggleMapMedia,
 #btnToggleMapMedia[hidden],
+#rfFluidMode[hidden],
 #mapPanel:not([data-view="collective"]) #topoSource,
 #mapPanel[data-view="collective"] #mapColoringMetric {
   display: none !important;
@@ -3272,19 +3271,26 @@ input[type="range"]:focus-visible,
   display: none;
 }
 
-/* Collective view's map toolbar carries three extra toggles (Iso, Surf,
-   Tracks). Let its two dropdowns narrow (their text ellipsises) before the
-   toolbar wraps: a 70px basis each decides the line breaks, then they grow
-   back towards their usual 145px cap when there's room — in full when the
-   pair has wrapped onto a line of its own. */
+/* Collective view's map toolbar carries three extra toggles (Contours, Surface,
+   Tracks). Keep it tight enough to stay on one row on desktop while giving
+   the dropdowns room for longer labels like "Peak Arousal Hotspots". */
+#mapPanel[data-view="collective"] .canvas-controls {
+  column-gap: 6px;
+}
+
+#mapPanel[data-view="collective"] .canvas-controls .btn-outline {
+  padding: 2px 5px !important;
+}
+
 #mapPanel[data-view="collective"] .map-selects {
-  flex: 1 1 143px;
-  max-width: 293px;
+  flex: 0 1 auto;
+  max-width: 310px;
 }
 
 #mapPanel[data-view="collective"] .canvas-controls .select-control {
-  flex: 1 1 70px !important;
-  min-width: 70px;
+  flex: 0 1 auto !important;
+  min-width: 90px;
+  max-width: 165px;
 }
 
 /* In a narrower window that toolbar needs the room: the 2D / 3D tabs drop their
@@ -3341,9 +3347,7 @@ input[type="range"]:focus-visible,
 .main-layout.street-mode #gpsTrackWeightGroup,
 .main-layout.street-mode #arousalPlacesGroup,
 .main-layout.street-mode #mapDisplay3DGroup,
-.main-layout.street-mode #btnExportPreset,
-.main-layout.street-mode #btnApplyPreset,
-.main-layout.street-mode #btnApplyActiveToAll,
+.main-layout.street-mode .track-library-footer,
 .main-layout.street-mode .export-buttons > .btn:not(#exportProjectBtn) {
   display: none !important;
 }

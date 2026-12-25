@@ -114,8 +114,8 @@
                   </button>
                   <input type="file" id="presetFileInput" accept=".json" style="display: none;">
                 </div>
-                <button class="btn btn-secondary btn-sm" id="btnApplyActiveToAll" title="Apply active track's slider settings to all loaded tracks" style="width: 100%; padding: 6px 10px; font-size: 0.8rem;" type="button">
-                  <i class="fa-solid fa-wand-magic-sparkles"></i> Apply Current Preset to All Tracks
+                <button class="btn btn-secondary btn-sm" id="btnApplyActiveToAll" title="Copy the open walk's GSR and GPS settings to every loaded walk" style="width: 100%; padding: 6px 10px; font-size: 0.8rem;" type="button">
+                  <i class="fa-solid fa-wand-magic-sparkles"></i> Copy This Walk's Settings to All
                 </button>
               </div>
             </div>
@@ -856,12 +856,12 @@
                 <button class="icon-btn" id="btnResetView" title="Reset View" type="button"><i class="fa-solid fa-arrows-to-eye"></i></button>
               </div>
               <div class="btn-group">
-                <button class="btn btn-outline active" id="btnToggleRaw" type="button">Raw</button>
-                <button class="btn btn-outline active" id="btnToggleFiltered" type="button">Filtered</button>
-                <button class="btn btn-outline active" id="btnToggleTonic" type="button">Tonic</button>
-                <button class="btn btn-outline" id="btnTogglePhasic" type="button">Phasic</button>
-                <button class="btn btn-outline active" id="btnTogglePeaks" type="button">Peaks</button>
-                <button class="btn btn-outline active" id="btnToggleHotspots" type="button">Hotspots</button>
+                <button class="btn btn-outline active" id="btnToggleRaw" title="Show or hide the raw skin conductance line" type="button">Raw</button>
+                <button class="btn btn-outline active" id="btnToggleFiltered" title="Show or hide the filtered skin conductance line" type="button">Filtered</button>
+                <button class="btn btn-outline active" id="btnToggleTonic" title="Show or hide the slow baseline (tonic / SCL) line" type="button">Tonic</button>
+                <button class="btn btn-outline" id="btnTogglePhasic" title="Show or hide the quick-response (phasic / SCR) line" type="button">Phasic</button>
+                <button class="btn btn-outline active" id="btnTogglePeaks" title="Show or hide detected response peaks" type="button">Peaks</button>
+                <button class="btn btn-outline active" id="btnToggleHotspots" title="Show or hide top hotspot peaks" type="button">Hotspots</button>
               </div>
               <select id="graphView" class="select-control" title="Graph view">
                 <option value="signal" selected>GSR Signal</option>
@@ -941,22 +941,22 @@
               </div>
               <div class="btn-group" id="mapLayerToggles">
                 <button class="btn btn-outline" id="btnToggleRFFluid" title="Toggle static ray-casted 3-frequency RF fluid background" type="button">RF</button>
-                <button class="btn btn-outline active" id="btnToggleMapPeaks" type="button">Peaks</button>
-                <button class="btn btn-outline active" id="btnToggleMapHotspots" type="button">Hotspots</button>
-                <button class="btn btn-outline active" id="btnToggleMapLabels" type="button">Labels</button>
-                <button class="btn btn-outline active" id="btnToggleMapClusters" type="button">Places</button>
+                <button class="btn btn-outline active" id="btnToggleMapPeaks" title="Show or hide peak markers on the map" type="button">Peaks</button>
+                <button class="btn btn-outline active" id="btnToggleMapHotspots" title="Show or hide top hotspot stars on the map" type="button">Hotspots</button>
+                <button class="btn btn-outline active" id="btnToggleMapLabels" title="Show or hide peak labels on the map" type="button">Labels</button>
+                <button class="btn btn-outline active" id="btnToggleMapClusters" title="Show or hide grouped arousal places on the map" type="button">Places</button>
                 <button class="btn btn-outline" id="btnToggleJunctionDebug" title="Debug: ring every detected junction passage (ring = decision: orange turn, blue straight, purple reverse, grey ambiguous, green control; dot = why flagged: orange choice, blue tag-change only, purple both). Needs OSM-enriched tracks." type="button">Junctions</button>
                 <button class="btn btn-outline" id="btnToggleOsmShapes" title="Toggle OpenStreetMap layers (2D building/park/water shapes, 3D buildings on the globe). Retrieves the data on demand — from the shared local cache, or the Overpass API — the first time it is switched on." type="button">OSM</button>
                 <button class="btn btn-outline" id="btnToggleNdviLayer" title="Toggle Sentinel-2 NDVI satellite tile layer" type="button">NDVI</button>
                 <!-- Collective view only (styles.css) -->
-                <button class="btn btn-outline active" id="btnToggleMapIsolines" title="Toggle Isolines" type="button">Iso</button>
-                <button class="btn btn-outline active" id="btnToggleMapSurface" title="Toggle Surface Grid" type="button">Surf</button>
+                <button class="btn btn-outline active" id="btnToggleMapIsolines" title="Toggle contour lines" type="button">Contours</button>
+                <button class="btn btn-outline active" id="btnToggleMapSurface" title="Toggle shaded surface layer" type="button">Surface</button>
                 <button class="btn btn-outline active" id="btnToggleMapTracks" title="Toggle Track Paths" type="button">Tracks</button>
                 <button class="btn btn-outline active" id="btnToggleMapMedia" title="Show or hide photos and voice notes on the map" type="button" hidden>Media</button>
               </div>
               <!-- The dropdowns wrap onto a second line as a pair. -->
               <div class="map-selects">
-                <select id="rfFluidMode" class="select-control" title="Select RF Fluid visualisation mode">
+                <select id="rfFluidMode" class="select-control" title="Select RF Fluid visualisation mode" hidden>
                   <option value="triband" selected>Tri-Band RGB</option>
                   <option value="815">815 MHz (LTE)</option>
                   <option value="868">868 MHz (Grid)</option>

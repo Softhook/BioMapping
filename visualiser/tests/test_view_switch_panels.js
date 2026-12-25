@@ -600,6 +600,103 @@ test('Surface Opacity, Min Walks per Place, and Peak Preservation reflect off an
   assert.strictEqual($('peakPreservation').disabled, false);
 });
 
+test('Street View modal hides Mapillary link on Google tab and loads embed on key save', async () => {
+  const { window, $ } = await boot();
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(
+    global,
+    'localStorage',
+  );
+  const store = new Map();
+  Object.defineProperty(global, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  });
+  try {
+    window.GSRUI.openStreetView(51.5, -0.1, 'Test Spot', 90);
+    assert.strictEqual($('svMapillaryExtLink').style.display, 'none');
+    assert.strictEqual($('svGoogleIframeContainer').style.display, 'none');
+
+    window.GSRUI.switchStreetViewTab('mapillary');
+    assert.strictEqual($('svMapillaryExtLink').style.display, '');
+
+    $('svApiKeyInput').value = 'fake-test-key';
+    window.GSRUI.saveGoogleMapsKey();
+    assert.strictEqual($('svTabGoogle').classList.contains('active'), true);
+    assert.strictEqual($('svMapillaryExtLink').style.display, 'none');
+    assert.strictEqual($('svGoogleIframeContainer').style.display, '');
+    assert.strictEqual($('svGoogleFallback').style.display, 'none');
+    window.GSRUI.closeStreetViewModal();
+  } finally {
+    if (prevStorageDesc) {
+      Object.defineProperty(global, 'localStorage', prevStorageDesc);
+    } else {
+      delete global.localStorage;
+    }
+  }
+});
+
+test('Unsaved Labels dialog names the export button for what it actually exports', async () => {
+  const { window, document } = await boot();
+
+  const allPromise = window.GSRUI.showUnsavedLabelsModal(
+    'All',
+    'ALL',
+    () => {},
+  );
+  let primary = document.querySelector(
+    '.notice-dialog-actions .btn-primary',
+  ).textContent;
+  assert.strictEqual(primary, 'Export Project (.zip)');
+  document.querySelector('.notice-dialog-actions button:last-child').click();
+  await allPromise;
+
+  const onePromise = window.GSRUI.showUnsavedLabelsModal(
+    'Walk 1',
+    't1',
+    () => {},
+  );
+  primary = document.querySelector(
+    '.notice-dialog-actions .btn-primary',
+  ).textContent;
+  assert.strictEqual(primary, 'Export CSV');
+  document.querySelector('.notice-dialog-actions button:last-child').click();
+  await onePromise;
+});
+
+test('Copy This Walk Settings to All asks for confirmation before overwriting other walks', async () => {
+  const { window, document, $, click } = await boot();
+  const tm = window.GSRTrackManager;
+  const t1 = tm._addTrackFromCsv(gsrOnlyCsv(), 'w1', 'walk1.csv');
+  const t2 = tm._addTrackFromCsv(gsrOnlyCsv(), 'w2', 'walk2.csv');
+  tm.switchActiveTrack(t1.id);
+  t1.filterParams.peakThreshold = 0.25;
+  t2.filterParams.peakThreshold = 0.05;
+
+  // Cancel: second walk must remain unchanged.
+  click($('btnApplyActiveToAll'));
+  const cancelBtn = [
+    ...document.querySelectorAll('.notice-dialog-actions button'),
+  ].find((b) => b.textContent === 'Cancel');
+  assert.ok(cancelBtn, 'confirmation dialog appears with Cancel');
+  cancelBtn.click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(t2.filterParams.peakThreshold, 0.05);
+
+  // Confirm: settings are copied to the second walk (BusyOverlay yields to paint).
+  click($('btnApplyActiveToAll'));
+  const confirmBtn = document.querySelector(
+    '.notice-dialog-actions .btn-primary',
+  );
+  assert.strictEqual(confirmBtn.textContent, 'Copy Settings');
+  confirmBtn.click();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.strictEqual(t2.filterParams.peakThreshold, 0.25);
+});
+
 test('writeGsrSlidersToDom preserves detector precedence on real radio buttons', async () => {
   const { window, $ } = await boot();
   const { writeGsrSlidersToDom } = require('../src/ui/storage.mjs');
@@ -638,43 +735,31 @@ test('writeGsrSlidersToDom preserves detector precedence on real radio buttons',
   assert.strictEqual($('useFullScanDetector').checked, true);
 });
 
-test('Street View modal hides Mapillary link on Google tab and loads embed on key save', async () => {
+test('rfFluidMode stays hidden until active view has RF data and RF overlay is turned on', async () => {
   const { window, $ } = await boot();
-  const prevStorageDesc = Object.getOwnPropertyDescriptor(
-    global,
-    'localStorage',
-  );
-  const store = new Map();
-  Object.defineProperty(global, 'localStorage', {
-    configurable: true,
-    value: {
-      getItem: (k) => (store.has(k) ? store.get(k) : null),
-      setItem: (k, v) => store.set(k, String(v)),
-      removeItem: (k) => store.delete(k),
-    },
-  });
-  try {
-    window.GSRUI.openStreetView(51.5, -0.1, 'Test Spot', 90);
-    assert.strictEqual($('svMapillaryExtLink').style.display, 'none');
-    assert.strictEqual($('svGoogleIframeContainer').style.display, 'none');
+  const mm = window.AppState.mapManager;
+  const mode = $('rfFluidMode');
 
-    window.GSRUI.switchStreetViewTab('mapillary');
-    assert.strictEqual($('svMapillaryExtLink').style.display, '');
+  assert.strictEqual(mode.hidden, true, 'hidden by default');
 
-    $('svApiKeyInput').value = 'fake-test-key';
-    window.GSRUI.saveGoogleMapsKey();
-    assert.strictEqual($('svTabGoogle').classList.contains('active'), true);
-    assert.strictEqual($('svMapillaryExtLink').style.display, 'none');
-    assert.strictEqual($('svGoogleIframeContainer').style.display, '');
-    assert.strictEqual($('svGoogleFallback').style.display, 'none');
-    window.GSRUI.closeStreetViewModal();
-  } finally {
-    if (prevStorageDesc) {
-      Object.defineProperty(global, 'localStorage', prevStorageDesc);
-    } else {
-      delete global.localStorage;
-    }
-  }
+  mm.showRFFluid = false;
+  mm._updateRfFluidButtonState(false);
+  assert.strictEqual(mode.hidden, true, 'hidden with no RF data');
+
+  mm._updateRfFluidButtonState(true);
+  assert.strictEqual(mode.hidden, true, 'hidden while RF overlay is off');
+
+  mm.toggleRFFluid(true);
+  assert.strictEqual(mode.hidden, false, 'shown when RF has data and is on');
+
+  mm.clearAll();
+  assert.strictEqual(mode.hidden, true, 'hidden after clearing the last walk');
+
+  mm._updateRfFluidButtonState(true);
+  assert.strictEqual(mode.hidden, false, 'shown again when RF walk returns');
+
+  mm.toggleRFFluid(false);
+  assert.strictEqual(mode.hidden, true, 'hidden again when RF is toggled off');
 });
 
 test('saveGoogleMapsKey still embeds Street View in-session when localStorage throws', async () => {

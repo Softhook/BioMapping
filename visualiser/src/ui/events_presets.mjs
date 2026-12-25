@@ -45,19 +45,40 @@ export const PresetEvents = {
 
     const btnApplyActiveToAll = document.getElementById('btnApplyActiveToAll');
     if (btnApplyActiveToAll) {
-      btnApplyActiveToAll.addEventListener('click', () => {
+      btnApplyActiveToAll.addEventListener('click', async () => {
         const tracks = AppState.collectiveManager.tracks;
         const source = AppState.activeTrack;
         if (!tracks || tracks.length === 0 || !source) {
-          GSRNotices.warn('No tracks loaded to apply preset to.');
+          GSRNotices.warn('No walks loaded to copy settings to.');
           return;
         }
+        if (tracks.length < 2) {
+          GSRNotices.warn(
+            'Only one walk is loaded — nothing else to copy settings to.',
+          );
+          return;
+        }
+
+        const otherCount = tracks.length - 1;
+        const targetText =
+          otherCount === 1
+            ? 'the other loaded walk'
+            : `all ${otherCount} other loaded walks`;
+        const pronoun = otherCount === 1 ? 'Its' : 'Their';
+        const confirmed = await GSRNotices.dialog({
+          title: 'Copy Settings to All Walks',
+          message: `Copy "${source.name}"'s GSR and GPS settings to ${targetText}? ${pronoun} current custom settings will be overwritten.`,
+          buttons: [{ label: 'Copy Settings', value: true, style: 'primary' }],
+          dismissLabel: 'Cancel',
+          tone: 'warn',
+        });
+        if (!confirmed) return;
 
         // Every walk takes a copy of the open walk's settings.
         const activeGsr = source.filterParams;
         const activeGps = source.gpsFilterParams;
 
-        BusyOverlay.run('Applying settings to all tracks…', () => {
+        BusyOverlay.run('Copying settings to all walks…', () => {
           tracks.forEach((track) => {
             track.filterParams = JSON.parse(JSON.stringify(activeGsr));
             track.gpsFilterParams = JSON.parse(JSON.stringify(activeGps));

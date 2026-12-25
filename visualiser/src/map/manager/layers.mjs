@@ -261,6 +261,9 @@ export class GSRMapLayers extends GSRMapBase {
     this._legendMaxVal = 0;
     this._legendUniqueVals = null;
     this.hasRfData = false;
+    /** @type {GSRMapManager} */ (
+      /** @type {unknown} */ (this)
+    )._syncRfModeVisibility();
     /** @type {GSRMapManager} */ (/** @type {unknown} */ (this)).updateLegend();
   }
 

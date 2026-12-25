@@ -267,7 +267,11 @@ export const GSRUI = {
           ? `${warning} Would you like to export your project bundle before closing, or lose all unsaved labels?`
           : `${warning} Would you like to export your peak labels to CSV before closing, or lose unsaved labels?`,
       buttons: [
-        { label: 'Export CSV', value: 'export', style: 'primary' },
+        {
+          label: trackId === 'ALL' ? 'Export Project (.zip)' : 'Export CSV',
+          value: 'export',
+          style: 'primary',
+        },
         { label: 'Lose Labels', value: 'lose', style: 'danger' },
       ],
       dismissLabel: 'Cancel',
