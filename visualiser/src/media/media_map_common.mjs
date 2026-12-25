@@ -154,7 +154,7 @@ export function isMapPanelVisible() {
   return !fsOverlay || fsOverlay.contains(panel);
 }
 
-/** Shared Single-view −1s / +1s / Put back / Remove action row. */
+/** Shared Single-view action row: −1s, +1s, Put back, and a bin to remove it. */
 export function buildSingleMediaActions(item) {
   const ui = () => Controllers.mediaUi;
   const reset = popupButton(
@@ -163,6 +163,10 @@ export function buildSingleMediaActions(item) {
     '',
     () => ui()?.resetItem(item.id),
   );
+  const remove = popupButton('', 'Remove it from this walk', 'delete-btn', () =>
+    ui()?.removeItem(item.id),
+  );
+  remove.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
   const actions = document.createElement('div');
   actions.className = 'media-popup-actions';
   actions.append(
@@ -173,9 +177,7 @@ export function buildSingleMediaActions(item) {
       ui()?.nudgeItem(item.id, 1),
     ),
     reset,
-    popupButton('Remove', 'Take it off this walk', 'danger', () =>
-      ui()?.removeItem(item.id),
-    ),
+    remove,
   );
   return { actions, reset };
 }
