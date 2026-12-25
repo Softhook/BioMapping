@@ -185,6 +185,7 @@ void run_options_screen(BioMapApp* app) {
                     // Cold Reset GPS — VP stays visible, no need to re-create.
                     // run_gps_cold_start() plays its own success/error tone.
                     run_gps_cold_start(app);
+                    drain_stale_events(app->event_queue);
                     view_port_update(vp);
                     continue;
                 case OptAutoZoom:
@@ -376,6 +377,7 @@ static void run_calibration_wizard(BioMapApp* app) {
                 if(fit_cue != BioMapCueCount) {
                     biomap_app_cue(app, fit_cue);
                 }
+                drain_stale_events(app->event_queue);
             }
             continue;
         }

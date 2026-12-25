@@ -17,6 +17,13 @@
 
 #define GPS_HDOP_TO_M 2.5f
 
+// The recording mark (a filled square, top right, while recording) and the
+// "REC STOPPED - SD ERROR" banner (a filled bar across the top).
+#define SCREEN_REC_MARK_X    118
+#define SCREEN_REC_MARK_Y    1
+#define SCREEN_REC_MARK_SIZE 8
+#define SCREEN_BANNER_H      11
+
 static const char* gps_fix_label(int fix_type) {
     if(fix_type == 3) return "3D";
     if(fix_type == 2) return "2D";
@@ -130,8 +137,6 @@ static void render_zoom_label(const ScreenDraw* d, const SessionCore* s, ScreenC
     if(fabsf(s->pipeline.zoom.level - cache->zoom_label_last) > 0.05f) {
         snprintf(cache->zoom_label, sizeof(cache->zoom_label), "%.1fx",
                  (double)s->pipeline.zoom.level);
-        d->set_font(d->ctx, ScreenFontSecondary);
-        cache->zoom_label_width = d->str_width(d->ctx, cache->zoom_label);
         cache->zoom_label_last = s->pipeline.zoom.level;
     }
     d->set_font(d->ctx, ScreenFontSecondary);
@@ -375,16 +380,12 @@ static void render_gsr_session(const ScreenDraw* d, const SessionCore* s, Screen
     // Graph frame — always drawn, even with the cuffs off
     int gx = (mode == BioMapModeGpsGsrRf) ? RF_PANEL_W : 0;
     int gw = SCREEN_W - gx;
-    if(d->draw_graph) {
-        d->draw_graph(d->ctx, s, gx, 16, gw, 48, gsr_visible);
-    } else {
-        d->draw_frame(d->ctx, gx, 16, gw, 48);
+    d->draw_frame(d->ctx, gx, 16, gw, 48);
 
-        // Graph and zoom label, only while there is a signal to show
-        if(gsr_visible) {
-            draw_graph(d, s, gx, 16, gw, 48);
-            render_zoom_label(d, s, cache, gx + 2);
-        }
+    // Graph and zoom label, only while there is a signal to show
+    if(gsr_visible) {
+        draw_graph(d, s, gx, 16, gw, 48);
+        render_zoom_label(d, s, cache, gx + 2);
     }
 
     // Radio panel (GPS+GSR+RF), whatever the cuffs are doing

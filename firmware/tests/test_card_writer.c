@@ -655,6 +655,7 @@ static void test_single_calls(void) {
         assert(writer.busy && writer.write_fails == 1);
         sd.close(sd.ctx);
         assert(!writer.busy && writer.q.count == 0 && !fs.is_open);
+        assert(!card_writer_retrying(&writer));
         p_wait(NULL, 5000);
         power_off(&c, l, &task);
     }

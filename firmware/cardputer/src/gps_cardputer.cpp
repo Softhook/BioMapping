@@ -85,7 +85,6 @@ static void on_rx_error(hardwareSerial_error_t err) {
 
 static bool     g_port_open = false;
 static bool     g_gps_asleep = false;
-static uint32_t g_garbled_at_awake = 0;
 
 // ── State while receiving ───────────────────────────────────────────────
 // The ESP32's driver always receives into its buffer. "Not receiving"
@@ -345,7 +344,6 @@ bool gps_cardputer_port_open(GpsUtcTime* boot_utc) {
     GpsPlatform p = platform_for(&bare);
     bool got_time = gps_uart_wake_to_fast(&p, boot_utc);
     g_gps_asleep = false;
-    g_garbled_at_awake = g_garbled;
     gps_cardputer_sleep();
     return got_time;
 }
@@ -371,40 +369,25 @@ GpsUart* gps_cardputer_start(GpsNavModel nav_model, bool super_s) {
     auto* g = new GpsCardputer();
     g->mutex = xSemaphoreCreateMutex();
     CORE_CHECK(g->mutex, "GpsUart: mutex alloc failed");
-    bool already_awake = false;
     if(g_port_open) {
-        if(g_gps_asleep) {
-            idle_watch_stop();
-        } else if(g_garbled - g_garbled_at_awake >= 8) {
-            // Framing errors arrived while idling at 115200 (e.g. the module
-            // browned out or was connected at 9600 after boot): run the full
-            // 9600 -> 115200 switch immediately rather than timing out UBX
-            // packets at 115200.
-            Serial.println("[GPS] warning: garbled bytes while idle at 115200; re-syncing from 9600");
-        } else {
-            drain_rx();
-            already_awake = true;
-        }
+        if(g_gps_asleep) idle_watch_stop();
     } else {
         Serial.println("[GPS] error: port not open (see gps_cardputer_port_open())");
     }
     g->overflows_at_start = g_overflows;
     g->buffer_full_at_start = g_buffer_full;
     GpsPlatform p = platform_for(g);
-    GpsUart* gps = gps_uart_create(&p, g_port_open, already_awake, nav_model, super_s);
-    if(g_port_open) {
-        g_gps_asleep = false;
-        g_garbled_at_awake = g_garbled;
-    }
+    GpsUart* gps = gps_uart_create(&p, g_port_open, false, nav_model, super_s);
+    if(g_port_open) g_gps_asleep = false;
     return gps;
 }
 
 void gps_cardputer_stop(GpsUart* gps) {
     auto* g = static_cast<GpsCardputer*>(gps_uart_platform_ctx(gps));  // stops on NULL
-    gps_uart_destroy(gps);  // receiving off; module stays awake at 115200
-    g_garbled_at_awake = g_garbled;
+    gps_uart_destroy(gps);
     vSemaphoreDelete(g->mutex);
     delete g;
+    gps_cardputer_sleep();
 }
 
 bool gps_cardputer_cold_reset(GpsNavModel nav_model, bool super_s) {
@@ -415,7 +398,6 @@ bool gps_cardputer_cold_reset(GpsNavModel nav_model, bool super_s) {
         delay(GPS_COLD_START_SETTLE_MS);
     }
     if(gps) gps_cardputer_stop(gps);
-    gps_cardputer_sleep();
     return ok;
 }
 
@@ -426,21 +408,12 @@ const char* gps_cardputer_chip_id(GpsNavModel nav_model, bool super_s) {
         snprintf(id, sizeof(id), "%s", gps_uart_get_chip_id(gps));
         gps_cardputer_stop(gps);
     }
-    gps_cardputer_sleep();
     return id;
 }
 
 void gps_cardputer_poll(GpsUart* gps) {
     if(!gps) {
-        if(g_idle_watching) {
-            idle_watch_poll();
-        } else if(g_port_open) {
-            // Module is awake on the menu: keep the 8 KB RX buffer empty.
-            uint8_t discard[64];
-            for(int pass = 0; pass < 8 && port.available() > 0; pass++) {
-                if(port.read(discard, sizeof(discard)) <= 0) break;
-            }
-        }
+        idle_watch_poll();
         return;
     }
     if(!gps_uart_is_ready(gps)) return;

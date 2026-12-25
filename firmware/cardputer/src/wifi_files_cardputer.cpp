@@ -382,6 +382,7 @@ static void send_options_json(void) {
 }
 
 static void handle_api_options(void) {
+    settings_cardputer_load_missing();
     log_request("device options");
     send_options_json();
 }
@@ -394,33 +395,53 @@ static void send_option_error(int code, const char* message) {
 }
 
 static bool apply_sd_option(WifiFilesOption option, int value) {
-    const CardputerSettings before = g_settings;
     switch(option) {
-    case WifiFilesOptionGpsProfile:
+    case WifiFilesOptionGpsProfile: {
+        GpsNavModel prev = g_settings.nav_model;
         g_settings.nav_model = (GpsNavModel)value;
-        break;
-    case WifiFilesOptionSuperS:
+        if(settings_cardputer_save()) return true;
+        g_settings.nav_model = prev;
+        return false;
+    }
+    case WifiFilesOptionSuperS: {
+        bool prev = g_settings.super_s;
         g_settings.super_s = value != 0;
-        break;
-    case WifiFilesOptionAutoZoom:
+        if(settings_cardputer_save()) return true;
+        g_settings.super_s = prev;
+        return false;
+    }
+    case WifiFilesOptionAutoZoom: {
+        bool prev = g_settings.zoom_enabled;
         g_settings.zoom_enabled = value != 0;
-        break;
-    case WifiFilesOptionBacklight:
+        if(settings_cardputer_save()) return true;
+        g_settings.zoom_enabled = prev;
+        return false;
+    }
+    case WifiFilesOptionBacklight: {
+        bool prev = g_settings.backlight_on;
         g_settings.backlight_on = value != 0;
-        break;
-    case WifiFilesOptionSound:
+        if(settings_cardputer_save()) return true;
+        g_settings.backlight_on = prev;
+        backlight_cardputer_apply();
+        return false;
+    }
+    case WifiFilesOptionSound: {
+        bool prev = g_settings.sound_enabled;
         g_settings.sound_enabled = value != 0;
-        break;
-    case WifiFilesOptionDebugFields:
+        if(settings_cardputer_save()) return true;
+        g_settings.sound_enabled = prev;
+        return false;
+    }
+    case WifiFilesOptionDebugFields: {
+        bool prev = g_settings.debug_fields_enabled;
         g_settings.debug_fields_enabled = value != 0;
-        break;
+        if(settings_cardputer_save()) return true;
+        g_settings.debug_fields_enabled = prev;
+        return false;
+    }
     default:
         return false;
     }
-    if(settings_cardputer_save()) return true;
-    g_settings = before;
-    backlight_cardputer_apply();
-    return false;
 }
 
 static bool apply_option(WifiFilesOption option, int value) {
@@ -769,6 +790,7 @@ bool wifi_files_start(M5Canvas& canvas) {
         Serial.println("[WiFi] warning: SD card not ready");
         return false;
     }
+    settings_cardputer_load_missing();
 
     g_wf.io_buf = new (std::nothrow) uint8_t[IO_BUF_BYTES];
     if(!g_wf.io_buf) {

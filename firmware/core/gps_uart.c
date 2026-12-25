@@ -985,10 +985,6 @@ GpsUart* gps_uart_create(const GpsPlatform* platform, bool have_port, bool alrea
         .pdop      = GPS_UNKNOWN_DOP,
     };
     g->last_fix_time.hours = -1;
-    // Arm watchdog at create so a botched initial baud-rate switch
-    // triggers a one-shot recovery after 5 s instead of silently
-    // leaving the host at 115200 while the module stays at 9600.
-    g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
 
     if(have_port) {
         const GpsPlatform* p = &g->platform;
@@ -1010,6 +1006,10 @@ GpsUart* gps_uart_create(const GpsPlatform* platform, bool have_port, bool alrea
             gps_uart_configure(g, true);
         }
     }
+
+    // Arm watchdog after wake/configure so a >5 s boot/init sequence never
+    // triggers a spurious reconfigure on the first partial NMEA chunk.
+    g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
 
     return g;
 }

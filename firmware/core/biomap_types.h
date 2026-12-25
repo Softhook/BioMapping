@@ -52,10 +52,9 @@ extern "C" {
 #define ZOOM_TARGET_DIV   80.0f   // numerator: target zoom = ZOOM_TARGET_DIV / peak
 #define ZOOM_PEAK_FLOOR   0.5f    // minimum peak floor for auto-zoom
 #define GRAPH_RATE_SCALE  0.2f    // rate → graph-buffer scaling factor
-#define REFRESH_EVERY     5       // ticks between updates of the nS number on screen
 // The recording screen redraws every SCREEN_REDRAW_EVERY ticks (2 Hz).
 // Redrawing more often has locked up the Flipper's screen queue during
-// Bluetooth activity, so keep this separate from REFRESH_EVERY.
+// Bluetooth activity.
 #define SCREEN_REDRAW_EVERY 5
 #define MANUAL_ZOOM_TIMEOUT 30    // ticks before auto-zoom re-engages after manual zoom (3 s)
 #define FLUSH_INTERVAL    10      // seconds between SD batch flushes (LED blinks at 1 Hz)
@@ -73,11 +72,9 @@ typedef struct {
     bool     smooth_iir_primed;
     float    smoothed;           // output of the display EMA (fed by smooth_iir)
     bool     primed;
-    float    last_displayed;     // IIR-filtered value (drives graph, auto-zoom)
     float    raw_sample_ns;      // true raw single-sample nS (no filtering)
     float    filtered_ns;        // ~100 ms window mean nS (no IIR/EMA)
     int32_t  raw_sample_count;   // raw normalized ADC count (pre-TIA, for diag)
-    int      refresh_counter;
 } DisplayState;
 
 // One ring of graph samples at one time scale.

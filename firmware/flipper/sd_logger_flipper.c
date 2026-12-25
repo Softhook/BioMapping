@@ -18,6 +18,7 @@ static SdOpenResult sd_flipper_open_new(void* ctx, const char* name) {
     SdFlipper* f = ctx;
     char full_path[96];
     snprintf(full_path, sizeof(full_path), EXT_PATH(BIOMAP_DIR_NAME "/%s"), name);
+    storage_common_mkdir(f->storage, EXT_PATH(BIOMAP_DIR_NAME));
     f->file = storage_file_alloc(f->storage);
     if(!f->file) return SdOpenFailed;
     // FSOM_CREATE_NEW: the card refuses a name that already exists.

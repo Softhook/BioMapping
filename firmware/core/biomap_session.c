@@ -421,9 +421,11 @@ static void start_recording(SessionCore* s) {
     s->recording.flush_counter = 0;
     // Clear any SD failure from a previous recording in this session (the
     // screen stays open after an SD stop, so the user can reseat the card
-    // and start a new file).
+    // and start a new file), and clear the latched red SD-error LED.
+    bool was_stopped = s->recording.write_stopped;
     s->recording.flush_fail_streak = 0;
     s->recording.write_stopped = false;
+    if(was_stopped) session_core_cue(s, BioMapCueStatusLightOff);
     s->recording.last_logged_fix_seq = 0;
     // Row 0's motion averages start now, not at the last row of a
     // recording before.
@@ -609,9 +611,9 @@ static bool live_stream_tick_locked(SessionCore* s, uint8_t packet[BT_STREAM_PAC
 // Every other mode's tick, lock held. rf_rssi is NULL when the radio
 // isn't recording. Returns false if this tick's row didn't fit.
 static bool recording_tick_locked(SessionCore* s, const float* rf_rssi) {
-    // ── GPS-only mode: a row on the GPS row boundary ───────────────────
-    if(!has_gsr(s->mode) && has_gps(s->mode) && s->recording.active) {
-        if(is_gps_row_tick(s)) {
+    // ── Non-GSR modes (GPS-only): a row on the GPS row boundary ────────
+    if(!has_gsr(s->mode)) {
+        if(has_gps(s->mode) && s->recording.active && is_gps_row_tick(s)) {
             GpsPosition pos = take_fresh_gps_position(s);
             RowDiag diag = get_row_diag(s);
             MotionRow motion;
@@ -637,13 +639,16 @@ static bool recording_tick_locked(SessionCore* s, const float* rf_rssi) {
         // the mean's noise.
         bool valid = (raw >= GSR_VALID_MIN_NS && raw <= GSR_VALID_MAX_NS);
         if(valid) {
-            // A big jump (fingers back on) restarts the graph's line from
-            // the new value instead of drawing a spike.
-            float delta = (raw > s->pipeline.display.last_displayed)
-                ? raw - s->pipeline.display.last_displayed
-                : s->pipeline.display.last_displayed - raw;
+            // A big jump (fingers back on) snaps the display filter and
+            // restarts the graph's line from the new value instead of drawing
+            // a spike.
+            float delta = fabsf(raw - s->pipeline.display.smoothed);
             bool recovering = s->pipeline.display.primed && (delta > GSR_RECOVERY_JUMP_NS);
 
+            if(recovering) {
+                s->pipeline.display.smooth_iir = raw;
+                s->pipeline.display.smoothed = raw;
+            }
             pipeline_update_display(&s->pipeline, raw);
             if(recovering) pipeline_graph_restart_line(&s->pipeline);
             pipeline_update_graph(&s->pipeline);

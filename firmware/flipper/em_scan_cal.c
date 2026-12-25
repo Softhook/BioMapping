@@ -81,8 +81,9 @@ bool em_scan_cal_save(const EmScanCal* cal, Storage* storage) {
     bool success = false;
     if(opened) {
         size_t written = storage_file_write(file, &temp_cal, sizeof(EmScanCal));
-        success = (written == sizeof(EmScanCal));
-        storage_file_close(file);
+        bool synced = (written == sizeof(EmScanCal)) && storage_file_sync(file);
+        bool closed = storage_file_close(file);
+        success = synced && closed;
     }
     storage_file_free(file);
 

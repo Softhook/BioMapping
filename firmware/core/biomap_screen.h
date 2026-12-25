@@ -49,14 +49,6 @@ extern "C" {
 #define SCREEN_W 128
 #define SCREEN_H 64
 
-// The recording mark (a filled square, top right, while recording) and the
-// "REC STOPPED - SD ERROR" banner (a filled bar across the top). Named so a
-// colour screen can tell these boxes from the others and colour them.
-#define SCREEN_REC_MARK_X    118
-#define SCREEN_REC_MARK_Y    1
-#define SCREEN_REC_MARK_SIZE 8
-#define SCREEN_BANNER_H      11
-
 // The two fonts. On the Flipper, Primary is its bold title font and
 // Secondary its small one; another device should use the same u8g2 fonts
 // so every text width, and so every position, comes out the same.
@@ -66,8 +58,8 @@ typedef enum {
 } ScreenFont;
 
 // ── What each device supplies ───────────────────────────────────────────
-// Every function gets `ctx` back as its first argument. All are required
-// except draw_graph. All numbers are in layout units (see "Layout units" above). Drawing is in
+// Every function gets `ctx` back as its first argument. All are required.
+// All numbers are in layout units (see "Layout units" above). Drawing is in
 // the current colour: black on white, until invert().
 typedef struct {
     void* ctx;
@@ -89,14 +81,6 @@ typedef struct {
     // Swap the drawing colour (white on black after a filled box). Always
     // called in pairs.
     void (*invert)(void* ctx);
-    // Optional (may be NULL): draw the GSR graph in the rectangle
-    // (gx, gy, gw, gh) in layout units. When NULL, screen_draw_session()
-    // draws the 128 × 64 frame, 10-second notches, dot-and-line curve (when
-    // `visible` is true) and bottom-left zoom label through the basic calls
-    // above. A device with a higher-resolution screen (the Cardputer: 240 ×
-    // 135) can supply this to render its own smooth curve instead.
-    void (*draw_graph)(void* ctx, const SessionCore* s, int gx, int gy, int gw, int gh,
-                       bool visible);
 } ScreenDraw;
 
 // Live Stream's Bluetooth state, as the screen names it.
@@ -126,7 +110,6 @@ typedef struct {
 typedef struct {
     char  zoom_label[16];
     float zoom_label_last;
-    int   zoom_label_width;
     char  ns_label[16];
     float ns_label_last;
     int   ns_label_width;

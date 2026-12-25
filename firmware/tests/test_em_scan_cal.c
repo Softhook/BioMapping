@@ -152,6 +152,33 @@ static void test_cal_stats_does_not_clamp_unshielded_floor(void) {
     printf("  -> Pass\n");
 }
 
+static void test_cal_save_sync_failure_preserves_old_file(void) {
+    printf("Running test_cal_save_sync_failure_preserves_old_file...\n");
+    Storage* storage = storage_mock_alloc();
+
+    EmScanCal orig = {0};
+    orig.timestamp = 1700000001;
+    for(int i = 0; i < EM_SCAN_NUM_FREQS; i++) {
+        orig.noise_floor_dbm[i] = -95.0f;
+        orig.noise_std_dev_db[i] = 0.5f;
+    }
+    orig.sample_count = 20;
+    assert(em_scan_cal_save(&orig, storage));
+
+    EmScanCal updated = orig;
+    updated.timestamp = 1700000099;
+    storage_mock_fail_next_sync(storage, true);
+    assert(!em_scan_cal_save(&updated, storage));
+    assert(!storage_mock_file_exists(storage, EM_SCAN_CAL_PATH_TMP));
+
+    EmScanCal loaded = {0};
+    assert(em_scan_cal_load(&loaded, storage));
+    assert(loaded.timestamp == orig.timestamp);
+
+    storage_mock_free(storage);
+    printf("  -> Pass\n");
+}
+
 int main(void) {
     printf("========================================\n");
     printf("EM SCAN CALIBRATION & PERSISTENCE TESTS\n");
@@ -160,6 +187,7 @@ int main(void) {
     test_cal_checksum();
     test_cal_validation_bounds();
     test_cal_serialization();
+    test_cal_save_sync_failure_preserves_old_file();
     test_cal_stats_computation();
     test_cal_stats_does_not_clamp_unshielded_floor();
 

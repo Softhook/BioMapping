@@ -82,17 +82,10 @@ void pipeline_update_display(Pipeline* p, float raw) {
     if(!p->display.primed) {
         p->display.smoothed = filtered;
         pipeline_graph_restart_line(p);
-        p->display.last_displayed = filtered;
         p->display.primed = true;
     }
     float ns = DISPLAY_EMA_A * filtered + DISPLAY_EMA_B * p->display.smoothed;
     p->display.smoothed = ns;
-
-    p->display.refresh_counter++;
-    if(p->display.refresh_counter >= REFRESH_EVERY) {
-        p->display.last_displayed = filtered;
-        p->display.refresh_counter = 0;
-    }
 }
 
 // ── Graph pipeline ─────────────────────────────────────────────────────

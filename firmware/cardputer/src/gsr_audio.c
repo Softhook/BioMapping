@@ -206,7 +206,7 @@ float gsr_audio_drive_to_hz(GsrAudioMode mode, float drive) {
 
 void gsr_audio_hz_note_name(float hz, char* out, size_t cap) {
     if(!out || cap == 0) return;
-    if(!(hz > 20.0f && hz < 5000.0f)) {
+    if(!(hz >= GSR_AUDIO_MIN_HZ && hz < 5000.0f)) {
         snprintf(out, cap, "--");
         return;
     }
@@ -317,9 +317,7 @@ void gsr_audio_set_mode(GsrAudio* a, GsrAudioMode mode) {
         return;
     }
     a->pending_mode = mode;
-    if(mode == GsrAudioOff) {
-        a->target_gate = 0.0f;
-    }
+    a->target_gate = (mode != GsrAudioOff && a->has_contact) ? 1.0f : 0.0f;
 }
 
 void gsr_audio_set_volume_pct(GsrAudio* a, int pct) {

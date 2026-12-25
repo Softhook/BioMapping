@@ -42,9 +42,8 @@ double pipeline_rel_seconds(uint32_t total_ticks);
 // Primes on first call (returns raw); subsequent calls apply the IIR.
 float pipeline_smooth_iir(DisplayState* d, float raw);
 
-// Display pipeline: IIR → EMA smoothing → refresh-counter gating.
-// Updates d->smoothed, d->last_displayed, d->refresh_counter, and
-// every graph ring's last_smoothed on prime.
+// Display pipeline: IIR → EMA smoothing.
+// Updates d->smoothed, and every graph ring's last_smoothed on prime.
 void pipeline_update_display(Pipeline* p, float raw);
 
 // Graph pipeline: derivative rate → ring buffer → auto-zoom peak

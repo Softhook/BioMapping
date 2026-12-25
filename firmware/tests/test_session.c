@@ -753,10 +753,12 @@ static void test_sd_ride_out_and_stop(void) {
     int flushes = F.flush_calls;
     tick(10 * FLUSH_INTERVAL);  // stopped: no more flushes or heartbeats
     assert(F.flush_calls == flushes);
-    // A new recording clears the stopped state.
+    // A new recording clears the stopped state and turns off the latched red LED.
+    F.cue_count = 0;
     F.fail_flushes = 0;
     session_core_key(&S, SessionKeyOk);
     assert(S.recording.active && !S.recording.write_stopped);
+    assert(count_cue(BioMapCueStatusLightOff) == 1);
 
     // A full buffer flushes at once; full and failing stops at once.
     start(BioMapModeGsrOnly, settings());
@@ -1501,48 +1503,41 @@ static void test_screen_live_stream(void) {
     assert(text_starting("GSR: cuffs disconnected") != NULL);
 }
 
-// Custom draw_graph callback (used by the Cardputer's 240 × 135 smooth spline
-// renderer): replaces the default 128 × 64 frame, dots, lines and zoom label
-// without coordinate sniffing, while keeping the top bar and cuffs-off status.
-static struct {
-    int  calls;
-    int  gx, gy, gw, gh;
-    bool visible;
-} DG;
-
-static void d_custom_graph(void* ctx, const SessionCore* s, int gx, int gy, int gw, int gh,
-                           bool visible) {
-    (void)ctx;
-    assert(s == &S);
-    DG.calls++;
-    DG.gx = gx;
-    DG.gy = gy;
-    DG.gw = gw;
-    DG.gh = gh;
-    DG.visible = visible;
+static void test_gps_only_idle_skips_gsr_pipeline(void) {
+    printf("Running test_gps_only_idle_skips_gsr_pipeline...\n");
+    start_with_modules(BioMapModeGpsOnly, settings(), 0.5f);
+    assert(G.gsr != NULL && S.gsr == G.gsr && gsr_sensor_available(G.gsr));
+    G.skin_v = SKIN_V_5US;
+    int start_pga = gsr_sensor_get_pga_index(G.gsr);
+    // Idle GPS-only must not run gsr_sensor_tick() or update the display/graph pipeline.
+    tick(20);
+    assert(S.pipeline.graph.ticks == 0);
+    assert(!S.pipeline.display.primed);
+    assert(gsr_sensor_get_pga_index(G.gsr) == start_pga);
+    assert(gsr_sensor_get_window_samples(G.gsr) == 0);
 }
 
-static void test_screen_custom_graph_callback(void) {
-    printf("Running test_screen_custom_graph_callback...\n");
-    screen_start(BioMapModeGpsGsr, settings());
-    gps_fix();
-    tick(20);
-    memset(&D, 0, sizeof(D));
-    memset(&DG, 0, sizeof(DG));
-    D.font = -1;
-    ScreenDraw d = {
-        .clear = d_clear, .set_font = d_font, .draw_str = d_str, .str_width = d_width,
-        .draw_dot = d_dot, .draw_line = d_line, .draw_box = d_box, .draw_frame = d_frame,
-        .invert = d_invert, .draw_graph = d_custom_graph,
-    };
-    screen_draw_session(&d, &S, &X, &SC);
-    assert(DG.calls == 1 && DG.gx == 0 && DG.gy == 16 && DG.gw == 128 && DG.gh == 48);
-    assert(DG.visible);
-    // Core did not draw the 128 × 64 dots, lines or frame itself.
-    assert(D.dots == 0 && D.lines == 0 && D.frames == 0);
-    // Top bar (badge and nS reading) is still drawn by core.
-    assert(text_starting("2.") != NULL);
-    assert(text_starting("49") != NULL);
+static void test_gsr_recovery_jump_no_spike(void) {
+    printf("Running test_gsr_recovery_jump_no_spike...\n");
+    start_with_modules(BioMapModeGsrOnly, settings(), 0.5f);
+    G.skin_v = 0.02f;  // ~900 nS
+    tick(10);          // prime display and graph
+    assert(S.pipeline.display.primed);
+    float before = S.pipeline.display.smoothed;
+
+    // Jump > 500 nS (simulate cuffs reconnecting at a much higher level).
+    G.skin_v = 0.15f;  // ~6700 nS
+    tick(1);
+    float after_jump = S.pipeline.display.smoothed;
+    assert(after_jump - before > 500.0f);
+    const GraphRing* ring = &S.pipeline.graph.ring[0];
+    float step_on_jump = fabsf(ring->buf[(ring->head + GRAPH_N - 1) % GRAPH_N]);
+    assert(step_on_jump < 1.0f);
+
+    // Following tick at the new steady level must also show no spike.
+    tick(1);
+    float step_after = fabsf(ring->buf[(ring->head + GRAPH_N - 1) % GRAPH_N]);
+    assert(step_after < 1.0f);
 }
 
 // Shared 4-step calibration wizard state machine (CalWizardCore in
@@ -1796,7 +1791,8 @@ int main(void) {
     test_screen_radio_panel();
     test_screen_gps_rf();
     test_screen_live_stream();
-    test_screen_custom_graph_callback();
+    test_gps_only_idle_skips_gsr_pipeline();
+    test_gsr_recovery_jump_no_spike();
     test_cal_wizard_state_machine();
     test_cal_wizard_fail_paths();
     free_modules();

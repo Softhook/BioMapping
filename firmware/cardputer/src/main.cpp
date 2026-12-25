@@ -100,12 +100,12 @@ static bool stop_needs_hold(SessionKey key) {
 // (the bar itself is redrawn at the animation rate in loop()).
 static bool hold_poll(void) {
     bool down = false;
-    if(g_hold.holding) {
+    if((g_hold.holding || g_hold.hint) && !stop_needs_hold(g_hold.key)) {
         // Stopped some other way (the card failed, say): nothing to stop.
-        if(!stop_needs_hold(g_hold.key)) {
-            hold_to_stop_cancel(&g_hold);
-            return true;
-        }
+        hold_to_stop_cancel(&g_hold);
+        return true;
+    }
+    if(g_hold.holding) {
         down = keys_session_key_down(g_hold.key);
     }
     switch(hold_to_stop_poll(&g_hold, down, millis())) {

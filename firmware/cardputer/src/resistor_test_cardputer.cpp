@@ -216,7 +216,7 @@ static void draw_result(M5Canvas& canvas, int y, int index) {
     char buf[64];
     int len = snprintf(buf, sizeof(buf), "%s read %.1f nS", resistor_test_values[index].name,
                        (double)r->reading_ns);
-    if(!resistor_test_no_resistor(index)) {
+    if(!resistor_test_no_resistor(index) && len > 0 && (size_t)len < sizeof(buf)) {
         snprintf(buf + len, sizeof(buf) - (size_t)len, " (%+.2f%%)",
                  (double)resistor_test_error_pct(r, index));
     }

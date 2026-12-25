@@ -35,6 +35,7 @@ HoldEvent hold_to_stop_poll(HoldToStop* h, bool still_down, uint32_t now_ms) {
 void hold_to_stop_cancel(HoldToStop* h) {
     if(h->holding) h->wait_release = true;
     h->holding = false;
+    h->hint = false;
 }
 
 void hold_to_stop_keys(HoldToStop* h, bool any_down, bool face_down) {

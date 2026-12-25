@@ -100,21 +100,17 @@ void test_smooth_iir_filter() {
 void test_update_display_pipeline() {
     printf("Running test_update_display_pipeline...\n");
     Session s = {0};
-    s.pipeline.display.refresh_counter = 0;
 
-    // Tick 1
+    // Tick 1 primes the display filter and all graph rings at the initial value.
     pipeline_update_display(&s.pipeline, 10.0f);
     assert(s.pipeline.display.primed == true);
     assert(s.pipeline.display.smoothed == 10.0f);
     assert(s.pipeline.graph.ring[0].last_smoothed == 10.0f);
-    assert(s.pipeline.display.refresh_counter == 1);
 
-    // Tick 2 to 5 to trigger display refresh
-    pipeline_update_display(&s.pipeline, 10.0f);
-    pipeline_update_display(&s.pipeline, 10.0f);
-    pipeline_update_display(&s.pipeline, 10.0f);
-    pipeline_update_display(&s.pipeline, 10.0f); // refresh_counter reaches 5
-    assert(s.pipeline.display.refresh_counter == 0);
+    // Subsequent step converges smoothly toward the new reading.
+    pipeline_update_display(&s.pipeline, 20.0f);
+    assert(s.pipeline.display.smoothed > 10.0f);
+    assert(s.pipeline.display.smoothed < 20.0f);
     printf("  -> Pass\n");
 }
 

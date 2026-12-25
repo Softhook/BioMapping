@@ -456,7 +456,9 @@ bool gsr_sensor_worker_pass(GsrSensor* gsr) {
         if(ads_write_config_timed(gsr, pga_msb(active_pga))) {
             gsr_note_i2c_success(gsr);
             gsr_lock(gsr);
-            gsr->pga_changed = false;
+            // Only clear if tick() hasn't queued a newer PGA change during
+            // the I2C write above.
+            if(gsr->pga_index == active_pga) gsr->pga_changed = false;
             gsr_unlock(gsr);
 
             // Arm the settle gate: the read path discards conversions
@@ -632,10 +634,6 @@ bool gsr_sensor_worker_pass(GsrSensor* gsr) {
         gsr_note_i2c_failure(gsr);
     }
 
-    if(!pga_changed) {
-        gsr->w.current_adc_pga = active_pga;
-    }
-
     // A normal pass: the device may now give its other job a turn.
     return true;
 }
@@ -685,8 +683,13 @@ GsrSensor* gsr_sensor_create(const GsrPlatform* platform) {
                     (double)(gsr->bias_scale * GSR_BIAS_NOMINAL_V));
         }
 
-        // Config: default PGA, continuous 860 SPS
-        if(!ads_write_config(gsr, pga_msb(ADS_PGA_DEFAULT))) gsr_log(gsr, true, "Config write failed — using defaults");
+        // Config: default PGA, continuous 860 SPS. If restoring the skin
+        // input fails after the bias check above, ask the worker to retry
+        // on its first pass instead of leaving the chip on AIN1-vs-GND.
+        if(!ads_write_config(gsr, pga_msb(ADS_PGA_DEFAULT))) {
+            gsr->pga_changed = true;
+            gsr_log(gsr, true, "Config write failed — using defaults");
+        }
     }
 
     gsr->i2c_working = probed;

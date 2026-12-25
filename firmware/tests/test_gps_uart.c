@@ -1652,6 +1652,80 @@ static void test_rate_4hz_and_fix_seq(void) {
     printf("  -> Pass\n");
 }
 
+typedef struct {
+    uint32_t    now_ms;
+    bool        slow_configure;
+    bool        did_stall;
+    const char* rx_bytes;
+    size_t      rx_pos;
+    size_t      rx_len;
+} FakeGpsPlat;
+
+static void fake_gps_set_baud(void* ctx, uint32_t baud) { (void)ctx; (void)baud; }
+static void fake_gps_tx(void* ctx, const uint8_t* data, size_t len) {
+    (void)data; (void)len;
+    FakeGpsPlat* p = ctx;
+    if(p->slow_configure && !p->did_stall) {
+        p->did_stall = true;
+        p->now_ms += 6000;  // simulate > 5 s wake/configure sequence
+    }
+}
+static void fake_gps_rx_start(void* ctx, GpsRxMode mode) { (void)ctx; (void)mode; }
+static void fake_gps_rx_stop(void* ctx) { (void)ctx; }
+static size_t fake_gps_rx_read(void* ctx, uint8_t* buf, size_t len) {
+    FakeGpsPlat* p = ctx;
+    size_t left = p->rx_len - p->rx_pos;
+    if(left == 0) return 0;
+    size_t n = left < len ? left : len;
+    memcpy(buf, p->rx_bytes + p->rx_pos, n);
+    p->rx_pos += n;
+    return n;
+}
+static void fake_gps_rx_clear(void* ctx) { (void)ctx; }
+static bool fake_gps_wake_seen(void* ctx, uint32_t* first_ms) {
+    *first_ms = ((FakeGpsPlat*)ctx)->now_ms;
+    return true;
+}
+static uint32_t fake_gps_drops(void* ctx) { (void)ctx; return 0; }
+static void fake_gps_rx_again(void* ctx) { (void)ctx; }
+static uint32_t fake_gps_now(void* ctx) { return ((FakeGpsPlat*)ctx)->now_ms; }
+static void fake_gps_delay(void* ctx, uint32_t ms) { ((FakeGpsPlat*)ctx)->now_ms += ms; }
+static void fake_gps_lock(void* ctx) { (void)ctx; }
+static void fake_gps_unlock(void* ctx) { (void)ctx; }
+
+static void test_watchdog_armed_after_create(void) {
+    printf("Running test_watchdog_armed_after_create...\n");
+    const char* partial = "$GNRMC,12";
+    FakeGpsPlat fp = {
+        .now_ms = 100,
+        .slow_configure = true,
+    };
+    GpsPlatform plat = {
+        .ctx = &fp, .set_baud = fake_gps_set_baud, .tx = fake_gps_tx,
+        .rx_start = fake_gps_rx_start, .rx_stop = fake_gps_rx_stop,
+        .rx_read = fake_gps_rx_read, .rx_clear = fake_gps_rx_clear,
+        .rx_wake_seen = fake_gps_wake_seen, .rx_drop_count = fake_gps_drops,
+        .rx_again = fake_gps_rx_again, .now_ms = fake_gps_now,
+        .delay_ms = fake_gps_delay, .lock = fake_gps_lock, .unlock = fake_gps_unlock,
+    };
+    GpsUart* g = gps_uart_create(&plat, true, true, GpsNavModelPedestrian, true);
+    assert(fp.did_stall);
+    // Partial chunk right after slow configure must NOT trigger watchdog reinit.
+    fp.rx_bytes = partial;
+    fp.rx_pos = 0;
+    fp.rx_len = strlen(partial);
+    gps_uart_handle_rx(g);
+    assert(fp.rx_pos == fp.rx_len);
+    assert(gps_uart_get_reinit_count(g) == 0);
+    // Past the 5 s window, the armed watchdog must fire on incoming bytes.
+    fp.now_ms += 5001;
+    fp.rx_pos = 0;
+    gps_uart_handle_rx(g);
+    assert(gps_uart_get_reinit_count(g) == 1);
+    gps_uart_destroy(g);
+    printf("  -> Pass\n");
+}
+
 int main(void) {
     // As at app start (biomap.c) — every GpsUart borrows the held port.
     gps_uart_port_open();
@@ -1705,6 +1779,7 @@ int main(void) {
     test_rx_drain_is_chunked_not_monolithic();
     test_scheduler_mock_with_real_uart_drain_feedback();
     test_rate_4hz_and_fix_seq();
+    test_watchdog_armed_after_create();
 
     gps_uart_port_close();
     assert(furi_hal_mock_acquire_count() == 0);

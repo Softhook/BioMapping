@@ -283,6 +283,10 @@ static bool sd_truncate(void* ctx) {
 static void sd_close(void* ctx) {
     CardWriter* w = ctx;
     drain(w, StuckDrop, 1);
+    lock(w);
+    w->write_fails = 0;
+    w->sync_failed = false;
+    unlock(w);
     card_file_close(&w->file);
 }
 

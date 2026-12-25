@@ -279,8 +279,9 @@ void keys_drain_skip(bool skipped) {
         uint32_t drain_t0 = millis();
         while(millis() - drain_t0 < 120) {
             keys_update();
-            if(!keys_is_pressed() && !keys_g0_pressed()) break;
-            delay(5);
+            bool fifo_pending = g_kb_ok && gpio_get_level(KEY_INT_PIN) == 0;
+            if(!keys_is_pressed() && !keys_g0_pressed() && !fifo_pending) break;
+            delay(fifo_pending ? 1 : 5);
         }
         keys_update();
     }

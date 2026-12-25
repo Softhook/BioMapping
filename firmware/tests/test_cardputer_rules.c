@@ -1821,6 +1821,20 @@ static void test_gsr_audio_chimes_hold_steady(void) {
     assert(strikes > 200);
     assert(on_note > strikes * 3 / 4);
     assert(moved > 0);  // still a little variation
+
+    // Minimum clamped frequency still maps to a valid note name ("D#0").
+    char note[8];
+    gsr_audio_hz_note_name(GSR_AUDIO_MIN_HZ, note, sizeof(note));
+    assert(strcmp(note, "D#0") == 0);
+
+    // Unmuting back to the same mode mid-fade immediately restores target_gate.
+    gsr_audio_init(&a, GsrAudioDrone);
+    for(int t = 0; t < GSR_AUDIO_SETTLE_TICKS; t++) gsr_audio_tick(&a, 5000.0f, true);
+    gsr_audio_render(&a, pcm, 480);  // cur_gate > 0
+    gsr_audio_set_mode(&a, GsrAudioOff);
+    assert(a.target_gate == 0.0f);
+    gsr_audio_set_mode(&a, GsrAudioDrone);
+    assert(a.target_gate == 1.0f);
     printf("  CHIMES: %d of %d strikes on the signal's own note when steady: ok\n",
            on_note, strikes);
 }
@@ -1985,6 +1999,13 @@ static void test_hold_to_stop_cancel_and_wrap(void) {
     hold_to_stop_cancel(&h);
     assert(hold_to_stop_poll(&h, true, 100 + HOLD_TO_STOP_MS) == HoldIdle);
     assert(!hold_to_stop_hint_shown(&h, 100 + HOLD_TO_STOP_MS));
+
+    // Cancelling while a hint is showing clears the hint as well.
+    hold_to_stop_press(&h, SessionKeyOk, 200);
+    assert(hold_to_stop_poll(&h, false, 250) == HoldLetGo);
+    assert(hold_to_stop_hint_shown(&h, 250));
+    hold_to_stop_cancel(&h);
+    assert(!hold_to_stop_hint_shown(&h, 250));
 
     uint32_t t0 = 0xFFFFFFFFu - 500u;
     hold_to_stop_press(&h, SessionKeyBack, t0);

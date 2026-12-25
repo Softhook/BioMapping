@@ -137,6 +137,7 @@ void gsr_sensor_free(GsrSensor* gsr) {
 }
 
 uint32_t gsr_sensor_get_stack_space(const GsrSensor* gsr) {
+    if(!gsr) return 0;
     GsrFlipper* f = gsr_sensor_platform_ctx(gsr);
     // furi_thread_get_stack_space() takes a FuriThreadId (the RTOS handle
     // from furi_thread_get_id()), not the FuriThread* wrapper itself.

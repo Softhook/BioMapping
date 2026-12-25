@@ -33,14 +33,13 @@ bool gps_cardputer_is_asleep(void);
 // before the main loop started polling and restarts the watch clock.
 void gps_cardputer_idle_watch_reset(void);
 
-// Starts a GPS session: reuses the awake module at 115200 (or wakes it from
-// standby if asleep) and applies configuration (core: gps_uart_create()).
-// Always returns a GpsUart; gps_uart_is_ready() is false only if the port
-// isn't open.
+// Starts a GPS session: wakes the module from standby and applies
+// configuration (core: gps_uart_create()). Always returns a GpsUart;
+// gps_uart_is_ready() is false only if the port isn't open.
 GpsUart* gps_cardputer_start(GpsNavModel nav_model, bool super_s);
 
-// Ends the session: stops receiving and frees the GpsUart, leaving the
-// module awake at 115200 so the next GPS session starts without re-acquiring.
+// Ends the session: stops receiving, frees the GpsUart, and puts the module
+// back into software standby.
 void gps_cardputer_stop(GpsUart* gps);
 
 // Options > Cold Reset GPS: wakes the module (if asleep), sends a cold-start
@@ -59,8 +58,7 @@ const char* gps_cardputer_chip_id(GpsNavModel nav_model, bool super_s);
 // Call every pass of the main loop, with or without a session (`gps` may
 // be NULL). With a session it parses the bytes that have arrived; the
 // session lock must NOT be held (a reconfigure inside waits for seconds).
-// Without one it either counts stray bytes while asleep (idle watch) or
-// drains NMEA while the module stays awake on the menu.
+// Without one it counts stray bytes while asleep (idle watch).
 void gps_cardputer_poll(GpsUart* gps);
 
 // True when the main loop is behind with the GPS bytes (a backlog waits to

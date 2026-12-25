@@ -82,9 +82,12 @@ static void gps_flipper_rx_cb(FuriHalSerialHandle* handle, FuriHalSerialRxEvent 
             f->rx_drop_count++;
         }
         if(!f->rx_pending) {
-            f->rx_pending = true;
             BioMapEvent ev = {.type = EventTypeUart};
-            furi_message_queue_put(f->event_queue, &ev, 0);
+            // Only marks the event as queued if it really was: a full queue
+            // leaves rx_pending false, so the next byte posts again.
+            if(furi_message_queue_put(f->event_queue, &ev, 0) == FuriStatusOk) {
+                f->rx_pending = true;
+            }
         }
     }
 }

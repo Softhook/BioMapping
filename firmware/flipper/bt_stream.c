@@ -9,7 +9,7 @@ struct BtStream {
     Bt* bt;
     FuriHalBleProfileBase* profile;
     _Atomic(BtStatus) status;
-    uint32_t drop_count;
+    _Atomic uint32_t drop_count;
     uint32_t tx_peak_ms;
 };
 
@@ -36,7 +36,7 @@ BtStream* bt_stream_alloc(void) {
     bs->bt = NULL;
     bs->profile = NULL;
     atomic_store(&bs->status, BtStatusUnavailable);
-    bs->drop_count = 0;
+    atomic_store(&bs->drop_count, 0);
     bs->tx_peak_ms = 0;
     g_bt_stream_in_use = true;
     return bs;
@@ -113,7 +113,7 @@ bool bt_stream_tx_batch(BtStream* bs, const uint8_t* data, size_t len) {
     furi_check(len <= UINT16_MAX, "BtStream: packet too large for BLE serial");
 
     if(!bt_stream_is_connected(bs) || !bs->profile) {
-        bs->drop_count++;
+        atomic_fetch_add(&bs->drop_count, 1);
         return false;
     }
 
@@ -126,7 +126,7 @@ bool bt_stream_tx_batch(BtStream* bs, const uint8_t* data, size_t len) {
     if(dt > bs->tx_peak_ms) bs->tx_peak_ms = dt;
 
     if(!sent) {
-        bs->drop_count++;
+        atomic_fetch_add(&bs->drop_count, 1);
         return false;
     }
     return true;
@@ -134,7 +134,7 @@ bool bt_stream_tx_batch(BtStream* bs, const uint8_t* data, size_t len) {
 
 uint32_t bt_stream_get_drop_count(const BtStream* bs) {
     furi_check(bs, "BtStream: NULL in get_drop_count()");
-    return bs->drop_count;
+    return atomic_load((_Atomic uint32_t*)&bs->drop_count);
 }
 
 uint32_t bt_stream_get_tx_peak_ms(const BtStream* bs) {

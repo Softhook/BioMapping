@@ -412,8 +412,5 @@ static void end_session(void) {
     if(bt_active) bt_cardputer_stop();
     if(logger) sd_cardputer_free(logger);
     if(gsr) gsr_cardputer_stop(gsr);
-    if(gps) {
-        gps_cardputer_stop(gps);
-        gps_cardputer_sleep();
-    }
+    if(gps) gps_cardputer_stop(gps);
 }

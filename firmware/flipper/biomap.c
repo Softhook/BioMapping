@@ -144,15 +144,17 @@ int32_t biomap_app(void* p) {
 // partial write. `what` names the file in error logs.
 static bool write_file_atomic(Storage* storage, const char* tmp_path, const char* path,
                               const void* data, size_t size, const char* what) {
+    storage_common_mkdir(storage, BIOMAP_EXT_DIR);
     File* file = storage_file_alloc(storage);
     if(!file) return false;
 
     bool ok = false;
     if(storage_file_open(file, tmp_path, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
         size_t written = storage_file_write(file, data, size);
-        storage_file_close(file);
+        bool synced = (written == size) && storage_file_sync(file);
+        bool closed = storage_file_close(file);
 
-        if(written == size) {
+        if(synced && closed) {
             FS_Error err = storage_common_rename(storage, tmp_path, path);
             if(err == FSE_OK) {
                 ok = true;
@@ -160,10 +162,16 @@ static bool write_file_atomic(Storage* storage, const char* tmp_path, const char
                 FURI_LOG_E("BioMap", "%s rename failed (%d) — saved to .tmp", what, (int)err);
             }
         } else {
-            FURI_LOG_E("BioMap", "%s temp write truncated (%d/%d)",
-                       what, (int)written, (int)size);
-            storage_simply_remove(storage, tmp_path); // partial — useless to keep
+            if(written != size) {
+                FURI_LOG_E("BioMap", "%s temp write truncated (%d/%d)",
+                           what, (int)written, (int)size);
+            } else {
+                FURI_LOG_E("BioMap", "%s temp sync/close failed", what);
+            }
+            storage_simply_remove(storage, tmp_path); // partial/unsynced — useless to keep
         }
+    } else {
+        FURI_LOG_E("BioMap", "%s temp open failed", what);
     }
     storage_file_free(file);
     return ok;

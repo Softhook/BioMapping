@@ -2114,9 +2114,144 @@ static void test_run_bias_check_times_out(void) {
     printf("  -> Pass\n");
 }
 
+typedef struct {
+    uint32_t now_ms;
+    bool     fail_next_skin_write;
+    bool     tick_during_pga2_write;
+    bool     did_tick_during_write;
+    uint8_t  last_cfg_msb;
+    int      skin_writes;
+    int      bias_writes;
+    int16_t  skin_code;
+    GsrSensor* gsr;
+} FakeGsrPlat;
+
+static void fake_gsr_lock(void* ctx) { (void)ctx; }
+static void fake_gsr_unlock(void* ctx) { (void)ctx; }
+static uint32_t fake_gsr_now(void* ctx) { return ((FakeGsrPlat*)ctx)->now_ms; }
+static void fake_gsr_delay(void* ctx, uint32_t ms) { ((FakeGsrPlat*)ctx)->now_ms += ms; }
+static bool fake_gsr_read(void* ctx, uint8_t addr, uint8_t reg, uint8_t* data,
+                          size_t len, uint32_t timeout_ms) {
+    (void)addr; (void)reg; (void)timeout_ms;
+    FakeGsrPlat* p = ctx;
+    if(len == 1) {
+        data[0] = 0;
+        return true;
+    }
+    int16_t code = ((p->last_cfg_msb >> 4) & 0x7u) == 5 ? 16000 : p->skin_code;
+    data[0] = (uint8_t)((code >> 8) & 0xFF);
+    data[1] = (uint8_t)(code & 0xFF);
+    return true;
+}
+static bool fake_gsr_write(void* ctx, uint8_t addr, uint8_t reg, const uint8_t* data,
+                           size_t len, uint32_t timeout_ms) {
+    (void)addr; (void)reg; (void)len; (void)timeout_ms;
+    FakeGsrPlat* p = ctx;
+    uint8_t msb = data[0];
+    bool is_bias = ((msb >> 4) & 0x7u) == 5;
+    if(is_bias) {
+        p->bias_writes++;
+        p->last_cfg_msb = msb;
+        return true;
+    }
+    if(p->fail_next_skin_write) {
+        p->fail_next_skin_write = false;
+        return false;
+    }
+    if(p->tick_during_pga2_write && msb == 0x84u && !p->did_tick_during_write) {
+        p->did_tick_during_write = true;
+        gsr_sensor_tick(p->gsr);  // sees saturating code -> queues PGA 1 while PGA 2 write runs
+    }
+    p->skin_writes++;
+    p->last_cfg_msb = msb;
+    return true;
+}
+
+static void test_stack_space_null_returns_zero(void) {
+    printf("Running test_stack_space_null_returns_zero...\n");
+    assert(gsr_sensor_get_stack_space(NULL) == 0);
+    printf("  -> Pass\n");
+}
+
+static void test_boot_config_restore_failure_retries(void) {
+    printf("Running test_boot_config_restore_failure_retries...\n");
+    FakeGsrPlat fp = {
+        .now_ms = 1,
+        .fail_next_skin_write = true,
+        .skin_code = 10000,
+    };
+    GsrPlatform plat = {
+        .ctx = &fp, .lock = fake_gsr_lock, .unlock = fake_gsr_unlock,
+        .now_ms = fake_gsr_now, .delay_ms = fake_gsr_delay,
+        .i2c_read = fake_gsr_read, .i2c_write = fake_gsr_write,
+    };
+    GsrSensor* gsr = gsr_sensor_create(&plat);
+    assert(fp.bias_writes == 1);
+    assert(fp.skin_writes == 0);
+    assert(((fp.last_cfg_msb >> 4) & 0x7u) == 5);  // still stuck on bias MUX after boot failure
+
+    // First worker pass must retry and restore the differential skin config (MUX=0, PGA 2).
+    gsr_sensor_worker_pass(gsr);
+    assert(fp.skin_writes == 1);
+    assert(fp.last_cfg_msb == 0x84u);
+
+    gsr_sensor_destroy(gsr);
+    printf("  -> Pass\n");
+}
+
+static void test_concurrent_pga_change_not_dropped(void) {
+    printf("Running test_concurrent_pga_change_not_dropped...\n");
+    FakeGsrPlat fp = {
+        .now_ms = 1,
+        .skin_code = 31000,  // saturating on PGA 2 -> tick() ranges down to PGA 1
+    };
+    GsrPlatform plat = {
+        .ctx = &fp, .lock = fake_gsr_lock, .unlock = fake_gsr_unlock,
+        .now_ms = fake_gsr_now, .delay_ms = fake_gsr_delay,
+        .i2c_read = fake_gsr_read, .i2c_write = fake_gsr_write,
+    };
+    GsrSensor* gsr = gsr_sensor_create(&plat);
+    fp.gsr = gsr;
+    assert(fp.skin_writes == 1 && fp.last_cfg_msb == 0x84u);
+
+    // Gather a fresh saturating skin reading into the 100 ms window before the
+    // bias check runs (bias takes ~30 ms, so the reading stays in-window).
+    fp.now_ms += 10;
+    gsr_sensor_worker_pass(gsr);
+    fp.now_ms += 1;
+    gsr_sensor_worker_pass(gsr);
+
+    // Request a bias check; when it finishes and writes PGA 2 to restore the
+    // skin MUX, fake_gsr_write calls gsr_sensor_tick() concurrently, which
+    // drops pga_index from 2 -> 1 and sets pga_changed = true.
+    gsr_sensor_request_bias_check(gsr);
+    fp.tick_during_pga2_write = true;
+    int writes_before = fp.skin_writes;
+    for(int i = 0; i < 40 && !fp.did_tick_during_write; i++) {
+        fp.now_ms += 2;
+        gsr_sensor_worker_pass(gsr);
+    }
+    assert(fp.did_tick_during_write);
+    assert(gsr_sensor_get_pga_index(gsr) == 1);
+    assert(fp.skin_writes > writes_before);
+    assert(fp.last_cfg_msb == 0x84u);
+
+    // Next pass must NOT drop the concurrent PGA 1 change — it must write 0x82.
+    int writes_after_restore = fp.skin_writes;
+    gsr_sensor_worker_pass(gsr);
+    assert(fp.skin_writes == writes_after_restore + 1);
+    assert(fp.last_cfg_msb == 0x82u);
+
+    gsr_sensor_destroy(gsr);
+    printf("  -> Pass\n");
+}
+
 int main(void) {
     test_alloc_probe_success();
     test_alloc_probe_failure();
+    test_stack_space_null_returns_zero();
+    test_boot_config_restore_failure_retries();
+    test_concurrent_pga_change_not_dropped();
     test_config_rewritten_after_i2c_recovery();
     test_failing_config_write_marks_sensor_lost();
     test_catch_up_ticks_count_one_window_once();
