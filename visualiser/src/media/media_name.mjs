@@ -3,12 +3,12 @@
 // See LICENCE.md in the project root for terms.
 
 /**
- * The name of a photo or voice note on screen, which can be changed there. It
- * works like renaming a walk in the Track Library (ui/track_list.mjs). The new
- * name is the app's own (`item.label`): the file keeps its name.
+ * The name of a photo or voice note on screen, which can be changed there. The
+ * new name is the app's own (`item.label`): the file keeps its name.
  */
 
 import { Controllers } from '../core/controllers.mjs';
+import { editName } from '../core/name_box.mjs';
 import { mediaName } from './track_media.mjs';
 
 function fillName(button, item) {
@@ -40,39 +40,9 @@ export function refreshMediaNames(item) {
   }
 }
 
-/**
- * Show a text box with the item's name in place of `button`, which shows it
- * now. Enter, or a click anywhere else, keeps what was typed; Escape does not.
- * @param {any} item
- * @param {HTMLButtonElement} button
- */
-export function editMediaName(item, button) {
-  const input = document.createElement('input');
-  input.type = 'text';
-  input.name = 'mediaName';
-  input.className = 'track-name-input';
-  input.value = mediaName(item);
-  input.setAttribute('aria-label', 'Name');
-  let open = true;
-  const finish = (keep) => {
-    if (!open) return; // taking the box away also blurs it
-    open = false;
-    input.remove();
-    button.hidden = false;
-    if (keep) Controllers.mediaUi?.renameItem(item, input.value);
-  };
-  input.addEventListener('keydown', (e) => {
-    e.stopPropagation(); // not a shortcut, and Escape shuts only the box
-    if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
-    e.preventDefault();
-    finish(e.key === 'Enter');
-    button.focus();
-  });
-  input.addEventListener('blur', () => finish(true));
-  // A click in the box moves the cursor; on a list's row it opens the item.
-  input.addEventListener('click', (e) => e.stopPropagation());
-  button.hidden = true;
-  button.after(input);
-  input.focus();
-  input.select();
+/** Let an item be renamed in the place of `shown`, which shows its name. */
+export function editMediaName(item, shown) {
+  editName(shown, mediaName(item), (typed) =>
+    Controllers.mediaUi?.renameItem(item, typed),
+  );
 }

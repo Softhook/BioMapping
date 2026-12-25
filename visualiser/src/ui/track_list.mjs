@@ -9,9 +9,11 @@
  */
 import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { editName } from '../core/name_box.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { GSRRenderer } from '../render/renderer.mjs';
 import { GSRAnalyzer } from '../signal/analyzer.mjs';
+import { buildListRow } from './list_row.mjs';
 import { GSRTrackQualityPopup } from './track_quality_popup.mjs';
 
 export const TrackList = {
@@ -89,9 +91,6 @@ export const TrackList = {
     dropZone.style.display = 'flex';
     dropZone.classList.add('compact');
 
-    // Track which track is currently being renamed (null if none)
-    AppState._renamingTrackId = null;
-
     listElement.innerHTML = '';
 
     // Collective and Street views have no selected track: every walk keeps
@@ -103,162 +102,51 @@ export const TrackList = {
     AppState.collectiveManager.tracks.forEach((track) => {
       const isEditing = !collective && track.id === AppState.activeTrackId;
 
-      const li = document.createElement('li');
-      li.className = `track-item ${isEditing ? 'active' : ''}`;
+      const badge = document.createElement('span');
+      badge.className = 'track-color-badge';
+      badge.style.backgroundColor = track.color;
+
+      const row = buildListRow({
+        what: 'track',
+        icon: badge,
+        hint: collective
+          ? 'Click to zoom the map to this walk'
+          : 'Click to analyse and tweak',
+        onOpen: () => {
+          if (collective) TM.zoomToTrack(track.id);
+          else TM.switchActiveTrack(track.id);
+        },
+        onRename: () => {
+          GSRTrackQualityPopup.hide();
+          editName(row.name, track.name, (typed) => {
+            track.name = typed || track.name;
+            row.name.textContent = track.name;
+          });
+        },
+        onRemove: () => TM.deleteTrack(track.id),
+      });
+      const li = row.el;
+      li.classList.toggle('active', isEditing);
       li.dataset.trackId = track.id;
+      row.name.textContent = track.name;
+      const a = track.analyzer;
+      const hasClock = a.recordingStartTime && a.recordingStartTime >= 86400;
+      row.meta.textContent = hasClock
+        ? `${a.formatDateUK(0)}, ${a.formatTimeOnly(0)}`
+        : '';
+      const integrityMark = TM._buildIntegrityMark(track);
+      if (integrityMark) row.actions.before(integrityMark);
 
       li.addEventListener('mouseenter', () => {
-        if (!AppState._renamingTrackId) {
-          GSRTrackQualityPopup.show(track, li);
-        }
+        // Not over a name that is being typed.
+        if (listElement.querySelector('.name-box')) return;
+        GSRTrackQualityPopup.show(track, li);
       });
       li.addEventListener('mouseleave', () => {
         GSRTrackQualityPopup.hide();
       });
 
-      const badge = document.createElement('span');
-      badge.className = 'track-color-badge';
-      badge.style.backgroundColor = track.color;
-
-      const details = document.createElement('div');
-      details.className = 'track-details';
-      details.title = collective
-        ? 'Click to zoom the map to this walk'
-        : 'Click to analyse and tweak';
-      details.addEventListener('click', () => {
-        if (collective) {
-          TM.zoomToTrack(track.id);
-        } else {
-          TM.switchActiveTrack(track.id);
-        }
-      });
-
-      const name = document.createElement('span');
-      name.className = 'track-name';
-      name.innerText = track.name;
-
-      const nameInput = document.createElement('input');
-      nameInput.type = 'text';
-      nameInput.name = 'trackName';
-      nameInput.className = 'track-name-input';
-      nameInput.value = track.name;
-      nameInput.style.display = 'none';
-      nameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          TM.finishRenameTrack(track.id, nameInput.value.trim() || track.name);
-        } else if (e.key === 'Escape') {
-          TM.cancelRenameTrack();
-        }
-        e.stopPropagation();
-      });
-      // A click in the box moves the cursor; on the row it opens the walk.
-      nameInput.addEventListener('click', (e) => e.stopPropagation());
-      nameInput.addEventListener('blur', () => {
-        TM.finishRenameTrack(track.id, nameInput.value.trim() || track.name);
-      });
-
-      const meta = document.createElement('span');
-      meta.className = 'track-meta';
-      const a = track.analyzer;
-      const hasClock = a.recordingStartTime && a.recordingStartTime >= 86400;
-      meta.innerText = hasClock
-        ? `${a.formatDateUK(0)}, ${a.formatTimeOnly(0)}`
-        : '';
-
-      details.appendChild(name);
-      details.appendChild(nameInput);
-      details.appendChild(meta);
-
-      const actions = document.createElement('div');
-      actions.className = 'track-actions';
-
-      const editBtn = document.createElement('button');
-      editBtn.className = 'track-action-btn edit-btn';
-      editBtn.title = 'Rename track';
-      editBtn.innerHTML = '<i class="fa-solid fa-pencil"></i>';
-      editBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        TM.startRenameTrack(track.id);
-      });
-
-      const deleteBtn = document.createElement('button');
-      deleteBtn.className = 'track-action-btn delete-btn';
-      deleteBtn.title = 'Remove track';
-      deleteBtn.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
-      deleteBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        TM.deleteTrack(track.id);
-      });
-
-      actions.appendChild(editBtn);
-      actions.appendChild(deleteBtn);
-
-      li.appendChild(badge);
-      li.appendChild(details);
-      const integrityMark = TM._buildIntegrityMark(track);
-      if (integrityMark) li.appendChild(integrityMark);
-      li.appendChild(actions);
-
       listElement.appendChild(li);
     });
-  },
-
-  /**
-   * Start renaming a track — replace the name span with an input field.
-   */
-  startRenameTrack(trackId) {
-    const TM = Controllers.trackManager;
-    GSRTrackQualityPopup.hide();
-    // Cancel any existing rename first
-    if (AppState._renamingTrackId) {
-      TM.cancelRenameTrack();
-    }
-
-    const track = AppState.collectiveManager.getTrack(trackId);
-    if (!track) return;
-
-    AppState._renamingTrackId = trackId;
-
-    const item = document.querySelector(`li[data-track-id="${trackId}"]`);
-    if (!item) return;
-
-    const nameSpan = /** @type {HTMLElement} */ (
-      item.querySelector('.track-name')
-    );
-    const nameInput = /** @type {HTMLInputElement} */ (
-      item.querySelector('.track-name-input')
-    );
-    if (!nameSpan || !nameInput) return;
-
-    nameSpan.style.display = 'none';
-    nameInput.style.display = '';
-    nameInput.value = track.name;
-    nameInput.focus();
-    nameInput.select();
-  },
-
-  /**
-   * Finish renaming — save the new name and re-render the track list.
-   */
-  finishRenameTrack(trackId, newName) {
-    const TM = Controllers.trackManager;
-    if (AppState._renamingTrackId !== trackId) return;
-    AppState._renamingTrackId = null;
-
-    const track = AppState.collectiveManager.getTrack(trackId);
-    if (!track) return;
-
-    track.name = newName;
-    TM.renderTrackList();
-  },
-
-  /**
-   * Cancel renaming — restore the name span without saving.
-   */
-  cancelRenameTrack() {
-    const TM = Controllers.trackManager;
-    if (!AppState._renamingTrackId) return;
-    AppState._renamingTrackId = null;
-    TM.renderTrackList();
   },
 };

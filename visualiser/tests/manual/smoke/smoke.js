@@ -200,7 +200,7 @@ async function runSteps(root, label) {
     await page.evaluate(() => {
       const li = [...document.querySelectorAll('#trackList li')].at(-1);
       li.querySelector('.edit-btn').click();
-      const input = li.querySelector('.track-name-input');
+      const input = li.querySelector('.name-box');
       input.value = 'smoke test walk';
       input.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),

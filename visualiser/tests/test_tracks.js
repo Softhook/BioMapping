@@ -1,6 +1,6 @@
 /**
  * Unit tests for tracks.mjs (GSRTrackManager) — track library management:
- * file loading, track add/remove/switch/rename, and per-track parameter
+ * file loading, track add/remove/switch, and per-track parameter
  * persistence. This file previously had zero test coverage despite owning
  * exactly the class of "state that must be remembered to stay in sync" bug
  * class.
@@ -9,11 +9,9 @@
  * matching the pattern established in tests/test_collective_project.js.
  *
  * GSRTrackManager.renderTrackList() itself builds a full <li> DOM tree per
- * track (checkboxes, rename inputs, edit/delete buttons with listeners) and
- * is NOT in this file's coverage list — it's pure DOM construction with no
- * state-correctness logic of its own. Several methods under test here
- * (switchActiveTrack, deleteTrack, startRenameTrack/cancelRenameTrack) call
- * it as a side effect, so it's stubbed to a no-op for the duration of this
+ * track and is NOT in this file's coverage list: test_track_list_render.js
+ * covers it, renaming included. Several methods under test here
+ * (switchActiveTrack, deleteTrack) call it as a side effect, so it's stubbed to a no-op for the duration of this
  * file to keep those tests focused on the state changes that matter, rather
  * than on reproducing renderTrackList's DOM tree in a mock. This is a
  * deliberate isolation choice, not a coverage gap for the methods this task
@@ -182,7 +180,7 @@ function makeMockElement() {
 // Default document stub — getElementById returns null (all call sites that
 // hit it in the covered methods guard with `if (el)`/`if (!el) return;`),
 // createElement returns a generic mock element. Tests that need to observe
-// a specific element (e.g. startRenameTrack) override
+// a specific element override
 // getElementById/querySelector locally and restore afterwards.
 global.document = {
   getElementById: () => null,
@@ -247,7 +245,6 @@ function freshAppState(overrides) {
         (this.trackColorIndex + 1) % this.trackColors.length;
       return c;
     },
-    _renamingTrackId: null,
     // Mirrors the real AppState.on/emit (app_state.mjs) — deleteTrack()
     // notifies via 'trackRemoved' rather than calling consumers by name.
     // Production wires the real listeners once in sketch.mjs's setup(), which
@@ -581,195 +578,6 @@ test('clearAllTracks: safe to call on an already-empty library (no mapManager)',
   global.AppState = freshAppState();
   assert.doesNotThrow(() => GSRTrackManager.clearAllTracks());
   assert.deepStrictEqual(global.AppState.collectiveManager.tracks, []);
-  delete global.AppState;
-});
-
-// ═══════════════════════════════════════════════════════════════════════
-// startRenameTrack / finishRenameTrack / cancelRenameTrack
-// ═══════════════════════════════════════════════════════════════════════
-
-/** Wires up document.querySelector to resolve `li[data-track-id="<id>"]` to a fake <li>. */
-function mockRenameDom(trackId, initialName) {
-  const nameSpan = makeMockElement();
-  const nameInput = makeMockElement();
-  nameInput.value = initialName;
-  let focusCalled = false,
-    selectCalled = false;
-  nameInput.focus = () => {
-    focusCalled = true;
-  };
-  nameInput.select = () => {
-    selectCalled = true;
-  };
-  const item = makeMockElement();
-  item.querySelector = (sel) => {
-    if (sel === '.track-name') return nameSpan;
-    if (sel === '.track-name-input') return nameInput;
-    return null;
-  };
-  const prevQS = global.document.querySelector;
-  global.document.querySelector = (sel) =>
-    sel === `li[data-track-id="${trackId}"]` ? item : null;
-  return {
-    nameSpan,
-    nameInput,
-    focused: () => focusCalled,
-    selected: () => selectCalled,
-    restore: () => {
-      global.document.querySelector = prevQS;
-    },
-  };
-}
-
-test('startRenameTrack: swaps the name span for the input, pre-fills and focuses it', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  const t1 = makeTrack('t1', { name: 'Morning Walk' });
-  global.AppState.collectiveManager.addTrack(t1);
-  const dom = mockRenameDom('t1', 'Morning Walk');
-
-  GSRTrackManager.startRenameTrack('t1');
-
-  assert.strictEqual(global.AppState._renamingTrackId, 't1');
-  assert.strictEqual(dom.nameSpan.style.display, 'none');
-  assert.strictEqual(dom.nameInput.style.display, '');
-  assert.strictEqual(dom.nameInput.value, 'Morning Walk');
-  assert.strictEqual(dom.focused(), true);
-  assert.strictEqual(dom.selected(), true);
-
-  dom.restore();
-  delete global.AppState;
-});
-
-test('startRenameTrack: unknown trackId is a no-op (never sets _renamingTrackId)', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  GSRTrackManager.startRenameTrack('does-not-exist');
-  assert.strictEqual(global.AppState._renamingTrackId, null);
-  delete global.AppState;
-});
-
-test('startRenameTrack: sets _renamingTrackId even when the DOM row is missing (item not found)', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  const t1 = makeTrack('t1');
-  global.AppState.collectiveManager.addTrack(t1);
-  // document.querySelector default stub returns null -> item not found branch.
-  GSRTrackManager.startRenameTrack('t1');
-  assert.strictEqual(global.AppState._renamingTrackId, 't1');
-  delete global.AppState;
-});
-
-test('startRenameTrack: starting a rename while another is in progress cancels the first', () => {
-  // `_renamingTrackId` ends up as 't2' either way (startRenameTrack
-  // unconditionally overwrites it at the end), so that alone can't tell
-  // apart "cancelRenameTrack() ran first" from "the cancel branch was
-  // deleted". cancelRenameTrack() has one distinguishing side effect —
-  // it calls renderTrackList() — so assert that too, via the __renderCount
-  // spy already installed for renderTrackList (see resetSpies()/line 132).
-  resetSpies();
-  global.AppState = freshAppState();
-  const t1 = makeTrack('t1'),
-    t2 = makeTrack('t2');
-  global.AppState.collectiveManager.addTrack(t1);
-  global.AppState.collectiveManager.addTrack(t2);
-  global.AppState._renamingTrackId = 't1'; // pretend t1 is already being renamed
-  const dom = mockRenameDom('t2', 't2');
-
-  GSRTrackManager.startRenameTrack('t2');
-
-  assert.strictEqual(
-    global.AppState._renamingTrackId,
-    't2',
-    'rename moved to the new target',
-  );
-  assert.strictEqual(
-    global.__renderCount,
-    1,
-    'cancelRenameTrack() should have run for t1, re-rendering the list once',
-  );
-  dom.restore();
-  delete global.AppState;
-});
-
-test('finishRenameTrack: saves the new name and clears the renaming flag', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  const t1 = makeTrack('t1', { name: 'Old Name' });
-  global.AppState.collectiveManager.addTrack(t1);
-  global.AppState._renamingTrackId = 't1';
-
-  GSRTrackManager.finishRenameTrack('t1', 'New Name');
-
-  assert.strictEqual(t1.name, 'New Name');
-  assert.strictEqual(global.AppState._renamingTrackId, null);
-  delete global.AppState;
-});
-
-test('finishRenameTrack: does not itself trim/validate — callers (keydown/blur handlers) are responsible', () => {
-  // finishRenameTrack has no validation of its own; trimming and the
-  // "empty falls back to the old name" behavior happen at the DOM-handler
-  // call site (`nameInput.value.trim() || track.name`, see renderTrackList),
-  // not inside finishRenameTrack. Calling it directly with an empty string
-  // therefore does set an empty name — documenting current behavior, not a bug.
-  resetSpies();
-  global.AppState = freshAppState();
-  const t1 = makeTrack('t1', { name: 'Old Name' });
-  global.AppState.collectiveManager.addTrack(t1);
-  global.AppState._renamingTrackId = 't1';
-
-  GSRTrackManager.finishRenameTrack('t1', '');
-
-  assert.strictEqual(t1.name, '');
-  delete global.AppState;
-});
-
-test('finishRenameTrack: ignores a stale call for a track that is no longer the one being renamed', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  const t1 = makeTrack('t1', { name: 'Original' });
-  global.AppState.collectiveManager.addTrack(t1);
-  global.AppState._renamingTrackId = 't2'; // renaming moved on to a different track
-
-  GSRTrackManager.finishRenameTrack('t1', 'Should Not Apply');
-
-  assert.strictEqual(t1.name, 'Original');
-  assert.strictEqual(global.AppState._renamingTrackId, 't2');
-  delete global.AppState;
-});
-
-test('finishRenameTrack: unknown trackId is a no-op after clearing the renaming flag', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  global.AppState._renamingTrackId = 'ghost';
-  assert.doesNotThrow(() => GSRTrackManager.finishRenameTrack('ghost', 'X'));
-  assert.strictEqual(global.AppState._renamingTrackId, null);
-  delete global.AppState;
-});
-
-test('cancelRenameTrack: clears the renaming flag without touching the track name', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  const t1 = makeTrack('t1', { name: 'Untouched' });
-  global.AppState.collectiveManager.addTrack(t1);
-  global.AppState._renamingTrackId = 't1';
-
-  GSRTrackManager.cancelRenameTrack();
-
-  assert.strictEqual(global.AppState._renamingTrackId, null);
-  assert.strictEqual(
-    t1.name,
-    'Untouched',
-    'cancel leaves the original name intact',
-  );
-  delete global.AppState;
-});
-
-test('cancelRenameTrack: no-op when nothing is being renamed', () => {
-  resetSpies();
-  global.AppState = freshAppState();
-  assert.doesNotThrow(() => GSRTrackManager.cancelRenameTrack());
-  assert.strictEqual(global.AppState._renamingTrackId, null);
   delete global.AppState;
 });
 

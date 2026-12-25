@@ -334,7 +334,7 @@ function runGlides(mapManager, state) {
 
 function buildCollectivePopup(track, item, pin) {
   const root = document.createElement('div');
-  root.className = 'media-popup media-popup-collective';
+  root.className = 'media-popup';
 
   const header = buildPopupHeader(track.name || 'Walk', {
     dot: track.color || '#0ea5e9',

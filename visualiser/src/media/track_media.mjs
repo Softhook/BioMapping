@@ -417,8 +417,7 @@ export function mediaName(item) {
  */
 export function renameMediaItem(item, name) {
   const before = mediaName(item);
-  const label = name.trim();
-  item.label = label === nameFromFile(item) ? '' : label;
+  item.label = name === nameFromFile(item) ? '' : name;
   return mediaName(item) !== before;
 }
 

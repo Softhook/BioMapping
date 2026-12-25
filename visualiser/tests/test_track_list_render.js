@@ -1,14 +1,19 @@
 /**
- * GSRTrackManager regression: renderTrackList() must fully rebuild after a rename finishes/cancels
- *     (an "only toggle .active" shortcut left the rename input stuck open).
+ * The Track Library's rows: GSRTrackManager.renderTrackList(), and renaming a
+ * walk in its row.
  *
  * Run: node --test visualiser/tests/test_track_list_render.js
  */
 
 const test = require('node:test');
 const assert = require('node:assert');
+const { JSDOM } = require('jsdom');
 
-global.window = global;
+const { window } = new JSDOM(
+  '<div id="trackListContainer"><ul id="trackList"></ul></div>',
+);
+global.window = window;
+global.document = window.document;
 global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
 global.noLoop = () => {};
 global.loop = () => {};
@@ -16,75 +21,13 @@ global.redraw = () => {};
 global.windowResized = () => {};
 global.requestAnimationFrame = () => {};
 
-// ── Minimal DOM ────────────────────────────────────────────────────────────
-function makeEl(tag = 'div') {
-  const el = {
-    tag,
-    children: [],
-    dataset: {},
-    style: {},
-    className: '',
-    innerText: '',
-    value: '',
-    _classes: new Set(),
-    classList: {
-      add: (c) => el._classes.add(c),
-      remove: (c) => el._classes.delete(c),
-      toggle: (c, f) => (f ? el._classes.add(c) : el._classes.delete(c)),
-    },
-    addEventListener() {},
-    setAttribute() {},
-    removeAttribute() {},
-    appendChild(c) {
-      el.children.push(c);
-      return c;
-    },
-    focus() {},
-    select() {},
-    querySelector(sel) {
-      const cls = sel.startsWith('.') ? sel.slice(1) : null;
-      const walk = (n) => {
-        for (const c of n.children) {
-          if (cls && c.className.split(' ').includes(cls)) return c;
-          const f = walk(c);
-          if (f) return f;
-        }
-        return null;
-      };
-      return walk(el);
-    },
-  };
-  let html = '';
-  Object.defineProperty(el, 'innerHTML', {
-    get: () => html,
-    set: (v) => {
-      html = v;
-      if (v === '') el.children = [];
-    },
-  });
-  return el;
-}
-
-const listEl = makeEl('ul');
-const containerEl = makeEl();
-global.document = {
-  getElementById: (id) =>
-    id === 'trackList'
-      ? listEl
-      : id === 'trackListContainer'
-        ? containerEl
-        : null,
-  createElement: (t) => makeEl(t),
-  querySelector: (sel) => {
-    const m = /li\[data-track-id="(.+)"\]/.exec(sel);
-    return m
-      ? listEl.children.find((c) => c.dataset.trackId === m[1]) || null
-      : null;
-  },
-};
-
 const { GSRTrackManager } = require('../src/ui/tracks.mjs');
 const { AppState } = require('../src/core/app_state.mjs');
+
+const list = document.getElementById('trackList');
+const row = (id) => list.querySelector(`[data-track-id="${id}"]`);
+const shownName = (id) => row(id).querySelector('.track-name');
+const box = () => list.querySelector('.name-box');
 
 function fakeTrack(id, name) {
   return {
@@ -97,75 +40,87 @@ function fakeTrack(id, name) {
   };
 }
 
-function setup(tracks) {
-  listEl.children = [];
-  AppState.dropZone = makeEl();
+function setup(...tracks) {
+  AppState.dropZone = document.createElement('div');
+  AppState.viewMode = 'single';
   AppState.collectiveManager = {
     tracks,
     getTrack: (id) => tracks.find((t) => t.id === id),
   };
   AppState.activeTrackId = tracks[0].id;
   AppState.analyzer = tracks[0].analyzer;
-  AppState._renamingTrackId = null;
+  GSRTrackManager.renderTrackList();
+  return tracks;
 }
 
-test('renameTrack finish: list is rebuilt with the new name and input hidden', () => {
-  const tracks = [fakeTrack('a', 'Alpha'), fakeTrack('b', 'Beta')];
-  setup(tracks);
-  GSRTrackManager.renderTrackList();
-  const before = listEl.children[0];
+function rename(id, typed) {
+  row(id).querySelector('.edit-btn').click();
+  box().value = typed;
+}
 
-  GSRTrackManager.startRenameTrack('a');
-  const li = listEl.children[0];
-  assert.strictEqual(li.querySelector('.track-name').style.display, 'none');
-
-  GSRTrackManager.finishRenameTrack('a', 'Renamed');
-
-  assert.notStrictEqual(listEl.children[0], before, 'DOM must be rebuilt');
-  const fresh = listEl.children[0];
-  assert.strictEqual(fresh.querySelector('.track-name').innerText, 'Renamed');
-  assert.notStrictEqual(
-    fresh.querySelector('.track-name').style.display,
-    'none',
+function press(key) {
+  box().dispatchEvent(
+    new window.KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+    }),
   );
-  assert.strictEqual(
-    fresh.querySelector('.track-name-input').style.display,
-    'none',
-  );
+}
+
+test('the pencil puts a box with the name in place of the name', () => {
+  setup(fakeTrack('a', 'Alpha'), fakeTrack('b', 'Beta'));
+  row('b').querySelector('.edit-btn').click();
+  assert.ok(row('b').contains(box()));
+  assert.strictEqual(box().value, 'Beta');
+  assert.strictEqual(document.activeElement, box());
+  assert.strictEqual(shownName('b').hidden, true);
+  assert.strictEqual(shownName('a').hidden, false);
 });
 
-test('renameTrack cancel: list is rebuilt and the name span is visible again', () => {
-  const tracks = [fakeTrack('a', 'Alpha')];
-  setup(tracks);
-  GSRTrackManager.renderTrackList();
-  GSRTrackManager.startRenameTrack('a');
-  GSRTrackManager.cancelRenameTrack();
-  const fresh = listEl.children[0];
-  assert.notStrictEqual(
-    fresh.querySelector('.track-name').style.display,
-    'none',
-  );
-  assert.strictEqual(
-    fresh.querySelector('.track-name-input').style.display,
-    'none',
-  );
+test('Enter keeps the new name, without the spaces around it', () => {
+  const [a] = setup(fakeTrack('a', 'Alpha'));
+  rename('a', '  Canal walk ');
+  press('Enter');
+  assert.strictEqual(a.name, 'Canal walk');
+  assert.strictEqual(shownName('a').textContent, 'Canal walk');
+  assert.strictEqual(shownName('a').hidden, false);
+  assert.strictEqual(box(), null);
+});
+
+test('Escape, or an empty box, keeps the old name', () => {
+  const [a] = setup(fakeTrack('a', 'Alpha'));
+  rename('a', 'not this');
+  press('Escape');
+  assert.strictEqual(a.name, 'Alpha');
+  assert.strictEqual(shownName('a').hidden, false);
+  rename('a', '   ');
+  press('Enter');
+  assert.strictEqual(a.name, 'Alpha');
+  assert.strictEqual(shownName('a').textContent, 'Alpha');
+});
+
+test('a click elsewhere keeps the new name and still reaches what it was on', () => {
+  const [a] = setup(fakeTrack('a', 'Alpha'), fakeTrack('b', 'Beta'));
+  rename('a', 'Canal walk');
+  // The box closes as the mouse button goes down. The click only follows if
+  // the button under the mouse is still in the page by then.
+  const pencil = row('b').querySelector('.edit-btn');
+  box().blur();
+  assert.strictEqual(a.name, 'Canal walk');
+  assert.ok(pencil.isConnected, 'the list was not rebuilt');
+  pencil.click();
+  assert.ok(row('b').contains(box()));
 });
 
 test('renderTrackList rebuilds when a track was added, removed, or reordered', () => {
-  const tracks = [fakeTrack('a', 'A'), fakeTrack('b', 'B')];
-  setup(tracks);
-  GSRTrackManager.renderTrackList();
-  assert.deepStrictEqual(
-    listEl.children.map((c) => c.dataset.trackId),
-    ['a', 'b'],
-  );
+  const ids = () => [...list.children].map((li) => li.dataset.trackId);
+  const tracks = setup(fakeTrack('a', 'A'), fakeTrack('b', 'B'));
+  assert.deepStrictEqual(ids(), ['a', 'b']);
   tracks.reverse();
   GSRTrackManager.renderTrackList();
-  assert.deepStrictEqual(
-    listEl.children.map((c) => c.dataset.trackId),
-    ['b', 'a'],
-  );
+  assert.deepStrictEqual(ids(), ['b', 'a']);
   tracks.push(fakeTrack('c', 'C'));
   GSRTrackManager.renderTrackList();
-  assert.strictEqual(listEl.children.length, 3);
+  assert.deepStrictEqual(ids(), ['b', 'a', 'c']);
 });

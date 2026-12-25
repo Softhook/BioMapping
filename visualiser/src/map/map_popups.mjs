@@ -203,10 +203,8 @@ export const MapPopups = {
       ),
     );
 
-    // Right-hand action group: Save + Exclude. Save gives the label textarea
-    // an explicit, visible "I'm done" affordance — before this, the only way
-    // to commit was to click away (blur) or guess that Enter works, with no
-    // on-screen sign either would do anything.
+    // Right-hand action group: Save + Exclude. The label also saves itself on
+    // Enter and on a click elsewhere, but nothing on screen says so.
     const actions = L.DomUtil.create('div', 'popup-actions', bottomRow);
 
     const saveBtn = L.DomUtil.create('button', 'btn-save-popup', actions);

@@ -932,10 +932,7 @@ describe('In the app', () => {
       photoFile('two.jpg', '2026:12:14 10:01:15', '+00:00', 2),
     ]);
     const [item] = track.mediaItems;
-    const box = () =>
-      window.document.querySelector(
-        '.media-name + .track-name-input, #mediaItemList .track-name-input',
-      );
+    const box = () => window.document.querySelector('.name-box');
     const press = (key) =>
       box().dispatchEvent(
         new window.KeyboardEvent('keydown', {

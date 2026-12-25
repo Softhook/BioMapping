@@ -18,6 +18,7 @@ import {
   unmovedItems,
   usesClock,
 } from '../media/track_media.mjs';
+import { buildListRow, rowButton } from './list_row.mjs';
 
 const $ = (id) => document.getElementById(id);
 
@@ -44,24 +45,8 @@ let sliderAnchorOffset = 0;
 let rows = new Map();
 let bannerKey = '';
 
-/** One of the buttons at the end of a row. */
-function rowButton(className, title, html, onClick) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = className;
-  b.title = title;
-  b.innerHTML = html;
-  b.addEventListener('click', onClick);
-  return b;
-}
-
-/** A row that looks and works like a walk's in the Track Library. */
 function makeRow(item) {
   const isPhoto = item.type === 'photo';
-  const kind = isPhoto ? 'photo' : 'voice note';
-  const open = () => actions.openItem(item.id);
-  const el = document.createElement('li');
-
   let icon;
   if (isPhoto) {
     icon = document.createElement('img');
@@ -73,44 +58,24 @@ function makeRow(item) {
     icon.innerHTML = '<i class="fa-solid fa-microphone"></i>';
   }
   icon.className = 'media-row-icon';
-  icon.addEventListener('click', open);
 
-  const details = document.createElement('div');
-  details.className = 'track-details';
-  details.title = `Click to open this ${kind}`;
-  details.addEventListener('click', open);
-  const name = document.createElement('button'); // for the keyboard
-  name.type = 'button';
-  name.className = 'track-name';
-  const time = document.createElement('span');
-  time.className = 'track-meta';
-  details.append(name, time);
-
+  const what = isPhoto ? 'photo' : 'voice note';
+  const row = buildListRow({
+    what,
+    icon,
+    hint: `Click to open this ${what}`,
+    onOpen: () => actions.openItem(item.id),
+    onRename: () => editMediaName(item, row.name),
+    onRemove: () => actions.removeItem(item.id),
+  });
   const place = rowButton(
-    'track-action-btn',
+    '',
     'Put it on the walk, in the middle of what the graph shows. Then drag it to the right place.',
-    '<i class="fa-solid fa-location-dot"></i>',
+    'fa-location-dot',
     () => actions.placeItem(item.id),
   );
-  const buttons = document.createElement('div');
-  buttons.className = 'track-actions';
-  buttons.append(
-    place,
-    rowButton(
-      'track-action-btn edit-btn',
-      `Rename ${kind}`,
-      '<i class="fa-solid fa-pencil"></i>',
-      () => editMediaName(item, name),
-    ),
-    rowButton(
-      'track-action-btn delete-btn',
-      `Remove ${kind}`,
-      '<i class="fa-solid fa-trash-can"></i>',
-      () => actions.removeItem(item.id),
-    ),
-  );
-  el.append(icon, details, buttons);
-  return { el, name, time, place };
+  row.actions.prepend(place);
+  return { ...row, place };
 }
 
 /** The lists, reusing the rows that are already there. */
@@ -121,15 +86,14 @@ function drawRows(track) {
       const row = rows.get(item.id) ?? makeRow(item);
       next.set(item.id, row);
       const when = describeItemTime(track, item, { brief: true });
-      if (row.time.textContent !== when) {
-        row.time.textContent = when;
-        row.time.title = when; // in case it is cut short
+      if (row.meta.textContent !== when) {
+        row.meta.textContent = when;
+        row.meta.title = when; // in case it is cut short
       }
       const name = mediaName(item);
       if (row.name.textContent !== name) row.name.textContent = name;
       row.place.hidden = item.matched;
-      const active = AppState.selectedMediaId === item.id;
-      row.el.className = `track-item ${active ? 'active' : ''}`;
+      row.el.classList.toggle('active', AppState.selectedMediaId === item.id);
       return row.el;
     });
     const list = $(listId);

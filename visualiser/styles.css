@@ -57,7 +57,7 @@
     transparent 1px 6px
   );
 
-  /* Standardized Popup / Card / Modal Tokens */
+  /* Shared by every pop-up, card and message box */
   --popup-bg: var(--bg-card);
   --popup-border: var(--border-glass);
   --popup-radius: 8px;
@@ -2629,7 +2629,7 @@ input[type="range"]:focus-visible,
   cursor: not-allowed;
 }
 
-/* Track List Container & Items; the photo list's rows use them too */
+/* Track Library and photo list: the rows (ui/list_row.mjs) */
 .track-list {
   display: flex;
   flex-direction: column;
@@ -2678,26 +2678,22 @@ input[type="range"]:focus-visible,
 }
 
 .track-name {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
   font-weight: 500;
   font-size: 0.8rem;
   color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* A photo's name is a button, for the keyboard. */
-button.track-name {
-  padding: 0;
-  border: none;
-  background: none;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* The box a walk's, photo's or voice note's name is typed in */
-.track-name-input {
+/* The box a name is typed in (core/name_box.mjs) */
+.name-box {
   font-family: inherit;
   font-weight: 500;
   font-size: 0.8rem;
@@ -6223,15 +6219,17 @@ body:has(.live-mode) {
   flex: none;
 }
 
-/* Map popup */
-.media-popup {
+/* Map popup, and the photo card on the graph */
+.media-popup,
+.gsr-media-card-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-/* Eliminate double gap when .popup-header sits inside a flex-column .media-popup */
-.media-popup > .popup-header {
+/* The gap above comes on top of the header's own margin. */
+.media-popup > .popup-header,
+.gsr-media-card-body > .popup-header {
   margin-bottom: 2px;
 }
 
@@ -6311,7 +6309,7 @@ body:has(.live-mode) {
   text-underline-offset: 2px;
 }
 
-.media-viewer-caption .track-name-input {
+.media-viewer-caption .name-box {
   width: min(320px, 60vw);
 }
 
@@ -6405,7 +6403,6 @@ body:has(.live-mode) {
   font-size: 0.72rem;
 }
 
-/* Its rows are the Track Library's (.track-item). */
 .media-list {
   max-height: 320px;
   overflow-y: auto;
@@ -6706,16 +6703,6 @@ span.media-row-icon {
   color: var(--text-primary);
   box-shadow: var(--popup-shadow);
   box-sizing: border-box;
-}
-
-.gsr-media-card-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.gsr-media-card-body > .popup-header {
-  margin-bottom: 2px;
 }
 
 .gsr-media-card-nav {
