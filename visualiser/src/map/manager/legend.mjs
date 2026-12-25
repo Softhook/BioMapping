@@ -192,10 +192,10 @@ export class GSRMapLegend extends GSRMapViewport {
       } else if (metric === 'inPark') {
         const hasYes = this._legendUniqueVals?.has(1);
         const hasNo = this._legendUniqueVals?.has(0);
+        const yesColor = MapColors.getColorForMetric('inPark', 1, 0, 1);
         html = `<div class="legend-title">${title}</div><div class="legend-swatches">`;
         if (hasYes)
-          html +=
-            '<div class="legend-swatch-row"><span class="legend-swatch" style="background:#00e575"></span>Yes</div>';
+          html += `<div class="legend-swatch-row"><span class="legend-swatch" style="background:${yesColor}"></span>Yes</div>`;
         if (hasNo)
           html +=
             '<div class="legend-swatch-row"><span class="legend-swatch" style="background:#666666"></span>No</div>';
@@ -204,13 +204,11 @@ export class GSRMapLegend extends GSRMapViewport {
             '<div class="legend-swatch-row" style="color:#999">No data</div>';
         html += '</div>';
       } else if (metric === 'responseDynamics') {
-        const gradientCss = `linear-gradient(90deg, ${ResponseDynamics.BANDS.map((b) => b.color).join(', ')})`;
-        html = `
-          <div class="legend-title">${title}</div>
-          <div class="legend-scale">
-            <div class="legend-gradient" style="background: ${gradientCss};"></div>
-            <div class="legend-labels"><span>Drawn-out</span><span>Sharp</span></div>
-          </div>`;
+        html = `<div class="legend-title">${title}</div><div class="legend-swatches">`;
+        for (const band of ResponseDynamics.BANDS) {
+          html += `<div class="legend-swatch-row"><span class="legend-swatch" style="background:${band.color}"></span>${band.label}</div>`;
+        }
+        html += '</div>';
       } else {
         // Continuous metrics — build gradient bar
         const minV = this._legendMinVal;

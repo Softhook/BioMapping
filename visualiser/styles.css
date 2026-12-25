@@ -15,7 +15,7 @@
 
   --text-primary: #111111; /* Sharp black text */
   --text-secondary: #444444; /* Charcoal gray */
-  --text-muted: #7e7d76; /* Warm mid-tone gray */
+  --text-muted: #66655f; /* Warm mid-tone gray (passes 4.5:1 on white, sidebar, active rows) */
 
   /* Accents & Theme Indicators (Stark and purposeful) */
   --accent-primary: #111111; /* Stark black for primary controls */
@@ -369,6 +369,12 @@ body {
   box-shadow: none;
 }
 
+.slider-group.filter-off input[type="range"]::-moz-range-thumb,
+.slider-group.ctrl-inert input[type="range"]::-moz-range-thumb {
+  background: var(--text-muted);
+  box-shadow: none;
+}
+
 .slider-group.ctrl-inert input[type="range"] {
   background: rgba(17, 17, 17, 0.05);
 }
@@ -403,12 +409,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Red recommended-value range marker on a slider track */
+/* Neutral slate recommended-value range marker on a slider track */
 .slider-rec {
   position: absolute;
   top: 28px; /* same vertical position as the slider track */
   height: 6px; /* same height as the slider track */
-  background: rgba(209, 0, 36, 0.15);
+  background: rgba(71, 85, 105, 0.16);
   border-radius: 3px;
   pointer-events: none;
   z-index: 1;
@@ -420,13 +426,14 @@ body {
   left: 0;
   right: 0;
   height: 2px;
-  background: #d10024;
+  background: #475569;
   border-radius: 1px;
-  opacity: 0.5;
+  opacity: 0.6;
 }
 
 input[type="range"] {
   -webkit-appearance: none;
+  appearance: none;
   width: 100%;
   height: 6px;
   border-radius: 3px;
@@ -450,6 +457,40 @@ input[type="range"]::-webkit-slider-thumb {
 
 input[type="range"]::-webkit-slider-thumb:hover {
   transform: scale(1.15);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 3px;
+  background: transparent;
+  border: none;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  border: 1px solid #ffffff;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  transition: transform 0.15s ease;
+}
+
+input[type="range"]::-moz-range-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type="range"]:disabled {
+  cursor: not-allowed;
+}
+
+input[type="range"]:disabled::-webkit-slider-thumb {
+  cursor: not-allowed;
+}
+
+input[type="range"]:disabled::-moz-range-thumb {
+  cursor: not-allowed;
 }
 
 .help-text {
@@ -565,6 +606,84 @@ input[type="range"]:focus-visible,
 
 .select-control:focus {
   border-color: var(--border-focus);
+}
+
+/* Text Input & Disclosure Controls */
+.text-input {
+  width: 100%;
+  padding: 5px 8px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-glass);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.text-input:focus {
+  border-color: var(--border-focus);
+}
+
+.text-input:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.ndvi-settings-details {
+  margin-top: 10px;
+  border: 1px solid var(--border-glass);
+  border-radius: 4px;
+  background: var(--bg-app);
+}
+
+.ndvi-settings-details .text-input {
+  padding: 4px 6px;
+  font-size: 0.72rem;
+  font-family: monospace;
+}
+
+.ndvi-settings-details > summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  list-style: none;
+  border-radius: 4px;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.ndvi-settings-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ndvi-settings-details > summary::before {
+  content: "▸";
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  transition: transform 0.15s ease;
+}
+
+.ndvi-settings-details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.ndvi-settings-details > summary:hover {
+  background: rgba(17, 17, 17, 0.04);
+  color: var(--text-primary);
+}
+
+.ndvi-settings-details > summary:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
 }
 
 /* Buttons */
@@ -2352,7 +2471,7 @@ input[type="range"]:focus-visible,
 }
 
 .btn-external-link.mapillary {
-  background: #00d663;
+  background: #04783a;
   color: #fff;
 }
 
@@ -5657,7 +5776,7 @@ body:has(.live-mode) {
 
 /* Its band differs from the speed-only one: worth a look. */
 .corr-speed-adj.moved {
-  color: #e67e22;
+  color: #b45309;
   font-weight: 500;
 }
 
@@ -5803,7 +5922,7 @@ body:has(.live-mode) {
   border-radius: 6px;
   background: rgba(229, 158, 0, 0.15);
   border: 1px solid rgba(229, 158, 0, 0.4);
-  color: #cf7900;
+  color: #92400e;
   font-size: 0.78rem;
   line-height: 1.4;
 }

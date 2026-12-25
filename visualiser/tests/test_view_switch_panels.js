@@ -505,3 +505,21 @@ test('the NDVI map colours are offered for a walk with NDVI readings, not for an
     ui.updateEnvironmentalDashboard = real;
   }
 });
+
+test('Rise Speed legend renders 5 discrete swatches instead of a gradient bar', async () => {
+  const { window, document } = await boot();
+  const mm = window.AppState.mapManager;
+  mm.activeColoringMetric = 'responseDynamics';
+  const html = mm.buildLegendHtml();
+  const wrap = document.createElement('div');
+  wrap.innerHTML = html;
+  assert.strictEqual(
+    wrap.querySelector('.legend-gradient'),
+    null,
+    'no smooth gradient for discrete Rise Speed bands',
+  );
+  const rows = [...wrap.querySelectorAll('.legend-swatch-row')].map((el) =>
+    el.textContent.trim(),
+  );
+  assert.deepStrictEqual(rows, window.ResponseDynamics.SPEED_LABELS);
+});

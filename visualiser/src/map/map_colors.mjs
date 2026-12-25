@@ -114,7 +114,7 @@ export const MapColors = {
     tertiary: '#ffd500',
     residential: '#0099ff',
     pedestrian: '#00ffc4',
-    footway: '#00e575',
+    footway: '#0d9488',
     path: '#80e500',
     cycleway: '#00ffd5',
     living_street: '#9b5de5',

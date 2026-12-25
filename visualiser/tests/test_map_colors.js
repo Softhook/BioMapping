@@ -172,6 +172,13 @@ test('getColorForMetric: inPark is a strict-equality boolean-ish flag (1 -> gree
   );
 });
 
+test('getColorForMetric: footway road colour is distinct from inPark green', () => {
+  assert.notStrictEqual(
+    MapColors.ROAD_COLORS.footway,
+    MapColors.getColorForMetric('inPark', 1, 0, 1),
+  );
+});
+
 test('getColorForMetric: hdopQuality treats NaN and values >= 50 (incl. the 99.9 no-data sentinel) as unknown/gray', () => {
   assert.strictEqual(
     MapColors.getColorForMetric('hdopQuality', NaN, 0, 10),
