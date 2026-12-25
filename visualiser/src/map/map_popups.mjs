@@ -198,7 +198,7 @@ export const MapPopups = {
       MapPopups._buildStreetViewButton(
         lat,
         lon,
-        displayLabel || `Peak #${index + 1}`,
+        displayLabel || kindLabel,
         headingVal,
       ),
     );

@@ -976,6 +976,16 @@ describe('In the app', () => {
     box().dispatchEvent(new window.Event('blur'));
     assert.equal(inViewer().textContent, 'Photo');
 
+    // Text selected by dragging, and let go of over the dark area: the browser
+    // sends the click there, and the box keeps the keyboard.
+    inViewer().click();
+    $('mediaViewer').click();
+    assert.equal($('mediaViewer').hasAttribute('open'), true, 'still open');
+    assert.ok(box(), 'still being typed');
+    press('Escape');
+    $('mediaViewer').click();
+    assert.equal($('mediaViewer').hasAttribute('open'), false, 'a click shuts');
+
     // In the list, as in the Track Library: the name opens it, the pencil renames.
     rowName().click();
     assert.equal(box(), null);

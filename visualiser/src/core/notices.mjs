@@ -117,7 +117,7 @@ export const GSRNotices = {
 
       const finish = (value) => {
         overlay.remove();
-        document.removeEventListener('keydown', onKey);
+        document.removeEventListener('keydown', onKey, true);
         if (
           previouslyFocused &&
           typeof previouslyFocused.focus === 'function' &&
@@ -129,6 +129,7 @@ export const GSRNotices = {
       };
       const onKey = (e) => {
         if (e.key === 'Escape') {
+          e.preventDefault();
           finish(null);
           return;
         }
@@ -191,7 +192,9 @@ export const GSRNotices = {
         if (e.target === overlay) finish(null);
       });
       document.body.appendChild(overlay);
-      document.addEventListener('keydown', onKey);
+      // Heard before the page's other keys (capture), so Esc shuts only this:
+      // it is marked used, and a full-screen panel stays full screen.
+      document.addEventListener('keydown', onKey, true);
       // Move focus into the dialog so keyboard users are where the action is:
       // on the first choice, not on the close cross.
       btnRow.querySelector('button')?.focus();

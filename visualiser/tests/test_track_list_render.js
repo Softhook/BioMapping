@@ -124,3 +124,39 @@ test('renderTrackList rebuilds when a track was added, removed, or reordered', (
   GSRTrackManager.renderTrackList();
   assert.deepStrictEqual(ids(), ['b', 'a', 'c']);
 });
+
+test("a row's pencil and bin are named for a screen reader, not by their icons", () => {
+  setup(fakeTrack('a', 'Alpha'));
+  for (const [button, name] of [
+    ['.edit-btn', 'Rename track'],
+    ['.delete-btn', 'Remove track'],
+  ]) {
+    const el = row('a').querySelector(button);
+    assert.strictEqual(el.getAttribute('aria-label'), name);
+    assert.strictEqual(
+      el.querySelector('i').getAttribute('aria-hidden'),
+      'true',
+    );
+  }
+});
+
+test('selecting text in the name box, and letting go below it, does not open the walk', () => {
+  const real = GSRTrackManager.switchActiveTrack;
+  const opened = [];
+  GSRTrackManager.switchActiveTrack = (id) => opened.push(id);
+  try {
+    setup(fakeTrack('a', 'Alpha'), fakeTrack('b', 'Beta'));
+    row('b').querySelector('.edit-btn').click();
+    // The browser sends the click to what holds both ends of the drag, and the
+    // box keeps the keyboard.
+    row('b').querySelector('.track-details').click();
+    assert.deepStrictEqual(opened, []);
+    assert.ok(box(), 'still being typed');
+
+    box().dispatchEvent(new window.Event('blur'));
+    row('b').querySelector('.track-details').click();
+    assert.deepStrictEqual(opened, ['b'], 'a click opens it as before');
+  } finally {
+    GSRTrackManager.switchActiveTrack = real;
+  }
+});

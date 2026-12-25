@@ -30,8 +30,8 @@ const POPUP_REST_PX = 180;
 
 /**
  * Active media layer drawn on each map manager:
- *   Single view:     `{ mode: 'single', track, group, pins }`
- *   Collective view: `{ mode: 'collective', tracks, group, pins, onZoom, onZoomAnim, boxes, boxesZoom }`
+ *   Single view:     `{ mode: 'single', track, map, group, pins }`
+ *   Collective view: `{ mode: 'collective', tracks, map, group, pins, onZoom, onZoomAnim, boxes, boxesZoom }`
  * @type {WeakMap<object, any>}
  */
 export const drawnOn = new WeakMap();
@@ -174,7 +174,8 @@ export function buildSingleMediaActions(item) {
   const remove = popupButton('', 'Remove it from this walk', 'delete-btn', () =>
     ui()?.removeItem(item.id),
   );
-  remove.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
+  remove.setAttribute('aria-label', 'Remove it from this walk');
+  remove.innerHTML = '<i class="fa-solid fa-trash-can" aria-hidden="true"></i>';
   const actions = document.createElement('div');
   actions.className = 'media-popup-actions';
   actions.append(
@@ -232,7 +233,12 @@ export function setPinTitle(marker, title) {
  * @param {number} height - of the map or graph it opens over
  */
 export function fitPopupToPhoto(root, item, height) {
-  if (!item.aspect) return; // a voice note, or a photo not read yet
+  if (!item.aspect) {
+    // A voice note, or a photo not read yet.
+    root.style.removeProperty('--photo-height');
+    root.style.width = '';
+    return;
+  }
   const room = Math.max(MIN_PHOTO_PX, height - POPUP_REST_PX);
   const photoHeight = Math.min(PHOTO_PX, PHOTO_PX / item.aspect, room);
   const photoWidth = Math.round(photoHeight * item.aspect);

@@ -2278,10 +2278,6 @@ input[type="range"]:focus-visible,
   font-weight: 500;
 }
 
-.popup-table td b {
-  color: var(--text-primary);
-}
-
 /* External links row (Street View / Mapillary) — inside popup-bottom-row */
 .popup-bottom-row {
   display: flex;
@@ -6066,6 +6062,7 @@ body:has(.live-mode) {
 .media-name[hidden],
 .g3d-tour-media-card[hidden],
 .gsr-media-card[hidden],
+.gsr-media-card-nav[hidden],
 .file-drop-overlay[hidden] {
   display: none;
 }
@@ -6654,7 +6651,7 @@ span.media-row-icon {
 .g3d-tour-media-card [data-slot="voice"]:not(:empty) {
   width: 280px;
   max-width: 100%;
-  padding: 10px 40px 10px 10px;
+  padding: 10px calc(var(--popup-close-size) + 16px) 10px 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: var(--popup-radius);
   background: rgba(15, 23, 42, 0.88);

@@ -13,7 +13,8 @@ export function rowButton(className, title, icon, onClick) {
   button.type = 'button';
   button.className = `track-action-btn ${className}`.trim();
   button.title = title;
-  button.innerHTML = `<i class="fa-solid ${icon}"></i>`;
+  button.setAttribute('aria-label', title);
+  button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
   button.addEventListener('click', onClick);
   return button;
 }
@@ -38,7 +39,11 @@ export function buildListRow({ what, icon, hint, onOpen, onRename, onRemove }) {
   const details = document.createElement('div');
   details.className = 'track-details';
   details.title = hint;
-  details.addEventListener('click', onOpen);
+  details.addEventListener('click', () => {
+    // Text selected in the name box by dragging, and let go of below the box,
+    // is a click here as well.
+    if (!details.querySelector('.name-box')) onOpen();
+  });
   const name = document.createElement('button'); // for the keyboard
   name.type = 'button';
   name.className = 'track-name';

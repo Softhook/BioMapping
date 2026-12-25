@@ -43,7 +43,10 @@ export const GSRMediaViewer = {
     viewerBound = true;
     $('btnMediaViewerClose')?.addEventListener('click', () => this.close());
     dialog.addEventListener('click', (e) => {
-      if (e.target === dialog) this.close(); // the dark area around it
+      if (e.target !== dialog) return; // not the dark area around it
+      // Text selected in the name box by dragging, and let go of out there, is
+      // a click on it as well.
+      if (!dialog.querySelector('.name-box')) this.close();
     });
     // Keys pressed here are not shortcuts for the app behind: Esc would also
     // leave a full-screen panel.
@@ -210,7 +213,6 @@ export const GSRGraphMediaCard = {
     state.reset = reset;
 
     body.replaceChildren(buildMediaHeader(item), nav, preview, sub, actions);
-    body.style.width = '';
     fitPopupToPhoto(body, item, card.parentElement.clientHeight);
     cardState = state;
     updateCardNav(state);

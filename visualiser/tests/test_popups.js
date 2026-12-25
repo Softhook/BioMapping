@@ -61,7 +61,15 @@ test('MapPopups builds .popup-header rows for single, hotspot, collective, and A
         return el;
       },
     },
-    DomEvent: { on() {}, stopPropagation() {}, disableClickPropagation() {} },
+    DomEvent: {
+      on(el, ev, fn) {
+        el.addEventListener(ev, fn);
+      },
+      stopPropagation(e) {
+        e?.stopPropagation?.();
+      },
+      disableClickPropagation() {},
+    },
   };
   const marker = { closePopup() {}, getPopup: () => null };
   const peak = { index: 0, time: 10, label: 'Bridge', excluded: false };
@@ -107,6 +115,22 @@ test('MapPopups builds .popup-header rows for single, hotspot, collective, and A
   assert.match(hot.firstElementChild.textContent, /Hotspot #2/);
   assert.ok(hot.querySelector('.fa-star'), 'hotspot keeps the star icon');
 
+  const prevOpenSV = window.GSRUI.openStreetView;
+  let svLabel = null;
+  window.GSRUI.openStreetView = (_lat, _lon, label) => {
+    svLabel = label;
+  };
+  try {
+    hot.querySelector('.streetview').click();
+  } finally {
+    window.GSRUI.openStreetView = prevOpenSV;
+  }
+  assert.strictEqual(
+    svLabel,
+    'Hotspot #2',
+    'unlabeled hotspot passes Hotspot #2 to Street View',
+  );
+
   const col = window.MapPopups.buildCollectivePeakPopup(
     { id: 't1', name: 'Canal Walk', color: '#0d9488', analyzer },
     peak,
@@ -148,9 +172,19 @@ test('the graph card opens with a header that names the photo without its file e
       id: 'm1',
       type: 'photo',
       name: 'harbour.jpg',
+      aspect: 4 / 3,
       time: 10,
       matched: true,
       objectUrl: 'blob:test',
+    };
+    const voice = {
+      id: 'm2',
+      type: 'audio',
+      name: 'note.m4a',
+      aspect: 0,
+      time: 12,
+      matched: true,
+      objectUrl: 'blob:audio',
     };
     const track = {
       id: 't1',
@@ -160,7 +194,7 @@ test('the graph card opens with a header that names the photo without its file e
         findClosestIndex: () => 0,
         readingAt: () => 0,
       },
-      mediaItems: [item],
+      mediaItems: [item, voice],
     };
     GSRGraphMediaCard.open(track, item);
     const body = dom.window.document.getElementById('gsrMediaCardBody');
@@ -173,10 +207,37 @@ test('the graph card opens with a header that names the photo without its file e
       body.querySelector('.media-popup-sub').textContent,
       /2\.50 μS/,
     );
+    assert.ok(body.style.width, 'as wide as its photo');
+    assert.ok(body.style.getPropertyValue('--photo-height'));
+    const removeBtn = body.querySelector('.media-popup-btn.delete-btn');
+    assert.strictEqual(
+      removeBtn?.getAttribute('aria-label'),
+      'Remove it from this walk',
+    );
+    assert.strictEqual(
+      removeBtn?.querySelector('i')?.getAttribute('aria-hidden'),
+      'true',
+    );
+
+    GSRGraphMediaCard.open(track, voice);
+    assert.strictEqual(body.style.width, '');
+    assert.strictEqual(
+      body.style.getPropertyValue('--photo-height'),
+      '',
+      'switching to a voice note clears stale --photo-height',
+    );
   } finally {
     global.document = prevDoc;
     dom.window.close();
   }
+});
+
+test('the arrows of the graph card are hidden when there is only one photo', () => {
+  const css = fs.readFileSync(path.join(APP_DIR, 'styles.css'), 'utf8');
+  assert.match(
+    css,
+    /\.gsr-media-card-nav\[hidden\][^{}]*\{\s*display:\s*none;/,
+  );
 });
 
 test('mediaName drops the file extension, and calls a camera-numbered photo "Photo"', async () => {

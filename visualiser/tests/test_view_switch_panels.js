@@ -2,7 +2,8 @@
  * The main panels across a change of view (GSREvents.showView), on the real
  * index.html: a panel left full screen closes, the map is opened or shut for
  * the new view's walks, the open walk is framed again if the smaller Single map
- * cuts it off, and Esc while drawing a street leaves a full-screen map as it is.
+ * cuts it off, and Esc while drawing a street, or on a message box, leaves a
+ * full-screen map as it is.
  *
  * Run: node --test tests/test_view_switch_panels.js  (or `npm test` for all)
  */
@@ -133,6 +134,30 @@ test('Esc while drawing a street stops the drawing and leaves the map full scree
     street._cancelDraw = realCancel;
     street._drawing = false;
   }
+});
+
+test('Esc on a message box shuts only the box; the next Esc leaves full screen', async () => {
+  const { window, document, $, click, fullScreenPanel } = await boot();
+  click($('btnMapFullscreen'));
+  const answer = window.GSRNotices.dialog({
+    title: 'Go on?',
+    buttons: [{ label: 'Yes', value: 'yes' }],
+  });
+  const esc = () =>
+    document.activeElement.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  esc();
+  assert.strictEqual(await answer, null, 'shut without an answer');
+  assert.strictEqual(document.querySelector('.notice-dialog-overlay'), null);
+  assert.strictEqual(fullScreenPanel(), 'mapPanel', 'still full screen');
+
+  esc();
+  assert.strictEqual(fullScreenPanel(), null, 'the next Esc leaves it');
 });
 
 function gpsCsv(seconds = 20) {
