@@ -180,8 +180,9 @@ export function recolorAllTrackSegments() {
 }
 
 let isCachingTiles = false;
-let cacheResetTimer = null;
 
+/** Cache Map saves the area on screen: off with no map showing, and while it
+ * is already saving. */
 function syncCacheMapBtnState() {
   const cacheBtn = /** @type {HTMLButtonElement|null} */ (
     document.getElementById('cacheMapBtn')
@@ -196,11 +197,7 @@ function syncCacheMapBtnState() {
 // normalizeTileCacheUrl / buildTileUrl / latLngToTileCoords helpers live in
 // src/live/live_tile_cache.mjs (loaded before this file, after Leaflet).
 export async function cacheCurrentMapArea() {
-  if (!liveMap || isCachingTiles) return;
-  if (cacheResetTimer) {
-    clearTimeout(cacheResetTimer);
-    cacheResetTimer = null;
-  }
+  if (!liveMap) return;
   const bounds = liveMap.getBounds();
   const currentZoom = Math.round(liveMap.getZoom());
   const startZoom = Math.min(currentZoom, 18);
@@ -209,14 +206,8 @@ export async function cacheCurrentMapArea() {
   const cacheMapBtn = /** @type {HTMLButtonElement} */ (
     document.getElementById('cacheMapBtn')
   );
-  if (!cacheMapBtn.dataset.originalText)
-    cacheMapBtn.dataset.originalText = cacheMapBtn.textContent;
-  const originalText = cacheMapBtn.dataset.originalText;
+  const originalText = cacheMapBtn.textContent;
   const restoreBtn = () => {
-    if (cacheResetTimer) {
-      clearTimeout(cacheResetTimer);
-      cacheResetTimer = null;
-    }
     isCachingTiles = false;
     cacheMapBtn.textContent = originalText;
     syncCacheMapBtnState();
@@ -312,11 +303,8 @@ export async function cacheCurrentMapArea() {
       cacheMapBtn.textContent = `Caching (${Math.round(((newlyDownloaded + alreadyCached) / totalTiles) * 100)}%)`;
     }
 
-    isCachingTiles = false;
     cacheMapBtn.textContent = 'Cached!';
-    cacheResetTimer = setTimeout(() => {
-      restoreBtn();
-    }, 2000);
+    setTimeout(restoreBtn, 2000);
 
     GSRNotices.dialog({
       title: 'Map area ready offline',

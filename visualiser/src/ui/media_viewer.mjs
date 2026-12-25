@@ -154,21 +154,25 @@ export const GSRGraphMediaCard = {
     if (!card) return;
     cardBound = true;
     $('btnGsrMediaCardClose')?.addEventListener('click', () => this.close());
+    // Heard before the page's other keys (capture) and marked used, so Esc
+    // shuts the card and a full-screen graph stays full screen.
     document.addEventListener(
       'keydown',
       (e) => {
-        if (e.key !== 'Escape') return;
-        // Let higher-layer dialogs/modals handle Escape first.
-        if (document.querySelector?.('.notice-dialog-overlay')) return;
-        const sv = $('streetviewModal');
-        if (sv && sv.style.display !== 'none') return;
-        const activeCard = $('gsrMediaCard');
-        if (!cardState || !activeCard || activeCard.hidden) return;
-        // Let the full-screen viewer handle Escape when it is open on top.
-        if (/** @type {HTMLDialogElement|null} */ ($('mediaViewer'))?.open)
-          return;
+        if (e.key !== 'Escape' || !cardState) return;
+        // Not while a name is being typed: there Esc drops what was typed.
+        const typing = /** @type {HTMLElement} */ (e.target)?.closest?.(
+          'input, textarea, select',
+        );
+        // Nor under the full-size photo, a message box or another panel that
+        // is full screen: Esc shuts what is on top.
+        const panel = document.querySelector('.panel-fullscreen-overlay');
+        const covered =
+          /** @type {HTMLDialogElement|null} */ ($('mediaViewer'))?.open ||
+          document.querySelector('.notice-dialog-overlay') ||
+          (panel && !panel.contains(card));
+        if (typing || covered) return;
         e.preventDefault();
-        e.stopPropagation();
         this.close();
       },
       true,

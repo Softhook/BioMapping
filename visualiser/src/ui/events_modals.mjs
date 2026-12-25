@@ -51,22 +51,14 @@ export const ModalEvents = {
     }
 
     // Keyboard-only escape hatch matching the backdrop's click-to-dismiss.
-    // Capture phase stops Escape from also exiting fullscreen underneath.
+    // Heard before the page's other keys (capture) and marked used, so a
+    // full-screen panel underneath stays full screen.
     document.addEventListener(
       'keydown',
       (event) => {
         if (event.key !== 'Escape') return;
-        // Let higher-layer dialogs/lightbox handle Escape first.
-        if (document.querySelector?.('.notice-dialog-overlay')) return;
-        if (
-          /** @type {HTMLDialogElement|null} */ (
-            document.getElementById('mediaViewer')
-          )?.open
-        )
-          return;
         if (modal && modal.style.display !== 'none') {
           event.preventDefault();
-          event.stopPropagation();
           Controllers.ui?.closeStreetViewModal?.();
         }
       },

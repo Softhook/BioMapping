@@ -3294,7 +3294,7 @@ test('keyboard: "m" toggles the map exactly like the Show/Hide Map button', asyn
   assert.strictEqual(run(context, 'mapVisible'), false);
 });
 
-test('keyboard: "p" no longer toggles the hidden Phasic button', async () => {
+test('keyboard: "p" toggles the Phasic overlay layer via its button', async () => {
   const { window, context } = await bootLive();
   const fire = (key) =>
     window.dispatchEvent(
@@ -3307,8 +3307,13 @@ test('keyboard: "p" no longer toggles the hidden Phasic button', async () => {
     'desktop default: phasic under the signal',
   );
   fire('p');
-  assert.strictEqual(run(context, 'liveGsrView.showPhasic'), true);
-  fire('P');
+  assert.strictEqual(run(context, 'liveGsrView.showPhasic'), false);
+  assert.ok(
+    !window.document
+      .getElementById('liveBtnTogglePhasic')
+      .classList.contains('active'),
+  );
+  fire('P'); // capital works too
   assert.strictEqual(run(context, 'liveGsrView.showPhasic'), true);
 });
 
@@ -4115,45 +4120,29 @@ test('skipConnectBtn opens the map on desktop, and hiding the map disables Cache
   );
 });
 
-test('Live keyboard shortcuts ignore Ctrl/Meta/Alt modifiers and SELECT/contentEditable targets', async () => {
-  const { window } = await bootLive();
+test('Live keyboard shortcuts leave the browser its own (Ctrl/Cmd/Alt)', async () => {
+  const { window, context } = await bootLive();
   const doc = window.document;
   const app = doc.getElementById('app');
   assert.ok(app.classList.contains('no-map'));
 
   for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
-    window.dispatchEvent(
-      new window.KeyboardEvent('keydown', {
-        key: 'm',
-        [mod]: true,
-        bubbles: true,
-      }),
+    for (const key of ['m', 'p']) {
+      window.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key,
+          [mod]: true,
+          bubbles: true,
+        }),
+      );
+    }
+    assert.ok(app.classList.contains('no-map'), `${mod}+M: the map stays`);
+    assert.strictEqual(
+      run(context, 'liveGsrView.showPhasic'),
+      true,
+      `${mod}+P: the phasic line stays`,
     );
   }
-  assert.ok(app.classList.contains('no-map'), 'modified M does not toggle map');
-
-  const sel = doc.createElement('select');
-  doc.body.appendChild(sel);
-  sel.dispatchEvent(
-    new window.KeyboardEvent('keydown', { key: 'm', bubbles: true }),
-  );
-  sel.remove();
-  assert.ok(
-    app.classList.contains('no-map'),
-    'M in SELECT does not toggle map',
-  );
-
-  // Pressing plain P no longer clicks the hidden #liveBtnTogglePhasic button.
-  const phasicBtn = doc.getElementById('liveBtnTogglePhasic');
-  const wasActive = phasicBtn.classList.contains('active');
-  window.dispatchEvent(
-    new window.KeyboardEvent('keydown', { key: 'p', bubbles: true }),
-  );
-  assert.strictEqual(
-    phasicBtn.classList.contains('active'),
-    wasActive,
-    'plain P does not toggle hidden phasic button',
-  );
 });
 
 test('cacheCurrentMapArea: hiding/re-showing the map mid-download keeps Cache Map disabled until done', async () => {

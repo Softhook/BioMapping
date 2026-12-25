@@ -40,8 +40,6 @@ export const GSRTrackQualityPopup = {
   _popupEl: null,
   _activeTrackId: null,
   _renderedHtml: null,
-  _pinned: false,
-  _pinListenersBound: false,
 
   /**
    * Format elapsed duration into human-readable text (e.g. "38m 12s" or "1h 14m").
@@ -580,7 +578,6 @@ export const GSRTrackQualityPopup = {
           <div class="tq-status-group">
             <span class="tq-type-badge">${s.trackType}</span>
             ${integrityHtml}
-            <button type="button" class="popup-close-btn popup-close-btn--inline tq-close-btn" title="Close" aria-label="Close"></button>
           </div>
         </div>
 
@@ -609,27 +606,16 @@ export const GSRTrackQualityPopup = {
   },
 
   /**
-   * Show the quality card anchored to targetEl.
+   * Show the hover card anchored to targetEl.
    */
-  show(track, targetEl, { pinned = false } = {}) {
+  show(track, targetEl) {
     if (!track || !targetEl) return;
-    // Keep a pinned card open when hovering other rows until explicitly closed
-    // or another track's dot is clicked.
-    if (this._pinned && !pinned && this._activeTrackId !== track.id) return;
     this._activeTrackId = track.id;
-    if (pinned) this._pinned = true;
-    this._ensurePinListeners();
 
     if (!this._popupEl) {
       this._popupEl = document.createElement('div');
       this._popupEl.id = 'trackQualityHoverCard';
       this._popupEl.className = 'track-quality-popup';
-      this._popupEl.addEventListener?.('click', (e) => {
-        if (
-          /** @type {HTMLElement|null} */ (e.target)?.closest?.('.tq-close-btn')
-        )
-          this.hide();
-      });
       document.body.appendChild(this._popupEl);
     }
 
@@ -643,7 +629,6 @@ export const GSRTrackQualityPopup = {
       this._popupEl.innerHTML = entry.html;
       this._renderedHtml = entry.html;
     }
-    this._popupEl.classList?.toggle('is-pinned', !!this._pinned);
     this._popupEl.style.display = 'block';
     this._popupEl.style.opacity = '1';
 
@@ -671,70 +656,11 @@ export const GSRTrackQualityPopup = {
   },
 
   /**
-   * Toggle pinning the quality card for `track` (used when clicking the colour dot).
-   */
-  togglePin(track, targetEl) {
-    if (!track || !targetEl) return;
-    if (this._pinned && this._activeTrackId === track.id) {
-      this.hide();
-      return;
-    }
-    this._pinned = true;
-    this.show(track, targetEl, { pinned: true });
-  },
-
-  hideHover() {
-    if (!this._pinned) this.hide();
-  },
-
-  _ensurePinListeners() {
-    if (
-      this._pinListenersBound ||
-      typeof document === 'undefined' ||
-      typeof document.addEventListener !== 'function'
-    )
-      return;
-    this._pinListenersBound = true;
-    document.addEventListener('pointerdown', (e) => {
-      if (!this._pinned) return;
-      const target = /** @type {HTMLElement|null} */ (e.target);
-      if (target?.closest?.('#trackQualityHoverCard, .track-color-badge'))
-        return;
-      this.hide();
-    });
-    document.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key !== 'Escape') return;
-        // Let higher-layer dialogs/modals handle Escape first.
-        if (document.querySelector?.('.notice-dialog-overlay')) return;
-        if (
-          /** @type {HTMLDialogElement|null} */ (
-            document.getElementById('mediaViewer')
-          )?.open
-        )
-          return;
-        const sv = document.getElementById('streetviewModal');
-        if (sv && sv.style.display !== 'none') return;
-        const visible =
-          this._activeTrackId && this._popupEl?.style.display === 'block';
-        if (!visible) return;
-        e.preventDefault();
-        e.stopPropagation();
-        this.hide();
-      },
-      true,
-    );
-  },
-
-  /**
    * Hide the hover card.
    */
   hide() {
-    this._pinned = false;
     this._activeTrackId = null;
     if (this._popupEl) {
-      this._popupEl.classList?.remove('is-pinned');
       this._popupEl.style.opacity = '0';
       this._popupEl.style.display = 'none';
     }

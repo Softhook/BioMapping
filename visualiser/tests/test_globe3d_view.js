@@ -1378,26 +1378,26 @@ test('3D globe keyboard shortcuts: Space/arrows are no-ops with no tour running,
   dispatch(' ');
   assert.strictEqual(calls, 1);
 
-  // Space on a focused tour button pauses the tour; ArrowUp also works.
-  const btnTour = doc.getElementById('g3dBtnTour');
-  dispatch(' ', btnTour);
-  dispatch('ArrowUp', btnTour);
-  assert.strictEqual(
-    calls,
-    3,
-    'Space and ArrowUp work when focus is on the tour button',
-  );
+  // A button or dropdown clicked during the tour keeps the focus: Space still
+  // pauses the tour, and does not press the button again.
+  for (const id of [
+    'g3dBtnTour',
+    'btnToggleMapHotspots',
+    'mapColoringMetric',
+  ]) {
+    calls = 0;
+    const press = new window.KeyboardEvent('keydown', {
+      key: ' ',
+      bubbles: true,
+      cancelable: true,
+    });
+    doc.getElementById(id).dispatchEvent(press);
+    assert.strictEqual(calls, 1, `Space pauses after a click on ${id}`);
+    assert.ok(press.defaultPrevented, `and does not press ${id} again`);
+  }
 
-  // SELECT, unrelated BUTTON, contentEditable, and modifier combos are ignored.
-  const sel = doc.createElement('select');
-  const btn = doc.createElement('button');
-  const ed = doc.createElement('div');
-  ed.setAttribute('contenteditable', 'true');
-  doc.body.append(sel, btn, ed);
-  dispatch(' ', sel);
-  dispatch('ArrowUp', sel);
-  dispatch(' ', btn);
-  dispatch(' ', ed);
+  // The browser's own shortcuts are left alone.
+  calls = 0;
   doc.dispatchEvent(
     new window.KeyboardEvent('keydown', {
       key: ' ',
@@ -1412,14 +1412,7 @@ test('3D globe keyboard shortcuts: Space/arrows are no-ops with no tour running,
       bubbles: true,
     }),
   );
-  sel.remove();
-  btn.remove();
-  ed.remove();
-  assert.strictEqual(
-    calls,
-    3,
-    'SELECT, unrelated BUTTON Space, contentEditable, and Ctrl/Meta combos are ignored',
-  );
+  assert.strictEqual(calls, 0, 'Ctrl/Cmd with a key is not a tour shortcut');
 
   V.manager = null;
   V.isActive = false;
@@ -1439,7 +1432,7 @@ test('clicking a paused tour button resumes it instead of stopping it', async ()
     _tourMode: 'replay',
     _isPaused: true,
     _isOrbiting: false,
-    toggleTourPause() {
+    resumeTour() {
       resumed++;
       this._isPaused = false;
       V._onTourPauseChange(false);
@@ -1455,7 +1448,7 @@ test('clicking a paused tour button resumes it instead of stopping it', async ()
   assert.match(btnTour.innerHTML, /fa-play/);
 
   btnTour.click();
-  assert.strictEqual(resumed, 1, 'clicking Resume calls toggleTourPause');
+  assert.strictEqual(resumed, 1, 'clicking Resume carries on');
   assert.strictEqual(stopped, 0, 'does not stop/reset the paused tour');
   assert.match(btnTour.innerHTML, /fa-stop/, 'switches back to stop icon');
   assert.strictEqual(btnTour.title, 'Stop Replay Tour (Space to pause)');
@@ -1465,7 +1458,7 @@ test('clicking a paused tour button resumes it instead of stopping it', async ()
   V.isActive = false;
 });
 
-test('ArrowUp/ArrowDown flashes tour speed in #globe3dStatus, and _updateLegend hides when no GPS', async () => {
+test('ArrowUp/ArrowDown shows the speed for a moment, and the legend is hidden without GPS', async () => {
   const { window } = await bootApp();
   window.setup();
   const V = window.GSRGlobe3DView;
@@ -1484,21 +1477,21 @@ test('ArrowUp/ArrowDown flashes tour speed in #globe3dStatus, and _updateLegend 
     new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
   );
   assert.strictEqual(statusEl.style.display, 'block');
-  assert.match(statusEl.textContent, /Tour speed: 1\.5×/);
+  assert.strictEqual(statusEl.textContent, 'Speed: 1.5×');
 
   // Active non-flash status is not overwritten by _flashStatus.
   V._setStatus('Loading buildings...');
-  V._flashStatus('Tour speed: 2×');
+  V._flashStatus('Speed: 2×');
   assert.strictEqual(statusEl.textContent, 'Loading buildings...');
   V._setStatus('');
 
-  // Orbit mode flashes "Orbit speed" rather than "Tour speed".
+  // An orbit has a speed as well.
   V.manager._isTouring = false;
   V.manager._isOrbiting = true;
   doc.dispatchEvent(
     new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
   );
-  assert.match(statusEl.textContent, /Orbit speed: 1\.5×/);
+  assert.strictEqual(statusEl.textContent, 'Speed: 1.5×');
   V._setStatus('');
 
   // _updateLegend hides when no GPS and shows when GPS exists.

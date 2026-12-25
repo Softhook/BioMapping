@@ -1451,6 +1451,38 @@ describe('In the app', () => {
         false,
         'opens docked card while graph is fullscreen',
       );
+
+      const esc = (el) => {
+        const e = new window.KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        el.dispatchEvent(e);
+        return e;
+      };
+      // While its name is typed, Esc drops the typing and nothing else.
+      const [item] = track.mediaItems;
+      const label = item.label;
+      $('gsrMediaCard').querySelector('.media-name').click();
+      const box = $('gsrMediaCard').querySelector('.name-box');
+      box.value = 'typed by mistake';
+      esc(box);
+      assert.equal(item.label, label, 'the typed name is dropped');
+      assert.equal($('gsrMediaCard').querySelector('.name-box'), null);
+      assert.equal($('gsrMediaCard').hidden, false, 'the card stays');
+
+      // A message box on top: Esc is for that, not for the card under it.
+      const answer = window.GSRNotices.dialog({ title: 'Go on?', buttons: [] });
+      esc(window.document.activeElement);
+      assert.equal(await answer, null);
+      assert.equal($('gsrMediaCard').hidden, false, 'the card stays');
+
+      // Then Esc shuts the card, wherever the focus is, and is marked used, so
+      // the graph stays full screen.
+      const used = esc(window.document.body);
+      assert.equal($('gsrMediaCard').hidden, true, 'Esc shuts the card');
+      assert.ok(used.defaultPrevented, 'the graph stays full screen');
     } finally {
       parent.insertBefore(gsrPanel, next);
       overlay.remove();

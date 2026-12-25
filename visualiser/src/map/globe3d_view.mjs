@@ -177,14 +177,7 @@ export const GSRGlobe3DView = {
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = e.target?.tagName;
-    if (
-      tag === 'INPUT' ||
-      tag === 'TEXTAREA' ||
-      tag === 'SELECT' ||
-      e.target?.isContentEditable ||
-      e.target?.closest?.('[contenteditable="true"], [contenteditable=""]')
-    )
-      return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     const mgr = GSRGlobe3DView.manager;
     if (!mgr) return;
 
@@ -192,14 +185,8 @@ export const GSRGlobe3DView = {
       case ' ':
       case 'Spacebar': // older browsers
         if (!mgr._isTouring) return;
-        // Let Space activate unrelated buttons; only intercept it on the tour
-        // buttons themselves so Space right after clicking Start pauses the tour.
-        if (
-          tag === 'BUTTON' &&
-          e.target?.id !== 'g3dBtnTour' &&
-          e.target?.id !== 'g3dBtnHotspotTour'
-        )
-          return;
+        // Also with a button or dropdown last clicked, which Space would
+        // otherwise press again.
         e.preventDefault();
         mgr.toggleTourPause();
         break;
@@ -214,31 +201,15 @@ export const GSRGlobe3DView = {
         mgr.tourNext();
         break;
       case 'ArrowUp':
+      case 'ArrowDown': {
         if (!mgr._isTouring && !mgr._isOrbiting) return;
         e.preventDefault();
-        {
-          const speed = mgr.setAutoCameraSpeed(1.25);
-          if (Number.isFinite(speed)) {
-            const label = mgr._isTouring ? 'Tour speed' : 'Orbit speed';
-            GSRGlobe3DView._flashStatus(
-              `${label}: ${speed.toFixed(2).replace(/\.?0+$/, '')}×`,
-            );
-          }
-        }
+        const speed = mgr.setAutoCameraSpeed(
+          e.key === 'ArrowUp' ? 1.25 : 1 / 1.25,
+        );
+        GSRGlobe3DView._flashStatus(`Speed: ${speed}×`);
         break;
-      case 'ArrowDown':
-        if (!mgr._isTouring && !mgr._isOrbiting) return;
-        e.preventDefault();
-        {
-          const speed = mgr.setAutoCameraSpeed(1 / 1.25);
-          if (Number.isFinite(speed)) {
-            const label = mgr._isTouring ? 'Tour speed' : 'Orbit speed';
-            GSRGlobe3DView._flashStatus(
-              `${label}: ${speed.toFixed(2).replace(/\.?0+$/, '')}×`,
-            );
-          }
-        }
-        break;
+      }
       default:
         return;
     }
@@ -347,16 +318,6 @@ export const GSRGlobe3DView = {
   _onTourPauseChange(paused) {
     if (paused) GSRGlobe3DView._cancelGraphTween();
     GSRGlobe3DView._updateTourBtn(true, paused);
-    if (GSRGlobe3DView.isActive) {
-      if (paused) {
-        GSRGlobe3DView._flashStatus(
-          'Tour paused — press Space to resume',
-          2500,
-        );
-      } else {
-        GSRGlobe3DView._flashStatus('Tour resumed', 1200);
-      }
-    }
   },
 
   /** Release cursor ownership when held by `source`, optionally scheduling a graph redraw. */
@@ -660,15 +621,9 @@ export const GSRGlobe3DView = {
       btn?.addEventListener('click', () => {
         const mgr = m();
         if (!mgr) return;
-        // If this exact tour is paused, clicking Resume actually resumes it
-        // instead of stopping and resetting the tour.
-        if (
-          mgr._isTouring &&
-          mgr._tourMode === mode &&
-          mgr._isPaused &&
-          typeof mgr.toggleTourPause === 'function'
-        ) {
-          mgr.toggleTourPause();
+        // Paused, the button says Resume: carry on from there.
+        if (mgr._isTouring && mgr._tourMode === mode && mgr._isPaused) {
+          mgr.resumeTour();
           return;
         }
         const isTouring = mgr[toggle]();
@@ -1403,34 +1358,23 @@ export const GSRGlobe3DView = {
     return basemapCredit + buildingsCredit;
   },
 
-  _statusTimer: null,
-  _statusIsFlash: false,
+  _statusTimer: null, // set while a short message is showing
 
-  _flashStatus(msg, ms = 1500) {
-    const el = GSRGlobe3DView.els.status;
-    // Don't overwrite or clear an active non-flash status (e.g. loading buildings).
-    if (
-      el &&
-      el.style.display === 'block' &&
-      el.textContent &&
-      !GSRGlobe3DView._statusIsFlash
-    )
+  /** A short message that goes by itself; never in place of a lasting one
+   * (loading buildings). */
+  _flashStatus(msg) {
+    if (GSRGlobe3DView.els.status?.textContent && !GSRGlobe3DView._statusTimer)
       return;
     GSRGlobe3DView._setStatus(msg);
-    if (!msg) return;
-    GSRGlobe3DView._statusIsFlash = true;
-    GSRGlobe3DView._statusTimer = setTimeout(() => {
-      GSRGlobe3DView._statusTimer = null;
-      GSRGlobe3DView._setStatus('');
-    }, ms);
+    GSRGlobe3DView._statusTimer = setTimeout(
+      () => GSRGlobe3DView._setStatus(''),
+      1500,
+    );
   },
 
   _setStatus(msg) {
-    if (GSRGlobe3DView._statusTimer) {
-      clearTimeout(GSRGlobe3DView._statusTimer);
-      GSRGlobe3DView._statusTimer = null;
-    }
-    GSRGlobe3DView._statusIsFlash = false;
+    clearTimeout(GSRGlobe3DView._statusTimer);
+    GSRGlobe3DView._statusTimer = null;
     const el = GSRGlobe3DView.els.status;
     if (!el) return;
     el.textContent = msg || '';

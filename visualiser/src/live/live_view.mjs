@@ -1036,23 +1036,20 @@ function bindLiveMapControls() {
 function bindLiveKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
     // Inside index.html these listeners outlive the Live tab (mount is once,
-    // no unmount) — only claim the m/c shortcuts while the Live view is
+    // no unmount) — only claim the p/m/c shortcuts while the Live view is
     // active (standalone live.html keeps viewActive true from load).
     if (!viewActive) return;
     // Never hijack browser shortcuts (Cmd/Ctrl+C, Alt+M, etc.).
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    // Don't hijack keys while typing or interacting with form controls.
+    // Don't hijack keys while typing in an input.
     const target = /** @type {HTMLElement|null} */ (e.target);
-    if (
-      target &&
-      (target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
-        target.tagName === 'SELECT' ||
-        target.isContentEditable ||
-        target.closest?.('[contenteditable="true"], [contenteditable=""]'))
-    )
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'))
       return;
 
+    if (e.key === 'p' || e.key === 'P') {
+      const b = document.getElementById('liveBtnTogglePhasic');
+      if (b) b.click();
+    }
     if (e.key === 'm' || e.key === 'M') {
       toggleMapBtn.click();
     }

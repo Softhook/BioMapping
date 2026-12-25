@@ -2,8 +2,8 @@
  * The main panels across a change of view (GSREvents.showView), on the real
  * index.html: a panel left full screen closes, the map is opened or shut for
  * the new view's walks, the open walk is framed again if the smaller Single map
- * cuts it off, and Esc while drawing a street, or on a message box, leaves a
- * full-screen map as it is.
+ * cuts it off, and Esc while drawing a street, or on a message box or the
+ * street-level picture window, leaves a full-screen map as it is.
  *
  * Run: node --test tests/test_view_switch_panels.js  (or `npm test` for all)
  */
@@ -419,4 +419,89 @@ test('setResponseDelay clamps viewDuration when the delay decreases', async () =
   AS.viewStartTime = 0;
   AS.setResponseDelay(0);
   assert.strictEqual(AS.viewDuration, 100);
+});
+
+test('New street opens a shut map at once, before the roads have loaded', async () => {
+  const { window, $, click } = await boot();
+  const street = window.GSRStreetView;
+  const real = {
+    _walks: street._walks,
+    _layers: street._layers,
+    _drawMode: street._drawMode,
+    _waitForRoads: street._waitForRoads,
+  };
+  let roadsLoaded;
+  street._walks = [{}];
+  street._layers = {};
+  street._drawMode = 'road';
+  street._waitForRoads = () => new Promise((done) => (roadsLoaded = done));
+  window.AppState.viewMode = 'street';
+  try {
+    const shut = () => $('mapPanel').classList.contains('collapsed');
+    if (!shut()) click($('btnMapCollapse'));
+    assert.ok(shut());
+    const started = street._startDraw();
+    assert.ok(!shut(), 'the map is open while the roads load');
+
+    window.AppState.viewMode = 'single'; // gone elsewhere meanwhile
+    roadsLoaded(true);
+    await started;
+    assert.ok(!street._drawing);
+  } finally {
+    Object.assign(street, real);
+  }
+});
+
+test('Esc on the street-level picture window shuts only the window', async () => {
+  const { window, $, click, fullScreenPanel } = await boot();
+  click($('btnMapFullscreen'));
+  window.GSRUI.openStreetView(51.5, -0.1, 'Here', 0);
+  assert.notStrictEqual($('streetviewModal').style.display, 'none');
+  const esc = () =>
+    window.document.activeElement.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  esc();
+  assert.strictEqual($('streetviewModal').style.display, 'none');
+  assert.strictEqual(fullScreenPanel(), 'mapPanel', 'still full screen');
+
+  esc();
+  assert.strictEqual(fullScreenPanel(), null, 'the next Esc leaves it');
+});
+
+test('the NDVI map colours are offered for a walk with NDVI readings, not for any walk with roads', async () => {
+  const { window, $ } = await boot();
+  const offered = (value) =>
+    !$('mapColoringMetric').querySelector(`option[value="${value}"]`).disabled;
+  const walk = (row) => {
+    window.AppState.analyzer = {
+      isEnriched: true,
+      raw: [row],
+      osmGeoms: null,
+    };
+    window.GSRUI.refreshOsmControls();
+  };
+  const ui = window.GSRUI;
+  const real = ui.updateEnvironmentalDashboard;
+  ui.updateEnvironmentalDashboard = () => {};
+  try {
+    walk({ ndvi: 0.4, ndvi_50m: 0.4 });
+    assert.ok(offered('ndvi') && offered('ndvi_50m'));
+
+    $('mapColoringMetric').value = 'ndvi';
+    walk({ osm_road_class: 'residential', ndvi: null, ndvi_50m: null });
+    assert.ok(offered('roadClass'));
+    assert.ok(!offered('ndvi') && !offered('ndvi_50m'));
+    assert.strictEqual(
+      $('mapColoringMetric').value,
+      'gsr',
+      'a colour with nothing to show goes back to the skin signal',
+    );
+  } finally {
+    ui.updateEnvironmentalDashboard = real;
+  }
 });

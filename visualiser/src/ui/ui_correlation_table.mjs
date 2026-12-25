@@ -115,211 +115,198 @@ export const CorrelationTableUI = {
     if (!canvas || typeof canvas.getContext !== 'function') return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const dpr = Math.max(1, Number(canvas.dataset?.dpr) || 1);
+    // Drawn in page pixels; the canvas holds more of its own on a sharp screen.
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const width = canvas.width / dpr;
     const height = canvas.height / dpr;
-    if (typeof ctx.save === 'function') ctx.save();
-    if (typeof ctx.setTransform === 'function')
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    try {
-      const css =
-        typeof window !== 'undefined' && window.getComputedStyle
-          ? window.getComputedStyle(document.documentElement)
-          : null;
-      const themeColor = (name, fallback) => {
-        const v = css ? css.getPropertyValue(name).trim() : '';
-        return v || fallback;
-      };
-      const bg = themeColor('--canvas-bg', '#ffffff');
-      const axisC = themeColor('--text-primary', '#111111');
-      const textC = themeColor('--canvas-text', '#444444');
-      const trendC = themeColor('--primary-color', '#0055cc');
 
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, width, height);
+    const css =
+      typeof window !== 'undefined' && window.getComputedStyle
+        ? window.getComputedStyle(document.documentElement)
+        : null;
+    const themeColor = (name, fallback) => {
+      const v = css ? css.getPropertyValue(name).trim() : '';
+      return v || fallback;
+    };
+    const bg = themeColor('--canvas-bg', '#ffffff');
+    const axisC = themeColor('--text-primary', '#111111');
+    const textC = themeColor('--canvas-text', '#444444');
+    const trendC = themeColor('--primary-color', '#0055cc');
 
-      if (xVals.length === 0) {
-        ctx.fillStyle = textC;
-        ctx.font = '12px Inter, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('No data available', width / 2, height / 2);
-        return;
-      }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
 
-      const padL = 40;
-      const padR = 15;
-      const padT = 15;
-      const padB = 30;
+    if (xVals.length === 0) {
+      ctx.fillStyle = textC;
+      ctx.font = '12px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('No data available', width / 2, height / 2);
+      return;
+    }
 
-      // Robust axis bounds: clip to the 2nd–98th percentile (binary X keeps its
-      // true 0..1 range). Points outside are clamped to the frame when plotted.
-      const ySorted = [...yVals].sort((a, b) => a - b);
-      let minX, maxX;
-      if (isBinaryX) {
-        minX = -0.5;
-        maxX = 1.5;
-      } else {
-        const xSorted = [...xVals].sort((a, b) => a - b);
-        minX = this._percentileSorted(xSorted, 0.02);
-        maxX = this._percentileSorted(xSorted, 0.98);
-      }
-      const minY = this._percentileSorted(ySorted, 0.02);
-      let maxY = this._percentileSorted(ySorted, 0.98);
+    const padL = 40;
+    const padR = 15;
+    const padT = 15;
+    const padB = 30;
 
-      if (maxX <= minX) maxX = minX + 1;
-      if (maxY <= minY) maxY = minY + 1;
+    // Robust axis bounds: clip to the 2nd–98th percentile (binary X keeps its
+    // true 0..1 range). Points outside are clamped to the frame when plotted.
+    const ySorted = [...yVals].sort((a, b) => a - b);
+    let minX, maxX;
+    if (isBinaryX) {
+      minX = -0.5;
+      maxX = 1.5;
+    } else {
+      const xSorted = [...xVals].sort((a, b) => a - b);
+      minX = this._percentileSorted(xSorted, 0.02);
+      maxX = this._percentileSorted(xSorted, 0.98);
+    }
+    const minY = this._percentileSorted(ySorted, 0.02);
+    let maxY = this._percentileSorted(ySorted, 0.98);
 
-      const rangeX = maxX - minX;
-      const rangeY = maxY - minY;
+    if (maxX <= minX) maxX = minX + 1;
+    if (maxY <= minY) maxY = minY + 1;
 
-      // Draw axis frame
-      ctx.strokeStyle = axisC;
-      ctx.lineWidth = 1.5;
+    const rangeX = maxX - minX;
+    const rangeY = maxY - minY;
+
+    // Draw axis frame
+    ctx.strokeStyle = axisC;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, height - padB);
+    ctx.lineTo(width - padR, height - padB);
+    ctx.stroke();
+
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+    const plotL = padL,
+      plotR = width - padR,
+      plotT = padT,
+      plotBt = height - padB;
+    const mapX = (x) =>
+      clamp(padL + ((x - minX) / rangeX) * (plotR - plotL), plotL, plotR);
+    const mapY = (y) =>
+      clamp(plotBt - ((y - minY) / rangeY) * (plotBt - plotT), plotT, plotBt);
+
+    // Density-aware point style: with tens of thousands of samples a solid
+    // fill hides all structure, so fade and shrink as n grows.
+    const n = xVals.length;
+    const alpha = Math.max(0.04, Math.min(0.6, 35 / Math.sqrt(n)));
+    const radius = n > 8000 ? 1.4 : n > 2000 ? 1.9 : 2.5;
+    const jitterAmp = isBinaryX ? 0.16 : 0;
+
+    ctx.fillStyle = `rgba(255, 123, 0, ${alpha.toFixed(3)})`;
+    for (let i = 0; i < n; i++) {
+      // Deterministic per-point jitter (index hash) so binary columns don't
+      // shimmer when the plot is redrawn on resize / tab switch.
+      const jit = jitterAmp
+        ? (((i * 2654435761) % 1000) / 1000 - 0.5) * 2 * jitterAmp
+        : 0;
+      const cx = mapX(xVals[i] + jit);
+      const cy = mapY(yVals[i]);
       ctx.beginPath();
-      ctx.moveTo(padL, padT);
-      ctx.lineTo(padL, height - padB);
-      ctx.lineTo(width - padR, height - padB);
-      ctx.stroke();
+      ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
+      ctx.fill();
+    }
 
-      const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-      const plotL = padL,
-        plotR = width - padR,
-        plotT = padT,
-        plotBt = height - padB;
-      const mapX = (x) =>
-        clamp(padL + ((x - minX) / rangeX) * (plotR - plotL), plotL, plotR);
-      const mapY = (y) =>
-        clamp(plotBt - ((y - minY) / rangeY) * (plotBt - plotT), plotT, plotBt);
-
-      // Density-aware point style: with tens of thousands of samples a solid
-      // fill hides all structure, so fade and shrink as n grows.
-      const n = xVals.length;
-      const alpha = Math.max(0.04, Math.min(0.6, 35 / Math.sqrt(n)));
-      const radius = n > 8000 ? 1.4 : n > 2000 ? 1.9 : 2.5;
-      const jitterAmp = isBinaryX ? 0.16 : 0;
-
-      ctx.fillStyle = `rgba(255, 123, 0, ${alpha.toFixed(3)})`;
-      for (let i = 0; i < n; i++) {
-        // Deterministic per-point jitter (index hash) so binary columns don't
-        // shimmer when the plot is redrawn on resize / tab switch.
-        const jit = jitterAmp
-          ? (((i * 2654435761) % 1000) / 1000 - 0.5) * 2 * jitterAmp
-          : 0;
-        const cx = mapX(xVals[i] + jit);
-        const cy = mapY(yVals[i]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, radius, 0, 2 * Math.PI);
-        ctx.fill();
-      }
-
-      if (isBinaryX) {
-        // Box-and-whisker per group (median, IQR box, 10–90th-pct whiskers).
-        const boxHalf = Math.min(26, (mapX(1) - mapX(0)) * 0.28);
-        for (const g of [0, 1]) {
-          const col = [];
-          for (let i = 0; i < n; i++) if (xVals[i] === g) col.push(yVals[i]);
-          if (col.length < 3) continue;
-          col.sort((a, b) => a - b);
-          const q1 = this._percentileSorted(col, 0.25);
-          const md = this._percentileSorted(col, 0.5);
-          const q3 = this._percentileSorted(col, 0.75);
-          const w1 = this._percentileSorted(col, 0.1);
-          const w2 = this._percentileSorted(col, 0.9);
-          const cx = mapX(g);
-          ctx.strokeStyle = trendC;
-          ctx.fillStyle = 'rgba(0, 85, 204, 0.10)';
-          ctx.lineWidth = 1.5;
-          ctx.fillRect(
-            cx - boxHalf,
-            mapY(q3),
-            boxHalf * 2,
-            mapY(q1) - mapY(q3),
-          );
-          ctx.strokeRect(
-            cx - boxHalf,
-            mapY(q3),
-            boxHalf * 2,
-            mapY(q1) - mapY(q3),
-          );
-          ctx.beginPath(); // median
-          ctx.moveTo(cx - boxHalf, mapY(md));
-          ctx.lineTo(cx + boxHalf, mapY(md));
-          ctx.moveTo(cx, mapY(q3));
-          ctx.lineTo(cx, mapY(w2)); // whiskers
-          ctx.moveTo(cx, mapY(q1));
-          ctx.lineTo(cx, mapY(w1));
-          ctx.moveTo(cx - boxHalf * 0.5, mapY(w2));
-          ctx.lineTo(cx + boxHalf * 0.5, mapY(w2));
-          ctx.moveTo(cx - boxHalf * 0.5, mapY(w1));
-          ctx.lineTo(cx + boxHalf * 0.5, mapY(w1));
-          ctx.stroke();
-        }
-      } else {
-        // OLS trendline across the visible X range (clipped to the frame in Y)
+    if (isBinaryX) {
+      // Box-and-whisker per group (median, IQR box, 10–90th-pct whiskers).
+      const boxHalf = Math.min(26, (mapX(1) - mapX(0)) * 0.28);
+      for (const g of [0, 1]) {
+        const col = [];
+        for (let i = 0; i < n; i++) if (xVals[i] === g) col.push(yVals[i]);
+        if (col.length < 3) continue;
+        col.sort((a, b) => a - b);
+        const q1 = this._percentileSorted(col, 0.25);
+        const md = this._percentileSorted(col, 0.5);
+        const q3 = this._percentileSorted(col, 0.75);
+        const w1 = this._percentileSorted(col, 0.1);
+        const w2 = this._percentileSorted(col, 0.9);
+        const cx = mapX(g);
         ctx.strokeStyle = trendC;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(mapX(minX), mapY(m * minX + c));
-        ctx.lineTo(mapX(maxX), mapY(m * maxX + c));
+        ctx.fillStyle = 'rgba(0, 85, 204, 0.10)';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(cx - boxHalf, mapY(q3), boxHalf * 2, mapY(q1) - mapY(q3));
+        ctx.strokeRect(
+          cx - boxHalf,
+          mapY(q3),
+          boxHalf * 2,
+          mapY(q1) - mapY(q3),
+        );
+        ctx.beginPath(); // median
+        ctx.moveTo(cx - boxHalf, mapY(md));
+        ctx.lineTo(cx + boxHalf, mapY(md));
+        ctx.moveTo(cx, mapY(q3));
+        ctx.lineTo(cx, mapY(w2)); // whiskers
+        ctx.moveTo(cx, mapY(q1));
+        ctx.lineTo(cx, mapY(w1));
+        ctx.moveTo(cx - boxHalf * 0.5, mapY(w2));
+        ctx.lineTo(cx + boxHalf * 0.5, mapY(w2));
+        ctx.moveTo(cx - boxHalf * 0.5, mapY(w1));
+        ctx.lineTo(cx + boxHalf * 0.5, mapY(w1));
         ctx.stroke();
       }
-
-      // Text labels
-      ctx.fillStyle = textC;
-      ctx.font = '9px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(xLabel, padL + (width - padL - padR) / 2, height - 6);
-
-      ctx.save();
-      ctx.translate(10, padT + (height - padT - padB) / 2);
-      ctx.rotate(-Math.PI / 2);
-      ctx.fillText(yLabel, 0, 0);
-      ctx.restore();
-
-      ctx.fillStyle = textC;
-      ctx.font = '8px Inter, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(
-        isBinaryX ? 'no' : minX.toFixed(1),
-        padL,
-        height - padB + 10,
-      );
-      ctx.textAlign = 'right';
-      ctx.fillText(
-        isBinaryX ? 'yes' : maxX.toFixed(1),
-        width - padR,
-        height - padB + 10,
-      );
-
-      ctx.textAlign = 'right';
-      ctx.fillText(minY.toFixed(2), padL - 5, height - padB);
-      ctx.fillText(maxY.toFixed(2), padL - 5, padT + 5);
-
-      // Fit badge in top-right corner: R² for a continuous X, |r| for a binary
-      // one (there R² is just the squared point-biserial correlation).
-      ctx.font = 'bold 10px Inter, sans-serif';
-      ctx.textAlign = 'right';
-      // With several walks the points are pooled across walks with different
-      // baselines, so this fit mixes between-walk and within-walk variation —
-      // it can disagree with the correlation table's per-walk meta-analysis.
-      // Say so on the badge rather than let it pass as the same statistic.
-      const pooled = walkCount > 1 ? `pooled, ${walkCount} walks: ` : '';
-      const badgeText = isBinaryX
-        ? `${pooled}r = ` +
-          (Math.sign(m) * Math.sqrt(Math.max(0, Math.min(1, r2)))).toFixed(3)
-        : `${pooled}R² = ${r2.toFixed(3)}`;
-      const bw = ctx.measureText(badgeText).width;
-      ctx.fillStyle = 'rgba(0, 85, 204, 0.08)';
-      ctx.fillRect(width - padR - bw - 10, padT + 2, bw + 14, 18);
-      ctx.strokeStyle = 'rgba(0, 85, 204, 0.25)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(width - padR - bw - 10, padT + 2, bw + 14, 18);
-      ctx.fillStyle = trendC;
-      ctx.textAlign = 'right';
-      ctx.fillText(badgeText, width - padR - 3, padT + 15);
-    } finally {
-      if (typeof ctx.restore === 'function') ctx.restore();
+    } else {
+      // OLS trendline across the visible X range (clipped to the frame in Y)
+      ctx.strokeStyle = trendC;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(mapX(minX), mapY(m * minX + c));
+      ctx.lineTo(mapX(maxX), mapY(m * maxX + c));
+      ctx.stroke();
     }
+
+    // Text labels
+    ctx.fillStyle = textC;
+    ctx.font = '9px Inter, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(xLabel, padL + (width - padL - padR) / 2, height - 6);
+
+    ctx.save();
+    ctx.translate(10, padT + (height - padT - padB) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText(yLabel, 0, 0);
+    ctx.restore();
+
+    ctx.fillStyle = textC;
+    ctx.font = '8px Inter, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(isBinaryX ? 'no' : minX.toFixed(1), padL, height - padB + 10);
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      isBinaryX ? 'yes' : maxX.toFixed(1),
+      width - padR,
+      height - padB + 10,
+    );
+
+    ctx.textAlign = 'right';
+    ctx.fillText(minY.toFixed(2), padL - 5, height - padB);
+    ctx.fillText(maxY.toFixed(2), padL - 5, padT + 5);
+
+    // Fit badge in top-right corner: R² for a continuous X, |r| for a binary
+    // one (there R² is just the squared point-biserial correlation).
+    ctx.font = 'bold 10px Inter, sans-serif';
+    ctx.textAlign = 'right';
+    // With several walks the points are pooled across walks with different
+    // baselines, so this fit mixes between-walk and within-walk variation —
+    // it can disagree with the correlation table's per-walk meta-analysis.
+    // Say so on the badge rather than let it pass as the same statistic.
+    const pooled = walkCount > 1 ? `pooled, ${walkCount} walks: ` : '';
+    const badgeText = isBinaryX
+      ? `${pooled}r = ` +
+        (Math.sign(m) * Math.sqrt(Math.max(0, Math.min(1, r2)))).toFixed(3)
+      : `${pooled}R² = ${r2.toFixed(3)}`;
+    const bw = ctx.measureText(badgeText).width;
+    ctx.fillStyle = 'rgba(0, 85, 204, 0.08)';
+    ctx.fillRect(width - padR - bw - 10, padT + 2, bw + 14, 18);
+    ctx.strokeStyle = 'rgba(0, 85, 204, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(width - padR - bw - 10, padT + 2, bw + 14, 18);
+    ctx.fillStyle = trendC;
+    ctx.textAlign = 'right';
+    ctx.fillText(badgeText, width - padR - 3, padT + 15);
   },
 
   /**
@@ -842,16 +829,12 @@ export const CorrelationTableUI = {
     );
     if (!canvas) return;
 
-    // Rescale drawing buffer to match CSS size at the display's pixel ratio
-    // so dots, lines, and labels stay crisp on high-DPI screens.
-    const dpr = Math.max(
-      1,
-      (typeof window !== 'undefined' && window.devicePixelRatio) || 1,
-    );
+    // Match the drawing buffer to the canvas's box at the screen's own
+    // sharpness (drawRegressionScatter() scales to it).
     if (canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+      const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.round(canvas.clientWidth * dpr);
       canvas.height = Math.round(canvas.clientHeight * dpr);
-      if (canvas.dataset) canvas.dataset.dpr = String(dpr);
     }
 
     const scatterXMetric = /** @type {HTMLSelectElement} */ (
