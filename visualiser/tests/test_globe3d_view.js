@@ -1174,8 +1174,8 @@ test('Tour button in 3D camera controls toggles manager tour and updates UI', as
   btnTour.click();
   assert.strictEqual(tourToggled, 1);
   assert.ok(btnTour.classList.contains('active'), 'button marked active');
-  assert.match(btnTour.innerHTML, /fa-pause/, 'button icon updated to pause');
-  assert.strictEqual(btnTour.title, 'Pause Replay Tour');
+  assert.match(btnTour.innerHTML, /fa-stop/, 'button icon updated to stop');
+  assert.strictEqual(btnTour.title, 'Stop Replay Tour (Space to pause)');
 
   // Click 2 -> pause / stop tour
   btnTour.click();
@@ -1255,8 +1255,8 @@ test('Hotspot Tour button sits next to the Tour button, replaces Top View, and o
 
   btnHotspot.click();
   assert.ok(btnHotspot.classList.contains('active'));
-  assert.match(btnHotspot.innerHTML, /fa-pause/);
-  assert.strictEqual(btnHotspot.title, 'Pause Hotspot Tour');
+  assert.match(btnHotspot.innerHTML, /fa-stop/);
+  assert.strictEqual(btnHotspot.title, 'Stop Hotspot Tour (Space to pause)');
   assert.ok(!btnTour.classList.contains('active'));
 
   // Switch straight to the replay: the hotspot button goes back to idle.
@@ -1317,8 +1317,8 @@ test('Space toggles tour pause/resume via keyboard, updating the tour button and
   assert.strictEqual(toggleCalls, 2);
   assert.strictEqual(V.manager._isPaused, false);
   assert.strictEqual(tweenCancels, 1, 'resuming does not re-cancel the tween');
-  assert.match(btnTour.innerHTML, /fa-pause/, 'resumed shows the pause icon');
-  assert.strictEqual(btnTour.title, 'Pause Replay Tour');
+  assert.match(btnTour.innerHTML, /fa-stop/, 'resumed shows the stop icon');
+  assert.strictEqual(btnTour.title, 'Stop Replay Tour (Space to pause)');
 
   V._cancelGraphTween = realCancel;
   V.manager = null;
@@ -1378,6 +1378,143 @@ test('3D globe keyboard shortcuts: Space/arrows are no-ops with no tour running,
   dispatch(' ');
   assert.strictEqual(calls, 1);
 
+  // Space on a focused tour button pauses the tour; ArrowUp also works.
+  const btnTour = doc.getElementById('g3dBtnTour');
+  dispatch(' ', btnTour);
+  dispatch('ArrowUp', btnTour);
+  assert.strictEqual(
+    calls,
+    3,
+    'Space and ArrowUp work when focus is on the tour button',
+  );
+
+  // SELECT, unrelated BUTTON, contentEditable, and modifier combos are ignored.
+  const sel = doc.createElement('select');
+  const btn = doc.createElement('button');
+  const ed = doc.createElement('div');
+  ed.setAttribute('contenteditable', 'true');
+  doc.body.append(sel, btn, ed);
+  dispatch(' ', sel);
+  dispatch('ArrowUp', sel);
+  dispatch(' ', btn);
+  dispatch(' ', ed);
+  doc.dispatchEvent(
+    new window.KeyboardEvent('keydown', {
+      key: ' ',
+      ctrlKey: true,
+      bubbles: true,
+    }),
+  );
+  doc.dispatchEvent(
+    new window.KeyboardEvent('keydown', {
+      key: 'ArrowUp',
+      metaKey: true,
+      bubbles: true,
+    }),
+  );
+  sel.remove();
+  btn.remove();
+  ed.remove();
+  assert.strictEqual(
+    calls,
+    3,
+    'SELECT, unrelated BUTTON Space, contentEditable, and Ctrl/Meta combos are ignored',
+  );
+
+  V.manager = null;
+  V.isActive = false;
+});
+
+test('clicking a paused tour button resumes it instead of stopping it', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const V = window.GSRGlobe3DView;
+  const doc = window.document;
+  const btnTour = doc.getElementById('g3dBtnTour');
+
+  let resumed = 0;
+  let stopped = 0;
+  V.manager = {
+    _isTouring: true,
+    _tourMode: 'replay',
+    _isPaused: true,
+    _isOrbiting: false,
+    toggleTourPause() {
+      resumed++;
+      this._isPaused = false;
+      V._onTourPauseChange(false);
+    },
+    toggleReplayTour() {
+      stopped++;
+      this._isTouring = false;
+      return false;
+    },
+  };
+  V.isActive = true;
+  V._updateTourBtn(true, true, 'replay');
+  assert.match(btnTour.innerHTML, /fa-play/);
+
+  btnTour.click();
+  assert.strictEqual(resumed, 1, 'clicking Resume calls toggleTourPause');
+  assert.strictEqual(stopped, 0, 'does not stop/reset the paused tour');
+  assert.match(btnTour.innerHTML, /fa-stop/, 'switches back to stop icon');
+  assert.strictEqual(btnTour.title, 'Stop Replay Tour (Space to pause)');
+
+  V._setStatus('');
+  V.manager = null;
+  V.isActive = false;
+});
+
+test('ArrowUp/ArrowDown flashes tour speed in #globe3dStatus, and _updateLegend hides when no GPS', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const V = window.GSRGlobe3DView;
+  const doc = window.document;
+  const statusEl = doc.getElementById('globe3dStatus');
+  const legendEl = doc.getElementById('g3dLegend');
+
+  V.manager = {
+    _isTouring: true,
+    _isPaused: false,
+    _isOrbiting: false,
+    setAutoCameraSpeed: () => 1.5,
+  };
+  V.isActive = true;
+  doc.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+  );
+  assert.strictEqual(statusEl.style.display, 'block');
+  assert.match(statusEl.textContent, /Tour speed: 1\.5×/);
+
+  // Active non-flash status is not overwritten by _flashStatus.
+  V._setStatus('Loading buildings...');
+  V._flashStatus('Tour speed: 2×');
+  assert.strictEqual(statusEl.textContent, 'Loading buildings...');
+  V._setStatus('');
+
+  // Orbit mode flashes "Orbit speed" rather than "Tour speed".
+  V.manager._isTouring = false;
+  V.manager._isOrbiting = true;
+  doc.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+  );
+  assert.match(statusEl.textContent, /Orbit speed: 1\.5×/);
+  V._setStatus('');
+
+  // _updateLegend hides when no GPS and shows when GPS exists.
+  const prevAnalyzer = window.AppState.analyzer;
+  window.AppState.analyzer = {
+    hasSpatialData: false,
+    raw: [{ hasGps: false }],
+  };
+  V._updateLegend();
+  assert.strictEqual(legendEl.style.display, 'none', 'hidden without GPS');
+
+  window.AppState.analyzer = { hasSpatialData: true, raw: [{ hasGps: true }] };
+  V._updateLegend();
+  assert.strictEqual(legendEl.style.display, '', 'shown with GPS');
+
+  window.AppState.analyzer = prevAnalyzer;
   V.manager = null;
   V.isActive = false;
 });
