@@ -240,6 +240,14 @@ export const OsmOverlayUI = {
     // is driven entirely by GSRUI.setOsmOverlay / syncOsmOverlay, not isEnriched.
     const enriched = analyzers.filter((a) => a.isEnriched);
     const isEnriched = enriched.length > 0;
+    const hasNdvi = analyzers.some((a) =>
+      Boolean(
+        a.hasNdvi ||
+          a.raw?.some(
+            (p) => Number.isFinite(p.ndvi) || Number.isFinite(p.ndvi_50m),
+          ),
+      ),
+    );
 
     this.updateSpatialDataIndicator();
 
@@ -253,6 +261,11 @@ export const OsmOverlayUI = {
     // this is safe on every track switch / enrichment. See GSRUI.setOsmOverlay.
     this.syncOsmOverlay();
 
+    document.querySelectorAll('.ndvi-option').forEach((opt) => {
+      if (hasNdvi) opt.removeAttribute('disabled');
+      else opt.setAttribute('disabled', 'true');
+    });
+
     if (isEnriched) {
       document.querySelectorAll('.osm-option').forEach((opt) => {
         opt.removeAttribute('disabled');
@@ -264,18 +277,22 @@ export const OsmOverlayUI = {
       document.querySelectorAll('.osm-option').forEach((opt) => {
         opt.setAttribute('disabled', 'true');
       });
-      // Only fall back to GSR if the current metric is an OSM-only one that just
-      // became unavailable — don't clobber a plain choice like Phasic.
-      const cur = select?.selectedOptions?.[0];
-      if (cur?.classList.contains('osm-option')) {
-        select.value = 'gsr';
-        if (AppState.mapManager)
-          AppState.mapManager.activeColoringMetric = 'gsr';
-      }
       if (envPanel?.closest('.panel-fullscreen-overlay')) {
         Controllers.layoutManager?.exitAllPanelFullscreen?.();
       }
       envPanel.hidden = true;
+    }
+
+    // Only fall back to GSR if the current metric is an OSM/NDVI-only one that
+    // just became unavailable — don't clobber a plain choice like Phasic.
+    const cur = select?.selectedOptions?.[0];
+    if (
+      cur?.disabled &&
+      (cur.classList.contains('osm-option') ||
+        cur.classList.contains('ndvi-option'))
+    ) {
+      select.value = 'gsr';
+      if (AppState.mapManager) AppState.mapManager.activeColoringMetric = 'gsr';
     }
   },
 };
