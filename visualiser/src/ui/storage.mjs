@@ -42,26 +42,10 @@ export const DETECTOR_TOGGLE_KEYS = [
 ];
 
 /**
- * The alternative detectors are mutually exclusive; if restored settings have
- * several checked, keep the highest-precedence one (prominence > cvxEDA >
- * sparsEDA > deconvolution, matching analyze()). Setting .checked in code
- * does not fire 'change', so this cannot loop.
- * @param {Object<string, HTMLInputElement>} S - AppState.sliders.
- */
-export function normalizeDetectorCheckboxes(S) {
-  let kept = false;
-  for (const key of DETECTOR_TOGGLE_KEYS) {
-    if (!S[key]) continue;
-    if (!kept && S[key].checked) kept = true;
-    else S[key].checked = false;
-  }
-}
-
-/**
- * Write GSR analysis slider and detector-checkbox values into `S` (`AppState.sliders`).
- * Exported as a standalone function (like `normalizeDetectorCheckboxes`) so both
- * `GSRStorage.applyPreset` and `GSRTrackManager.loadActiveTrackParams` share one
- * implementation even when `GSRStorage` is mocked in isolated track unit tests.
+ * Write GSR analysis slider and detector-radio values into `S` (`AppState.sliders`).
+ * Exported as a standalone function so both `GSRStorage.applyPreset` and
+ * `GSRTrackManager.loadActiveTrackParams` share one implementation even when
+ * `GSRStorage` is mocked in isolated track unit tests.
  *
  * @param {Object<string, HTMLInputElement>|null|undefined} S
  * @param {Record<string, any>} gsr
@@ -102,15 +86,26 @@ export function writeGsrSlidersToDom(gsr, S, { withDefaults = false } = {}) {
         : src.hotspotPercentile;
   }
 
-  for (const key of [
-    'useGaitFilter',
-    'repairGsrDisconnects',
-    ...DETECTOR_TOGGLE_KEYS,
-  ]) {
+  for (const key of ['useGaitFilter', 'repairGsrDisconnects']) {
     if (src[key] !== undefined && S[key]) S[key].checked = Boolean(src[key]);
   }
 
-  normalizeDetectorCheckboxes(S);
+  // Pick the highest-precedence detector from src before touching the radios
+  // so native radio grouping cannot let a later flag uncheck an earlier winner,
+  // and a partial preset specifying one detector overrides the old DOM choice.
+  const hasDetectorInSrc = DETECTOR_TOGGLE_KEYS.some(
+    (key) => src[key] !== undefined,
+  );
+  if (hasDetectorInSrc) {
+    const winner =
+      DETECTOR_TOGGLE_KEYS.find((key) => S[key] && Boolean(src[key])) ?? null;
+    for (const key of DETECTOR_TOGGLE_KEYS) {
+      if (S[key]) S[key].checked = key === winner;
+    }
+    if (S.useFullScanDetector) {
+      S.useFullScanDetector.checked = !winner;
+    }
+  }
 }
 
 // The Collective view's contour surface sliders: saved in presets

@@ -187,12 +187,15 @@ export const GSREvents = {
   },
 
   /**
-   * Update the dimmed state of a slider-group based on whether value is 0 (off).
+   * Update the dimmed state of a slider-group based on whether the slider is off.
    */
   updateFilterDim(slider) {
     const group = slider.closest('.slider-group');
     if (!group) return;
-    group.classList.toggle('filter-off', parseFloat(slider.value) === 0);
+    const def = GSREvents._sliderDef(slider.id);
+    const val = parseFloat(slider.value);
+    const isOff = def?.offAt !== undefined ? val <= def.offAt : val === 0;
+    group.classList.toggle('filter-off', isOff);
   },
 
   /**
@@ -543,10 +546,27 @@ export const GSREvents = {
   },
 
   /**
+   * Dim and disable the Surface Opacity slider while the shaded surface layer is off.
+   * @param {boolean} [on]
+   */
+  syncSurfaceOpacityInertState(
+    on = !!document
+      .getElementById('btnToggleMapSurface')
+      ?.classList.contains('active'),
+  ) {
+    const opacityGroup = document.getElementById('surfaceOpacityGroup');
+    if (opacityGroup) opacityGroup.classList.toggle('ctrl-inert', !on);
+    const opacityInput = /** @type {HTMLInputElement|null} */ (
+      document.getElementById('surfaceOpacity')
+    );
+    if (opacityInput) opacityInput.disabled = !on;
+  },
+
+  /**
    * Peak Preservation has no effect when the collective surface's topography
    * source is Peak Arousal Hotspots (see generateContourSurface()'s
-   * `topographySource !== 'peaks'` gate) — hide it entirely rather than
-   * leaving an inert control on screen.
+   * `topographySource !== 'peaks'` gate) — keep it visible but inert and
+   * disabled so the help text explaining why remains readable.
    */
   updatePeakPreservationInertState() {
     const topoSource = /** @type {HTMLSelectElement} */ (
@@ -554,7 +574,12 @@ export const GSREvents = {
     );
     const group = document.getElementById('peakPreservationGroup');
     if (!topoSource || !group) return;
-    group.style.display = topoSource.value === 'peaks' ? 'none' : '';
+    const inert = topoSource.value === 'peaks';
+    group.classList.toggle('ctrl-inert', inert);
+    const input = /** @type {HTMLInputElement|null} */ (
+      document.getElementById('peakPreservation')
+    );
+    if (input) input.disabled = inert;
   },
 
   /**
@@ -601,16 +626,7 @@ export const GSREvents = {
     if (C?.gridResolution) {
       syncFormattedLabels(CONTOUR_SLIDER_DEFS);
 
-      const btnToggleMapSurface = document.getElementById(
-        'btnToggleMapSurface',
-      );
-      const opacityGroup = document.getElementById('surfaceOpacityGroup');
-      if (btnToggleMapSurface && opacityGroup) {
-        opacityGroup.classList.toggle(
-          'ctrl-inert',
-          !btnToggleMapSurface.classList.contains('active'),
-        );
-      }
+      GSREvents.syncSurfaceOpacityInertState();
 
       GSREvents.updatePeakPreservationInertState();
     }

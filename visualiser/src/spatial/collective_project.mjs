@@ -274,6 +274,7 @@ export const GSRCollectiveProject = {
           AppState.mapManager[toggleMethod](!!active);
         }
       });
+      Controllers.events?.syncSurfaceOpacityInertState?.();
     }
 
     Controllers.trackManager.renderTrackList();

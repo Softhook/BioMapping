@@ -575,6 +575,35 @@ input[type="range"]:disabled::-moz-range-thumb {
   border-radius: 50%;
 }
 
+/* Mutually exclusive radio options (Peak Detector) */
+.detector-radio-group {
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+
+.radio-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px 0;
+  cursor: pointer;
+}
+
+.radio-option input[type="radio"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.radio-option input[type="radio"]:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
 /* Accessibility Focus Indicators */
 .btn:focus-visible,
 .btn-outline:focus-visible,

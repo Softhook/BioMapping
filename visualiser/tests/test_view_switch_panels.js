@@ -523,3 +523,117 @@ test('Rise Speed legend renders 5 discrete swatches instead of a gradient bar', 
   );
   assert.deepStrictEqual(rows, window.ResponseDynamics.SPEED_LABELS);
 });
+
+test('Peak Detector controls are radio buttons that keep dependent controls in sync', async () => {
+  const { window, $ } = await boot();
+  const ids = [
+    'useFullScanDetector',
+    'usePeakProminence',
+    'useDeconvolution',
+    'useSparsEDA',
+    'useCvxEDA',
+  ];
+  for (const id of ids) {
+    const el = $(id);
+    assert.strictEqual(el.type, 'radio', `${id} is a radio button`);
+    assert.strictEqual(el.name, 'peakDetector', `${id} shares group name`);
+  }
+
+  const pick = (id) => {
+    const el = $(id);
+    el.checked = true;
+    el.dispatchEvent(new window.Event('change', { bubbles: true }));
+  };
+
+  pick('useCvxEDA');
+  assert.strictEqual($('tonicMethod').disabled, true);
+  assert.strictEqual($('tonicWindow').disabled, true);
+  assert.ok($('tonicMethodGroup').classList.contains('ctrl-inert'));
+
+  pick('usePeakProminence');
+  assert.strictEqual($('tonicMethod').disabled, false);
+  assert.strictEqual($('shapeMinSnr').disabled, true);
+  assert.ok(
+    $('shapeMinSnr').closest('.slider-group').classList.contains('ctrl-inert'),
+  );
+
+  pick('useFullScanDetector');
+  assert.strictEqual($('shapeMinSnr').disabled, false);
+  assert.strictEqual($('tonicMethod').disabled, false);
+  assert.strictEqual($('useFullScanDetector').checked, true);
+});
+
+test('Surface Opacity, Min Walks per Place, and Peak Preservation reflect off and inert states honestly', async () => {
+  const { window, $, click } = await boot();
+  click($('btnCollectiveView'));
+
+  // Surface Opacity: toggled off -> inert and disabled; back on -> enabled.
+  assert.strictEqual($('surfaceOpacity').disabled, false);
+  click($('btnToggleMapSurface'));
+  assert.ok($('surfaceOpacityGroup').classList.contains('ctrl-inert'));
+  assert.strictEqual($('surfaceOpacity').disabled, true);
+  click($('btnToggleMapSurface'));
+  assert.ok(!$('surfaceOpacityGroup').classList.contains('ctrl-inert'));
+  assert.strictEqual($('surfaceOpacity').disabled, false);
+
+  // Min Walks per Place: off at 1, active at 2.
+  const minWalks = $('minPlaceWalks');
+  const minWalksGroup = $('minPlaceWalksGroup');
+  minWalks.value = '1';
+  minWalks.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok(minWalksGroup.classList.contains('filter-off'));
+  minWalks.value = '2';
+  minWalks.dispatchEvent(new window.Event('input', { bubbles: true }));
+  assert.ok(!minWalksGroup.classList.contains('filter-off'));
+
+  // Peak Preservation: visible-but-inert and disabled when topoSource is 'peaks'.
+  const topo = $('topoSource');
+  topo.value = 'peaks';
+  topo.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.notStrictEqual($('peakPreservationGroup').style.display, 'none');
+  assert.ok($('peakPreservationGroup').classList.contains('ctrl-inert'));
+  assert.strictEqual($('peakPreservation').disabled, true);
+
+  topo.value = 'phasic';
+  topo.dispatchEvent(new window.Event('change', { bubbles: true }));
+  assert.ok(!$('peakPreservationGroup').classList.contains('ctrl-inert'));
+  assert.strictEqual($('peakPreservation').disabled, false);
+});
+
+test('writeGsrSlidersToDom preserves detector precedence on real radio buttons', async () => {
+  const { window, $ } = await boot();
+  const { writeGsrSlidersToDom } = require('../src/ui/storage.mjs');
+  const S = window.AppState.sliders;
+  writeGsrSlidersToDom(
+    {
+      usePeakProminence: true,
+      useDeconvolution: true,
+      useCvxEDA: true,
+    },
+    S,
+  );
+  assert.strictEqual($('usePeakProminence').checked, true);
+  assert.strictEqual($('useCvxEDA').checked, false);
+  assert.strictEqual($('useDeconvolution').checked, false);
+  assert.strictEqual($('useFullScanDetector').checked, false);
+
+  // Partial preset naming a lower-priority detector overrides the old DOM radio.
+  writeGsrSlidersToDom({ useCvxEDA: true }, S);
+  assert.strictEqual($('useCvxEDA').checked, true);
+  assert.strictEqual($('usePeakProminence').checked, false);
+
+  // Preset with no detector keys leaves the current detector untouched.
+  writeGsrSlidersToDom({ peakThreshold: 0.1 }, S);
+  assert.strictEqual($('useCvxEDA').checked, true);
+
+  writeGsrSlidersToDom(
+    {
+      usePeakProminence: false,
+      useCvxEDA: false,
+      useSparsEDA: false,
+      useDeconvolution: false,
+    },
+    S,
+  );
+  assert.strictEqual($('useFullScanDetector').checked, true);
+});

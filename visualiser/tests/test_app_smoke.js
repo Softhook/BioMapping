@@ -256,8 +256,9 @@ test('the "Driver (ISCR)" graph view is enabled only while a deconvolution/cvxED
   fireChange(graphView);
   assert.strictEqual(window.AppState.graphView, 'phasicDriver');
 
-  decon.checked = false;
-  fireChange(decon);
+  const fullScan = document.getElementById('useFullScanDetector');
+  fullScan.checked = true;
+  fireChange(fullScan);
   await settle();
   assert.strictEqual(
     driverOpt.disabled,

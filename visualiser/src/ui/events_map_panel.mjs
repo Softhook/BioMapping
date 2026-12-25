@@ -123,10 +123,9 @@ export const MapPanelEvents = {
     }
 
     bindMapToggle('btnToggleMapIsolines', 'toggleIsolines');
-    const opacityGroup = document.getElementById('surfaceOpacityGroup');
     bindMapToggle('btnToggleMapSurface', 'toggleSurface', {
       onAfter: (on) => {
-        if (opacityGroup) opacityGroup.classList.toggle('ctrl-inert', !on);
+        this.syncSurfaceOpacityInertState(on);
       },
     });
     bindMapToggle('btnToggleMapTracks', 'toggleTracks');

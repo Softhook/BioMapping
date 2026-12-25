@@ -280,50 +280,37 @@
             <div class="control-subgroup-title">Peak Detector</div>
             <p class="help-text" style="margin-top:-2px;margin-bottom:6px;">Five different peak detection methods. A peak is a short rise in skin conductance (a skin conductance response, SCR). Only one method can be on at a time.</p>
 
-            <div class="toggle-group">
-              <label class="switch">
-                <input type="checkbox" id="useFullScanDetector" aria-label="Trough-to-Peak Detector" checked>
-                <span class="slider round"></span>
+            <fieldset class="detector-radio-group" aria-label="Peak Detector">
+              <label class="radio-option">
+                <input type="radio" name="peakDetector" id="useFullScanDetector" checked>
+                <span class="toggle-label">Trough-to-Peak Detector</span>
               </label>
-              <span class="toggle-label">Trough-to-Peak Detector</span>
-            </div>
-            <p class="help-text" style="margin-top:4px;">A peak counts when the signal has risen by at least the Min Peak Amplitude from the low point where the rise began. Peaks are at least 1.3&nbsp;s apart. Uses all three thresholds below.</p>
+              <p class="help-text" style="margin-top:4px;">A peak counts when the signal has risen by at least the Min Peak Amplitude from the low point where the rise began. Peaks are at least 1.3&nbsp;s apart. Uses all three thresholds below.</p>
 
-            <div class="toggle-group" style="margin-top:8px;">
-              <label class="switch">
-                <input type="checkbox" id="usePeakProminence" aria-label="Prominence Detector">
-                <span class="slider round"></span>
+              <label class="radio-option">
+                <input type="radio" name="peakDetector" id="usePeakProminence">
+                <span class="toggle-label">Prominence Detector</span>
               </label>
-              <span class="toggle-label">Prominence Detector</span>
-            </div>
-            <p class="help-text" style="margin-top:4px;">Measures how far each high point stands out from the dips around it, the way a hilltop stands out from its valleys. Good at separating two responses close together, as long as the signal dips between them.</p>
+              <p class="help-text" style="margin-top:4px;">Measures how far each high point stands out from the dips around it, the way a hilltop stands out from its valleys. Good at separating two responses close together, as long as the signal dips between them.</p>
 
-            <div class="toggle-group" style="margin-top:8px;">
-              <label class="switch">
-                <input type="checkbox" id="useDeconvolution" aria-label="Matching Pursuit">
-                <span class="slider round"></span>
+              <label class="radio-option">
+                <input type="radio" name="peakDetector" id="useDeconvolution">
+                <span class="toggle-label">Matching Pursuit</span>
               </label>
-              <span class="toggle-label">Matching Pursuit</span>
-            </div>
-            <p class="help-text" style="margin-top:4px;">Treats the signal as a pile of overlapping responses that all share one standard shape (quick rise, slow fall) and separates them. Adds the Driver graph view. Uses all three thresholds below.</p>
+              <p class="help-text" style="margin-top:4px;">Treats the signal as a pile of overlapping responses that all share one standard shape (quick rise, slow fall) and separates them. Adds the Driver graph view. Uses all three thresholds below.</p>
 
-            <div class="toggle-group" style="margin-top:8px;">
-              <label class="switch">
-                <input type="checkbox" id="useSparsEDA" aria-label="SparsEDA">
-                <span class="slider round"></span>
+              <label class="radio-option">
+                <input type="radio" name="peakDetector" id="useSparsEDA">
+                <span class="toggle-label">SparsEDA</span>
               </label>
-              <span class="toggle-label">SparsEDA</span>
-            </div>
-            <p class="help-text" style="margin-top:4px;">Takes overlapping responses apart, but tries response shapes of several lengths and keeps the fewest responses that explain the signal. Adds the Driver and Rise Speed views. Uses all three thresholds below.</p>
+              <p class="help-text" style="margin-top:4px;">Takes overlapping responses apart, but tries response shapes of several lengths and keeps the fewest responses that explain the signal. Adds the Driver and Rise Speed views. Uses all three thresholds below.</p>
 
-            <div class="toggle-group" style="margin-top:8px;">
-              <label class="switch">
-                <input type="checkbox" id="useCvxEDA" aria-label="cvxEDA">
-                <span class="slider round"></span>
+              <label class="radio-option">
+                <input type="radio" name="peakDetector" id="useCvxEDA">
+                <span class="toggle-label">cvxEDA</span>
               </label>
-              <span class="toggle-label">cvxEDA</span>
-            </div>
-            <p class="help-text" style="margin-top:4px;">Works out the slow background level and the individual responses together. Adds the Driver graph view. Uses all three thresholds below.</p>
+              <p class="help-text" style="margin-top:4px;">Works out the slow background level and the individual responses together. Adds the Driver graph view. Uses all three thresholds below.</p>
+            </fieldset>
             <div class="deconv-truncation-warning" id="deconvTruncationWarning" style="display: none;">
               <i class="fa-solid fa-triangle-exclamation"></i> The calculation hit its step limit before it finished on this walk, so some small responses may be missing and the peak count may be a little low. Larger responses are not affected.
             </div>
@@ -706,7 +693,7 @@
                 <span class="slider-value" id="valPeakPreservation">10%</span>
               </div>
               <input type="range" id="peakPreservation" min="0" max="1" step="0.05" value="0.1">
-              <p class="help-text">Only affects Phasic/Tonic/AUC/Arousal surfaces — hidden while Topography Source is set to Peak Arousal Hotspots, since it has no effect there. 0% = plain average — a few high-arousal moments can get buried by many calmer ones nearby. 100% = the most aroused moment recorded near each spot wins outright, even if it's a single outlier.</p>
+              <p class="help-text">Only affects Phasic/Tonic/AUC/Arousal surfaces — inactive while Topography Source is set to Peak Arousal Hotspots, since it has no effect there. 0% = plain average — a few high-arousal moments can get buried by many calmer ones nearby. 100% = the most aroused moment recorded near each spot wins outright, even if it's a single outlier.</p>
             </div>
 
             <div class="slider-group">

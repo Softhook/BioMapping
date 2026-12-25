@@ -72,6 +72,7 @@ export const GPS_SLIDER_DEFS = [
   {
     id: 'minPlaceWalks',
     labelId: 'valMinPlaceWalks',
+    offAt: 1,
     fmt: (v) => (v <= 1 ? 'off' : `${Math.round(v)} walks`),
   },
 ];

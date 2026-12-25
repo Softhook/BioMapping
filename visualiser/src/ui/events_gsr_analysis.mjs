@@ -34,42 +34,24 @@ export const GsrAnalysisEvents = {
       this.gsrSettingChanged();
     });
 
-    // ── Alternative-detector toggles (Prominence / Deconv / SparsEDA / cvxEDA) ──
-    // Mutually exclusive: analyze() only ever runs one detector, so turning one
-    // alternative ON forces the others OFF (setting .checked in code does not
-    // re-fire 'change', so no loop). Turning all OFF drops back to the
-    // Trough-to-Peak (full-scan) detector, whose box then re-ticks. Each re-runs the full pipeline.
+    // ── Peak detector radio group (Full-scan / Prominence / Deconv / SparsEDA / cvxEDA) ──
+    // Mutually exclusive: analyze() only ever runs one detector. Setting
+    // .checked on the others handles stubbed DOMs without native radio grouping.
     const applyDetectorChange = () => {
       this.syncDetectorDependentControls();
       BusyOverlay.run('Re-analysing…', () => this.gsrSettingChanged());
     };
-    DETECTOR_TOGGLE_KEYS.forEach((id) => {
+    const detectorKeys = ['useFullScanDetector', ...DETECTOR_TOGGLE_KEYS];
+    detectorKeys.forEach((id) => {
       if (!S[id]) return;
       S[id].addEventListener('change', () => {
-        if (S[id].checked) {
-          DETECTOR_TOGGLE_KEYS.forEach((other) => {
-            if (other !== id && S[other]) S[other].checked = false;
-          });
-        }
-        applyDetectorChange();
-      });
-    });
-
-    // Trough-to-Peak (full-scan) is on exactly when every alternative is off. Ticking it turns
-    // the alternatives off; unticking it is refused, since some detector must
-    // be running — pick another detector to switch away from it.
-    if (S.useFullScanDetector) {
-      S.useFullScanDetector.addEventListener('change', () => {
-        if (!S.useFullScanDetector.checked) {
-          S.useFullScanDetector.checked = true;
-          return;
-        }
-        DETECTOR_TOGGLE_KEYS.forEach((id) => {
-          if (S[id]) S[id].checked = false;
+        if (!S[id].checked) return;
+        detectorKeys.forEach((other) => {
+          if (other !== id && S[other]) S[other].checked = false;
         });
         applyDetectorChange();
       });
-    }
+    });
     this.syncDetectorDependentControls(); // initial state
 
     // ── Gait filter toggle (Linkwitz-Riley LR4 gait filter) ──
