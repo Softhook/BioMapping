@@ -608,6 +608,11 @@ static bool live_stream_tick_locked(SessionCore* s, uint8_t packet[BT_STREAM_PAC
     return true;
 }
 
+// Whether a reading is skin: neither cuffs off nor a short circuit.
+static bool gsr_reading_valid(float ns) {
+    return ns >= GSR_VALID_MIN_NS && ns <= GSR_VALID_MAX_NS;
+}
+
 // Every other mode's tick, lock held. rf_rssi is NULL when the radio
 // isn't recording. Returns false if this tick's row didn't fit.
 static bool recording_tick_locked(SessionCore* s, const float* rf_rssi) {
@@ -629,6 +634,7 @@ static bool recording_tick_locked(SessionCore* s, const float* rf_rssi) {
         gsr_sensor_tick(s->gsr);                                  // 100 ms mean, gain switching
         float raw_sample = gsr_sensor_get_raw_sample_ns(s->gsr);  // one reading, nS (Diagnostics)
         raw = gsr_sensor_get_raw(s->gsr);                         // ~100 ms mean, nS
+        float prev = s->pipeline.display.filtered_ns;             // the same, last tick
         s->pipeline.display.raw_sample_ns    = raw_sample;
         s->pipeline.display.filtered_ns      = raw;
         s->pipeline.display.raw_sample_count = gsr_sensor_get_raw_sample_count(s->gsr);
@@ -637,13 +643,15 @@ static bool recording_tick_locked(SessionCore* s, const float* rf_rssi) {
         // reading carries all of the mains hum, which the 10 Hz ticks turn
         // into a slow wave that looks like a real change, and several times
         // the mean's noise.
-        bool valid = (raw >= GSR_VALID_MIN_NS && raw <= GSR_VALID_MAX_NS);
-        if(valid) {
-            // A big jump (fingers back on) snaps the display filter and
-            // restarts the graph's line from the new value instead of drawing
-            // a spike.
-            float delta = fabsf(raw - s->pipeline.display.smoothed);
-            bool recovering = s->pipeline.display.primed && (delta > GSR_RECOVERY_JUMP_NS);
+        if(gsr_reading_valid(raw)) {
+            // Fingers back on, or a big jump in one tick: snap the display
+            // filter to the new value and restart the graph's line there,
+            // instead of drawing a spike. Compared with the last reading, not
+            // with the filter's output: that runs about 0.4 s behind, so a
+            // strong skin response would count as a jump and be left out of
+            // the graph.
+            bool recovering = s->pipeline.display.primed &&
+                (!gsr_reading_valid(prev) || fabsf(raw - prev) > GSR_RECOVERY_JUMP_NS);
 
             if(recovering) {
                 s->pipeline.display.smooth_iir = raw;

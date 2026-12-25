@@ -395,53 +395,36 @@ static void send_option_error(int code, const char* message) {
 }
 
 static bool apply_sd_option(WifiFilesOption option, int value) {
+    // First, so that `before` has the card's other options: a failed save
+    // must not put them back to the defaults.
+    settings_cardputer_load_missing();
+    const CardputerSettings before = g_settings;
     switch(option) {
-    case WifiFilesOptionGpsProfile: {
-        GpsNavModel prev = g_settings.nav_model;
+    case WifiFilesOptionGpsProfile:
         g_settings.nav_model = (GpsNavModel)value;
-        if(settings_cardputer_save()) return true;
-        g_settings.nav_model = prev;
-        return false;
-    }
-    case WifiFilesOptionSuperS: {
-        bool prev = g_settings.super_s;
+        break;
+    case WifiFilesOptionSuperS:
         g_settings.super_s = value != 0;
-        if(settings_cardputer_save()) return true;
-        g_settings.super_s = prev;
-        return false;
-    }
-    case WifiFilesOptionAutoZoom: {
-        bool prev = g_settings.zoom_enabled;
+        break;
+    case WifiFilesOptionAutoZoom:
         g_settings.zoom_enabled = value != 0;
-        if(settings_cardputer_save()) return true;
-        g_settings.zoom_enabled = prev;
-        return false;
-    }
-    case WifiFilesOptionBacklight: {
-        bool prev = g_settings.backlight_on;
+        break;
+    case WifiFilesOptionBacklight:
         g_settings.backlight_on = value != 0;
-        if(settings_cardputer_save()) return true;
-        g_settings.backlight_on = prev;
-        backlight_cardputer_apply();
-        return false;
-    }
-    case WifiFilesOptionSound: {
-        bool prev = g_settings.sound_enabled;
+        break;
+    case WifiFilesOptionSound:
         g_settings.sound_enabled = value != 0;
-        if(settings_cardputer_save()) return true;
-        g_settings.sound_enabled = prev;
-        return false;
-    }
-    case WifiFilesOptionDebugFields: {
-        bool prev = g_settings.debug_fields_enabled;
+        break;
+    case WifiFilesOptionDebugFields:
         g_settings.debug_fields_enabled = value != 0;
-        if(settings_cardputer_save()) return true;
-        g_settings.debug_fields_enabled = prev;
-        return false;
-    }
+        break;
     default:
         return false;
     }
+    if(settings_cardputer_save()) return true;
+    g_settings = before;
+    backlight_cardputer_apply();
+    return false;
 }
 
 static bool apply_option(WifiFilesOption option, int value) {
@@ -790,7 +773,6 @@ bool wifi_files_start(M5Canvas& canvas) {
         Serial.println("[WiFi] warning: SD card not ready");
         return false;
     }
-    settings_cardputer_load_missing();
 
     g_wf.io_buf = new (std::nothrow) uint8_t[IO_BUF_BYTES];
     if(!g_wf.io_buf) {

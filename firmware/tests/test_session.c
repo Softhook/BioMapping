@@ -1540,6 +1540,48 @@ static void test_gsr_recovery_jump_no_spike(void) {
     assert(step_after < 1.0f);
 }
 
+// A strong skin response, 0.1 V up over 3 s, climbs faster than the display
+// filter follows, but it isn't a jump: the graph must show all of it.
+static void test_gsr_fast_rise_is_drawn(void) {
+    printf("Running test_gsr_fast_rise_is_drawn...\n");
+    start_with_modules(BioMapModeGsrOnly, settings(), 0.5f);
+    G.skin_v = 0.10f;
+    tick(30);
+    float before = S.pipeline.display.smoothed;
+    const GraphRing* ring = &S.pipeline.graph.ring[0];
+    float drawn = 0.0f;
+    float biggest_lag = 0.0f;
+    for(int t = 0; t < 60; t++) {
+        if(t < 30) G.skin_v += 0.10f / 30.0f;
+        tick(1);
+        drawn += ring->buf[(ring->head + GRAPH_N - 1) % GRAPH_N] / GRAPH_RATE_SCALE;
+        float lag = fabsf(S.pipeline.display.filtered_ns - S.pipeline.display.smoothed);
+        if(lag > biggest_lag) biggest_lag = lag;
+    }
+    float rise = S.pipeline.display.smoothed - before;
+    assert(biggest_lag > 500.0f);  // or this wouldn't test anything
+    assert(rise > 3000.0f);
+    assert(fabsf(drawn - rise) < 0.01f * rise);
+}
+
+// Cuffs off, then back on at a new level: no spike, however small the steps
+// between one reading and the next.
+static void test_gsr_cuffs_back_on_no_spike(void) {
+    printf("Running test_gsr_cuffs_back_on_no_spike...\n");
+    start_with_modules(BioMapModeGsrOnly, settings(), 0.5f);
+    G.skin_v = 0.10f;
+    tick(30);
+    G.skin_v = 0.0f;
+    tick(30);
+    G.skin_v = 0.008f;  // ~350 nS: a small step up from nothing
+    tick(1);
+    const GraphRing* ring = &S.pipeline.graph.ring[0];
+    for(int t = 0; t < 10; t++) {
+        assert(fabsf(ring->buf[(ring->head + GRAPH_N - 1) % GRAPH_N]) < 1.0f);
+        tick(1);
+    }
+}
+
 // Shared 4-step calibration wizard state machine (CalWizardCore in
 // core/biomap_session.c): Zero step + 470k, 100k, 47k resistor steps, bias
 // check, cancel, and save.
@@ -1793,6 +1835,8 @@ int main(void) {
     test_screen_live_stream();
     test_gps_only_idle_skips_gsr_pipeline();
     test_gsr_recovery_jump_no_spike();
+    test_gsr_fast_rise_is_drawn();
+    test_gsr_cuffs_back_on_no_spike();
     test_cal_wizard_state_machine();
     test_cal_wizard_fail_paths();
     free_modules();

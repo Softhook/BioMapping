@@ -208,7 +208,8 @@ can only be checked while the Cardputer is tilted well away from flat,
 which on this walk was about 5 seconds, when it was turned over to press
 Enter. In those seconds the directions as logged fit clearly best, so the
 check passes, but on only a few seconds of data. The edge test in the
-motion logger's README would settle it.
+motion logger's README would settle it (that firmware has been removed; read
+the README with `git show e411682:firmware/cardputer_motion/README.md`).
 
 ## What the main firmware should save
 
