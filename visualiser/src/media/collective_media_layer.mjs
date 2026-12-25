@@ -392,7 +392,9 @@ function addCollectivePin(state, track, item, layout) {
     popupParts: null,
     audio: null,
   };
-  bindMediaPopup(marker, pin, () => buildCollectivePopup(track, item, pin));
+  bindMediaPopup(state.map, pin, item, () =>
+    buildCollectivePopup(track, item, pin),
+  );
   marker.addTo(state.group);
   return pin;
 }
@@ -434,6 +436,7 @@ export function syncCollectiveMediaOnMap(
     state = {
       mode: 'collective',
       tracks,
+      map: mapManager.map,
       group: L.layerGroup().addTo(mapManager.map),
       pins: new Map(),
       onZoom,

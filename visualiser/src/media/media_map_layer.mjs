@@ -135,7 +135,9 @@ function addPin(state, item, offset) {
     popupParts: null,
     audio: null,
   };
-  bindMediaPopup(marker, pin, () => buildPopup(state.track, item, pin));
+  bindMediaPopup(state.map, pin, item, () =>
+    buildPopup(state.track, item, pin),
+  );
   marker.on('click', () =>
     Controllers.mediaUi?.selectItem(item.id, { onMap: false }),
   );
@@ -179,6 +181,7 @@ export function syncMediaOnMap(mapManager, track) {
     state = {
       mode: 'single',
       track,
+      map: mapManager.map,
       group: L.layerGroup().addTo(mapManager.map),
       pins: new Map(),
     };

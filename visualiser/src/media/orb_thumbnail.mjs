@@ -197,10 +197,11 @@ function drawToCanvas(img, width, height, sx, sy, sw, sh) {
 }
 
 /**
- * A photo's mini-globe thumbnail, as a data URL. Null where there is no canvas
- * to draw it on; throws if the file isn't a picture the browser can show.
+ * A photo's mini-globe thumbnail, as a data URL, and its shape: `aspect` is its
+ * width divided by its height. Null where there is no canvas to draw it on;
+ * throws if the file isn't a picture the browser can show.
  * @param {Blob} blob
- * @returns {Promise<string|null>}
+ * @returns {Promise<{thumbUrl: string|null, aspect: number}|null>}
  */
 export async function createOrbThumbnail(blob) {
   if (!canDraw(blob)) return null;
@@ -219,7 +220,10 @@ export async function createOrbThumbnail(blob) {
       side,
       side,
     );
-    return square && renderOrbFromSquareCanvas(square);
+    return {
+      thumbUrl: square && renderOrbFromSquareCanvas(square),
+      aspect: w / h,
+    };
   } catch {
     return null;
   } finally {

@@ -15,6 +15,7 @@ import {
   buildMediaPreview,
   buildMediaSubtitle,
   buildSingleMediaActions,
+  fitPopupToPhoto,
   popupButton,
   popupText,
 } from '../media/media_map_common.mjs';
@@ -209,6 +210,8 @@ export const GSRGraphMediaCard = {
     state.reset = reset;
 
     body.replaceChildren(buildMediaHeader(item), nav, preview, sub, actions);
+    body.style.width = '';
+    fitPopupToPhoto(body, item, card.parentElement.clientHeight);
     cardState = state;
     updateCardNav(state);
     card.hidden = false;

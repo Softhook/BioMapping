@@ -20,6 +20,14 @@ import {
 } from './media_playback.mjs';
 import { describeItemTime, mediaName } from './track_media.mjs';
 
+// A photo's longest side in a pop-up, and the least height it is given.
+const PHOTO_PX = 260;
+const MIN_PHOTO_PX = 120;
+// Room for the buttons: as wide as a tall phone photo (9:16).
+const MIN_POPUP_PX = 146;
+// Height of all the rest of a pop-up, with its point and a margin.
+const POPUP_REST_PX = 180;
+
 /**
  * Active media layer drawn on each map manager:
  *   Single view:     `{ mode: 'single', track, group, pins }`
@@ -217,13 +225,30 @@ export function setPinTitle(marker, title) {
   marker.getElement?.()?.setAttribute('title', title);
 }
 
-/** Bind a media popup with standard dimensions and pause audio when closed. */
-export function bindMediaPopup(marker, pin, buildContent) {
-  marker.bindPopup(buildContent, {
-    minWidth: 260,
-    maxWidth: 300,
-    className: 'media-leaflet-popup',
-  });
+/**
+ * Give a pop-up the shape of its photo, so that there is no space beside it.
+ * @param {HTMLElement} root - its content
+ * @param {any} item
+ * @param {number} height - of the map or graph it opens over
+ */
+export function fitPopupToPhoto(root, item, height) {
+  if (!item.aspect) return; // a voice note, or a photo not read yet
+  const room = Math.max(MIN_PHOTO_PX, height - POPUP_REST_PX);
+  const photoHeight = Math.min(PHOTO_PX, PHOTO_PX / item.aspect, room);
+  const photoWidth = Math.round(photoHeight * item.aspect);
+  root.style.setProperty('--photo-height', `${photoHeight}px`);
+  root.style.width = `${Math.max(MIN_POPUP_PX, photoWidth)}px`;
+}
+
+/** Bind a media popup, which pauses its audio when closed. */
+export function bindMediaPopup(map, pin, item, buildContent) {
+  const { marker } = pin;
+  const build = () => {
+    const root = buildContent();
+    fitPopupToPhoto(root, item, map.getSize().y);
+    return root;
+  };
+  marker.bindPopup(build, { className: 'media-leaflet-popup' });
   marker.on('popupclose', () => pausePinAudio(pin));
 }
 

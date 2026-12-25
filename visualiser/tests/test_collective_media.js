@@ -309,6 +309,7 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
     const layersOnMap = new Set();
     const listeners = new Map();
     let zoom = 16;
+    let mapHeight = 700;
     let origin = { x: 0, y: 0 };
 
     const fakeMap = {
@@ -326,6 +327,7 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
         if (listeners.get(ev) === fn) listeners.delete(ev);
       },
       getZoom: () => zoom,
+      getSize: () => ({ x: 800, y: mapHeight }),
       latLngToLayerPoint: ([lat, lon]) => ({
         x: lon * 1e5 * (zoom / 16) - origin.x,
         y: -lat * 1e5 * (zoom / 16) - origin.y,
@@ -473,6 +475,19 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       const openBtn = popupEl.querySelector('.media-popup-btn');
       openBtn.click();
       assert.deepEqual(openedWalk, { trackId: 't1', itemId: 'm_t1' });
+
+      // The popup is as wide as its photo, and lower where the map is low.
+      const shapeOf = (aspect, height = 700) => {
+        t1.mediaItems[0].aspect = aspect;
+        mapHeight = height;
+        const { style } = createdMarkers[0].popupFn();
+        return [style.width, style.getPropertyValue('--photo-height')];
+      };
+      assert.deepEqual(shapeOf(0), ['', ''], 'not known yet');
+      assert.deepEqual(shapeOf(3 / 4), ['195px', '260px'], 'upright');
+      assert.deepEqual(shapeOf(4 / 3), ['260px', '195px'], 'on its side');
+      assert.deepEqual(shapeOf(3 / 4, 380), ['150px', '200px'], 'low map');
+      assert.deepEqual(shapeOf(1 / 5), ['146px', '260px'], 'very narrow');
 
       // Toggling Places off updates popup placeLabel dynamically (no stale P1)
       mapManager.showClusters = false;

@@ -114,13 +114,13 @@ const itemKey = (m) => fileKey(m.name, m.fileSize, m.fileLastModified);
 async function readPhoto(file, { skipThumbnail = false } = {}) {
   // Read EXIF header in parallel with thumbnail decoding. Throws when the
   // browser can't show the picture (unless thumbnailing is deferred).
-  const [thumbUrl, header] = await Promise.all([
+  const [thumbnail, header] = await Promise.all([
     skipThumbnail ? Promise.resolve(null) : createOrbThumbnail(file),
     (file.slice ? file.slice(0, EXIF_SLICE_BYTES) : file).arrayBuffer(),
   ]);
   const exif = parseJpegExif(header);
   const fromName = parseFilenameTimestamp(file.name);
-  const found = { thumbUrl, durationSec: 0 };
+  const found = { ...thumbnail, durationSec: 0 };
   if (exif) {
     found.exifLat = exif.lat;
     found.exifLon = exif.lon;
@@ -185,6 +185,7 @@ function makeItem(type, blob, details) {
     fileSize: 0,
     fileLastModified: 0,
     thumbUrl: null,
+    aspect: 0, // of a photo: width / height, once its thumbnail is made
     durationSec: 0,
     timeSource: 'none',
     sourceTimeEpoch: null,
@@ -282,7 +283,7 @@ export async function ensureMediaThumbnails(entries) {
         return { ok: true, value: entry };
       }
       try {
-        item.thumbUrl = await createOrbThumbnail(item.blob);
+        Object.assign(item, await createOrbThumbnail(item.blob));
         return { ok: true, value: entry };
       } catch (err) {
         console.warn(`Could not read "${item.name}":`, err);
@@ -430,7 +431,9 @@ export async function restoreTrackMediaFromZip(track, manifestEntry, zip) {
             type: mime,
           },
         );
-        if (type === 'photo') details.thumbUrl = await createOrbThumbnail(blob);
+        if (type === 'photo') {
+          Object.assign(details, await createOrbThumbnail(blob));
+        }
         return { ok: true, value: makeItem(type, blob, details) };
       } catch (err) {
         console.warn(`Could not load "${saved?.name}" from the project:`, err);
