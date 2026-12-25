@@ -2423,6 +2423,15 @@ input[type="range"]:focus-visible,
   min-height: 320px;
 }
 
+.panel-fullscreen-overlay
+  #environmentalPanel
+  .regression-chart-container
+  canvas {
+  flex: 1 1 0;
+  height: 0;
+  min-height: 260px;
+}
+
 /* ─────────────────────────────────────────────────────────────────────────────
  * Display Mode (Borderless Clean Screen)
  * ───────────────────────────────────────────────────────────────────────────── */
@@ -5447,8 +5456,7 @@ body:has(.live-mode) {
 
 .regression-chart-container canvas {
   width: 100%;
-  height: 100%;
-  min-height: 260px;
+  height: 260px;
   display: block;
 }
 
@@ -5700,22 +5708,6 @@ body:has(.live-mode) {
 #environmentalPanel #correlationTable th:nth-child(3),
 #environmentalPanel #correlationTable th:nth-child(4) {
   width: 100px;
-  white-space: nowrap;
-}
-
-#environmentalPanel #correlationTable th:nth-child(5),
-#environmentalPanel #correlationTable th:nth-child(6),
-#environmentalPanel #correlationTable th:nth-child(7) {
-  width: 75px;
-  white-space: nowrap;
-}
-
-#environmentalPanel #correlationTable td:nth-child(5),
-#environmentalPanel #correlationTable td:nth-child(6),
-#environmentalPanel #correlationTable td:nth-child(7) {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  font-size: 0.78rem;
   white-space: nowrap;
 }
 
