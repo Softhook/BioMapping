@@ -57,10 +57,7 @@ function buildPopup(track, item, pin) {
   );
   const sub = buildMediaSubtitle(track, item);
   const { actions, reset } = buildSingleMediaActions(item);
-  const hint = document.createElement('div');
-  hint.className = 'media-popup-hint';
-  hint.textContent = 'In the wrong place? Drag the pin along the route.';
-  root.append(buildMediaHeader(item), preview, sub, actions, hint);
+  root.append(buildMediaHeader(item), preview, sub, actions);
 
   pin.popupParts = { sub, reset };
   refreshPopup(track, item, pin);

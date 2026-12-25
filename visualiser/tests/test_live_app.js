@@ -1749,11 +1749,14 @@ test('attemptConnect: a service-UUID mismatch fails the connect and surfaces the
 // load-bearing — and none of it was covered.
 // ==========================================================================
 
-// Yields the event loop until `pred()` is true (or `tries` runs out) — for
+// Yields the event loop until `pred()` is true, for at most 2 seconds — for
 // stepping through _handleDisconnect()'s awaits, which span a macrotask (the
-// recordingTimers setTimeout) plus several microtasks per attempt.
-async function settle(pred, tries = 200) {
-  for (let i = 0; i < tries && !pred(); i++)
+// recordingTimers setTimeout) plus several microtasks per attempt. Timed, not
+// a count of turns, which can run out before a timer has fired; and not by
+// Date.now(), which some tests here freeze.
+async function settle(pred) {
+  const end = process.uptime() + 2;
+  while (!pred() && process.uptime() < end)
     await new Promise((r) => setImmediate(r));
 }
 
