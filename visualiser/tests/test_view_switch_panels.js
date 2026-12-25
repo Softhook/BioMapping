@@ -637,3 +637,74 @@ test('writeGsrSlidersToDom preserves detector precedence on real radio buttons',
   );
   assert.strictEqual($('useFullScanDetector').checked, true);
 });
+
+test('Street View modal hides Mapillary link on Google tab and loads embed on key save', async () => {
+  const { window, $ } = await boot();
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(
+    global,
+    'localStorage',
+  );
+  const store = new Map();
+  Object.defineProperty(global, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    },
+  });
+  try {
+    window.GSRUI.openStreetView(51.5, -0.1, 'Test Spot', 90);
+    assert.strictEqual($('svMapillaryExtLink').style.display, 'none');
+    assert.strictEqual($('svGoogleIframeContainer').style.display, 'none');
+
+    window.GSRUI.switchStreetViewTab('mapillary');
+    assert.strictEqual($('svMapillaryExtLink').style.display, '');
+
+    $('svApiKeyInput').value = 'fake-test-key';
+    window.GSRUI.saveGoogleMapsKey();
+    assert.strictEqual($('svTabGoogle').classList.contains('active'), true);
+    assert.strictEqual($('svMapillaryExtLink').style.display, 'none');
+    assert.strictEqual($('svGoogleIframeContainer').style.display, '');
+    assert.strictEqual($('svGoogleFallback').style.display, 'none');
+    window.GSRUI.closeStreetViewModal();
+  } finally {
+    if (prevStorageDesc) {
+      Object.defineProperty(global, 'localStorage', prevStorageDesc);
+    } else {
+      delete global.localStorage;
+    }
+  }
+});
+
+test('saveGoogleMapsKey still embeds Street View in-session when localStorage throws', async () => {
+  const { window, $ } = await boot();
+  const prevStorageDesc = Object.getOwnPropertyDescriptor(
+    global,
+    'localStorage',
+  );
+  Object.defineProperty(global, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new Error('storage blocked');
+    },
+  });
+  try {
+    window.GSRUI._svApiKey = null;
+    window.GSRUI.openStreetView(51.5, -0.1, 'Blocked Storage Spot', 45);
+    assert.strictEqual($('svGoogleIframeContainer').style.display, 'none');
+
+    $('svApiKeyInput').value = 'session-only-key';
+    window.GSRUI.saveGoogleMapsKey();
+    assert.strictEqual($('svGoogleIframeContainer').style.display, '');
+    assert.strictEqual($('svGoogleFallback').style.display, 'none');
+    window.GSRUI.closeStreetViewModal();
+  } finally {
+    window.GSRUI._svApiKey = null;
+    if (prevStorageDesc) {
+      Object.defineProperty(global, 'localStorage', prevStorageDesc);
+    } else {
+      delete global.localStorage;
+    }
+  }
+});

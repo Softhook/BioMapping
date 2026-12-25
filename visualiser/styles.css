@@ -4982,6 +4982,7 @@ body:has(.live-mode) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 43px;
   padding: 8px 16px;
   border-top: 1px solid var(--border-glass);
   font-size: 0.75rem;

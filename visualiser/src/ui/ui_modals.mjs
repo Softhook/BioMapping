@@ -84,7 +84,8 @@ export const ModalsUI = {
     const keyInput = /** @type {HTMLInputElement} */ (
       document.getElementById('svApiKeyInput')
     );
-    const savedKey = SafeStorage.get('bioMappingGoogleMapsKey');
+    const savedKey =
+      SafeStorage.get('bioMappingGoogleMapsKey') || this._svApiKey;
     if (keyInput && savedKey) {
       keyInput.value = savedKey;
     }
@@ -133,14 +134,19 @@ export const ModalsUI = {
       document.getElementById('svGoogleIframe')
     );
     const googleFallback = document.getElementById('svGoogleFallback');
+    const mapillaryExtLink = document.getElementById('svMapillaryExtLink');
 
     mapillaryTab.classList.toggle('active', tab === 'mapillary');
     googleTab.classList.toggle('active', tab === 'google');
     iframeContainer.style.display = tab === 'mapillary' ? '' : 'none';
     googleContainer.style.display = tab === 'google' ? '' : 'none';
+    if (mapillaryExtLink) {
+      mapillaryExtLink.style.display = tab === 'mapillary' ? '' : 'none';
+    }
 
     if (tab === 'google' && this._svLat != null && this._svLon != null) {
-      const apiKey = SafeStorage.get('bioMappingGoogleMapsKey');
+      const apiKey =
+        SafeStorage.get('bioMappingGoogleMapsKey') || this._svApiKey;
       if (apiKey) {
         googleIframeContainer.style.display = '';
         googleFallback.style.display = 'none';
@@ -178,17 +184,12 @@ export const ModalsUI = {
     const input = /** @type {HTMLInputElement} */ (
       document.getElementById('svApiKeyInput')
     );
-    const msg = document.getElementById('svKeySavedMsg');
     if (!input) return;
     const key = input.value.trim();
     if (key) {
+      this._svApiKey = key;
       SafeStorage.set('bioMappingGoogleMapsKey', key);
-      if (msg) {
-        msg.style.display = '';
-        setTimeout(() => {
-          msg.style.display = 'none';
-        }, 3000);
-      }
+      this.switchStreetViewTab('google');
     }
   },
 };
