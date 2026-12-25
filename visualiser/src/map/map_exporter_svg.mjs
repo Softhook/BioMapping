@@ -87,7 +87,10 @@ export async function inlineImg(img) {
       fr.readAsDataURL(blob);
     });
   } catch (err) {
-    GSRNotices.report(err, 'map_exporter:rasterizeImage(fetch)');
+    GSRNotices.report(
+      `Could not include map image in SVG export: ${err?.message || err}`,
+      'map_exporter:rasterizeImage(fetch)',
+    );
     return null;
   }
 }

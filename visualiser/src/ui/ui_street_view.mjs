@@ -138,7 +138,10 @@ export const GSRStreetView = {
       this._syncMapSwitches();
       this._refreshNow(true);
     } catch (err) {
-      GSRNotices.report(err, CONTEXT);
+      GSRNotices.report(
+        `Could not open Street view: ${err?.message || err}`,
+        CONTEXT,
+      );
     }
   },
 
@@ -184,7 +187,10 @@ export const GSRStreetView = {
       try {
         this._refreshNow(false);
       } catch (err) {
-        GSRNotices.report(err, CONTEXT);
+        GSRNotices.report(
+          `Could not update Street view: ${err?.message || err}`,
+          CONTEXT,
+        );
       }
     }, 150);
   },
@@ -1160,7 +1166,10 @@ export const GSRStreetView = {
       };
     } catch (err) {
       // A bad street must never stop the project being saved.
-      GSRNotices.report(err, `${CONTEXT}: streets left out of the project`);
+      GSRNotices.report(
+        `Could not save streets in the project: ${err?.message || err}`,
+        CONTEXT,
+      );
       return null;
     }
   },
@@ -1199,7 +1208,10 @@ export const GSRStreetView = {
       else this._renderList();
     } catch (err) {
       // A bad street must never stop the rest of the project loading.
-      GSRNotices.report(err, `${CONTEXT}: streets in the project skipped`);
+      GSRNotices.report(
+        `Could not load streets from the project: ${err?.message || err}`,
+        CONTEXT,
+      );
     }
   },
 

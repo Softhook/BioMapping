@@ -204,11 +204,11 @@ export const GSRNotices = {
   /**
    * Append a non-blocking toast for a notice. No-op when there is no DOM.
    * @param {'error'|'warn'|'info'} level - Controls the toast styling.
-   * @param {string} context - Source of the notice.
+   * @param {string} _context - Source of the notice (kept for call-site parity; logged only).
    * @param {*} err - Error, warning message, or anything else thrown.
    * @private
    */
-  _toast(level, context, err) {
+  _toast(level, _context, err) {
     if (typeof document === 'undefined' || !document.body) return;
 
     const msg = err?.message ? err.message : String(err);
@@ -243,7 +243,7 @@ export const GSRNotices = {
       cursor: 'pointer',
       whiteSpace: 'pre-line',
     });
-    toast.textContent = (context ? `${context}: ` : '') + msg;
+    toast.textContent = msg;
     toast.title = 'Click to dismiss';
     toast.addEventListener('click', () => toast.remove());
     container.appendChild(toast);

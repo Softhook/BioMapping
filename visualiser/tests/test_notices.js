@@ -65,13 +65,14 @@ test('GSRNotices.report: creates a visible, non-blocking toast when a DOM exists
   assert.strictEqual(container.id, 'gsr-error-toasts');
   assert.strictEqual(container.children.length, 1, 'container holds one toast');
   const toast = container.children[0];
-  assert.ok(
-    toast.textContent.includes('surfaced'),
-    'toast shows the error message',
+  assert.strictEqual(
+    toast.textContent,
+    'surfaced',
+    'toast shows the clean error message without internal context prefix',
   );
   assert.ok(
-    toast.textContent.includes('test-context'),
-    'toast shows the reporting context',
+    !toast.textContent.includes('test-context'),
+    'toast omits internal reporting context',
   );
   assert.strictEqual(
     toast.style.background,
@@ -295,13 +296,14 @@ test('GSRNotices.warn: shows an amber toast (not the red error toast)', () => {
 
   assert.strictEqual(bodyChildren.length, 1, 'toast container appended');
   const toast = bodyChildren[0].children[0];
-  assert.ok(
-    toast.textContent.includes('careful now'),
-    'toast shows the warning message',
+  assert.strictEqual(
+    toast.textContent,
+    'careful now',
+    'toast shows the clean warning message without internal context prefix',
   );
   assert.ok(
-    toast.textContent.includes('warn-ctx'),
-    'toast shows the warning context',
+    !toast.textContent.includes('warn-ctx'),
+    'toast omits internal warning context',
   );
   assert.strictEqual(
     toast.style.background,

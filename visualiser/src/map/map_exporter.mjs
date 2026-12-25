@@ -122,7 +122,10 @@ export const GSRMapExporter = {
         filter: (node) => !node.classList?.contains('leaflet-control-zoom'),
       });
     } catch (err) {
-      GSRNotices.report(err, 'map_exporter:screen png');
+      GSRNotices.report(
+        `Could not capture map image: ${err?.message || err}`,
+        'map_exporter:screen png',
+      );
       return null;
     }
   },
@@ -526,7 +529,10 @@ export const GSRMapExporter = {
         })
       );
     } catch (err) {
-      GSRNotices.report(err, 'map_exporter:_ensureTileCoverage');
+      GSRNotices.report(
+        `Could not load map tiles for export: ${err?.message || err}`,
+        'map_exporter:_ensureTileCoverage',
+      );
     }
   },
 
@@ -985,7 +991,10 @@ export const GSRMapExporter = {
             : GeoUtils.chaikinSmooth(flat, 4, isClosedLoop);
         }
       } catch (err) {
-        GSRNotices.report(err, 'map_exporter:_vectors(smoothing)');
+        GSRNotices.report(
+          `Could not prepare map paths for export: ${err?.message || err}`,
+          'map_exporter:_vectors(smoothing)',
+        );
       }
     }
 

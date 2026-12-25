@@ -97,7 +97,10 @@ export class GSRGlobeOsm extends GSRGlobeBase {
         this.viewer.scene.primitives.add(this.buildingsTileset);
       } catch (err) {
         if (onStatus) onStatus('');
-        GSRNotices.report(err, 'globe3d');
+        GSRNotices.report(
+          `Could not load 3D buildings: ${err?.message || err}`,
+          'globe3d',
+        );
         this.show3DBuildings = false;
         return;
       }
