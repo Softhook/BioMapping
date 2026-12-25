@@ -3294,7 +3294,7 @@ test('keyboard: "m" toggles the map exactly like the Show/Hide Map button', asyn
   assert.strictEqual(run(context, 'mapVisible'), false);
 });
 
-test('keyboard: "p" toggles the Phasic overlay layer via its button', async () => {
+test('keyboard: "p" no longer toggles the hidden Phasic button', async () => {
   const { window, context } = await bootLive();
   const fire = (key) =>
     window.dispatchEvent(
@@ -3307,13 +3307,8 @@ test('keyboard: "p" toggles the Phasic overlay layer via its button', async () =
     'desktop default: phasic under the signal',
   );
   fire('p');
-  assert.strictEqual(run(context, 'liveGsrView.showPhasic'), false);
-  assert.ok(
-    !window.document
-      .getElementById('liveBtnTogglePhasic')
-      .classList.contains('active'),
-  );
-  fire('P'); // capital works too
+  assert.strictEqual(run(context, 'liveGsrView.showPhasic'), true);
+  fire('P');
   assert.strictEqual(run(context, 'liveGsrView.showPhasic'), true);
 });
 
@@ -4087,5 +4082,126 @@ test('drawGraph updates numeric readouts even when #graphWrap is 0x0 without pai
     window.document.getElementById('graphValue').textContent,
     /\d+\.\d{2} μS$/,
     'readout still updates when graph is hidden',
+  );
+});
+
+test('skipConnectBtn opens the map on desktop, and hiding the map disables Cache Map', async () => {
+  const { window } = await bootLive();
+  const doc = window.document;
+  assert.ok(doc.getElementById('app').classList.contains('no-map'));
+  assert.strictEqual(doc.getElementById('cacheMapBtn').disabled, true);
+
+  doc.getElementById('skipConnectBtn').click();
+  assert.ok(
+    doc.getElementById('connectOverlay').classList.contains('hidden'),
+    'overlay dismissed',
+  );
+  assert.ok(
+    !doc.getElementById('app').classList.contains('no-map'),
+    'map shown on Prepare Map Offline click',
+  );
+  assert.strictEqual(
+    doc.getElementById('cacheMapBtn').disabled,
+    false,
+    'Cache Map enabled while map is visible',
+  );
+
+  doc.getElementById('toggleMapBtn').click();
+  assert.ok(doc.getElementById('app').classList.contains('no-map'));
+  assert.strictEqual(
+    doc.getElementById('cacheMapBtn').disabled,
+    true,
+    'Cache Map disabled when map is hidden',
+  );
+});
+
+test('Live keyboard shortcuts ignore Ctrl/Meta/Alt modifiers and SELECT/contentEditable targets', async () => {
+  const { window } = await bootLive();
+  const doc = window.document;
+  const app = doc.getElementById('app');
+  assert.ok(app.classList.contains('no-map'));
+
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
+    window.dispatchEvent(
+      new window.KeyboardEvent('keydown', {
+        key: 'm',
+        [mod]: true,
+        bubbles: true,
+      }),
+    );
+  }
+  assert.ok(app.classList.contains('no-map'), 'modified M does not toggle map');
+
+  const sel = doc.createElement('select');
+  doc.body.appendChild(sel);
+  sel.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'm', bubbles: true }),
+  );
+  sel.remove();
+  assert.ok(
+    app.classList.contains('no-map'),
+    'M in SELECT does not toggle map',
+  );
+
+  // Pressing plain P no longer clicks the hidden #liveBtnTogglePhasic button.
+  const phasicBtn = doc.getElementById('liveBtnTogglePhasic');
+  const wasActive = phasicBtn.classList.contains('active');
+  window.dispatchEvent(
+    new window.KeyboardEvent('keydown', { key: 'p', bubbles: true }),
+  );
+  assert.strictEqual(
+    phasicBtn.classList.contains('active'),
+    wasActive,
+    'plain P does not toggle hidden phasic button',
+  );
+});
+
+test('cacheCurrentMapArea: hiding/re-showing the map mid-download keeps Cache Map disabled until done', async () => {
+  const { window, context } = await bootLive();
+  run(context, 'goToLatLon(51.5074, -0.1278, 15)');
+  const doc = window.document;
+  const cacheBtn = doc.getElementById('cacheMapBtn');
+  assert.strictEqual(cacheBtn.disabled, false);
+
+  let releaseFetch;
+  const gate = new Promise((r) => {
+    releaseFetch = r;
+  });
+  window.fetch = async () => {
+    await gate;
+    return new window.Response('tile-bytes', { status: 200 });
+  };
+
+  let done = false;
+  const work = run(context, 'cacheCurrentMapArea()').then(() => {
+    done = true;
+  });
+  const findDownload = () =>
+    [...doc.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Download',
+    );
+  await settle(() => done || !!findDownload());
+  findDownload()?.click();
+  await settle(() => cacheBtn.disabled === true);
+
+  // Hide and re-show while tiles are still downloading.
+  doc.getElementById('toggleMapBtn').click();
+  assert.strictEqual(cacheBtn.disabled, true, 'disabled while hidden');
+  doc.getElementById('toggleMapBtn').click();
+  assert.strictEqual(
+    cacheBtn.disabled,
+    true,
+    'stays disabled on re-show while download is still in flight',
+  );
+
+  // Hide again before the download finishes, then let it complete.
+  doc.getElementById('toggleMapBtn').click();
+  releaseFetch();
+  await work;
+  await new Promise((r) => setTimeout(r, 2050));
+  assert.strictEqual(
+    cacheBtn.disabled,
+    true,
+    'stays disabled after download finishes while map is hidden',
   );
 });

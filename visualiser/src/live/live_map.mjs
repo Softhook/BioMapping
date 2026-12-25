@@ -179,11 +179,28 @@ export function recolorAllTrackSegments() {
   }
 }
 
+let isCachingTiles = false;
+let cacheResetTimer = null;
+
+function syncCacheMapBtnState() {
+  const cacheBtn = /** @type {HTMLButtonElement|null} */ (
+    document.getElementById('cacheMapBtn')
+  );
+  if (!cacheBtn) return;
+  const appEl = document.getElementById('app');
+  const mapHidden = !appEl || appEl.classList.contains('no-map');
+  cacheBtn.disabled = isCachingTiles || !liveMap || mapHidden;
+}
+
 // Offline tile caching — the L.TileLayer.cache subclass and the
 // normalizeTileCacheUrl / buildTileUrl / latLngToTileCoords helpers live in
 // src/live/live_tile_cache.mjs (loaded before this file, after Leaflet).
 export async function cacheCurrentMapArea() {
-  if (!liveMap) return;
+  if (!liveMap || isCachingTiles) return;
+  if (cacheResetTimer) {
+    clearTimeout(cacheResetTimer);
+    cacheResetTimer = null;
+  }
   const bounds = liveMap.getBounds();
   const currentZoom = Math.round(liveMap.getZoom());
   const startZoom = Math.min(currentZoom, 18);
@@ -192,11 +209,19 @@ export async function cacheCurrentMapArea() {
   const cacheMapBtn = /** @type {HTMLButtonElement} */ (
     document.getElementById('cacheMapBtn')
   );
-  const originalText = cacheMapBtn.textContent;
+  if (!cacheMapBtn.dataset.originalText)
+    cacheMapBtn.dataset.originalText = cacheMapBtn.textContent;
+  const originalText = cacheMapBtn.dataset.originalText;
   const restoreBtn = () => {
-    cacheMapBtn.disabled = false;
+    if (cacheResetTimer) {
+      clearTimeout(cacheResetTimer);
+      cacheResetTimer = null;
+    }
+    isCachingTiles = false;
     cacheMapBtn.textContent = originalText;
+    syncCacheMapBtnState();
   };
+  isCachingTiles = true;
   cacheMapBtn.disabled = true;
   cacheMapBtn.textContent = 'Caching...';
 
@@ -287,10 +312,10 @@ export async function cacheCurrentMapArea() {
       cacheMapBtn.textContent = `Caching (${Math.round(((newlyDownloaded + alreadyCached) / totalTiles) * 100)}%)`;
     }
 
+    isCachingTiles = false;
     cacheMapBtn.textContent = 'Cached!';
-    setTimeout(() => {
-      cacheMapBtn.disabled = false;
-      cacheMapBtn.textContent = originalText;
+    cacheResetTimer = setTimeout(() => {
+      restoreBtn();
     }, 2000);
 
     GSRNotices.dialog({
@@ -303,8 +328,7 @@ export async function cacheCurrentMapArea() {
   } catch (err) {
     console.error('Map caching failed:', err);
     GSRNotices.report(`Failed to cache map area: ${err.message}`);
-    cacheMapBtn.disabled = false;
-    cacheMapBtn.textContent = originalText;
+    restoreBtn();
   }
 }
 
@@ -329,10 +353,8 @@ function initLiveMap() {
     .cache(GSRBasemap.cartoTileUrl('light_all'), GSRBasemap.tileOptions())
     .addTo(liveMap);
 
-  // Enable the Cache Map button
-  /** @type {HTMLButtonElement} */ (
-    document.getElementById('cacheMapBtn')
-  ).disabled = false;
+  // Enable the Cache Map button (respecting visibility and in-flight downloads)
+  syncCacheMapBtnState();
 
   if (typeof liveMap.on === 'function') {
     liveMap.on('click dragstart', () => Controllers.liveView.closeFabMenu());
@@ -473,6 +495,7 @@ export function showMap() {
   } else {
     liveMap.invalidateSize();
   }
+  syncCacheMapBtnState();
   if (liveMap && liveLastLatLng && !liveMapCenteredOnFix) {
     liveMap.setView(liveLastLatLng, LIVE_ZOOM);
     liveMapCenteredOnFix = true;
@@ -483,6 +506,7 @@ export function showMap() {
 
 export function hideMap() {
   document.getElementById('app').classList.add('no-map');
+  syncCacheMapBtnState();
   drawGraph();
 }
 

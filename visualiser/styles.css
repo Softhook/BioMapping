@@ -3966,7 +3966,10 @@ body:has(.live-mode) {
 }
 
 /* Hide the button bar in fullscreen display mode so map / graph cover the entire screen */
-.app-container.live-display-mode .live-view header > * {
+.app-container.live-display-mode
+  .live-view
+  header
+  > :not(.live-exit-display-btn) {
   display: none !important;
 }
 .app-container.live-display-mode .live-view header {
@@ -3983,8 +3986,19 @@ body:has(.live-mode) {
 }
 .app-container.live-display-mode .live-exit-display-btn {
   display: inline-flex !important;
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  z-index: 1100;
   align-items: center;
   gap: 4px;
+  background: var(--bg-card);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+/* Make room for the floating Exit button in the top-right corner. */
+.app-container.live-display-mode .live-view #graphValue,
+.app-container.live-display-mode .live-view #graphSecondaryStats {
+  right: 84px;
 }
 
 .main-layout.live-mode .sidebar,
@@ -4340,6 +4354,10 @@ body:has(.live-mode) {
 
   /* Raw, Peaks, Hotspots are now integrated inside the circular FAB pop-up menu on mobile */
   .live-view #gsrControls {
+    display: none !important;
+  }
+  /* On mobile the FAB menu already provides the Exit Full Screen chip */
+  .app-container.live-display-mode .live-exit-display-btn {
     display: none !important;
   }
 }

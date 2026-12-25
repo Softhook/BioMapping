@@ -113,8 +113,8 @@ const LIVE_VIEW_MARKUP = `
       <button class="btn btn-outline" id="exportBtn" disabled>Export CSV</button>
       <button class="btn btn-outline" id="toggleMapBtn" title="Show or hide the map (M)">Show Map</button>
       <button class="btn btn-outline" id="cacheMapBtn" title="Save the map around you for offline use (C)" disabled>Cache Map</button>
-      <button class="btn btn-outline live-exit-display-btn" id="liveBtnExitDisplay" style="display: none;"><i class="fa-solid fa-compress"></i> Exit</button>
     </div>
+    <button type="button" class="btn btn-outline live-exit-display-btn" id="liveBtnExitDisplay" style="display: none;"><i class="fa-solid fa-compress"></i> Exit</button>
   </header>
 
   <div id="graphWrap">
@@ -963,6 +963,7 @@ function bindLiveConnectionControls() {
   // aren't gated on a BLE connection or GPS fix.
   document.getElementById('skipConnectBtn').addEventListener('click', () => {
     connectOverlay.classList.add('hidden');
+    setMapVisible(true);
   });
 
   // Single connection button dealing with connect, reconnect, and new connection
@@ -1035,18 +1036,23 @@ function bindLiveMapControls() {
 function bindLiveKeyboardShortcuts() {
   window.addEventListener('keydown', (e) => {
     // Inside index.html these listeners outlive the Live tab (mount is once,
-    // no unmount) — only claim the p/m/c shortcuts while the Live view is
+    // no unmount) — only claim the m/c shortcuts while the Live view is
     // active (standalone live.html keeps viewActive true from load).
     if (!viewActive) return;
-    // Don't hijack keys while typing in an input.
+    // Never hijack browser shortcuts (Cmd/Ctrl+C, Alt+M, etc.).
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Don't hijack keys while typing or interacting with form controls.
     const target = /** @type {HTMLElement|null} */ (e.target);
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'))
+    if (
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable ||
+        target.closest?.('[contenteditable="true"], [contenteditable=""]'))
+    )
       return;
 
-    if (e.key === 'p' || e.key === 'P') {
-      const b = document.getElementById('liveBtnTogglePhasic');
-      if (b) b.click();
-    }
     if (e.key === 'm' || e.key === 'M') {
       toggleMapBtn.click();
     }
