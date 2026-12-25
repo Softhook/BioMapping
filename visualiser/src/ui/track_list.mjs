@@ -105,6 +105,10 @@ export const TrackList = {
       const badge = document.createElement('span');
       badge.className = 'track-color-badge';
       badge.style.backgroundColor = track.color;
+      badge.title = 'Click to pin track details';
+      badge.setAttribute('role', 'button');
+      badge.setAttribute('aria-label', `Track details for ${track.name}`);
+      badge.tabIndex = 0;
 
       const row = buildListRow({
         what: 'track',
@@ -137,13 +141,25 @@ export const TrackList = {
       const integrityMark = TM._buildIntegrityMark(track);
       if (integrityMark) row.actions.before(integrityMark);
 
+      badge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (listElement.querySelector('.name-box')) return;
+        GSRTrackQualityPopup.togglePin(track, li);
+      });
+      badge.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (listElement.querySelector('.name-box')) return;
+        GSRTrackQualityPopup.togglePin(track, li);
+      });
       li.addEventListener('mouseenter', () => {
         // Not over a name that is being typed.
         if (listElement.querySelector('.name-box')) return;
         GSRTrackQualityPopup.show(track, li);
       });
       li.addEventListener('mouseleave', () => {
-        GSRTrackQualityPopup.hide();
+        GSRTrackQualityPopup.hideHover();
       });
 
       listElement.appendChild(li);

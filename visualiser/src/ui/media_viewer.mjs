@@ -154,13 +154,25 @@ export const GSRGraphMediaCard = {
     if (!card) return;
     cardBound = true;
     $('btnGsrMediaCardClose')?.addEventListener('click', () => this.close());
-    card.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') {
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        // Let higher-layer dialogs/modals handle Escape first.
+        if (document.querySelector?.('.notice-dialog-overlay')) return;
+        const sv = $('streetviewModal');
+        if (sv && sv.style.display !== 'none') return;
+        const activeCard = $('gsrMediaCard');
+        if (!cardState || !activeCard || activeCard.hidden) return;
+        // Let the full-screen viewer handle Escape when it is open on top.
+        if (/** @type {HTMLDialogElement|null} */ ($('mediaViewer'))?.open)
+          return;
         e.preventDefault();
         e.stopPropagation();
         this.close();
-      }
-    });
+      },
+      true,
+    );
   },
 
   /** Show `item` in the docked card, refreshing in place if already showing it. */
