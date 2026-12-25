@@ -67,7 +67,7 @@ export const PresetEvents = {
         const pronoun = otherCount === 1 ? 'Its' : 'Their';
         const confirmed = await GSRNotices.dialog({
           title: 'Copy Settings to All Walks',
-          message: `Copy "${source.name}"'s GSR and GPS settings to ${targetText}? ${pronoun} current custom settings will be overwritten.`,
+          message: `Copy the GSR and GPS settings of “${source.name}” to ${targetText}? ${pronoun} own settings will be overwritten.`,
           buttons: [{ label: 'Copy Settings', value: true, style: 'primary' }],
           dismissLabel: 'Cancel',
           tone: 'warn',

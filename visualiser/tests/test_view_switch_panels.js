@@ -563,7 +563,7 @@ test('Peak Detector controls are radio buttons that keep dependent controls in s
   assert.strictEqual($('useFullScanDetector').checked, true);
 });
 
-test('Surface Opacity, Min Walks per Place, and Peak Preservation reflect off and inert states honestly', async () => {
+test('Surface Opacity and Min Walks per Place show when they are off, and Peak Preservation is hidden when it does nothing', async () => {
   const { window, $, click } = await boot();
   click($('btnCollectiveView'));
 
@@ -586,18 +586,15 @@ test('Surface Opacity, Min Walks per Place, and Peak Preservation reflect off an
   minWalks.dispatchEvent(new window.Event('input', { bubbles: true }));
   assert.ok(!minWalksGroup.classList.contains('filter-off'));
 
-  // Peak Preservation: visible-but-inert and disabled when topoSource is 'peaks'.
+  // Peak Preservation does nothing for 'peaks', so it is not on screen then.
   const topo = $('topoSource');
   topo.value = 'peaks';
   topo.dispatchEvent(new window.Event('change', { bubbles: true }));
-  assert.notStrictEqual($('peakPreservationGroup').style.display, 'none');
-  assert.ok($('peakPreservationGroup').classList.contains('ctrl-inert'));
-  assert.strictEqual($('peakPreservation').disabled, true);
+  assert.strictEqual($('peakPreservationGroup').style.display, 'none');
 
   topo.value = 'phasic';
   topo.dispatchEvent(new window.Event('change', { bubbles: true }));
-  assert.ok(!$('peakPreservationGroup').classList.contains('ctrl-inert'));
-  assert.strictEqual($('peakPreservation').disabled, false);
+  assert.strictEqual($('peakPreservationGroup').style.display, '');
 });
 
 test('Street View modal hides Mapillary link on Google tab and loads embed on key save', async () => {

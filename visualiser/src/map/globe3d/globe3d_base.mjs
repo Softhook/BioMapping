@@ -394,10 +394,7 @@ export class GSRGlobeBase {
       // too many live contexts). Leave this.viewer null — every method guards
       // on it and the host (globe3d_view.activate) shows a degrade message.
       this.viewer = null;
-      GSRNotices.report(
-        `Could not start 3D globe: ${err?.message || err}`,
-        'globe3d',
-      );
+      GSRNotices.report(err, 'globe3d', 'Could not start 3D globe');
       return;
     }
 

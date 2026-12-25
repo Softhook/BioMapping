@@ -83,6 +83,27 @@ test('GSRNotices.report: creates a visible, non-blocking toast when a DOM exists
   delete global.document;
 });
 
+test('GSRNotices.report: says what failed on screen, and gives the console the error itself', () => {
+  const dom = new JSDOM('<!doctype html><body></body>');
+  global.document = dom.window.document;
+  const realError = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try {
+    const err = new Error('WebGL lost');
+    GSRNotices.report(err, 'globe3d', 'Could not start 3D globe');
+    assert.strictEqual(
+      dom.window.document.querySelector('#gsr-error-toasts').textContent,
+      'Could not start 3D globe: WebGL lost',
+    );
+    assert.strictEqual(logged[0][0], '[GSRNotices:globe3d]');
+    assert.strictEqual(logged[0][1], err, 'the stack trace is kept');
+  } finally {
+    console.error = realError;
+    delete global.document;
+  }
+});
+
 test('GSRNotices.report: reuses the existing container instead of stacking new ones', () => {
   let bodyChildren = [];
   const makeNode = () => ({

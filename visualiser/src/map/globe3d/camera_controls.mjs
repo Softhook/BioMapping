@@ -303,10 +303,7 @@ export class GlobeCameraControls {
         globe._refreshTrack();
         globe._requestRender();
       } catch (err) {
-        GSRNotices.report(
-          `Could not restore 3D globe view: ${err?.message || err}`,
-          'globe3d',
-        );
+        GSRNotices.report(err, 'globe3d', 'Could not restore 3D globe view');
       }
     };
     scene.canvas.addEventListener(

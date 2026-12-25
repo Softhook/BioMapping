@@ -22,11 +22,16 @@ export const GSRNotices = {
    * red, non-blocking toast.
    * @param {Error|string} err - The error or message to report.
    * @param {string} [context=''] - Where it came from, e.g. 'map_exporter'.
+   *   For the console only; the toast doesn't show it.
+   * @param {string} [failed=''] - What didn't work, in plain words, e.g.
+   *   'Could not start 3D globe'. The toast starts with it. Pass the error
+   *   itself as `err`, so the console keeps its stack trace.
    */
-  report(err, context = '') {
+  report(err, context = '', failed = '') {
     const label = context ? `[GSRNotices:${context}]` : '[GSRNotices]';
     console.error(label, err);
-    GSRNotices._toast('error', context, err);
+    const msg = /** @type {any} */ (err)?.message || String(err);
+    GSRNotices._toast('error', failed ? `${failed}: ${msg}` : msg);
   },
 
   /**
@@ -41,7 +46,7 @@ export const GSRNotices = {
     const label = context ? `[GSRNotices:${context}]` : '[GSRNotices]';
     console.warn(label, message);
     if (options.toast !== false) {
-      GSRNotices._toast('warn', context, message);
+      GSRNotices._toast('warn', message);
     }
   },
 
@@ -49,10 +54,10 @@ export const GSRNotices = {
    * Show a non-blocking informational/confirmation toast (e.g. after an
    * in-place file overwrite completes). No-op when there is no DOM.
    * @param {string} message - The confirmation message.
-   * @param {string} [context=''] - Optional source context.
+   * @param {string} [_context=''] - Where it came from; not shown.
    */
-  info(message, context = '') {
-    GSRNotices._toast('info', context, message);
+  info(message, _context = '') {
+    GSRNotices._toast('info', message);
   },
 
   /**
@@ -204,14 +209,12 @@ export const GSRNotices = {
   /**
    * Append a non-blocking toast for a notice. No-op when there is no DOM.
    * @param {'error'|'warn'|'info'} level - Controls the toast styling.
-   * @param {string} _context - Source of the notice (kept for call-site parity; logged only).
-   * @param {*} err - Error, warning message, or anything else thrown.
+   * @param {string} msg - The words to show.
    * @private
    */
-  _toast(level, _context, err) {
+  _toast(level, msg) {
     if (typeof document === 'undefined' || !document.body) return;
 
-    const msg = err?.message ? err.message : String(err);
     const isWarn = level === 'warn';
     const isInfo = level === 'info';
 

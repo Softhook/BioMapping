@@ -640,13 +640,13 @@ input[type="range"]:focus-visible,
 /* Text Input & Disclosure Controls */
 .text-input {
   width: 100%;
-  padding: 5px 8px;
+  padding: 4px 6px;
   background: var(--bg-card);
   border: 1px solid var(--border-glass);
   border-radius: 4px;
   color: var(--text-primary);
-  font-family: var(--font-sans);
-  font-size: 0.78rem;
+  font-family: monospace;
+  font-size: 0.72rem;
   outline: none;
   transition: border-color 0.15s ease;
 }
@@ -665,12 +665,6 @@ input[type="range"]:focus-visible,
   border: 1px solid var(--border-glass);
   border-radius: 4px;
   background: var(--bg-app);
-}
-
-.ndvi-settings-details .text-input {
-  padding: 4px 6px;
-  font-size: 0.72rem;
-  font-family: monospace;
 }
 
 .ndvi-settings-details > summary {
@@ -3272,8 +3266,10 @@ input[type="range"]:focus-visible,
 }
 
 /* Collective view's map toolbar carries three extra toggles (Contours, Surface,
-   Tracks). Keep it tight enough to stay on one row on desktop while giving
-   the dropdowns room for longer labels like "Peak Arousal Hotspots". */
+   Tracks). Let its dropdowns narrow (their text ellipsises) before the
+   toolbar wraps: a 70px basis each decides the line breaks, then they grow
+   back towards their full width when there's room. Topography Source has the
+   longer names, so it takes the larger share. */
 #mapPanel[data-view="collective"] .canvas-controls {
   column-gap: 6px;
 }
@@ -3283,14 +3279,23 @@ input[type="range"]:focus-visible,
 }
 
 #mapPanel[data-view="collective"] .map-selects {
-  flex: 0 1 auto;
+  flex: 1 1 143px;
   max-width: 310px;
 }
 
+/* Only one dropdown on screen (RF off): no room kept for a second. */
+#mapPanel[data-view="collective"] .map-selects:has(#rfFluidMode[hidden]) {
+  flex-basis: 70px;
+}
+
 #mapPanel[data-view="collective"] .canvas-controls .select-control {
-  flex: 0 1 auto !important;
-  min-width: 90px;
+  flex: 1 1 70px !important;
+  min-width: 70px;
   max-width: 165px;
+}
+
+#mapPanel[data-view="collective"] .canvas-controls #topoSource {
+  flex-grow: 2 !important;
 }
 
 /* In a narrower window that toolbar needs the room: the 2D / 3D tabs drop their

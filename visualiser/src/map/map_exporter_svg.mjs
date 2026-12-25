@@ -88,8 +88,9 @@ export async function inlineImg(img) {
     });
   } catch (err) {
     GSRNotices.report(
-      `Could not include map image in SVG export: ${err?.message || err}`,
+      err,
       'map_exporter:rasterizeImage(fetch)',
+      'Could not include a map image in the export',
     );
     return null;
   }

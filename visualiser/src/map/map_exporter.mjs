@@ -123,8 +123,9 @@ export const GSRMapExporter = {
       });
     } catch (err) {
       GSRNotices.report(
-        `Could not capture map image: ${err?.message || err}`,
+        err,
         'map_exporter:screen png',
+        'Could not capture map image',
       );
       return null;
     }
@@ -530,8 +531,9 @@ export const GSRMapExporter = {
       );
     } catch (err) {
       GSRNotices.report(
-        `Could not load map tiles for export: ${err?.message || err}`,
+        err,
         'map_exporter:_ensureTileCoverage',
+        'Could not load map tiles for export',
       );
     }
   },
@@ -992,8 +994,9 @@ export const GSRMapExporter = {
         }
       } catch (err) {
         GSRNotices.report(
-          `Could not prepare map paths for export: ${err?.message || err}`,
+          err,
           'map_exporter:_vectors(smoothing)',
+          'Could not prepare map paths for export',
         );
       }
     }

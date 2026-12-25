@@ -565,8 +565,8 @@ export const GSREvents = {
   /**
    * Peak Preservation has no effect when the collective surface's topography
    * source is Peak Arousal Hotspots (see generateContourSurface()'s
-   * `topographySource !== 'peaks'` gate) — keep it visible but inert and
-   * disabled so the help text explaining why remains readable.
+   * `topographySource !== 'peaks'` gate) — hide it entirely rather than
+   * leaving an inert control on screen.
    */
   updatePeakPreservationInertState() {
     const topoSource = /** @type {HTMLSelectElement} */ (
@@ -574,12 +574,7 @@ export const GSREvents = {
     );
     const group = document.getElementById('peakPreservationGroup');
     if (!topoSource || !group) return;
-    const inert = topoSource.value === 'peaks';
-    group.classList.toggle('ctrl-inert', inert);
-    const input = /** @type {HTMLInputElement|null} */ (
-      document.getElementById('peakPreservation')
-    );
-    if (input) input.disabled = inert;
+    group.style.display = topoSource.value === 'peaks' ? 'none' : '';
   },
 
   /**
