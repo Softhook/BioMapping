@@ -1138,6 +1138,34 @@ static void test_sd_logger_ride_out_stall_is_measured(void) {
     printf("  -> Pass\n");
 }
 
+static void test_sd_logger_batch_sync_failure_reports_error_and_recovers(void) {
+    printf("Running test_sd_logger_batch_sync_failure_reports_error_and_recovers...\n");
+    Storage* storage = storage_mock_alloc();
+    SdLogger* l = sd_logger_alloc(storage);
+    assert(sd_logger_start(l, "H\n", STAMP));
+    assert(sd_logger_batch_append(l, "row1\n", 5));
+
+    // When write() accepts the bytes and sync() fails, batch_flush still
+    // reports the 5 written bytes (so card_writer_last_save can complete the
+    // sync via card_file_make_sure) while recording the failure in
+    // flush_fail_count and never duplicating "row1\n" on retry.
+    storage_mock_fail_next_sync(storage, true);
+    int r1 = sd_logger_batch_flush(l);
+    assert(r1 == 5);
+    assert(sd_logger_get_flush_fail_count(l) == 1);
+
+    int r2 = sd_logger_batch_flush(l);
+    assert(r2 == 0);
+    assert(sd_logger_get_flush_fail_count(l) == 1);
+
+    sd_logger_stop(l, 0);
+    assert_file_verifies(storage, "H\nrow1\n", 7, 1, 1);
+
+    sd_logger_free(l);
+    storage_mock_free(storage);
+    printf("  -> Pass\n");
+}
+
 static void test_sd_logger_free_while_active_stops_cleanly(void) {
     printf("Running test_sd_logger_free_while_active_stops_cleanly...\n");
     Storage* storage = storage_mock_alloc();
@@ -1145,9 +1173,10 @@ static void test_sd_logger_free_while_active_stops_cleanly(void) {
     assert(sd_logger_start(l, "H\n", STAMP));
     assert(sd_logger_batch_append(l, "row\n", 4));
 
-    // sd_logger_free() on a still-active logger must call sd_logger_stop()
-    // internally rather than leaking the open file handle.
+    // sd_logger_free() on a still-active logger must flush buffered rows,
+    // write the # End trailer, trim preallocation, and close cleanly.
     sd_logger_free(l);
+    assert_file_verifies(storage, "H\nrow\n", 6, 1, 0);
 
     storage_mock_free(storage);
     printf("  -> Pass\n");
@@ -1184,6 +1213,7 @@ int main(void) {
     test_sd_logger_partial_write_every_offset();
     test_sd_logger_permanent_write_failure_leaves_clean_prefix();
     test_sd_logger_ride_out_stall_is_measured();
+    test_sd_logger_batch_sync_failure_reports_error_and_recovers();
     test_sd_logger_free_while_active_stops_cleanly();
 
     printf("\nAll sd_logger host tests passed successfully!\n");

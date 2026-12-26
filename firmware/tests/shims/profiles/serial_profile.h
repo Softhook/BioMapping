@@ -37,3 +37,4 @@ void bt_mock_set_tx_fail_every_nth(int n);
 int      bt_mock_tx_call_count(void);
 int      bt_mock_tx_success_count(void);
 uint16_t bt_mock_tx_last_size(void);
+const uint8_t* bt_mock_tx_last_data(void);

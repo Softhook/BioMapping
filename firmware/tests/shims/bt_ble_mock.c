@@ -5,7 +5,9 @@
 #include "bt/bt_service/bt.h"
 #include "profiles/serial_profile.h"
 
+#include <assert.h>
 #include <stddef.h>
+#include <string.h>
 
 static const FuriHalBleProfileTemplate fake_serial_template = {0};
 const FuriHalBleProfileTemplate* const ble_profile_serial = &fake_serial_template;
@@ -26,6 +28,8 @@ static int  tx_fail_every_nth = 0;
 static int  tx_call_count = 0;
 static int  tx_success_count = 0;
 static uint16_t tx_last_size = 0;
+#define BT_MOCK_TX_BUF_SIZE 512
+static uint8_t tx_last_data[BT_MOCK_TX_BUF_SIZE];
 
 void bt_mock_reset(void) {
     status_cb = NULL;
@@ -39,6 +43,7 @@ void bt_mock_reset(void) {
     tx_call_count = 0;
     tx_success_count = 0;
     tx_last_size = 0;
+    memset(tx_last_data, 0, sizeof(tx_last_data));
 }
 
 void bt_mock_set_profile_start_fail(bool fail) { profile_start_fail = fail; }
@@ -79,12 +84,16 @@ void bt_mock_set_tx_fail_every_nth(int n) { tx_fail_every_nth = n; }
 int      bt_mock_tx_call_count(void) { return tx_call_count; }
 int      bt_mock_tx_success_count(void) { return tx_success_count; }
 uint16_t bt_mock_tx_last_size(void) { return tx_last_size; }
+const uint8_t* bt_mock_tx_last_data(void) { return tx_last_data; }
 
 bool ble_profile_serial_tx(FuriHalBleProfileBase* profile, uint8_t* data, uint16_t size) {
-    (void)profile;
-    (void)data;
+    assert(profile != NULL);
     tx_call_count++;
     tx_last_size = size;
+    if(data && size > 0) {
+        size_t n = size < BT_MOCK_TX_BUF_SIZE ? size : BT_MOCK_TX_BUF_SIZE;
+        memcpy(tx_last_data, data, n);
+    }
 
     bool fail = tx_fail_once;
     if(tx_fail_every_nth > 0 && tx_call_count % tx_fail_every_nth == 0) fail = true;

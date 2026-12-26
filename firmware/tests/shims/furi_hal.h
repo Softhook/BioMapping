@@ -93,6 +93,10 @@ const uint8_t* furi_hal_mock_tx_log_get(int i, size_t* out_len, uint32_t* out_ba
 void furi_hal_mock_arm_response_for_tx(
     const uint8_t* trigger, size_t trigger_len,
     const uint8_t* response, size_t response_len);
+void furi_hal_mock_arm_response_for_tx_event(
+    const uint8_t* trigger, size_t trigger_len,
+    const uint8_t* response, size_t response_len,
+    FuriHalSerialRxEvent event);
 
 // Drops every queued response. Only the queue's front entry is ever
 // matched, so an entry a previous test deliberately left unconsumed would

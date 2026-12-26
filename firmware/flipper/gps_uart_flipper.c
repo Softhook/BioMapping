@@ -117,7 +117,7 @@ static void gps_flipper_rx_start(void* ctx, GpsRxMode mode) {
     GpsFlipper* f = ctx;
     if(mode == GpsRxWakeWatch) {
         g_wake_rx_seen = false;
-        furi_hal_serial_async_rx_start(f->handle, gps_flipper_wake_rx_cb, NULL, false);
+        furi_hal_serial_async_rx_start(f->handle, gps_flipper_wake_rx_cb, NULL, true);
     } else {
         furi_hal_serial_async_rx_start(f->handle, gps_flipper_rx_cb, f, false);
     }

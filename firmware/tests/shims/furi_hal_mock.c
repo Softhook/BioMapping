@@ -13,6 +13,7 @@ struct FuriHalSerialHandle {
     FuriHalSerialAsyncRxCallback cb;
     void*                        context;
     int                          running;
+    bool                         report_errors;
     uint8_t                      pending_byte;
 };
 
@@ -62,16 +63,18 @@ static int g_tx_log_count = 0;
 #define TX_RESPONSE_MAX_BYTES   640
 #define TX_RESPONSE_QUEUE_MAX   4
 static struct {
-    uint8_t trigger[TX_RESPONSE_MAX_TRIGGER];
-    size_t  trigger_len;
-    uint8_t response[TX_RESPONSE_MAX_BYTES];
-    size_t  response_len;
+    uint8_t              trigger[TX_RESPONSE_MAX_TRIGGER];
+    size_t               trigger_len;
+    uint8_t              response[TX_RESPONSE_MAX_BYTES];
+    size_t               response_len;
+    FuriHalSerialRxEvent event;
 } g_tx_queue[TX_RESPONSE_QUEUE_MAX];
 static size_t g_tx_queue_count = 0;
 
-void furi_hal_mock_arm_response_for_tx(
+void furi_hal_mock_arm_response_for_tx_event(
     const uint8_t* trigger, size_t trigger_len,
-    const uint8_t* response, size_t response_len) {
+    const uint8_t* response, size_t response_len,
+    FuriHalSerialRxEvent event) {
     furi_check(g_tx_queue_count < TX_RESPONSE_QUEUE_MAX, "furi_hal_mock: tx response queue full");
     furi_check(trigger_len <= TX_RESPONSE_MAX_TRIGGER, "furi_hal_mock: trigger too long");
     furi_check(response_len <= TX_RESPONSE_MAX_BYTES, "furi_hal_mock: response too long");
@@ -80,6 +83,14 @@ void furi_hal_mock_arm_response_for_tx(
     g_tx_queue[i].trigger_len = trigger_len;
     memcpy(g_tx_queue[i].response, response, response_len);
     g_tx_queue[i].response_len = response_len;
+    g_tx_queue[i].event = event;
+}
+
+void furi_hal_mock_arm_response_for_tx(
+    const uint8_t* trigger, size_t trigger_len,
+    const uint8_t* response, size_t response_len) {
+    furi_hal_mock_arm_response_for_tx_event(
+        trigger, trigger_len, response, response_len, FuriHalSerialRxEventData);
 }
 
 void furi_hal_mock_clear_tx_responses(void) {
@@ -94,9 +105,10 @@ FuriHalSerialHandle* furi_hal_serial_control_acquire(FuriHalSerialId id) {
     (void)id;
     if(g_acquired) return NULL;
     g_acquired = 1;
-    g_handle.cb      = NULL;
-    g_handle.context = NULL;
-    g_handle.running = 0;
+    g_handle.cb            = NULL;
+    g_handle.context       = NULL;
+    g_handle.running       = 0;
+    g_handle.report_errors = false;
     return &g_handle;
 }
 
@@ -130,10 +142,10 @@ void furi_hal_serial_async_rx_start(
     FuriHalSerialAsyncRxCallback callback,
     void* context,
     bool report_errors) {
-    (void)report_errors;
-    handle->cb      = callback;
-    handle->context = context;
-    handle->running = 1;
+    handle->cb            = callback;
+    handle->context       = context;
+    handle->report_errors = report_errors;
+    handle->running       = 1;
 }
 
 void furi_hal_serial_async_rx_stop(FuriHalSerialHandle* handle) {
@@ -163,16 +175,23 @@ void furi_hal_serial_tx(FuriHalSerialHandle* handle, const uint8_t* data, size_t
        memcmp(data, g_tx_queue[0].trigger, len) == 0) {
         uint8_t response[TX_RESPONSE_MAX_BYTES];
         size_t response_len = g_tx_queue[0].response_len;
+        FuriHalSerialRxEvent event = g_tx_queue[0].event;
         memcpy(response, g_tx_queue[0].response, response_len);
         memmove(&g_tx_queue[0], &g_tx_queue[1], (--g_tx_queue_count) * sizeof(g_tx_queue[0]));
         for(size_t i = 0; i < response_len; i++) {
-            furi_hal_mock_feed_byte(response[i]);
+            furi_hal_mock_feed_byte_event(response[i], event);
         }
     }
 }
 
 void furi_hal_mock_feed_byte_event(uint8_t byte, FuriHalSerialRxEvent event) {
     if(g_handle.running && g_handle.cb) {
+        if(!g_handle.report_errors) {
+            event &= ~(FuriHalSerialRxEventFrameError |
+                       FuriHalSerialRxEventNoiseError |
+                       FuriHalSerialRxEventOverrunError |
+                       FuriHalSerialRxEventParityError);
+        }
         g_handle.pending_byte = byte;
         g_handle.cb(&g_handle, event, g_handle.context);
     }

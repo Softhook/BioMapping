@@ -214,6 +214,7 @@ static void test_tx_batch_success(void) {
     assert(bt_mock_tx_call_count() == 1);
     assert(bt_mock_tx_success_count() == 1);
     assert(bt_mock_tx_last_size() == sizeof(payload));
+    assert(memcmp(bt_mock_tx_last_data(), payload, sizeof(payload)) == 0);
 
     bt_stream_stop(bs);
     bt_stream_free(bs);
@@ -382,10 +383,11 @@ static void test_pack_packet(void) {
     memset(out, 0xEE, sizeof(out));
     GpsPosition pos2 = {
         .valid = false,
-        .lat = 0.0,
-        .lon = 0.0,
+        .lat = 51.5,
+        .lon = -0.1,
         .hdop = 99.9f,
         .pdop = 99.9f,
+        .hacc = 3.5f,
         .speed_kts = NAN,
         .course_deg = NAN,
         .sats = 0,
@@ -424,6 +426,8 @@ static void test_pack_packet(void) {
     assert(out[42] == 0);
     assert(out[43] == 1);
     assert(out[44] == 0);
+    memcpy(&hacc_out, out + 45, 4);
+    assert(hacc_out == pos2.hacc);
 
     printf("  -> Pass\n");
 }

@@ -464,6 +464,10 @@ static int flush_batch(SdLogger* l, bool whole_blocks_only) {
     drop_front(l, want);
     l->last_flush_failed = false;
 
+    // Keep returning (int)want when sync() fails after write() accepted the
+    // bytes: card_writer_last_save() relies on >= 0 here so it can finish
+    // syncing via card_file_make_sure() without falsely marking a complete
+    // recording incomplete. The failure is still recorded in flush_fail_count.
     if(!l->platform.sync(l->platform.ctx)) {
         sd_log(l, SdLogWarning, "Batch sync failed");
         l->flush_fail_count++;

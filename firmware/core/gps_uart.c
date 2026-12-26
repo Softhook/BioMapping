@@ -31,7 +31,9 @@ struct GpsUart {
     uint8_t              rx_buf[RX_LINE_BUF];
     size_t               rx_offset;
     bool                 ready;
-    uint32_t             last_valid_nmea_ms;  // watchdog: last successful $Gx parse; 0 = disarmed
+    bool                 watchdog_armed;
+    uint8_t              consecutive_reinits;
+    uint32_t             last_valid_nmea_ms;  // watchdog: last successful $Gx parse or reinit
     struct minmea_time   last_epoch_time;
     struct minmea_time   last_fix_time;       // epoch of the last valid fix (dedupes RMC + GGA)
     bool                 sbas_seen_this_second; // an SBAS satellite was in use since the last whole-second reset
@@ -158,6 +160,8 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             g->status.satellites_tracked = atoi(num_svs_field);
         }
         g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
+        g->watchdog_armed = true;
+        g->consecutive_reinits = 0;
         return;
     }
 
@@ -204,6 +208,8 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             g->status.time = frame.time;
             g->status.date = frame.date;
             g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
+            g->watchdog_armed = true;
+            g->consecutive_reinits = 0;
 
             // Roll the SBAS window over on each whole second. Sub-second
             // differences are ignored so that all of one second's
@@ -243,6 +249,8 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             if(!isnan(gga_hdop)) g->status.hdop = gga_hdop;
             g->status.time               = frame.time;
             g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
+            g->watchdog_armed = true;
+            g->consecutive_reinits = 0;
         }
     } break;
 
@@ -269,6 +277,8 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             float gsa_hdop = minmea_tofloat(&frame.hdop);
             if(!isnan(gsa_hdop)) g->status.hdop = gsa_hdop;
             g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
+            g->watchdog_armed = true;
+            g->consecutive_reinits = 0;
 
             // Stays set until a whole second passes without an SBAS
             // satellite in use (cleared in the RMC epoch reset): the M10Q
@@ -956,8 +966,17 @@ static void gps_uart_reinit(GpsUart* g, uint32_t baud) {
     gps_uart_switch_baud(g, baud);
     g->platform.delay_ms(g->platform.ctx, 100);
     gps_uart_configure(g, true);
-    g->last_valid_nmea_ms = 0;
     g->reinit_count++;
+    if(g->consecutive_reinits < 255) g->consecutive_reinits++;
+    // Allow one retry 5 s later if the first reset caught the module mid-boot,
+    // then disarm until a valid NMEA sentence arrives so a noisy/faulty line
+    // cannot freeze the 10 Hz recording loop indefinitely.
+    if(g->consecutive_reinits < 2) {
+        g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
+        g->watchdog_armed = true;
+    } else {
+        g->watchdog_armed = false;
+    }
 }
 
 GpsUart* gps_uart_create(const GpsPlatform* platform, bool have_port, bool already_awake,
@@ -1005,11 +1024,11 @@ GpsUart* gps_uart_create(const GpsPlatform* platform, bool have_port, bool alrea
             g->ready = true;
             gps_uart_configure(g, true);
         }
+        // Arm watchdog after wake/configure so a >5 s boot/init sequence never
+        // triggers a spurious reconfigure on the first partial NMEA chunk.
+        g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
+        g->watchdog_armed = true;
     }
-
-    // Arm watchdog after wake/configure so a >5 s boot/init sequence never
-    // triggers a spurious reconfigure on the first partial NMEA chunk.
-    g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
 
     return g;
 }
@@ -1083,12 +1102,17 @@ void gps_uart_handle_rx(GpsUart* g) {
     bool has_more_complete_lines = false;
     do {
         if(sizeof(g->rx_buf) - 1 - g->rx_offset == 0) {
-            gps_log(p, true, "RX buffer full — reconfiguring");
-            // Full reconfiguration (same as watchdog): switch host back to
-            // 9600, then re-run the module init sequence.  A plain hot-start
-            // would leave the module at default baud while the host is at
-            // 115200.
-            gps_uart_reinit(g, GPS_BAUD_RATE);
+            if(g->consecutive_reinits < 2) {
+                gps_log(p, true, "RX buffer full — reconfiguring");
+                // Full reconfiguration (same as watchdog): switch host back to
+                // 9600, then re-run the module init sequence.  A plain hot-start
+                // would leave the module at default baud while the host is at
+                // 115200.
+                gps_uart_reinit(g, GPS_BAUD_RATE);
+            } else {
+                gps_log(p, true, "RX buffer full — discarding line (reinit budget exhausted)");
+                g->rx_offset = 0;
+            }
         }
 
         size_t remaining_budget = GPS_RX_MAX_DRAIN_BYTES_PER_CALL - drained_bytes;
@@ -1167,7 +1191,7 @@ void gps_uart_handle_rx(GpsUart* g) {
     // completely silent (unplugged) never triggers it. Deliberate — a
     // reconfigure can't revive a missing module, and each attempt blocks
     // the main thread for seconds waiting on ACKs that never come.
-    if(g->last_valid_nmea_ms > 0) {
+    if(g->watchdog_armed) {
         uint32_t elapsed = p->now_ms(p->ctx) - g->last_valid_nmea_ms;
         if(elapsed > GPS_WATCHDOG_TIMEOUT_MS) {
             gps_log(p, true, "NMEA watchdog: no valid sentence in 5 s — reconfiguring");

@@ -13,6 +13,14 @@ cd "$(dirname "$0")"
 
 mkdir -p build
 
+run_tsan() {
+    if [ "$(uname -s)" = "Linux" ] && command -v setarch >/dev/null 2>&1; then
+        setarch "$(uname -m)" -R "$@"
+    else
+        "$@"
+    fi
+}
+
 MODE="${RUN_TESTS_MODE:-full}"
 RUN_TSAN="${RUN_TESTS_TSAN:-auto}"
 
@@ -109,7 +117,7 @@ g++ -o build/cpp_link_check build/cpp_link_check.o build/core_*.o build/minmea.o
 
 echo
 echo "== test_gps_uart (NMEA dispatch / RX framing) =="
-gcc -Wall -Wextra -Werror -I . -I flipper -I vendor/minmea -I tests/shims -o build/test_gps_uart \
+gcc -Wall -Wextra -Werror -DFURI_SHIM_TRACK_DELAYS -I . -I flipper -I vendor/minmea -I tests/shims -o build/test_gps_uart \
     tests/test_gps_uart.c core/gps_uart.c flipper/gps_uart_flipper.c \
     flipper/core_fatal.c tests/shims/furi_hal_mock.c -lm
 ./build/test_gps_uart
@@ -125,10 +133,10 @@ gcc -Wall -Wextra -Werror -I . -I flipper -I tests/shims -o build/test_gsr_senso
 echo
 if [ "$RUN_TSAN" = "yes" ]; then
     echo "== test_gsr_sensor, ThreadSanitizer pass (mutex/race verification) =="
-    # The only test binary with genuine cross-thread concurrency (a real
+    # One of two test binaries with genuine cross-thread concurrency (a real
     # background pthread running gsr_sensor_worker() against the main test
-    # thread) — gps_uart.c and sd_logger.c's tests are single-threaded by
-    # design (see their own file banners), so a TSAN pass adds nothing there.
+    # thread; the other is test_card_writer below) — gps_uart.c and sd_logger.c's
+    # tests are single-threaded by design, so a TSAN pass adds nothing there.
     # This isn't a stand-in for the functional assertions above: TSAN doesn't
     # check VALUES are correct, only that no two threads touch the same memory
     # without a synchronization edge between them — exactly the property a
@@ -141,7 +149,7 @@ if [ "$RUN_TSAN" = "yes" ]; then
         tests/test_gsr_sensor.c core/gsr_sensor.c flipper/gsr_sensor_flipper.c \
         flipper/core_fatal.c flipper/em_scan_sampler.c \
         tests/shims/furi_hal_mock.c -lm -lpthread
-    ./build/test_gsr_sensor_tsan
+    run_tsan ./build/test_gsr_sensor_tsan
 else
     echo "== skipping ThreadSanitizer pass (RUN_TESTS_TSAN=no) =="
 fi
@@ -172,6 +180,15 @@ gcc -Wall -Wextra -Werror -pthread -I . -I core -I tests/shims -o build/test_car
     tests/test_card_writer.c cardputer/src/write_queue.c core/sd_logger.c \
     core/biomap_format.c flipper/core_fatal.c -lm
 ./build/test_card_writer
+
+if [ "$RUN_TSAN" = "yes" ]; then
+    echo
+    echo "== test_card_writer, ThreadSanitizer pass (writer-thread race verification) =="
+    gcc -Wall -Wextra -Werror -fsanitize=thread -g -O1 -pthread -I . -I core -I tests/shims -o build/test_card_writer_tsan \
+        tests/test_card_writer.c cardputer/src/write_queue.c core/sd_logger.c \
+        core/biomap_format.c flipper/core_fatal.c -lm
+    run_tsan ./build/test_card_writer_tsan
+fi
 
 echo
 echo "== test_settings_store (Cardputer settings and calibration: failing card, power cuts) =="
@@ -319,6 +336,15 @@ gcc -Wall -Wextra -Werror -I . -I flipper -I tests/shims -o build/test_bt_stream
     tests/shims/bt_ble_mock.c -lm
 ./build/test_bt_stream
 
+
+echo
+echo "== contract artifacts (real C BLE packet + CSVs verified by JS & Python) =="
+gcc -Wall -Wextra -Werror -I . -I core -I tests/shims -o build/emit_contract_artifacts \
+    tests/emit_contract_artifacts.c core/sd_logger.c core/biomap_format.c \
+    flipper/core_fatal.c -lm
+./build/emit_contract_artifacts build/contract
+python3 -B ../scripts/tests/verify_firmware_artifacts.py build
+node ../visualiser/tests/support/verify_firmware_artifacts.mjs build
 
 echo
 echo "== test_build_rev (the build code in each recording's \"# Firmware\" line) =="

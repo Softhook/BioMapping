@@ -93,7 +93,12 @@ typedef enum {
 // allows" assumption is unaffected, since this returns almost immediately
 // regardless of `ms`. On real hardware furi_delay_ms() already properly
 // yields via the RTOS, so this only brings the shim in line with it.
+#ifdef FURI_SHIM_TRACK_DELAYS
+extern _Atomic uint32_t furi_test_delay_ms_total;
+static inline void furi_delay_ms(uint32_t ms) { furi_test_delay_ms_total += ms; sched_yield(); }
+#else
 static inline void furi_delay_ms(uint32_t ms) { (void)ms; sched_yield(); }
+#endif
 
 // ── Record registry — gps_uart_flipper.c opens/closes RECORD_EXPANSION around
 // USART1 ownership. The mechanism has no effect on NMEA parsing.

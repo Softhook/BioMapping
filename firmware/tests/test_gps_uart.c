@@ -35,6 +35,7 @@
 // without a real clock.
 extern _Atomic uint32_t furi_test_tick;
 _Atomic uint32_t furi_test_tick = 1;
+_Atomic uint32_t furi_test_delay_ms_total = 0;
 
 // ── Fixtures ─────────────────────────────────────────────────────────────
 // Every checksum below was verified against minmea_checksum() before use
@@ -972,10 +973,36 @@ static void test_nav_model_allocation(void) {
         GpsNavModelBike,
         GpsNavModelFlight
     };
+    uint8_t expected_dyn[] = {
+        3, // Pedestrian
+        9, // Wrist
+        4, // Vehicle
+        2, // Stationary
+        5, // Sea
+        0, // Bike (Portable)
+        7, // Flight (Airborne <2g)
+    };
 
     for(size_t i = 0; i < sizeof(models)/sizeof(models[0]); i++) {
+        furi_hal_mock_tx_log_reset();
         GpsUart* g = gps_uart_alloc(&queue, models[i], true);
         assert(g != NULL);
+        // CFG-VALSET pair for CFG-NAVSPG-DYNMODEL (0x20110021 little-endian: 21 00 11 20)
+        // followed by the 1-byte dynModel value.
+        static const uint8_t key[] = {0x21, 0x00, 0x11, 0x20};
+        bool found = false;
+        for(int t = 0; t < furi_hal_mock_tx_log_count(); t++) {
+            size_t len = 0;
+            const uint8_t* d = furi_hal_mock_tx_log_get(t, &len, NULL);
+            if(len >= 16 && d[0] == 0xB5 && d[1] == 0x62 &&
+               d[2] == 0x06 && d[3] == 0x8A &&
+               memcmp(d + 10, key, sizeof(key)) == 0) {
+                assert(d[14] == expected_dyn[i]);
+                found = true;
+                break;
+            }
+        }
+        assert(found);
         gps_uart_free(g);
     }
 
@@ -1722,8 +1749,112 @@ static void test_watchdog_armed_after_create(void) {
     fp.rx_pos = 0;
     gps_uart_handle_rx(g);
     assert(gps_uart_get_reinit_count(g) == 1);
+    // If no valid NMEA arrives after the first reinit, allow one retry 5 s
+    // later, then disarm so a faulty GPS line cannot stall recording forever.
+    fp.now_ms += 5001;
+    fp.rx_pos = 0;
+    gps_uart_handle_rx(g);
+    assert(gps_uart_get_reinit_count(g) == 2);
+
+    // Third >5 s wait with still no valid NMEA: watchdog must stay disarmed.
+    fp.now_ms += 5001;
+    fp.rx_pos = 0;
+    gps_uart_handle_rx(g);
+    assert(gps_uart_get_reinit_count(g) == 2);
+
+    // Once a valid NMEA sentence arrives, the watchdog re-arms and fires again
+    // if valid NMEA stops for >5 s. Prefix with "\r\n" to terminate `partial`.
+    char valid_after_partial[256];
+    snprintf(valid_after_partial, sizeof(valid_after_partial), "\r\n%s", GGA_LINE);
+    fp.rx_bytes = valid_after_partial;
+    fp.rx_len = strlen(valid_after_partial);
+    fp.rx_pos = 0;
+    gps_uart_handle_rx(g);
+    assert(gps_uart_get_reinit_count(g) == 2);
+    fp.rx_bytes = partial;
+    fp.rx_len = strlen(partial);
+    fp.rx_pos = 0;
+    fp.now_ms += 5001;
+    gps_uart_handle_rx(g);
+    assert(gps_uart_get_reinit_count(g) == 3);
     gps_uart_destroy(g);
     printf("  -> Pass\n");
+}
+
+static void test_rx_overflow_reinit_is_bounded(void) {
+    printf("Running test_rx_overflow_reinit_is_bounded...\n");
+    FakeGpsPlat fp = {0};
+    fp.now_ms = 1000;
+    GpsPlatform plat = {
+        .ctx = &fp, .set_baud = fake_gps_set_baud, .tx = fake_gps_tx,
+        .rx_start = fake_gps_rx_start, .rx_stop = fake_gps_rx_stop,
+        .rx_read = fake_gps_rx_read, .rx_clear = fake_gps_rx_clear,
+        .rx_wake_seen = fake_gps_wake_seen, .rx_drop_count = fake_gps_drops,
+        .rx_again = fake_gps_rx_again, .now_ms = fake_gps_now,
+        .delay_ms = fake_gps_delay, .lock = fake_gps_lock, .unlock = fake_gps_unlock,
+    };
+    GpsUart* g = gps_uart_create(&plat, true, true, GpsNavModelPedestrian, true);
+    char garbage[1024];
+    memset(garbage, 'A', sizeof(garbage));
+
+    // Feed 5 consecutive full-buffer garbage bursts without newlines.
+    for(int burst = 0; burst < 5; burst++) {
+        fp.rx_bytes = garbage;
+        fp.rx_len = sizeof(garbage);
+        fp.rx_pos = 0;
+        for(int i = 0; i < 8; i++) gps_uart_handle_rx(g);
+    }
+    assert(gps_uart_get_reinit_count(g) == 2);
+
+    // A valid NMEA sentence resets recovery so a later overflow can reinit again.
+    char valid_line[256];
+    snprintf(valid_line, sizeof(valid_line), "\r\n%s", GGA_LINE);
+    fp.rx_bytes = valid_line;
+    fp.rx_len = strlen(valid_line);
+    fp.rx_pos = 0;
+    gps_uart_handle_rx(g);
+
+    fp.rx_bytes = garbage;
+    fp.rx_len = sizeof(garbage);
+    fp.rx_pos = 0;
+    for(int i = 0; i < 8; i++) gps_uart_handle_rx(g);
+    assert(gps_uart_get_reinit_count(g) == 3);
+    gps_uart_destroy(g);
+    printf("  -> Pass\n");
+}
+
+static void test_wake_watch_ignores_frame_error_bytes(void) {
+    printf("Running test_wake_watch_ignores_frame_error_bytes...\n");
+    static const uint8_t wake_byte[] = {0xFF};
+    static const uint8_t reply[]     = {0xFC};
+
+    // Baseline: a clean byte wakes the module (no GPS_AFTER_SILENT_WAKE_MS wait).
+    gps_uart_port_close();
+    furi_hal_mock_clear_tx_responses();
+    furi_hal_mock_arm_response_for_tx_event(
+        wake_byte, sizeof(wake_byte),
+        reply, sizeof(reply),
+        FuriHalSerialRxEventData);
+    furi_test_delay_ms_total = 0;
+    gps_uart_port_open();
+    uint32_t clean_delay_ms = furi_test_delay_ms_total;
+
+    // With FrameError set, wake watch must ignore the byte and wait the full
+    // GPS_AFTER_SILENT_WAKE_MS (1000 ms) — fails if report_errors is false.
+    gps_uart_port_close();
+    furi_hal_mock_clear_tx_responses();
+    furi_hal_mock_arm_response_for_tx_event(
+        wake_byte, sizeof(wake_byte),
+        reply, sizeof(reply),
+        (FuriHalSerialRxEvent)(FuriHalSerialRxEventData | FuriHalSerialRxEventFrameError));
+    furi_test_delay_ms_total = 0;
+    gps_uart_port_open();
+    uint32_t err_delay_ms = furi_test_delay_ms_total;
+
+    assert(furi_hal_mock_tx_responses_pending() == 0);
+    assert(err_delay_ms >= clean_delay_ms + 1000);
+    printf("  clean_delay=%u ms, frame_err_delay=%u ms -> Pass\n",
+           (unsigned)clean_delay_ms, (unsigned)err_delay_ms);
 }
 
 int main(void) {
@@ -1780,6 +1911,8 @@ int main(void) {
     test_scheduler_mock_with_real_uart_drain_feedback();
     test_rate_4hz_and_fix_seq();
     test_watchdog_armed_after_create();
+    test_rx_overflow_reinit_is_bounded();
+    test_wake_watch_ignores_frame_error_bytes();
 
     gps_uart_port_close();
     assert(furi_hal_mock_acquire_count() == 0);
