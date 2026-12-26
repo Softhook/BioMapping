@@ -789,6 +789,8 @@ export class GSRAnalyzer {
     // a 40k-row track and reuse them. Keyed alongside this.raw identity, which
     // _ensureSeriesPool() nulls the cache on.
     const prefixKey =
+      this.sampleRate +
+      '|' +
       params.medianSize +
       '|' +
       params.lpfWindow +

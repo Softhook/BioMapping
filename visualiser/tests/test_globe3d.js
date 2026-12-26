@@ -3410,3 +3410,13 @@ test('Wave 2: setViewPerspective and renderData clear stop orbit and tour cleanl
   assert.strictEqual(stops, 2);
   assert.strictEqual(orbits, 2);
 });
+
+test('stopOrbit: does not throw when viewer is null while orbiting', () => {
+  freshEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  mgr._isOrbiting = true;
+  mgr.viewer = null;
+  assert.doesNotThrow(() => mgr.stopOrbit());
+  assert.strictEqual(mgr._isOrbiting, false);
+});

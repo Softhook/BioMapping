@@ -367,7 +367,9 @@ export const RendererInteraction = {
               ? ' (ISCR)'
               : '') +
             ':';
-    let extraValStr = `${dLower.val.toFixed(lowerCfg.decimals)} ${lowerCfg.unit}`;
+    let extraValStr = Number.isFinite(dLower.val)
+      ? `${dLower.val.toFixed(lowerCfg.decimals)} ${lowerCfg.unit}`
+      : '—';
     let extraColor = colorLower;
     if (lowerMode === 'responseDynamics') {
       const dynSeries = AppState.analyzer.responseDynamics || [];

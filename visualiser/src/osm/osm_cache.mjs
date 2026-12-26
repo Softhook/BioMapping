@@ -66,6 +66,8 @@ function runRead(db, storeName, fn) {
     const req = fn(tx.objectStore(storeName));
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
+    tx.onabort = () =>
+      reject(tx.error || new Error('IndexedDB transaction aborted'));
   });
 }
 
@@ -76,6 +78,8 @@ function runTx(db, stores, fn) {
       fn(tx);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () =>
+        reject(tx.error || new Error('IndexedDB transaction aborted'));
     })
   );
 }

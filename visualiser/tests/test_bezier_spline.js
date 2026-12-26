@@ -137,17 +137,24 @@ test('bsplineToBezier: closed square ring produces one segment per edge, wrappin
   ];
   const r = BezierSpline.bsplineToBezier(square, true);
   assert.strictEqual(r.segments.length, 4);
-  // Each segment's end must equal the next segment's implicit start (C0 continuity) —
-  // segment i's `end` should match segment i+1's c1 lying on the same blended path,
-  // concretely: re-deriving segment (i+1) from the same points should start exactly
-  // where segment i ended.
+  // Verify the closed ring returns to its starting point AND that every
+  // adjacent segment meets with C1 continuity (outgoing tangent at seg[i].end
+  // matches incoming tangent into seg[(i+1)%4].c1).
+  assert.ok(
+    pointsClose(r.segments[3].end, r.start),
+    'ring should close back to its own start point',
+  );
   for (let i = 0; i < 4; i++) {
-    const nextStart = i === 3 ? r.start : undefined;
-    if (nextStart)
-      assert.ok(
-        pointsClose(r.segments[i].end, nextStart),
-        'ring should close back to its own start point',
-      );
+    const cur = r.segments[i];
+    const next = r.segments[(i + 1) % 4];
+    const outX = cur.end.x - cur.c2.x;
+    const outY = cur.end.y - cur.c2.y;
+    const inX = next.c1.x - cur.end.x;
+    const inY = next.c1.y - cur.end.y;
+    assert.ok(
+      Math.abs(outX - inX) < 1e-6 && Math.abs(outY - inY) < 1e-6,
+      `segment ${i} → ${(i + 1) % 4} should meet with C1 continuity`,
+    );
   }
 });
 

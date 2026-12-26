@@ -122,3 +122,103 @@ test('resetSession clears every live map marker', async () => {
   assert.strictEqual(run('liveMapPeakMarkers.size'), 0);
   assert.strictEqual(run('liveMapHotspotMarkers.size'), 0);
 });
+
+test('a single NaN gsrRaw packet does not poison live map segment colors for later packets', async () => {
+  await bootLive();
+  run('showMap()');
+  run(`
+    liveGsrView.graphView = 'signal';
+    updateLiveMap({ valid: true, lat: 51.5, lon: -0.12, gsrRaw: 1000, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 0 });
+    updateLiveMap({ valid: true, lat: 51.5001, lon: -0.12, gsrRaw: NaN, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 1 });
+    updateLiveMap({ valid: true, lat: 51.5002, lon: -0.12, gsrRaw: 3000, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 2 });
+    updateLiveMap({ valid: true, lat: 51.5003, lon: -0.12, gsrRaw: 2000, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 3 });
+  `);
+  const colors = run(
+    'liveMap._layers.filter(l => l.constructor?.name === "Polyline").map(l => l.options.color)',
+  );
+  assert.strictEqual(
+    colors.length,
+    2,
+    'two valid segments drawn (3000 and 2000)',
+  );
+  for (const c of colors) {
+    assert.ok(
+      !c.includes('NaN'),
+      `segment color must not contain NaN, got ${c}`,
+    );
+  }
+  assert.notStrictEqual(
+    colors[0],
+    colors[1],
+    'mid-range 2000 segment must differ from max 3000 segment (scale stayed calibrated)',
+  );
+  // Recolouring all segments after a NaN packet also keeps every color valid.
+  run('recolorAllTrackSegments()');
+  const recolored = run(
+    'liveMap._layers.filter(l => l.constructor?.name === "Polyline").map(l => l.options.color)',
+  );
+  for (const c of recolored) {
+    assert.ok(
+      !c.includes('NaN'),
+      `recolored segment must not contain NaN, got ${c}`,
+    );
+  }
+});
+
+test('flushSettledSegments and recolorAllTrackSegments skip NaN tonic/phasic/signal values without poisoning colors', async () => {
+  await bootLive();
+  run('showMap()');
+  run(`
+    liveGsrView.graphView = 'tonic';
+    // Feed baseline then a NaN packet, plus later packets so the NaN one settles.
+    updateLiveMap({ valid: true, lat: 51.5, lon: -0.12, gsrRaw: 1000, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 0 });
+    const p1 = { valid: true, lat: 51.5001, lon: -0.12, gsrRaw: 2000, tonic: 2.0, phasic: 0.1, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 1 };
+    const pNaN = { valid: true, lat: 51.5002, lon: -0.12, gsrRaw: NaN, tonic: NaN, phasic: NaN, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 2 };
+    const p2 = { valid: true, lat: 51.5003, lon: -0.12, gsrRaw: 3000, tonic: 3.0, phasic: 0.5, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 3 };
+    const pLater = { valid: true, lat: 51.5004, lon: -0.12, gsrRaw: 3100, tonic: 3.1, phasic: 0.2, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 40 };
+    LiveState.packets.push(p1, pNaN, p2, pLater);
+    updateLiveMap(p1);
+    updateLiveMap(pNaN);
+    updateLiveMap(p2);
+    updateLiveMap(pLater);
+    flushSettledSegments();
+  `);
+  const tonicColors = run(
+    'liveMap._layers.filter(l => l.constructor?.name === "Polyline").map(l => l.options.color)',
+  );
+  assert.strictEqual(
+    tonicColors.length,
+    2,
+    'NaN tonic segment dropped during flushSettledSegments; 2 settled valid segments drawn (pLater is still settling)',
+  );
+  for (const c of tonicColors) {
+    assert.ok(!c.includes('NaN'), `tonic color must not contain NaN: ${c}`);
+  }
+  run('recolorAllTrackSegments()');
+  run("liveGsrView.graphView = 'phasic'; recolorAllTrackSegments();");
+  run("liveGsrView.graphView = 'signal'; recolorAllTrackSegments();");
+  const afterRecolor = run(
+    'liveMap._layers.filter(l => l.constructor?.name === "Polyline").map(l => l.options.color)',
+  );
+  for (const c of afterRecolor) {
+    assert.ok(!c.includes('NaN'), `recolored color must not contain NaN: ${c}`);
+  }
+});
+
+test('updateLiveMap ignores null and Infinity coordinates', async () => {
+  await bootLive();
+  run('showMap()');
+  const setViewBefore = run('liveMap.calls.setView.length');
+  run(`
+    updateLiveMap({ valid: true, lat: null, lon: -0.12, gsrRaw: 1000, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 0 });
+    updateLiveMap({ valid: true, lat: Infinity, lon: -0.12, gsrRaw: 1000, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 1 });
+    updateLiveMap({ valid: true, lat: 51.5, lon: -Infinity, gsrRaw: 1000, hdop: 1, pdop: 1, speedKts: 1, courseDeg: 90, hacc: 1.5, sats: 9, fixType: 3, timestamp: 2 });
+  `);
+  assert.strictEqual(run('liveMap.calls.setView.length'), setViewBefore);
+  assert.strictEqual(
+    run(
+      'liveMap._layers.filter(l => l.constructor?.name === "Polyline").length',
+    ),
+    0,
+  );
+});

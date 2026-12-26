@@ -203,7 +203,9 @@ export class GSRGlobeNavigation extends GSRGlobeToggles {
       this._orbitRemoveCallback();
       this._orbitRemoveCallback = null;
     }
-    this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    if (this.viewer) {
+      this.viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    }
     this._isOrbiting = false;
     this._releaseContinuousRender();
     if (this.viewer) this.viewer.resolutionScale = this._resolutionScale;

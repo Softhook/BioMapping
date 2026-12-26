@@ -117,6 +117,10 @@ export function flushSettledSegments() {
       if (val === undefined) break; // not computed yet (outside the analyse window)
       if (lastPkt.timestamp - e.pkt.timestamp < LIVE_SETTLE_TAIL_S) break; // not settled yet
     }
+    if (!Number.isFinite(val)) {
+      pendingSegments.shift();
+      continue;
+    }
     let color;
     if (metric === 'tonic') {
       tonicMin = Math.min(tonicMin, val);
@@ -149,6 +153,7 @@ export function recolorAllTrackSegments() {
   const metric = Controllers.liveView.liveGsrView.graphView;
   if (metric === 'signal') {
     for (const { pkt, line } of allTrackSegments) {
+      if (!Number.isFinite(pkt.gsrRaw)) continue;
       line.setStyle({
         color: MapColors.getColorForValue(pkt.gsrRaw, gsrMin, gsrMax),
       });
@@ -162,7 +167,7 @@ export function recolorAllTrackSegments() {
   let hi = metric === 'tonic' ? tonicMax : phasicMax;
   for (const { pkt } of allTrackSegments) {
     const v = pkt[metric];
-    if (v === undefined) continue;
+    if (!Number.isFinite(v)) continue;
     if (metric === 'tonic' && v < lo) lo = v;
     if (v > hi) hi = v;
   }
@@ -174,7 +179,7 @@ export function recolorAllTrackSegments() {
   }
   for (const { pkt, line } of allTrackSegments) {
     const v = pkt[metric];
-    if (v === undefined) continue;
+    if (!Number.isFinite(v)) continue;
     line.setStyle({ color: MapColors.getColorForValue(v, lo, hi) });
   }
 }
@@ -521,7 +526,8 @@ const LIVE_PAN_MIN_INTERVAL_MS = 900;
 let lastLivePanAt = 0;
 
 export function updateLiveMap(pkt) {
-  if (!pkt.valid || isNaN(pkt.lat) || isNaN(pkt.lon)) return;
+  if (!pkt.valid || !Number.isFinite(pkt.lat) || !Number.isFinite(pkt.lon))
+    return;
   const gated = GpsPipeline.applyFixTypeGate(
     GpsPipeline.applyHdopGate([pkt], LIVE_MAX_HDOP),
     2,
@@ -534,9 +540,12 @@ export function updateLiveMap(pkt) {
   if (liveMap) {
     // Raw GSR range is tracked regardless of metric — 'signal' colouring (the
     // no-delay default) needs it immediately, and a mid-session switch back
-    // to signal recolours the whole trail against it.
-    gsrMin = Math.min(gsrMin, pkt.gsrRaw);
-    gsrMax = Math.max(gsrMax, pkt.gsrRaw);
+    // to signal recolours the whole trail against it. Ignore non-finite
+    // values so a single corrupted BLE packet never poisons gsrMin/gsrMax.
+    if (Number.isFinite(pkt.gsrRaw)) {
+      gsrMin = Math.min(gsrMin, pkt.gsrRaw);
+      gsrMax = Math.max(gsrMax, pkt.gsrRaw);
+    }
 
     if (!liveMapCenteredOnFix) {
       liveMap.setView(latlng, LIVE_ZOOM);
@@ -546,7 +555,7 @@ export function updateLiveMap(pkt) {
     const metric = Controllers.liveView.liveGsrView.graphView;
     if (metric === 'signal') {
       // Raw GSR is final the instant a fix arrives — draw the segment now.
-      if (liveLastLatLng && !pkt.gap) {
+      if (liveLastLatLng && !pkt.gap && Number.isFinite(pkt.gsrRaw)) {
         _appendTrackSegment(
           liveLastLatLng,
           latlng,

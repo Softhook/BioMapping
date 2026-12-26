@@ -207,14 +207,21 @@ test('getNearby: defaults to identity-based dedup when no idFn is given', () => 
 test('non-square cell sizes: insert/query correctly use separate lat and lon cell sizes', () => {
   const grid = new SpatialGrid(0.01, 0.02); // 2x wider in longitude than latitude
   const item = { id: 'a' };
-  grid.insert(bboxAround(51.5, -0.1, 0.001), item);
+  // Place inside lat cell [51.50, 51.51) and lon cell [-0.12, -0.10).
+  grid.insert(bboxAround(51.505, -0.105, 0.001), item);
 
-  // 0.015 lon away: within one 0.02-wide lon cell (no dedicated padding),
-  // but would be a full cell away under a *square* 0.01 assumption.
-  const found = grid.queryBBoxRaw(bboxAround(51.5, -0.1 + 0.015, 0.001));
+  // 0.014 lon away: still inside the same 0.02-wide lon cell [-0.12, -0.10).
+  const foundLon = grid.queryBBoxRaw(bboxAround(51.505, -0.119, 0.001));
   assert.ok(
-    found.length === 0 || found.includes(item),
-    'sanity: query does not throw or misbehave with asymmetric cell sizes',
+    foundLon.includes(item),
+    'query within the same 0.02-wide lon cell should find item',
+  );
+
+  // 0.015 lat away: outside the 0.01-tall lat cell [51.50, 51.51).
+  const foundLat = grid.queryBBoxRaw(bboxAround(51.52, -0.105, 0.001));
+  assert.ok(
+    !foundLat.includes(item),
+    'query outside the 0.01-tall lat cell should not find item',
   );
 
   // Constructor with a single arg mirrors cellSizeLon = cellSizeLat.

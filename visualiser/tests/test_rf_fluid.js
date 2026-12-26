@@ -408,4 +408,96 @@ assert.strictEqual(
 
 console.log('✓ # Band Floors (dBm) CSV metadata header parsing verified');
 
+// Null RSSI readings must not coerce to 0 dBm peaks or activate dead bands.
+const nullRfRenderer = new RFFluidRenderer();
+nullRfRenderer.setData([
+  {
+    lat: 51.5,
+    lon: -0.1,
+    rssi_815: null,
+    rssi_868: null,
+    rssi_915: null,
+    em_fog: null,
+  },
+  {
+    lat: 51.5005,
+    lon: -0.1,
+    rssi_815: null,
+    rssi_868: null,
+    rssi_915: null,
+    em_fog: null,
+  },
+]);
+for (const band of ['815', '868', '915']) {
+  assert.strictEqual(
+    nullRfRenderer.rssiStats[band].hasActiveSignal,
+    false,
+    `band ${band} with null RSSI must not be active`,
+  );
+  assert.ok(
+    nullRfRenderer.rssiStats[band].peak < -50,
+    `band ${band} with null RSSI must not coerce peak to 0 dBm (got ${nullRfRenderer.rssiStats[band].peak})`,
+  );
+}
+assert.strictEqual(
+  nullRfRenderer._normDbm(null, '815'),
+  0.0,
+  '_normDbm(null) must return 0.0 instead of coercing null to 0 dBm',
+);
+const nullCoordRenderer = new RFFluidRenderer();
+nullCoordRenderer.setData(
+  [
+    { lat: null, lon: null, rssi_815: -65, rssi_868: -70, rssi_915: -75 },
+    { lat: 51.5, lon: -0.1, rssi_815: -65, rssi_868: -70, rssi_915: -75 },
+  ],
+  [
+    {
+      lat1: 51.5001,
+      lon1: -0.1001,
+      lat2: 51.5001,
+      lon2: -0.0999,
+      height: 12,
+    },
+  ],
+);
+assert.strictEqual(
+  nullCoordRenderer.cachedNodes.length,
+  1,
+  'points with null lat/lon must be skipped rather than plotted at (0, 0)',
+);
+assert.strictEqual(nullCoordRenderer.cachedNodes[0].lat, 51.5);
+assert.ok(
+  nullCoordRenderer.cachedNodes[0].fanGeo.length > 0,
+  'building occlusion with leading null-coord row must still use valid refLat',
+);
+
+const { calcEmFog } = require('../src/signal/em_fog.mjs');
+const infRfRenderer = new RFFluidRenderer();
+infRfRenderer.setData([
+  {
+    lat: 51.5,
+    lon: -0.1,
+    rssi_815: Infinity,
+    rssi_868: -Infinity,
+    rssi_915: null,
+  },
+]);
+assert.strictEqual(
+  infRfRenderer.rssiStats['815'].hasActiveSignal,
+  false,
+  'Infinity RSSI must not activate band 815',
+);
+assert.strictEqual(
+  infRfRenderer.rssiStats['868'].hasActiveSignal,
+  false,
+  '-Infinity RSSI must not activate band 868',
+);
+assert.ok(
+  Number.isNaN(
+    calcEmFog({ rssi_815: Infinity, rssi_868: -Infinity, rssi_915: null }),
+  ),
+  'calcEmFog must ignore non-finite RSSI values instead of saturating to 100',
+);
+console.log('✓ null/Infinity RSSI and null coordinate values handled safely');
+
 console.log('ALL RF FLUID & TRI-BAND PIPELINE TESTS PASSED SUCCESSFULY!');

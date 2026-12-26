@@ -116,9 +116,42 @@ console.log(
   '✓ _surface correctly generates vector mesh polygons and vector isobands with standard Hex colors',
 );
 
-// Explicit Green Contour Verification
-const greenIsobandFound = surfaceLayers.isobands.some((pathStr) => {
-  return pathStr.includes('stroke="#') || pathStr.includes('fill="#');
+// Explicit Green Contour Verification (separate low-ratio contour; ratio 0.5 above is yellow)
+const greenSurfaceLayers = GSRMapExporter._surface({
+  ...ctxWithSurface,
+  mgr: {
+    surfaceData: {
+      ...ctxWithSurface.mgr.surfaceData,
+      cachedIsobandRings: null,
+      contours: [
+        {
+          level: 0.9,
+          ratio: 0.05,
+          segments: [
+            [
+              { lat: 49.95, lon: 0.02 },
+              { lat: 49.95, lon: 0.05 },
+            ],
+            [
+              { lat: 49.95, lon: 0.05 },
+              { lat: 49.95, lon: 0.08 },
+            ],
+          ],
+        },
+      ],
+    },
+  },
+});
+const greenIsobandFound = greenSurfaceLayers.isobands.some((pathStr) => {
+  const matches = pathStr.matchAll(/(?:stroke|fill)="#([0-9a-fA-F]{6})"/g);
+  for (const m of matches) {
+    const hex = m[1];
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    if (g > r && g > b) return true;
+  }
+  return false;
 });
 assert(
   greenIsobandFound,

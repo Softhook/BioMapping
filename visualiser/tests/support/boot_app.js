@@ -151,7 +151,7 @@ async function bootApp({ compact = false } = {}) {
   window.map = (value, start1, stop1, start2, stop2) =>
     start2 + (stop2 - start2) * ((value - start1) / (stop1 - start1)); // p5's real remap semantics — cheap and worth getting right since it's plain arithmetic
 
-  window.JSZip = superMock();
+  window.JSZip = require('jszip');
 
   installJsdomGlobals(window);
 

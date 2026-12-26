@@ -260,3 +260,27 @@ test('timeline overview raw range uses _rawGlobalRange and matches manual scan',
   assert.strictEqual(a._rawGlobalRange.min, manualMin);
   assert.strictEqual(a._rawGlobalRange.max, manualMax);
 });
+
+test('prefix cache invalidates when sampleRate changes on the same raw buffer', () => {
+  const params = { ...P(), usePeakProminence: false, useDeconvolution: false };
+  const a = new GSRAnalyzer();
+  a.parseCSV(FIX_CSV);
+  a.sampleRate = 10;
+  a.analyze(params);
+
+  a.sampleRate = 4;
+  a.analyze(params);
+
+  const fresh = new GSRAnalyzer();
+  fresh.parseCSV(FIX_CSV);
+  fresh.sampleRate = 4;
+  fresh.analyze(params);
+
+  assert.strictEqual(a.filtered.length, fresh.filtered.length);
+  for (let i = 0; i < a.filtered.length; i++) {
+    assert.ok(
+      Math.abs(a.filtered[i].val - fresh.filtered[i].val) < 1e-12,
+      `filtered[${i}] mismatch after sampleRate change: ${a.filtered[i].val} vs ${fresh.filtered[i].val}`,
+    );
+  }
+});

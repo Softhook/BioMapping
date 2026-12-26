@@ -681,9 +681,7 @@ test('getConcaveBlob: every returned path contains at least one of the cluster p
   );
   for (const path of paths) {
     const containsAPeak = cluster.some((pk) =>
-      GSRSpatialClustering._isPointInPolygon
-        ? GSRSpatialClustering._isPointInPolygon(pk, path)
-        : true,
+      global.GeoUtils.pointInPolygon(pk.lat, pk.lon, path),
     );
     assert.ok(containsAPeak);
   }

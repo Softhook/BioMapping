@@ -18,17 +18,22 @@ async function loadCachedTile(tile, url, cacheUrl) {
     if (!response) {
       const netResponse = await fetch(url);
       if (!netResponse.ok) {
-        tile.src = url;
+        if (!tile._evicted) tile.src = url;
         return;
       }
-      cache.put(cacheUrl, netResponse.clone());
+      const cloned = netResponse.clone();
+      Promise.resolve()
+        .then(() => cache.put(cacheUrl, cloned))
+        .catch(() => {});
       response = netResponse;
     }
-    const objUrl = URL.createObjectURL(await response.blob());
+    const blob = await response.blob();
+    if (tile._evicted) return;
+    const objUrl = URL.createObjectURL(blob);
     tile.src = objUrl;
     tile._objUrl = objUrl;
   } catch {
-    tile.src = url;
+    if (!tile._evicted) tile.src = url;
   }
 }
 
@@ -120,6 +125,7 @@ if (typeof L !== 'undefined' && L.TileLayer) {
         },
 
         _cleanTile: (tile) => {
+          tile._evicted = true;
           if (tile._objUrl) {
             URL.revokeObjectURL(tile._objUrl);
             delete tile._objUrl;

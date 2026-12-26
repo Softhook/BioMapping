@@ -524,6 +524,7 @@ test('GSRUI.sampleNdviTrack: successfully resolves single-mode track without fal
       innerHTML: '',
       value: '50',
       getContext: () => ({
+        setTransform: () => {},
         fillRect: () => {},
         clearRect: () => {},
         beginPath: () => {},
@@ -568,17 +569,20 @@ test('GSRUI.sampleNdviTrack: successfully resolves single-mode track without fal
     }),
   });
 
-  let alertMessage = null;
-  global.alert = (msg) => {
-    alertMessage = msg;
-  };
+  const { GSRNotices } = require('../src/core/notices.mjs');
+  const reportedErrors = [];
+  const origReport = GSRNotices.report;
+  GSRNotices.report = (msg) => reportedErrors.push(msg);
+  try {
+    await GSRUI.sampleNdviTrack(false);
+  } finally {
+    GSRNotices.report = origReport;
+  }
 
-  await GSRUI.sampleNdviTrack(false);
-
-  assert.strictEqual(
-    alertMessage,
-    null,
-    `Should not alert error: ${alertMessage}`,
+  assert.deepStrictEqual(
+    reportedErrors,
+    [],
+    `Should not report error: ${JSON.stringify(reportedErrors)}`,
   );
   assert.strictEqual(RealAppState.analyzer.isEnriched, true);
   assert.strictEqual(RealAppState.analyzer.hasNdvi, true);

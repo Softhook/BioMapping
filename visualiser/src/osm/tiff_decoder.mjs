@@ -69,7 +69,7 @@ function readOneValue(view, type, off, little) {
 function readTagValue(view, entryOffset, little) {
   const type = view.getUint16(entryOffset + 2, little);
   const count = view.getUint32(entryOffset + 4, little);
-  const elemSize = TYPE_SIZES[type] || 1;
+  const elemSize = TYPE_SIZES[type] || 4;
   const totalSize = elemSize * count;
   const valueFieldOffset = entryOffset + 8;
   const dataOffset =
@@ -77,6 +77,9 @@ function readTagValue(view, entryOffset, little) {
       ? valueFieldOffset
       : view.getUint32(valueFieldOffset, little);
 
+  if (dataOffset + totalSize > view.byteLength) {
+    throw new RangeError('TIFF tag value extends past end of buffer');
+  }
   if (count === 1) return readOneValue(view, type, dataOffset, little);
   const vals = new Array(count);
   for (let i = 0; i < count; i++) {
@@ -199,8 +202,20 @@ async function decodeTiles(
   tileByteCounts,
   compression,
 ) {
-  if (!tileWidth || !tileLength) {
+  if (
+    typeof tileWidth !== 'number' ||
+    !Number.isInteger(tileWidth) ||
+    tileWidth <= 0 ||
+    typeof tileLength !== 'number' ||
+    !Number.isInteger(tileLength) ||
+    tileLength <= 0
+  ) {
     throw new Error('TIFF has invalid tile dimensions.');
+  }
+  if (tileWidth * tileLength > 64 * 1024 * 1024) {
+    throw new Error(
+      `TIFF tile dimensions too large (${tileWidth}x${tileLength}) — exceeds 64M pixel limit.`,
+    );
   }
   if (tileOffsets.length !== tileByteCounts.length) {
     throw new Error('TIFF TileOffsets and TileByteCounts lengths differ.');
@@ -290,8 +305,20 @@ export async function decodeFloat32Tiff(buffer) {
   const samplesPerPixel = tags[277] || 1;
   const sampleFormat = tags[339] ? first(tags[339]) : 1;
 
-  if (!width || !height) {
+  if (
+    typeof width !== 'number' ||
+    !Number.isInteger(width) ||
+    width <= 0 ||
+    typeof height !== 'number' ||
+    !Number.isInteger(height) ||
+    height <= 0
+  ) {
     throw new Error('TIFF has no usable image dimensions.');
+  }
+  if (width * height > 64 * 1024 * 1024) {
+    throw new Error(
+      `TIFF dimensions too large (${width}x${height}) — exceeds 64M pixel limit.`,
+    );
   }
   if (samplesPerPixel !== 1 || bitsPerSample !== 32 || sampleFormat !== 3) {
     throw new Error(

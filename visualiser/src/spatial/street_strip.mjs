@@ -353,14 +353,14 @@ export const StreetStrip = {
         const filled = cells.reduce((k, c) => k + (c ? 1 : 0), 0);
         if (filled / n < this.MIN_SHARE) continue;
         kept++;
-        const inPass = new Set(p.pts.map((o) => o.i));
+        const sByRow = new Map(p.pts.map((o) => [o.i, o.s]));
         const notes = [];
         for (const nt of w.notes) {
-          if (!inPass.has(nt.i)) continue;
-          const pr = this.project(street, w.placeX[nt.i], w.placeY[nt.i]);
+          if (!sByRow.has(nt.i)) continue;
+          const s = sByRow.get(nt.i);
           notes.push({
-            cell: Math.min(n - 1, Math.floor(pr.s / this.CELL_M)),
-            m: Math.round(pr.s),
+            cell: Math.min(n - 1, Math.floor(s / this.CELL_M)),
+            m: Math.round(s),
             i: nt.i,
             text: nt.text,
           });

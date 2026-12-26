@@ -104,7 +104,8 @@ export class GSRLiveBluetoothManager {
     // subscription before re-adding on a reconnect (see there).
     this._onCharValue = (e) => {
       if (this._abandoned || this._userDisconnected) return;
-      this.parser.append(new Uint8Array(e.target.value.buffer));
+      const v = e.target.value;
+      this.parser.append(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
     };
     // Bound once so connect() / tryResumeDevice() / disconnect() don't stack
     // duplicate 'gattserverdisconnected' listeners.

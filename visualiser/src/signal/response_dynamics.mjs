@@ -224,9 +224,16 @@ export const ResponseDynamics = {
    */
   speedFor(rise, height) {
     if (!(rise > 0)) return { scaleFactor: 1.0, speedLabel: TYPICAL };
-    const scaleFactor =
-      Math.round((this.expectedRise(height) / rise) * 100) / 100;
-    return { scaleFactor, speedLabel: this.getBand(scaleFactor).label };
+    // Clamp finite results >= 0.01 because <= 0 is the "Resting" sentinel in
+    // getBand/getColor/formatTooltip; cap positive overflow to 100 so infinitely
+    // sharp rises stay in the fastest band and agree across all helpers.
+    const raw = this.expectedRise(height) / rise;
+    const rounded = Math.round(raw * 100) / 100;
+    const scaleFactor = Number.isFinite(rounded)
+      ? Math.max(0.01, rounded)
+      : 100;
+    const band = this.getBand(scaleFactor) || this.BANDS[this.BANDS.length - 1];
+    return { scaleFactor, speedLabel: band.label };
   },
 
   /**

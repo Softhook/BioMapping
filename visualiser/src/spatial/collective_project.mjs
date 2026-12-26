@@ -21,7 +21,7 @@
  *   02_<track-name>.csv
  *   ...
  */
-import { AppState } from '../core/app_state.mjs';
+import { AppState, sanitizeTrackColor } from '../core/app_state.mjs';
 import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRFileSaver } from '../core/file_saver.mjs';
@@ -41,6 +41,10 @@ const ZIP_DEFLATE_OPTS = {
 
 export const GSRCollectiveProject = {
   MANIFEST_VERSION: 2,
+
+  _sanitizeTrackColor(color) {
+    return sanitizeTrackColor(color);
+  },
 
   // Map toggle buttons whose on/off state is collective-view-only chrome —
   // captured/restored verbatim so a re-imported project looks the same as
@@ -207,7 +211,7 @@ export const GSRCollectiveProject = {
         const newTrack = Controllers.trackManager.createTrackObject(
           trackId,
           entry.name || entry.file,
-          entry.color || AppState.getNextTrackColor(),
+          this._sanitizeTrackColor(entry.color) || AppState.getNextTrackColor(),
           analyzer,
         );
         newTrack.enabled = entry.enabled !== false;

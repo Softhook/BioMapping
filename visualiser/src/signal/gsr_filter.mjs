@@ -18,7 +18,11 @@ export const GsrFilter = {
    * @returns {{ window: Array<number>, insert: Function, remove: Function }}
    */
   createSortedWindow(initial = null) {
-    const win = initial ? [...initial].sort((a, b) => a - b) : [];
+    const win = initial
+      ? Array.from(initial)
+          .filter((v) => Number.isFinite(v))
+          .sort((a, b) => a - b)
+      : [];
 
     function lowerBound(val) {
       let lo = 0;
@@ -32,10 +36,12 @@ export const GsrFilter = {
     }
 
     function insert(val) {
+      if (!Number.isFinite(val)) return;
       win.splice(lowerBound(val), 0, val);
     }
 
     function remove(val) {
+      if (!Number.isFinite(val)) return;
       const idx = lowerBound(val);
       if (idx < win.length && win[idx] === val) win.splice(idx, 1);
     }
@@ -92,25 +98,36 @@ export const GsrFilter = {
       }
 
       const wLen = sortedWindow.length;
+      if (wLen === 0) {
+        result[i] = arr[i];
+        continue;
+      }
       const med = sortedWindow[Math.floor(wLen * 0.5)];
 
       // Window bounds in original array
       const start = Math.max(0, i - half);
       const end = Math.min(n - 1, i + half);
-      const curLen = end - start + 1;
 
-      // Compute MAD: median(|arr[j] - med|)
-      diffs.length = curLen;
-      for (let j = 0; j < curLen; j++) {
-        diffs[j] = Math.abs(arr[start + j] - med);
+      // Compute MAD: median(|arr[j] - med|), skipping non-finite samples
+      let dLen = 0;
+      for (let j = start; j <= end; j++) {
+        const d = Math.abs(arr[j] - med);
+        if (Number.isFinite(d)) diffs[dLen++] = d;
+      }
+      diffs.length = dLen;
+      if (dLen === 0) {
+        result[i] = arr[i];
+        continue;
       }
       diffs.sort((a, b) => a - b);
-      const mad = diffs[Math.floor(curLen * 0.5)];
+      const mad = diffs[Math.floor(dLen * 0.5)];
       const scale = 1.4826 * mad;
       const threshold = Math.max(nSigma * scale, 1e-5);
 
       const xi = arr[i];
-      if (Math.abs(xi - med) > threshold) {
+      if (!Number.isFinite(xi)) {
+        result[i] = med;
+      } else if (Math.abs(xi - med) > threshold) {
         result[i] = med;
       } else {
         result[i] = xi;
@@ -123,6 +140,9 @@ export const GsrFilter = {
    * Sliding window percentile filter — used for tonic baseline estimation.
    */
   applyPercentileFilter(arr, windowSize, percentile) {
+    if (!Number.isFinite(percentile)) {
+      throw new RangeError('percentile must be a finite number');
+    }
     const n = arr.length;
     if (!windowSize || isNaN(windowSize) || windowSize <= 1 || n === 0)
       return [...arr];
@@ -141,8 +161,15 @@ export const GsrFilter = {
         const rightIn = i + half;
         if (rightIn < n) insertSorted(arr[rightIn]);
       }
-      const targetIdx = Math.floor(sortedWindow.length * percentile);
-      result[i] = sortedWindow[targetIdx];
+      if (sortedWindow.length === 0) {
+        result[i] = arr[i];
+      } else {
+        const targetIdx = Math.min(
+          sortedWindow.length - 1,
+          Math.max(0, Math.floor(sortedWindow.length * percentile)),
+        );
+        result[i] = sortedWindow[targetIdx];
+      }
     }
     return result;
   },

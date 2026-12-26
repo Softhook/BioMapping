@@ -15,6 +15,7 @@ const test = require('node:test');
 // which also avoids the prototype-identity issues a separate vm realm
 // would cause every assert.deepStrictEqual below.
 const { GSR_CONST } = require('../src/core/constants.mjs');
+const { OSMEnricher } = require('../src/osm/osm_enrichment.mjs');
 
 test('OSM_METRICS has exactly 10 entries, matching the 10 osm_* fields written by osm_enrichment.mjs', () => {
   assert.strictEqual(GSR_CONST.OSM_METRICS.length, 10);
@@ -43,22 +44,51 @@ test('OSM_METRICS kinds: roadClass is categorical, inPark is binary, the other 8
   assert.strictEqual(continuous.length + binary.length, 9);
 });
 
-test('OSM_METRICS.field names are exactly the osm_* columns osm_enrichment.mjs writes (_projectToTimeline)', () => {
-  // If a field is renamed in _projectToTimeline without updating this table
-  // (or vice versa), the map dropdown / correlation matrix / scatter silently
-  // read `undefined`. startsWith("osm_") is not enough to catch that.
-  const written = [
-    'osm_road_class',
-    'osm_dist_major_road',
-    'osm_in_park',
-    'osm_green_pct_50m',
-    'osm_dist_green',
-    'osm_canopy_pct_50m',
-    'osm_building_density_50m',
-    'osm_dist_water',
-    'osm_tree_density_50m',
-    'osm_amenity_count_50m',
-  ].sort();
+test('OSM_METRICS.field names are exactly the osm_* columns osm_enrichment.mjs writes (enrichTrack)', () => {
+  // Run real enrichTrack() on a minimal synthetic walk and OSM dataset so
+  // any field renamed/added/dropped in osm_enrichment.mjs is caught directly.
+  const analyzer = {
+    raw: [
+      {
+        time: 0,
+        timestamp: 0,
+        lat: 51.5,
+        lon: -0.1,
+        hasGps: true,
+        hdop: 1.0,
+        fixType: 3,
+        val: 1.0,
+      },
+      {
+        time: 1,
+        timestamp: 1,
+        lat: 51.5001,
+        lon: -0.1,
+        hasGps: true,
+        hdop: 1.0,
+        fixType: 3,
+        val: 1.1,
+      },
+    ],
+    sampleRate: 1,
+    hasGpsData: true,
+  };
+  const osmJson = {
+    elements: [
+      { type: 'node', id: 1, lat: 51.5, lon: -0.1 },
+      { type: 'node', id: 2, lat: 51.501, lon: -0.1 },
+      {
+        type: 'way',
+        id: 10,
+        nodes: [1, 2],
+        tags: { highway: 'residential' },
+      },
+    ],
+  };
+  OSMEnricher.enrichTrack(analyzer, osmJson, 50, { enabled: false });
+  const written = Object.keys(analyzer.raw[0])
+    .filter((k) => k.startsWith('osm_'))
+    .sort();
   assert.deepStrictEqual(
     GSR_CONST.OSM_METRICS.map((m) => m.field).sort(),
     written,

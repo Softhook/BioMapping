@@ -5,7 +5,7 @@
  * into GSRTrackManager below.
  */
 
-import { AppState } from '../core/app_state.mjs';
+import { AppState, sanitizeTrackColor } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
@@ -57,7 +57,7 @@ export const GSRTrackManager = {
     return {
       id: trackId,
       name: trackName,
-      color: trackColor,
+      color: sanitizeTrackColor(trackColor) || AppState.getNextTrackColor(),
       enabled: true,
       analyzer: analyzer,
       filterParams: filterParams,
@@ -114,9 +114,9 @@ export const GSRTrackManager = {
 
   switchActiveTrack(trackId) {
     GSRTrackQualityPopup.hide();
-    AppState.activeTrackId = trackId;
     const track = AppState.collectiveManager.getTrack(trackId);
     if (!track) return;
+    AppState.activeTrackId = trackId;
 
     AppState.analyzer = track.analyzer;
     AppState.totalDuration =

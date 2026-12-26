@@ -358,20 +358,21 @@ test('switchActiveTrack: switching between two loaded tracks updates AppState.an
   delete global.AppState;
 });
 
-test('switchActiveTrack: an unknown trackId sets activeTrackId but leaves AppState.analyzer untouched (early return)', () => {
-  // Documents current behavior: `AppState.activeTrackId = trackId;` runs
-  // unconditionally before the `getTrack` lookup/guard, so a bogus id still
-  // gets recorded as "active" even though nothing else about the switch
-  // happens. Not asserted as a bug (not a crash, no test coverage asked for
-  // a fix) — just pinned down since it's exactly the kind of state-drift
-  // this file is supposed to guard against.
+test('switchActiveTrack: an unknown trackId leaves activeTrackId and AppState.analyzer untouched', () => {
   resetSpies();
   global.AppState = freshAppState();
-  const prevAnalyzer = global.AppState.analyzer;
-  GSRTrackManager.switchActiveTrack('does-not-exist');
-  assert.strictEqual(global.AppState.activeTrackId, 'does-not-exist');
-  assert.strictEqual(global.AppState.analyzer, prevAnalyzer);
-  delete global.AppState;
+  try {
+    const t1 = makeTrack('t1');
+    global.AppState.collectiveManager.addTrack(t1);
+    global.AppState.activeTrackId = 't1';
+    global.AppState.analyzer = t1.analyzer;
+    const prevAnalyzer = global.AppState.analyzer;
+    GSRTrackManager.switchActiveTrack('does-not-exist');
+    assert.strictEqual(global.AppState.activeTrackId, 't1');
+    assert.strictEqual(global.AppState.analyzer, prevAnalyzer);
+  } finally {
+    delete global.AppState;
+  }
 });
 
 // ═══════════════════════════════════════════════════════════════════════

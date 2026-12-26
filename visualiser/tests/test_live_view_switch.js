@@ -557,10 +557,10 @@ test('GSRLiveView.deactivate(false) fully disconnects BLE and sets status to dis
   click(btnLive);
   window.LiveState.setStatus('connected');
 
-  let _disconnectCalled = false;
+  let disconnectCalled = false;
   const mockBleManager = {
     disconnect: () => {
-      _disconnectCalled = true;
+      disconnectCalled = true;
     },
     device: { id: 'mock-123' },
   };
@@ -568,6 +568,11 @@ test('GSRLiveView.deactivate(false) fully disconnects BLE and sets status to dis
 
   window.GSRLiveView.deactivate(false);
 
+  assert.strictEqual(
+    disconnectCalled,
+    true,
+    'BLE disconnect() was called on full exit',
+  );
   assert.strictEqual(
     window.LiveState.status,
     'disconnected',

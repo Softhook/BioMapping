@@ -474,3 +474,146 @@ test('a 4-7 byte truncated TIFF throws TiffDamagedError instead of raw RangeErro
     (err) => err instanceof TiffDamagedError,
   );
 });
+
+test('a corrupt IFD tag with huge count throws TiffDamagedError via bounds check without OOM', async () => {
+  // 8-byte header + 2-byte numEntries (1) + 12-byte entry + 4-byte nextIFD = 26 bytes
+  const buf = new ArrayBuffer(26);
+  const view = new DataView(buf);
+  view.setUint16(0, 0x4949, false); // little-endian
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true); // IFD at offset 8
+  view.setUint16(8, 1, true); // 1 entry
+  view.setUint16(10, 273, true); // StripOffsets
+  view.setUint16(12, 4, true); // LONG
+  view.setUint32(14, 0xffffffff, true); // exceeds V8 max array length & buffer bounds
+  view.setUint32(18, 0, true);
+  await assert.rejects(
+    () => decodeFloat32Tiff(buf),
+    (err) =>
+      err instanceof TiffDamagedError &&
+      err.cause instanceof RangeError &&
+      /extends past end of buffer/.test(err.cause.message),
+  );
+});
+
+test('a TIFF exceeding the 64M pixel cap throws cleanly', async () => {
+  const buf = new ArrayBuffer(128);
+  const view = new DataView(buf);
+  view.setUint16(0, 0x4949, false);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  const entries = [
+    [256, 4, 1, 10000], // ImageWidth = 10000
+    [257, 4, 1, 10000], // ImageLength = 10000 (100M pixels > 64M)
+    [258, 3, 1, 32], // BitsPerSample = 32
+    [277, 3, 1, 1], // SamplesPerPixel = 1
+    [339, 3, 1, 3], // SampleFormat = IEEE float
+  ];
+  view.setUint16(8, entries.length, true);
+  entries.forEach(([tag, type, count, val], idx) => {
+    const off = 10 + idx * 12;
+    view.setUint16(off, tag, true);
+    view.setUint16(off + 2, type, true);
+    view.setUint32(off + 4, count, true);
+    if (type === 3) view.setUint16(off + 8, val, true);
+    else view.setUint32(off + 8, val, true);
+  });
+  await assert.rejects(
+    () => decodeFloat32Tiff(buf),
+    (err) => /64M pixel/.test(err.message),
+  );
+});
+
+test('a tiled TIFF with invalid tileWidth=0 throws cleanly', async () => {
+  const buf = new ArrayBuffer(160);
+  const view = new DataView(buf);
+  view.setUint16(0, 0x4949, false);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  const entries = [
+    [256, 4, 1, 4],
+    [257, 4, 1, 4],
+    [258, 3, 1, 32],
+    [277, 3, 1, 1],
+    [322, 4, 1, 0], // TileWidth = 0
+    [323, 4, 1, 4], // TileLength = 4
+    [324, 4, 1, 140], // TileOffsets
+    [325, 4, 1, 64], // TileByteCounts
+    [339, 3, 1, 3],
+  ];
+  view.setUint16(8, entries.length, true);
+  entries.forEach(([tag, type, count, val], idx) => {
+    const off = 10 + idx * 12;
+    view.setUint16(off, tag, true);
+    view.setUint16(off + 2, type, true);
+    view.setUint32(off + 4, count, true);
+    if (type === 3) view.setUint16(off + 8, val, true);
+    else view.setUint32(off + 8, val, true);
+  });
+  await assert.rejects(
+    () => decodeFloat32Tiff(buf),
+    (err) => /invalid tile dimensions/i.test(err.message),
+  );
+});
+
+test('a tiled TIFF with huge tileWidth*tileLength rejects before inflating chunks', async () => {
+  const buf = new ArrayBuffer(160);
+  const view = new DataView(buf);
+  view.setUint16(0, 0x4949, false);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  const entries = [
+    [256, 4, 1, 4], // ImageWidth = 4
+    [257, 4, 1, 4], // ImageLength = 4
+    [258, 3, 1, 32],
+    [277, 3, 1, 1],
+    [322, 4, 1, 100000000], // TileWidth = 100M
+    [323, 4, 1, 100000000], // TileLength = 100M
+    [324, 4, 1, 140], // TileOffsets
+    [325, 4, 1, 16], // TileByteCounts
+    [339, 3, 1, 3],
+  ];
+  view.setUint16(8, entries.length, true);
+  entries.forEach(([tag, type, count, val], idx) => {
+    const off = 10 + idx * 12;
+    view.setUint16(off, tag, true);
+    view.setUint16(off + 2, type, true);
+    view.setUint32(off + 4, count, true);
+    if (type === 3) view.setUint16(off + 8, val, true);
+    else view.setUint32(off + 8, val, true);
+  });
+  await assert.rejects(
+    () => decodeFloat32Tiff(buf),
+    (err) => /tile dimensions too large/i.test(err.message),
+  );
+});
+
+test('a multi-value width tag (count > 1) throws instead of returning empty Float32Array', async () => {
+  // Build minimal LE TIFF with width tag (256) having count=2 LONG values [4, 4]
+  const buf = new ArrayBuffer(128);
+  const view = new DataView(buf);
+  view.setUint16(0, 0x4949, false);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, 8, true);
+  const entries = [
+    [256, 4, 2, 100], // ImageWidth count=2 -> offset 100 ([4, 4])
+    [257, 4, 1, 4], // ImageLength = 4
+    [258, 3, 1, 32], // BitsPerSample = 32
+    [277, 3, 1, 1], // SamplesPerPixel = 1
+    [339, 3, 1, 3], // SampleFormat = IEEE float
+  ];
+  view.setUint16(8, entries.length, true);
+  entries.forEach(([tag, type, count, val], idx) => {
+    const off = 10 + idx * 12;
+    view.setUint16(off, tag, true);
+    view.setUint16(off + 2, type, true);
+    view.setUint32(off + 4, count, true);
+    view.setUint32(off + 8, val, true);
+  });
+  view.setUint32(100, 4, true);
+  view.setUint32(104, 4, true);
+  await assert.rejects(
+    () => decodeFloat32Tiff(buf),
+    /no usable image dimensions/,
+  );
+});

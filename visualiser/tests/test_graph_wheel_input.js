@@ -231,3 +231,58 @@ test("the time above a tour's playhead stays clear of its pointer", async () => 
   assert.ok(label.y + 5 <= pointerTop, 'above the pointer');
   assert.ok(label.y - 5 >= 0, 'not cut off by the top of the graph');
 });
+
+test('hovering a null lower-graph sample shows honest missing-data text in heartRate, motion, and generic modes', async () => {
+  const { window, AppState, scrubber } = await bootScrub();
+  window.document.elementFromPoint = () => AppState.myCanvas.elt;
+  window.mouseX = 300;
+  window.mouseY = 150;
+  const n = AppState.analyzer.raw.length;
+  AppState.analyzer.heartRate = Array.from({ length: n }, (_, i) => ({
+    time: i,
+    val: i === 3 ? null : 72,
+  }));
+  AppState.analyzer.stepRate = Array.from({ length: n }, (_, i) => ({
+    time: i,
+    val: null,
+  }));
+  AppState.analyzer.motion = Array.from({ length: n }, (_, i) => ({
+    time: i,
+    val: i === 3 ? null : 10,
+  }));
+  AppState.analyzer.phasicAUC = Array.from({ length: n }, (_, i) => ({
+    time: i,
+    val: i === 3 ? null : 1.5,
+  }));
+  AppState.analyzer.motionSummary = {
+    dynMg: AppState.analyzer.motion,
+    valid: Array(n).fill(1),
+    turnValid: Array(n).fill(1),
+    amagG: Array(n).fill(1),
+    isMoving: Array(n).fill(0),
+    isStill: Array(n).fill(1),
+    madMg: Array(n).fill(NaN),
+  };
+
+  let drawn = [];
+  window.text = (s) => drawn.push(String(s));
+
+  for (const [mode, expected, forbidden] of [
+    ['heartRate', 'no clear pulse or steps', 'NaN'],
+    ['motion', 'no data', '0 mg'],
+    ['phasicAUC', '—', 'NaN'],
+  ]) {
+    drawn = [];
+    AppState.graphView = mode;
+    AppState.lowerGraphMode = mode;
+    scrubber();
+    assert.ok(
+      drawn.some((s) => s.includes(expected)),
+      `mode=${mode} expected tooltip to contain "${expected}", got: ${JSON.stringify(drawn)}`,
+    );
+    assert.ok(
+      drawn.every((s) => !s.includes(forbidden)),
+      `mode=${mode} tooltip must not contain "${forbidden}", got: ${JSON.stringify(drawn)}`,
+    );
+  }
+});

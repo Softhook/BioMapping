@@ -636,6 +636,7 @@ export class GSRMapPeaks extends GSRMapPath {
       filteredGps: analyzer?.filteredGps,
       pathKey: analyzer?._pathKey,
       phasic: analyzer?.phasic,
+      phasicVersion: analyzer?._dataVersion ?? null,
       responseDelay: analyzer?.responseDelay ?? 0,
       placeRowOf: analyzer ? ResponseDelay.placeRowLookup(analyzer) : null,
       connected: analyzer?.gsrConnectedMask ?? null,

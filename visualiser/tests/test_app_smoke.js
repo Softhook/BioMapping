@@ -372,7 +372,7 @@ test('toggling view mode (single <-> collective) via the real wired-up DOM butto
   );
 });
 
-test('GSRCollectiveProject.exportProject() with a loaded track completes successfully (regression test for a fixed bug: suggestedName used to be referenced undeclared, crashing every export)', async () => {
+test('GSRCollectiveProject.exportProject() with a loaded track writes a real zip archive containing manifest.json and the track CSV', async () => {
   const { window } = await bootApp();
   installFakeFileReader(window);
   window.setup();
@@ -391,15 +391,175 @@ test('GSRCollectiveProject.exportProject() with a loaded track completes success
     check();
   });
 
-  let alertMsg = null;
-  window.alert = (msg) => {
-    alertMsg = msg;
+  const reportedErrors = [];
+  const origReport = window.GSRNotices.report;
+  window.GSRNotices.report = (msg) => reportedErrors.push(msg);
+
+  let savedBlob = null;
+  let savedName = null;
+  const origSaveFile = window.GSRFileSaver.saveFile;
+  window.GSRFileSaver.saveFile = async (blob, name) => {
+    savedBlob = blob;
+    savedName = name;
+    return true;
   };
-  await assert.doesNotReject(window.GSRCollectiveProject.exportProject());
+  try {
+    const ok = await window.GSRCollectiveProject.exportProject();
+    assert.strictEqual(ok, true, 'exportProject() must return true on success');
+    assert.deepStrictEqual(
+      reportedErrors,
+      [],
+      `export should not report errors: ${JSON.stringify(reportedErrors)}`,
+    );
+    assert.match(savedName, /^biomapping_project_\d{4}-\d{2}-\d{2}\.zip$/);
+    assert.ok(savedBlob, 'saveFile must receive a zip blob');
+    const bytes = new Uint8Array(await savedBlob.arrayBuffer());
+    assert.ok(bytes.length > 0, 'zip archive must be non-empty');
+    const reopened = await window.JSZip.loadAsync(bytes);
+    const manifestRaw = await reopened.file('manifest.json')?.async('string');
+    assert.ok(manifestRaw, 'zip must contain manifest.json');
+    const manifest = JSON.parse(manifestRaw);
+    assert.strictEqual(manifest.tracks.length, 1);
+    assert.ok(
+      reopened.file(manifest.tracks[0].file),
+      `zip must contain track CSV ${manifest.tracks[0].file}`,
+    );
+  } finally {
+    window.GSRNotices.report = origReport;
+    window.GSRFileSaver.saveFile = origSaveFile;
+  }
+});
+
+test('GSRCollectiveProject: full 2-track exportProject() -> importProject() roundtrip preserves tracks, params, responseDelay, peak labels, and exclusions', async () => {
+  const { window: w1 } = await bootApp();
+  installFakeFileReader(w1);
+  w1.setup();
+
+  // Build a longer CSV with a clear SCR bump so peak detection produces a real peak.
+  const rows = [
+    'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
+  ];
+  for (let i = 0; i < 160; i++) {
+    const t = i * 0.3;
+    let us = 5;
+    const d = t - 10;
+    if (d > 0) us += 1.5 * Math.exp(-d / 4) * (1 - Math.exp(-d / 0.6));
+    rows.push(
+      `${t.toFixed(1)},${(51.5074 + i * 1e-5).toFixed(6)},${(-0.1278 + i * 1e-5).toFixed(6)},1.0,1.5,8,3,0.5,90,${(us * 1000).toFixed(1)},3.0`,
+    );
+  }
+  const scrCsv = (gsr, gps) =>
+    `# FilterParams:${JSON.stringify(gsr)}\n# GpsFilterParams:${JSON.stringify(gps)}\n${rows.join('\n')}`;
+
+  await new Promise((resolve, reject) => {
+    w1.GSRTrackManager.loadFilesSequentially([
+      makeFakeFile(
+        'anna.csv',
+        scrCsv({ peakThreshold: 0.2 }, { maxSpeed: 2.0 }),
+      ),
+      makeFakeFile(
+        'ben.csv',
+        scrCsv({ peakThreshold: 0.05 }, { maxSpeed: 6.0 }),
+      ),
+    ]);
+    const start = Date.now();
+    const check = () => {
+      if (w1.AppState.collectiveManager.tracks.length === 2) return resolve();
+      if (Date.now() - start > 3000)
+        return reject(new Error('tracks never loaded within 3s'));
+      setTimeout(check, 10);
+    };
+    check();
+  });
+
+  w1.AppState.setResponseDelay(2.5);
+  w1.AppState.collectivePlaces.placeMergeDistance = 42;
+  w1.AppState.collectivePlaces.maxArousalPlaces = 7;
+  w1.AppState.collectivePlaces.minPlaceWalks = 3;
+  const w1PeaksBtn = w1.document.getElementById('btnToggleMapPeaks');
+  const w1HotspotsBtn = w1.document.getElementById('btnToggleMapHotspots');
+  assert.ok(w1PeaksBtn, 'btnToggleMapPeaks must exist');
+  assert.ok(w1HotspotsBtn, 'btnToggleMapHotspots must exist');
+  assert.strictEqual(w1PeaksBtn.classList.contains('active'), true);
+  assert.strictEqual(w1HotspotsBtn.classList.contains('active'), true);
+  w1PeaksBtn.classList.remove('active');
+  w1HotspotsBtn.classList.remove('active');
+  const [anna, ben] = w1.AppState.collectiveManager.tracks;
+  anna.color = '#005bc4';
+  ben.color = '#c42b00';
+  assert.ok(anna.analyzer.peaks.length > 0, 'anna must have at least one peak');
+  anna.analyzer.relabelPeak(anna.analyzer.peaks[0], 'Busy crossing');
+  anna.analyzer.setPeakExcluded(0, true);
+  // Hidden peak label at a timestamp with no detected peak.
+  anna.analyzer.setPeakLabel(35.0, 'Quiet bench');
+
+  const exportErrors = [];
+  w1.GSRNotices.report = (msg) => exportErrors.push(msg);
+  let zipBytes = null;
+  w1.GSRFileSaver.saveFile = async (blob) => {
+    zipBytes = new Uint8Array(await blob.arrayBuffer());
+    return true;
+  };
+  const exported = await w1.GSRCollectiveProject.exportProject();
+  assert.strictEqual(exported, true);
+  assert.deepStrictEqual(exportErrors, []);
+  assert.ok(zipBytes && zipBytes.length > 0);
+
+  // Import into a completely fresh app instance.
+  const { window: w2 } = await bootApp();
+  w2.setup();
+  const importErrors = [];
+  w2.GSRNotices.report = (msg) => importErrors.push(msg);
+  await w2.GSRCollectiveProject.importProject(zipBytes);
+
+  assert.deepStrictEqual(
+    importErrors,
+    [],
+    `import should not report errors: ${JSON.stringify(importErrors)}`,
+  );
+  assert.strictEqual(w2.AppState.responseDelay, 2.5);
+  assert.strictEqual(w2.AppState.collectivePlaces.placeMergeDistance, 42);
+  assert.strictEqual(w2.AppState.collectivePlaces.maxArousalPlaces, 7);
+  assert.strictEqual(w2.AppState.collectivePlaces.minPlaceWalks, 3);
+  const w2PeaksBtn = w2.document.getElementById('btnToggleMapPeaks');
+  const w2HotspotsBtn = w2.document.getElementById('btnToggleMapHotspots');
+  assert.ok(w2PeaksBtn, 'btnToggleMapPeaks must exist after import');
+  assert.ok(w2HotspotsBtn, 'btnToggleMapHotspots must exist after import');
   assert.strictEqual(
-    alertMsg,
-    null,
-    `export should succeed without an error alert, got: ${alertMsg}`,
+    w2PeaksBtn.classList.contains('active'),
+    false,
+    'btnToggleMapPeaks inactive toggle must roundtrip',
+  );
+  assert.strictEqual(
+    w2HotspotsBtn.classList.contains('active'),
+    false,
+    'btnToggleMapHotspots inactive toggle must roundtrip',
+  );
+  const byName = new Map(
+    w2.AppState.collectiveManager.tracks.map((t) => [t.name, t]),
+  );
+  assert.strictEqual(byName.size, 2);
+  const anna2 = byName.get('anna.csv');
+  const ben2 = byName.get('ben.csv');
+  assert.ok(anna2 && ben2);
+  assert.strictEqual(anna2.color, '#005bc4');
+  assert.strictEqual(ben2.color, '#c42b00');
+  assert.strictEqual(anna2.filterParams.peakThreshold, 0.2);
+  assert.strictEqual(anna2.gpsFilterParams.maxSpeed, 2.0);
+  assert.strictEqual(ben2.filterParams.peakThreshold, 0.05);
+  assert.strictEqual(ben2.gpsFilterParams.maxSpeed, 6.0);
+  const labeledPeak = anna2.analyzer.peaks.find(
+    (p) => p.label === 'Busy crossing',
+  );
+  assert.ok(labeledPeak, 'peak label must survive export -> import roundtrip');
+  assert.strictEqual(
+    labeledPeak.excluded,
+    true,
+    'peak exclusion must survive export -> import roundtrip',
+  );
+  assert.ok(
+    anna2.analyzer.hiddenPeakLabels().some((h) => h.label === 'Quiet bench'),
+    'hidden peak label must survive export -> import roundtrip',
   );
 });
 

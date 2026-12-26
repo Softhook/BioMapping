@@ -371,3 +371,112 @@ test('abandon() mid-_doSubscribe aborts cleanly, stops notifications, and does n
     'stopNotifications called on stale characteristic',
   );
 });
+
+test('sliced DataView in characteristicvaluechanged feeds only byteOffset..byteOffset+byteLength to parser', async () => {
+  function encodePacket(
+    targetView,
+    { tsMs, lat, lon, gsrRaw, sats, fixType, valid, hacc },
+  ) {
+    targetView.setUint8(0, 0x42); // 'B'
+    targetView.setUint8(1, 0x4e); // 'N'
+    targetView.setUint32(2, tsMs, true);
+    targetView.setFloat64(6, lat, true);
+    targetView.setFloat64(14, lon, true);
+    targetView.setFloat32(22, gsrRaw, true);
+    targetView.setFloat32(26, 0.9, true);
+    targetView.setFloat32(30, 1.4, true);
+    targetView.setFloat32(34, 2.5, true);
+    targetView.setFloat32(38, 180.0, true);
+    targetView.setUint8(42, sats);
+    targetView.setUint8(43, fixType);
+    targetView.setUint8(44, valid ? 1 : 0);
+    targetView.setFloat32(45, hacc, true);
+  }
+
+  // Real packet split across two sliced DataViews (25 bytes + 24 bytes).
+  const realBytes = new Uint8Array(49);
+  encodePacket(new DataView(realBytes.buffer), {
+    tsMs: 12345,
+    lat: 51.5074,
+    lon: -0.1278,
+    gsrRaw: 4200.5,
+    sats: 8,
+    fixType: 3,
+    valid: true,
+    hacc: 1.8,
+  });
+
+  // Chunk 1 buffer has a complete DECOY packet in bytes 0..48 BEFORE byteOffset=50,
+  // and 0xAA garbage AFTER the 25-byte slice (bytes 75..85).
+  const buf1 = new ArrayBuffer(50 + 25 + 11);
+  new Uint8Array(buf1).fill(0xaa);
+  encodePacket(new DataView(buf1, 0, 49), {
+    tsMs: 99999,
+    lat: 10.0,
+    lon: 20.0,
+    gsrRaw: 111.0,
+    sats: 1,
+    fixType: 1,
+    valid: true,
+    hacc: 9.9,
+  });
+  new Uint8Array(buf1, 50, 25).set(realBytes.subarray(0, 25));
+  const slice1 = new DataView(buf1, 50, 25);
+
+  // Chunk 2 buffer has 0xAA padding before byteOffset=7 and after the 24-byte slice.
+  const buf2 = new ArrayBuffer(7 + 24 + 9);
+  new Uint8Array(buf2).fill(0xaa);
+  new Uint8Array(buf2, 7, 24).set(realBytes.subarray(25, 49));
+  const slice2 = new DataView(buf2, 7, 24);
+
+  let charListener = null;
+  const char = {
+    addEventListener(type, fn) {
+      if (type === 'characteristicvaluechanged') charListener = fn;
+    },
+    removeEventListener() {},
+    startNotifications: async () => char,
+    stopNotifications: async () => {},
+  };
+  const dev = {
+    id: 'dev-sliced-dv',
+    addEventListener() {},
+    removeEventListener() {},
+    gatt: {
+      connected: true,
+      connect: async () => ({
+        getPrimaryService: async () => ({
+          getCharacteristic: async () => char,
+        }),
+      }),
+      disconnect() {
+        this.connected = false;
+      },
+    },
+  };
+  useBluetooth(dev);
+
+  const parsed = [];
+  const m = new GSRLiveBluetoothManager(() => {}, {
+    onStatusChange: () => {},
+    onPacket: (pkt) => parsed.push(pkt),
+  });
+  await m.connect();
+  assert.strictEqual(typeof charListener, 'function');
+
+  charListener({ target: { value: slice1 } });
+  charListener({ target: { value: slice2 } });
+  assert.strictEqual(
+    parsed.length,
+    1,
+    'only the split sliced packet parsed (no decoy)',
+  );
+  assert.ok(Math.abs(parsed[0].timestamp - 12.345) < 1e-6);
+  assert.ok(Math.abs(parsed[0].lat - 51.5074) < 1e-6);
+  assert.ok(Math.abs(parsed[0].lon - -0.1278) < 1e-6);
+  assert.ok(Math.abs(parsed[0].gsrRaw - 4200.5) < 1e-3);
+  assert.strictEqual(parsed[0].sats, 8);
+  assert.strictEqual(parsed[0].fixType, 3);
+  assert.strictEqual(parsed[0].valid, true);
+  assert.ok(Math.abs(parsed[0].hacc - 1.8) < 1e-5);
+});

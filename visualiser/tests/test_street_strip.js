@@ -305,3 +305,49 @@ test('a street under 30 m is refused', () => {
   assert.strictEqual(StreetStrip.buildLine(line(0, 20)), null);
   assert.strictEqual(StreetStrip.buildLine([{ x: 0, y: 0 }]), null);
 });
+
+test('a note on arm 2 of a hairpin street stays on arm 2 even when slightly closer geometrically to arm 1', () => {
+  // U-shaped street: arm 1 runs x: 0 -> 120 at y = 0, turn around x = 120 (y = 0 -> 16),
+  // arm 2 runs x: 120 -> 0 at y = 16.
+  const hairpin = [
+    { x: 0, y: 0 },
+    { x: 120, y: 0 },
+    { x: 120, y: 16 },
+    { x: 0, y: 16 },
+  ];
+  const st = StreetStrip.buildLine(hairpin);
+  // Walk follows arm 1, around the bend, and back along arm 2, with a wobble
+  // near (x=60) on arm 2 dipping to y=7 (closer geometrically to y=0 than y=16).
+  const walkPath = [
+    { x: 0, y: 0 },
+    { x: 120, y: 0 },
+    { x: 120, y: 16 },
+    { x: 66, y: 16 },
+    { x: 60, y: 7 },
+    { x: 54, y: 16 },
+    { x: 0, y: 16 },
+  ];
+  const tmpWalk = fakeWalk('hairpin', walkPath);
+  // Find the row closest to the dip point (60, 7) on arm 2.
+  let noteRow = -1;
+  let bestD = Infinity;
+  for (let i = 0; i < tmpWalk.placeX.length; i++) {
+    const dist = Math.hypot(tmpWalk.placeX[i] - 60, tmpWalk.placeY[i] - 7);
+    if (dist < bestD) {
+      bestD = dist;
+      noteRow = i;
+    }
+  }
+  const noteTime = tmpWalk.t[noteRow];
+  const w = fakeWalk('hairpin', walkPath, {
+    labels: [[noteTime, 'on arm 2']],
+  });
+  const d = StreetStrip.compute(st, [w]);
+  assert.strictEqual(d.rows.length, 1);
+  assert.strictEqual(d.rows[0].notes.length, 1);
+  // Arm 2 starts past 120 + 16 = 136 m -> cell >= 13 (arm 1 at x=60 would be cell 6).
+  assert.ok(
+    d.rows[0].notes[0].m > 136,
+    `note should stay on arm 2 (> 136 m), got ${d.rows[0].notes[0].m} m`,
+  );
+});

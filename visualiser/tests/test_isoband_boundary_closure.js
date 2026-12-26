@@ -18,6 +18,7 @@
  */
 const assert = require('node:assert');
 const path = require('node:path');
+const test = require('node:test');
 
 global.window = global;
 global.GSR_CONST = require('../src/core/constants.mjs').GSR_CONST;
@@ -604,7 +605,7 @@ function samplesFromPathD(d) {
 // requested any extra tiles at all. Fakes stand in for Leaflet's real Map/
 // GridLayer, modeling only the getSize()/_update()/_noTilesToLoad()/on()/
 // off() surface _ensureTileCoverage actually touches.
-(async () => {
+test('_ensureTileCoverage temporarily inflates map.getSize() during _update(), restores it, and resolves cleanly when missing', async () => {
   function fakePoint(x, y) {
     return {
       x,
@@ -713,4 +714,4 @@ function samplesFromPathD(d) {
   console.log('\n============================================================');
   console.log('Isoband Boundary Closure Regression Test: ALL PASSED');
   console.log('============================================================');
-})();
+});

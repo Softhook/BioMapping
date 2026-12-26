@@ -137,13 +137,14 @@ if (trackFiles.length === 0) {
   for (const file of trackFiles) {
     test(`GPS pipeline characterisation sanity: ${file}`, (t) => {
       const csvText = fs.readFileSync(path.join(TRACKS_DIR, file), 'utf8');
-      let metrics;
-      try {
-        metrics = computeCharacterizationMetrics(csvText);
-      } catch (err) {
-        t.skip(`could not parse ${file}: ${err.message}`);
+      if (
+        csvText.startsWith('# GSR Resistor Test') ||
+        csvText.startsWith('# Sound level test log')
+      ) {
+        t.skip(`${file}: non-GPS logger file`);
         return;
       }
+      const metrics = computeCharacterizationMetrics(csvText);
       if (metrics.n_raw_gps_fixes === 0) {
         t.skip(`${file} has no GPS fixes`);
         return;

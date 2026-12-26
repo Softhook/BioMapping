@@ -196,7 +196,34 @@ function installRecordingLeaflet(window) {
     getContainer() {
       return window.document.createElement('div');
     },
-    on() {},
+    _listeners: new Map(),
+    on(ev, fn) {
+      for (const name of String(ev).trim().split(/\s+/)) {
+        if (!name) continue;
+        if (!this._listeners.has(name)) this._listeners.set(name, new Set());
+        this._listeners.get(name).add(fn);
+      }
+      return map;
+    },
+    off(ev, fn) {
+      if (!ev) {
+        this._listeners.clear();
+        return map;
+      }
+      for (const name of String(ev).trim().split(/\s+/)) {
+        if (!name) continue;
+        if (!fn) this._listeners.delete(name);
+        else this._listeners.get(name)?.delete(fn);
+      }
+      return map;
+    },
+    fire(ev, data) {
+      const fns = this._listeners.get(ev);
+      if (fns) {
+        for (const fn of [...fns]) fn(data || { type: ev, target: map });
+      }
+      return map;
+    },
     remove() {},
 
     // Introspection used by the tests:
@@ -1891,7 +1918,7 @@ test('clearMap: a later zoom does not put the previous Arousal Place outlines ba
   assert.ok(outlines.length > 0, 'fixture renders at least one place outline');
 
   mapManager.clearMap();
-  map.fire?.('zoomend');
+  map.fire('zoomend');
 
   assert.ok(
     outlines.every((o) => !map.hasLayer(o)),
