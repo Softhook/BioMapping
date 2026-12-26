@@ -1751,7 +1751,12 @@ static void test_watchdog_armed_after_create(void) {
     assert(gps_uart_get_reinit_count(g) == 1);
     // If no valid NMEA arrives after the first reinit, allow one retry 5 s
     // later, then disarm so a faulty GPS line cannot stall recording forever.
-    fp.now_ms += 5001;
+    // Not sooner: the module needs that long to start.
+    fp.now_ms += 4000;
+    fp.rx_pos = 0;
+    gps_uart_handle_rx(g);
+    assert(gps_uart_get_reinit_count(g) == 1);
+    fp.now_ms += 1001;
     fp.rx_pos = 0;
     gps_uart_handle_rx(g);
     assert(gps_uart_get_reinit_count(g) == 2);

@@ -544,6 +544,7 @@ static void test_low_for_recording(void) {
     assert(run(&s, 2, 3490, 14) == BatteryOnBattery && s.r.low);
     assert(battery_rules_low_for_recording(&s.r, 3490, false));
     assert(!battery_rules_low_for_recording(&s.r, 3490, true));  // a computer on USB
+    assert(battery_rules_low_for_recording(&s.r, 3540, false));  // still red: one better reading isn't enough
     run(&s, 2, 3800, 14);
     assert(!s.r.low && !battery_rules_low_for_recording(&s.r, 3800, false));
 
@@ -653,6 +654,7 @@ static void test_sleep_when_forgotten(void) {
     const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
     BatteryIdle idle = {0};
     battery_idle_touch(&idle, 5000);
+    assert(idle.screen_ms == 5000);  // a key keeps the menu's screen on too
     assert(!battery_rules_sleep_due(&idle, 5000 + hour - 1, 0, false, false));
     assert(battery_rules_sleep_due(&idle, 5000 + hour, 0, false, false));
     assert(!battery_rules_sleep_due(&idle, 5000 + hour, 0, false, true));  // Battery Log on

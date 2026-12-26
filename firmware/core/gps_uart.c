@@ -967,7 +967,7 @@ static void gps_uart_reinit(GpsUart* g, uint32_t baud) {
     g->platform.delay_ms(g->platform.ctx, 100);
     gps_uart_configure(g, true);
     g->reinit_count++;
-    if(g->consecutive_reinits < 255) g->consecutive_reinits++;
+    g->consecutive_reinits++;
     // Allow one retry 5 s later if the first reset caught the module mid-boot,
     // then disarm until a valid NMEA sentence arrives so a noisy/faulty line
     // cannot freeze the 10 Hz recording loop indefinitely.
