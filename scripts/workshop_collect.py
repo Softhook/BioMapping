@@ -662,6 +662,7 @@ class CardputerClient:
             f"{self.base_url}/api/delete?{query}",
             method="POST",
             data=b"",
+            headers={"X-BioMapping-Request": "wifi-files"},
         )
         with self._opener.open(req, timeout=timeout_s) as resp:
             if resp.status != 200:

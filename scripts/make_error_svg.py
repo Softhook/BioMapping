@@ -46,7 +46,12 @@ def read_typed_sweep(lines):
 
 def read_resistor_test(lines):
     """A file from the Cardputer's Resistor Test: (points, subtitle)."""
-    info = dict(l[2:].rstrip("\r\n").split(":", 1) for l in lines if l.startswith("# ") and ":" in l)
+    info = {
+        k.strip(): v.strip()
+        for l in lines
+        if l.startswith("# ") and ":" in l
+        for k, v in (l[2:].rstrip("\r\n").split(":", 1),)
+    }
     rows = list(csv.DictReader(l for l in lines if not l.startswith("#")))
     said = re.match(r"(\d+) of", info.get("Measured", ""))
     if not said or int(said.group(1)) != len(rows) or not lines[-1].endswith("\n"):
@@ -75,6 +80,8 @@ def read_resistor_test(lines):
 def read_sweep(path):
     with open(path, encoding="utf-8") as f:
         lines = f.readlines()
+    if not lines:
+        sys.exit(f"empty file: {path}")
     if any(l.startswith("# GSR Resistor Test:") for l in lines[:3]):
         points, subtitle = read_resistor_test(lines)
     else:
@@ -167,8 +174,9 @@ def draw(points, subtitle):
         label = f"{name} ({e:+.2f}%)" if name in ("10k", "47k", "50k", "1M", "3M", "3.3M", "9M") and room else name
         if name == "9M": label = f"9MΩ ({e:+.1f}%)"
         bold = ' font-weight="700"' if name in ("47k", "50k", "9M") else ""
-        o.append(f'      <!-- {name} ({e:+.2f}%) -->')
-        o.append(f'      <circle cx="{x(ohms)}" cy="{y(e):.1f}" r="4.5" fill="{fill}" /><text x="{x(ohms)}" y="{label_ys[i]:.1f}" text-anchor="middle" fill="{text}"{bold}>{label}</text>')
+        safe_comment_name = re.sub(r"-{2,}", lambda m: " ".join(m.group(0)), name)
+        o.append(f'      <!-- {safe_comment_name} ({e:+.2f}%) -->')
+        o.append(f'      <circle cx="{x(ohms)}" cy="{y(e):.1f}" r="4.5" fill="{fill}" /><text x="{x(ohms)}" y="{label_ys[i]:.1f}" text-anchor="middle" fill="{text}"{bold}>{escape(label)}</text>')
     o.append('    </g>')
     o.append(f'    <line x1="0" y1="{HEIGHT}" x2="760" y2="{HEIGHT}" stroke="#64748b" stroke-width="1.5" />')
     o.append('  </g>')

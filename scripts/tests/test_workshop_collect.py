@@ -139,6 +139,10 @@ class FakeCardputerFleet:
                 parsed = urllib.parse.urlsplit(self.path)
                 qs = urllib.parse.parse_qs(parsed.query)
                 if parsed.path == "/api/delete":
+                    if self.headers.get("X-BioMapping-Request") != "wifi-files":
+                        self.send_response(403)
+                        self.end_headers()
+                        return
                     ssid = fleet.active_ssid
                     assert ssid is not None
                     name = qs.get("name", [""])[0]
@@ -686,6 +690,17 @@ class CardputerNameTest(unittest.TestCase):
         args = argparse.Namespace(devices_file=None, devices=None, from_known=True)
         specs = wc.resolve_device_list(args, wifi)
         self.assertEqual([s.ssid for s in specs], ["scary-cozy", "pager-bony"])
+
+    def test_delete_sends_wifi_files_header(self) -> None:
+        fleet = FakeCardputerFleet({"scary-cozy": {"biomap_0001_nodate.csv": b"data"}})
+        url = fleet.start()
+        try:
+            fleet.active_ssid = "scary-cozy"
+            client = wc.CardputerClient(url)
+            self.assertTrue(client.delete_file("biomap_0001_nodate.csv"))
+            self.assertNotIn("biomap_0001_nodate.csv", fleet.devices["scary-cozy"])
+        finally:
+            fleet.stop()
 
 
 if __name__ == "__main__":

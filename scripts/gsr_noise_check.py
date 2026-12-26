@@ -28,6 +28,7 @@ If the sensor was lost (an I2C failure or a zero reading), only the part
 before it is used. Rows must be the firmware's 10 a second. Needs numpy.
 Written up in docs/findings/cardputer_gsr_noise_investigation.md.
 """
+import math
 import sys
 
 import numpy as np
@@ -44,17 +45,21 @@ MIN_REPORT_ROWS = 20              # enough for trend and each tenth-of-a-second 
 
 def load(path):
     bias_mv, names, rows = None, None, []
-    for line in open(path):
-        if line.startswith('#'):
-            if 'GSR Bias' in line:
-                bias_mv = float(line.split('used_mv:')[1].split(',')[0])
-            continue
-        if names is None:
-            names = line.strip().split(',')
-            continue
-        v = line.strip().split(',')
-        if len(v) == len(names):
-            rows.append(v)
+    with open(path) as f:
+        for line in f:
+            if line.startswith('#'):
+                if 'GSR Bias' in line:
+                    if 'used_mv:' not in line:
+                        raise ValueError("GSR Bias header missing used_mv:")
+                    parsed_bias = float(line.split('used_mv:')[1].split(',')[0])
+                    bias_mv = parsed_bias if (math.isfinite(parsed_bias) and parsed_bias > 0) else 500.0
+                continue
+            if names is None:
+                names = line.strip().split(',')
+                continue
+            v = line.strip().split(',')
+            if len(v) == len(names):
+                rows.append(v)
     if names is None:
         raise ValueError("no CSV header found")
     missing = [name for name in ("timestamp", "gsr_raw") if name not in names]
@@ -141,8 +146,8 @@ def report_noise(t, g, sec, slot):
     w20 = [g[i:i + 200].std(ddof=1) for i in range(0, n - 199, 200)]
     if w20:
         print(f"  20 s windows: median {np.median(w20):.2f} nS (range {min(w20):.2f}-{max(w20):.2f})")
-    w30 = [detrended_sd(t[m], g[m]) for s in range(0, int(t[-1]) - 29, 30)
-           for m in [(t >= s) & (t < s + 30)]]
+    w30 = [detrended_sd(t[m], g[m]) for s in range(int(t[0]), int(t[-1]) - 29, 30)
+           for m in [(t >= s) & (t < s + 30)] if m.sum() >= 2]
     if w30:
         print("  30 s stretches: " + ', '.join(f'{v:.2f}' for v in w30) + " nS")
 
@@ -157,7 +162,8 @@ def report_dips(t, g, sec, slot, quick):
     print("  by tenth of a second: " + ' '.join(f'{v:+.2f}' for v in prof)
           + f"  (chance ±{chance:.2f})")
     verdict = "DIP" if dip < -2 * chance else "no clear dip"
-    blocks = [quick[(t >= s) & (t < s + 30) & (slot == k)].mean() for s in range(0, int(t[-1]) - 29, 30)]
+    blocks = [quick[m].mean() for s in range(int(t[0]), int(t[-1]) - 29, 30)
+              for m in [(t >= s) & (t < s + 30) & (slot == k)] if m.any()]
     print(f"  {verdict}: {dip:+.2f} nS at .{k} s; per 30 s: " + ' '.join(f'{v:+.1f}' for v in blocks))
 
     # The 10-second line-up: the same slot in the tenth second and in the
@@ -165,20 +171,28 @@ def report_dips(t, g, sec, slot, quick):
     # SD write is only in the tenth.
     def cell(tenth, s):
         m = (slot == s) & (sec > 0) & ((sec % 10 == 0) if tenth else (sec % 10 != 0))
-        return quick[m].mean(), 2 * quick.std() / np.sqrt(max(m.sum(), 1))
+        if not m.any():
+            return None, None
+        return quick[m].mean(), 2 * quick.std() / np.sqrt(m.sum())
 
     sd_row, sd_chance = cell(True, 0)
     sd_other, _ = cell(False, 0)
+    if sd_row is None or sd_other is None:
+        print("  SD-write row (first row of each tenth second): not enough data (< 10 s)")
+        return
     sd_verdict = "DIP EVERY 10 s" if sd_row - sd_other < -2 * sd_chance else "no 10 s dip"
     print(f"  SD-write row (first row of each tenth second): {sd_row:+.2f} nS, same slot in "
           f"other seconds {sd_other:+.2f} (chance ±{sd_chance:.2f}): {sd_verdict}")
     if verdict == "DIP":
         in_tenth, _ = cell(True, k)
         in_other, other_chance = cell(False, k)
-        where = ("in every second" if in_other < -2 * other_chance
-                 else "only in the tenth second, not every second")
-        print(f"    the dip at .{k}: {in_tenth:+.2f} nS in the tenth second, "
-              f"{in_other:+.2f} in the others: {where}")
+        if in_tenth is None or in_other is None:
+            print(f"    the dip at .{k}: not enough data (< 10 s)")
+        else:
+            where = ("in every second" if in_other < -2 * other_chance
+                     else "only in the tenth second, not every second")
+            print(f"    the dip at .{k}: {in_tenth:+.2f} nS in the tenth second, "
+                  f"{in_other:+.2f} in the others: {where}")
 
 
 def report_slow(t, detr):
@@ -186,7 +200,8 @@ def report_slow(t, detr):
     x = detr - detr.mean()
     power = np.abs(np.fft.rfft(x * np.hanning(n))) ** 2
     f = np.fft.rfftfreq(n, ROW_S)
-    slow_share = power[(f > 0) & (f < 0.1)].sum() / power[1:].sum() * 100
+    total_power = power[1:].sum()
+    slow_share = (power[(f > 0) & (f < 0.1)].sum() / total_power * 100) if total_power > 1e-18 else 0.0
     periods = np.linspace(12, 40, 300)
     amps = [abs(np.sum(x * np.exp(-2j * np.pi * t / p))) * 2 / n for p in periods]
     i = int(np.argmax(amps))
@@ -210,8 +225,8 @@ def report_jumps(t, g):
     step = med[idx] - med[idx - k]
     d = np.diff(g)
     row_sd = 1.4826 * np.median(np.abs(d - np.median(d))) / np.sqrt(2)
-    thresh = JUMP_SIGMAS * 1.2533 * row_sd * np.sqrt(2 / k)
-    inside = (t[idx] >= 1.0) & (t[idx] <= t[-1] - 1.0)
+    thresh = max(JUMP_SIGMAS * 1.2533 * row_sd * np.sqrt(2 / k), FROZEN_NS)
+    inside = (t[idx] >= t[0] + 1.0) & (t[idx] <= t[-1] - 1.0)
     big = (np.abs(step) > thresh) & inside
     events = []
     for start, length in runs_of(big):
@@ -246,17 +261,23 @@ def report_frozen(t, g, spread):
     near = np.abs(np.diff(g)) <= FROZEN_NS + 1e-6  # rows print to 0.1 nS
     p = near.mean()
     runs = [(s, L) for s, L in runs_of(near) if L >= 3]
-    if spread is not None:
-        ds = np.abs(np.diff(spread))
-        typical = np.median(ds)
+    finite_ds = np.abs(np.diff(spread)) if spread is not None else np.array([])
+    has_spread = spread is not None and bool(np.any(np.isfinite(finite_ds)))
+    if has_spread:
+        ds = finite_ds
+        typical = float(np.median(ds[np.isfinite(ds)]))
 
         def frozen(s, L, anywhere):
-            return ds[s:s + L].max() <= 0.25 * typical
+            seg = ds[s:s + L]
+            seg_fin = seg[np.isfinite(seg)]
+            if len(seg_fin) > 0 and len(seg_fin) * 2 >= len(seg):
+                return bool(seg_fin.max() <= 0.25 * typical)
+            return ((len(near) - L) * p ** L < 0.05) if anywhere else (p ** L < 0.01)
     else:
         def frozen(s, L, anywhere):
             return ((len(near) - L) * p ** L < 0.05) if anywhere else (p ** L < 0.01)
 
-    how = "hum column still too" if spread is not None else "no hum column, by chance odds"
+    how = "hum column still too" if has_spread else "no hum column, by chance odds"
     found = [(s, L) for s, L in runs if frozen(s, L, True)]
     if found:
         print(f"  frozen rows ({how}): "
@@ -279,24 +300,36 @@ def report_frozen(t, g, spread):
 
 
 def report_spread(g, spread, sec, slot, k_dip, ns_per_count, ns_per_step):
-    sp = spread[~np.isnan(spread)]
+    sp = spread[np.isfinite(spread)]
+    if sp.size == 0:
+        return
     volts = sp.mean() / ns_per_count * VOLTS_PER_COUNT
     print(f"  spread: mean {sp.mean():.1f} nS (1-99 % {np.percentile(sp, 1):.1f}-"
           f"{np.percentile(sp, 99):.1f}) = {sp.mean() / ns_per_step:.1f} ADC steps "
           f"= {volts * 1e6:.0f} µV RMS at the ADC")
     print(f"    if it were random, rows would wobble ~{sp.mean() / np.sqrt(73):.1f} nS "
           f"(73 independent readings a window)")
-    print(f"    at the dip slot {spread[slot == k_dip].mean():.2f} nS, "
-          f"elsewhere {spread[slot != k_dip].mean():.2f} nS")
+    dip_m = (slot == k_dip) & np.isfinite(spread)
+    other_m = (slot != k_dip) & np.isfinite(spread)
+    if dip_m.any() and other_m.any():
+        print(f"    at the dip slot {spread[dip_m].mean():.2f} nS, "
+              f"elsewhere {spread[other_m].mean():.2f} nS")
     # Hum and reading second by second, each with its trend removed.
-    secs = range(int(sec.max()))
-    hum = np.array([spread[sec == s].mean() for s in secs])
+    secs = [s for s in range(int(sec.min()), int(sec.max()) + 1)
+            if (sec == s).sum() >= 2 and not np.all(np.isnan(spread[sec == s]))]
+    if len(secs) < 2:
+        return
+    hum = np.array([np.nanmean(spread[sec == s]) for s in secs])
     rd = np.array([g[sec == s].mean() for s in secs])
     x = np.arange(len(hum))
     hum_d = hum - np.polyval(np.polyfit(x, hum, 1), x)
     rd_d = rd - np.polyval(np.polyfit(x, rd, 1), x)
+    if hum_d.std() > 1e-12 and rd_d.std() > 1e-12:
+        link = f"{np.corrcoef(hum_d, rd_d)[0, 1]:+.2f}"
+    else:
+        link = "n/a (flat)"
     print(f"    second by second the hum varies ±{hum_d.std():.2f} nS; link with the "
-          f"reading {np.corrcoef(hum_d, rd_d)[0, 1]:+.2f}")
+          f"reading {link}")
 
 
 def report(path):
