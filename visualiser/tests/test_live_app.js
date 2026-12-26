@@ -3432,7 +3432,7 @@ test('My Location: a browser with no geolocation warns instead of throwing', asy
   assert.match(alerted || '', /[Gg]eolocation/);
 });
 
-test('on load the toolbar renders its initial state — map hidden, GSR layer toggles at their defaults, disconnected', async () => {
+test('on load the toolbar renders its initial state — map hidden, GSR layer toggles at their defaults, not connected', async () => {
   const { window, context } = await bootLive();
   assert.strictEqual(
     window.document.getElementById('toggleMapBtn').textContent,
@@ -3440,7 +3440,7 @@ test('on load the toolbar renders its initial state — map hidden, GSR layer to
   );
   assert.strictEqual(
     window.document.getElementById('statusBadge').textContent,
-    'Disconnected',
+    'Not connected',
   );
   // Filtered/Tonic/Peaks/Hotspots start active; Raw is gone from the live
   // view entirely. On desktop Phasic also starts active (drawn underneath the

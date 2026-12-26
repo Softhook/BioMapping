@@ -419,9 +419,14 @@ test('entering Live mode stops the p5 draw loop (noLoop), leaving the canvas idl
 });
 
 test('header status badge exists and updates with connection status in live mode', async () => {
-  const { window, document, btnLive, click } = await boot();
+  const { window, document, btnSingle, btnLive, click } = await boot();
   const headerBadge = document.getElementById('appHeaderStatusBadge');
   assert.ok(headerBadge, '#appHeaderStatusBadge present in header-left');
+  assert.strictEqual(
+    headerBadge.style.display,
+    '',
+    'no inline display: it would beat the rules in styles.css that show it',
+  );
 
   click(btnLive);
   const appContainer = document.querySelector('.app-container');
@@ -430,10 +435,21 @@ test('header status badge exists and updates with connection status in live mode
     'app-container has live-mode',
   );
 
+  // Nothing has been connected yet, so no red "Disconnected"
+  assert.strictEqual(headerBadge.textContent, 'Not connected');
+  assert.strictEqual(headerBadge.className, 'badge');
+
   // Verify status update in live view updates both badges
   window.LiveState.setStatus('connected');
   assert.strictEqual(headerBadge.textContent, 'Live');
   assert.ok(headerBadge.classList.contains('live'));
+
+  // In another view it stays up to date: styles.css shows .live and .warn there
+  click(btnSingle);
+  assert.ok(headerBadge.classList.contains('live'));
+  window.LiveState.setStatus('reconnecting');
+  assert.strictEqual(headerBadge.textContent, 'Reconnecting…');
+  assert.ok(headerBadge.classList.contains('warn'));
 
   window.LiveState.setStatus('disconnected');
   assert.strictEqual(headerBadge.textContent, 'Disconnected');

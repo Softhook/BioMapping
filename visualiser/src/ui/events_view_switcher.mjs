@@ -220,7 +220,7 @@ export const ViewSwitcherEvents = {
     if (tabs.live && GSRLiveView.isCompactLayout()) showView('live');
   },
   /**
-   * Mobile sidebar drawer. On phones (≤768px, see styles.css) the control
+   * Mobile/tablet sidebar drawer. At ≤1024px (see styles.css) the control
    * sidebar is an off-canvas drawer instead of a full-height column that
    * shoves the map / Live view off the bottom of the page. This wires the
    * hamburger (#btnSidebarToggle) and the scrim (#sidebarBackdrop) to the

@@ -226,7 +226,7 @@ export const GSRNotices = {
         position: 'fixed',
         top: '12px',
         right: '12px',
-        zIndex: '10000',
+        zIndex: '10003', // above the busy and question overlays (10001)
         display: 'flex',
         flexDirection: 'column',
         gap: '8px',

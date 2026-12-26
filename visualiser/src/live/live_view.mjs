@@ -584,12 +584,19 @@ const LiveConnectionController = {
   },
 };
 
+// Until a device has connected once, "disconnected" only means "not yet":
+// no red warning for someone who has just opened the page.
+let everConnected = false;
+
 export function renderStatus(status) {
+  if (status === 'connected') everConnected = true;
   const labels = {
     connecting: ['Connecting…', ''],
     connected: ['Live', 'live'],
     reconnecting: ['Reconnecting…', 'warn'],
-    disconnected: ['Disconnected', 'bad'],
+    disconnected: everConnected
+      ? ['Disconnected', 'bad']
+      : ['Not connected', ''],
   };
   const [text, cls] = labels[status] || ['Not connected', ''];
   if (statusBadge) {
