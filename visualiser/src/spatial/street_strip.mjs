@@ -9,12 +9,13 @@
  * the minute into the walk.
  *
  * Under the rows: how many passes had a strong reaction at each 10 m, and how
- * busy the busiest 10 m gets by luck alone (each pass slid along the street
- * by a random amount, many times). A spot "stands out" only when it is busier
- * than luck gets 1 time in 20: the typical busiest-by-luck is beaten by the
- * real busiest spot about half the time even when no place matters. Readings
- * from the first 45 s of a recording are marked and left out of the counts:
- * most walks show a jump there whatever the street.
+ * busy the busiest 10 m gets by luck alone (each pass slid by a random amount
+ * along the part of the street it covered, many times). A spot "stands out"
+ * only when it is busier than luck gets 1 time in 20: the typical
+ * busiest-by-luck is beaten by the real busiest spot about half the time even
+ * when no place matters. Readings from the first 45 s of a recording are
+ * marked and left out of the counts: most walks show a jump there whatever
+ * the street.
  *
  * Pure maths, no screen code. Works in a flat metre grid around one origin
  * (a street is at most a few km long, so the earth's curve doesn't matter).
@@ -380,9 +381,18 @@ export const StreetStrip = {
     const strong = rows.map((r) =>
       r.cells.map((c) => (c && c.peakLater >= this.STRONG_Z ? 1 : 0)),
     );
+    // The cells each pass could have counted in: those with a reading after
+    // its first 45 s.
+    const covered = rows.map((r) => {
+      const at = [];
+      r.cells.forEach((c, i) => {
+        if (c && c.peakLater > -Infinity) at.push(i);
+      });
+      return at;
+    });
     const counts = new Array(n).fill(0);
     for (const s of strong) for (let c = 0; c < n; c++) counts[c] += s[c];
-    const luck = this.luck(strong, n);
+    const luck = this.luck(strong, covered, n);
     const spots = [];
     if (rows.length >= this.FEW_PASSES)
       for (let c = 0; c < n; c++) {
@@ -405,10 +415,18 @@ export const StreetStrip = {
 
   /**
    * How busy the busiest cell gets by luck 1 time in 20: each pass slid round
-   * the street by a random number of cells (keeping its own spacing), many
-   * times; 95% of the busiest counts are at or below this.
+   * the cells it covered by a random number of them (keeping its own
+   * spacing), many times; 95% of the busiest counts are at or below this.
+   *
+   * Only the cells it covered: when most walks take the same part of a long
+   * street, their reactions can only fall there. Slid over the whole street
+   * they would thin out, the luck line would sit too low, and that part would
+   * seem to stand out with nothing special in it.
+   * @param {number[][]} strong - per pass, 1 for each cell with a strong reaction
+   * @param {number[][]} covered - per pass, the cells it has readings in
+   * @param {number} n - cells in the street
    */
-  luck(strong, n) {
+  luck(strong, covered, n) {
     if (!strong.length || !n) return 0;
     // Seeded, so the luck line doesn't jump on redraw.
     const rand = StatsMath.seededRandom(7);
@@ -416,9 +434,12 @@ export const StreetStrip = {
     const col = new Int32Array(n);
     for (let k = 0; k < this.SHUFFLES; k++) {
       col.fill(0);
-      for (const s of strong) {
-        const o = Math.floor(rand() * n);
-        for (let c = 0; c < n; c++) if (s[c]) col[(c + o) % n]++;
+      for (let p = 0; p < strong.length; p++) {
+        const s = strong[p];
+        const at = covered[p];
+        const o = Math.floor(rand() * at.length);
+        for (let j = 0; j < at.length; j++)
+          if (s[at[j]]) col[at[(j + o) % at.length]]++;
       }
       let m = 0;
       for (let c = 0; c < n; c++) if (col[c] > m) m = col[c];

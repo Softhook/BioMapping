@@ -7,6 +7,7 @@
 const assert = require('node:assert');
 const test = require('node:test');
 
+const { StatsMath } = require('../src/signal/stats_math.mjs');
 const { StreetStrip } = require('../src/spatial/street_strip.mjs');
 
 const ORIGIN = { lat: 51.5, lon: -0.1 };
@@ -228,7 +229,76 @@ test('the luck line is the same every time (seeded)', () => {
     [0, 1, 0, 0, 0],
     [0, 0, 1, 0, 1],
   ];
-  assert.strictEqual(StreetStrip.luck(strong, 5), StreetStrip.luck(strong, 5));
+  const all = strong.map(() => [0, 1, 2, 3, 4]);
+  assert.strictEqual(
+    StreetStrip.luck(strong, all, 5),
+    StreetStrip.luck(strong, all, 5),
+  );
+});
+
+/** Passes that react at random places among the first `m` of `n` cells. */
+function randomPasses(rand, passes, m, n) {
+  return Array.from({ length: passes }, () =>
+    Array.from({ length: n }, (_, c) => (c < m && rand() < 0.1 ? 1 : 0)),
+  );
+}
+const firstCells = (m) => Array.from({ length: m }, (_, c) => c);
+
+test('the part of a street nobody walked does not change the luck line', () => {
+  const strong = randomPasses(StatsMath.seededRandom(3), 14, 18, 60);
+  const covered = strong.map(() => firstCells(18));
+  assert.strictEqual(
+    StreetStrip.luck(strong, covered, 60),
+    StreetStrip.luck(
+      strong.map((s) => s.slice(0, 18)),
+      covered,
+      18,
+    ),
+  );
+});
+
+test('chance alone rarely stands out when every walk takes the same part', () => {
+  // Nothing special anywhere. Slid over the whole street instead, about half
+  // of these stood out.
+  const rand = StatsMath.seededRandom(11);
+  const covered = Array.from({ length: 14 }, () => firstCells(18));
+  let stoodOut = 0;
+  for (let k = 0; k < 200; k++) {
+    const strong = randomPasses(rand, 14, 18, 60);
+    const busiest = Math.max(
+      ...firstCells(18).map((c) => strong.reduce((sum, s) => sum + s[c], 0)),
+    );
+    if (busiest > StreetStrip.luck(strong, covered, 60)) stoodOut++;
+  }
+  assert.ok(stoodOut <= 14, `${stoodOut} of 200 stood out`);
+});
+
+test('walks along part of a street are judged on that part', () => {
+  // Eight walks along the first 150 m of a 500 m street. The first 45 s
+  // (63 m) can't count, so reactions can only fall in the cells after that.
+  const seen = [];
+  const real = StreetStrip.luck;
+  StreetStrip.luck = (strong, covered, n) => {
+    seen.push(...covered);
+    return real.call(StreetStrip, strong, covered, n);
+  };
+  try {
+    const walks = Array.from({ length: 8 }, (_, k) =>
+      fakeWalk(`p${k}`, line(0, 150), {
+        z: (_t, x) => (Math.abs(x - 105) < 2 ? 3 : 0),
+      }),
+    );
+    const st = StreetStrip.buildLine(line(0, 500));
+    const d = StreetStrip.compute(st, walks);
+    assert.strictEqual(d.rows.length, 8);
+    assert.strictEqual(d.counts[10], 8);
+  } finally {
+    StreetStrip.luck = real;
+  }
+  for (const at of seen) {
+    assert.ok(at[0] >= 6 && at[0] <= 7, `starts at cell ${at[0]}`);
+    assert.ok(at[at.length - 1] <= 15, `ends at cell ${at[at.length - 1]}`);
+  }
 });
 
 test('a street under 30 m is refused', () => {
