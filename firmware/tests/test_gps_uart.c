@@ -1840,7 +1840,7 @@ static void test_wake_watch_ignores_frame_error_bytes(void) {
     uint32_t clean_delay_ms = furi_test_delay_ms_total;
 
     // With FrameError set, wake watch must ignore the byte and wait the full
-    // GPS_AFTER_SILENT_WAKE_MS (1000 ms) — fails if report_errors is false.
+    // GPS_AFTER_SILENT_WAKE_MS (1000 ms).
     gps_uart_port_close();
     furi_hal_mock_clear_tx_responses();
     furi_hal_mock_arm_response_for_tx_event(

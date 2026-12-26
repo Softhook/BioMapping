@@ -13,7 +13,6 @@ struct FuriHalSerialHandle {
     FuriHalSerialAsyncRxCallback cb;
     void*                        context;
     int                          running;
-    bool                         report_errors;
     uint8_t                      pending_byte;
 };
 
@@ -105,10 +104,9 @@ FuriHalSerialHandle* furi_hal_serial_control_acquire(FuriHalSerialId id) {
     (void)id;
     if(g_acquired) return NULL;
     g_acquired = 1;
-    g_handle.cb            = NULL;
-    g_handle.context       = NULL;
-    g_handle.running       = 0;
-    g_handle.report_errors = false;
+    g_handle.cb      = NULL;
+    g_handle.context = NULL;
+    g_handle.running = 0;
     return &g_handle;
 }
 
@@ -142,10 +140,13 @@ void furi_hal_serial_async_rx_start(
     FuriHalSerialAsyncRxCallback callback,
     void* context,
     bool report_errors) {
-    handle->cb            = callback;
-    handle->context       = context;
-    handle->report_errors = report_errors;
-    handle->running       = 1;
+    // Only adds an interrupt for errors on the device. The error flags reach
+    // the callback with their byte either way (furi_hal_serial.c), so the
+    // mock always passes them on too.
+    (void)report_errors;
+    handle->cb      = callback;
+    handle->context = context;
+    handle->running = 1;
 }
 
 void furi_hal_serial_async_rx_stop(FuriHalSerialHandle* handle) {
@@ -186,12 +187,6 @@ void furi_hal_serial_tx(FuriHalSerialHandle* handle, const uint8_t* data, size_t
 
 void furi_hal_mock_feed_byte_event(uint8_t byte, FuriHalSerialRxEvent event) {
     if(g_handle.running && g_handle.cb) {
-        if(!g_handle.report_errors) {
-            event &= ~(FuriHalSerialRxEventFrameError |
-                       FuriHalSerialRxEventNoiseError |
-                       FuriHalSerialRxEventOverrunError |
-                       FuriHalSerialRxEventParityError);
-        }
         g_handle.pending_byte = byte;
         g_handle.cb(&g_handle, event, g_handle.context);
     }
