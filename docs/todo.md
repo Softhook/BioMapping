@@ -332,18 +332,19 @@ What was fixed, tested and rejected, or left alone is in
 - **Low-battery & sleep review fixes (19 Dec)** — bugs and design traps found
   in a review of `battery_cardputer.cpp`, `battery_rules.c`, `sleep_cardputer.cpp`,
   and the planned battery guard:
-  - **Frozen `on_usb` inside sessions:** opening a session while plugged in
-    and then unplugging leaves `g_rules.power == BatteryPowerUsb` frozen
-    until returning to the menu, disabling both the low-battery recording
-    warning and the 1-hour sleep (and, later, the planned battery guard).
+  - **Fixed 26 Dec, device checks owed** (tested only on a pretend device):
+    1. Open GPS + GSR on a charger with a low battery, unplug, start a
+       recording: the battery warning sound plays.
+    2. Open GSR Only on a charger, unplug, leave it an hour: it sleeps.
+    3. Leave it on the menu an hour, turning it face up now and then: it
+       still sleeps, but not within a minute of turning it up.
+    4. Charge for over an hour on the menu, unplug: it stays awake (it
+       used to go to sleep at once).
   - **Stale `g_level_mv` & skipped NVS save if start-up is skipped after 1 test:**
     test 1 sets `g_level_mv` while `switch_on_known` is still `false`; after
     a long recording, `refresh_level()` bails out, skipping the NVS save and
     leaving `battery_cardputer_low_for_recording()` checking the hours-old
     boot voltage on a second recording in the same session.
-  - **Bag/pocket face-up tumbles reset the 1-hour sleep timer:**
-    `g_screen_since` is shared between screen timeout and deep sleep, so any
-    0.3 s flip face-up resets the hour; split `g_last_key_ms` for deep sleep.
   - **Sleep hygiene (minor):** explicitly disable internal RTC pulls on
     `key_pin` (G11) alongside G0 in `sleep_cardputer_now()`, refresh
     `last_battery_mv` before closing an idle session for sleep, and close
@@ -351,7 +352,7 @@ What was fixed, tested and rejected, or left alone is in
   - **Before building the battery guard:** see the four design constraints
     added to [the findings note](findings/cardputer_charge_detection_2026_12_11.md#plan-stop-before-the-battery-is-flat-19-december-not-built)
     (non-blocking ADC sampling instead of 128 ms `load_test_level(128)`,
-    frozen `on_usb` in sessions, weak-charger in-between dips / brownout
+    no way to see a charger in a session, weak-charger in-between dips / brownout
     risk on 240 MHz load tests below 3.40 V at start-up, and keeping
     "Battery empty: switch off and charge" visible long enough to read).
   - **Curve methodology:** don't invert the 19 Dec charge-from-empty curve

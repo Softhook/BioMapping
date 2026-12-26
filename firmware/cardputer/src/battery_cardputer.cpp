@@ -65,7 +65,7 @@ static uint32_t g_watch_paused_ms = 0;
 static bool g_on_menu = true;       // tests were allowed on the last poll
 static bool g_after_break = false;  // no test has run to the end since the menu came back
 
-static uint32_t g_screen_since = 0;  // the last key, or the screen coming back on
+static BatteryIdle g_idle = {};
 static bool g_was_dark = false;
 static uint32_t g_last_draw_ms = 0;
 
@@ -103,7 +103,7 @@ static uint32_t test_period_ms(void) {
 
 static void wake_screen(void) {
     backlight_cardputer_set_menu_off(false);
-    g_screen_since = millis();
+    g_idle.screen_ms = millis();
 }
 
 // What the next test is for, in the log.
@@ -242,7 +242,7 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
     keys_drain_skip(true);
     g_on_menu = true;
     uint32_t done_ms = millis();
-    g_screen_since = done_ms;
+    battery_idle_touch(&g_idle, done_ms);
     g_last_draw_ms = done_ms;
     g_last_watch_ms = done_ms;
 }
@@ -252,7 +252,7 @@ void battery_cardputer_start_view(M5Canvas& canvas) {
 bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void)) {
     uint32_t now = millis();
     bool dark = backlight_cardputer_dark();
-    if(g_was_dark && !dark) g_screen_since = now;  // face up again, or woken
+    if(g_was_dark && !dark) g_idle.screen_ms = now;  // face up again, or woken
     g_was_dark = dark;
 
     if(!on_menu) {
@@ -272,7 +272,7 @@ bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void)) {
         g_after_break = true;
         g_test_due_from_ms = now;
         g_watch_paused = false;
-        g_screen_since = now;
+        battery_idle_touch(&g_idle, now);
         redraw = true;
     }
 
@@ -308,7 +308,7 @@ bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void)) {
 
     // The menu left alone: the screen goes off.
     uint32_t off = off_after_ms();
-    if(!dark && off && now - g_screen_since >= off) backlight_cardputer_set_menu_off(true);
+    if(!dark && off && now - g_idle.screen_ms >= off) backlight_cardputer_set_menu_off(true);
 
     // Often enough for the charging picture to move; otherwise once a second.
     uint32_t every = battery_show_animates(current_show()) ? BATTERY_ICON_FRAME_MS / 2 : REDRAW_MS;
@@ -320,14 +320,12 @@ bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void)) {
 }
 
 bool battery_cardputer_sleep_due(uint32_t may_sleep_since_ms) {
-    uint32_t now = millis();
-    uint32_t idle = now - g_screen_since;
-    if(now - may_sleep_since_ms < idle) idle = now - may_sleep_since_ms;
-    return battery_rules_sleep_due(&g_rules, idle, battery_cardputer_on_usb(), battery_log_enabled());
+    return battery_rules_sleep_due(&g_idle, millis(), may_sleep_since_ms, battery_cardputer_on_usb(),
+                                   battery_log_enabled());
 }
 
 bool battery_cardputer_key(void) {
-    g_screen_since = millis();
+    battery_idle_touch(&g_idle, millis());
     battery_rules_forget_direction(&g_rules);
     bool was_dark = backlight_cardputer_dark() || backlight_cardputer_menu_off();
     if(!was_dark) return false;
@@ -357,14 +355,17 @@ int battery_cardputer_pct(void) {
 bool battery_cardputer_low_for_recording(void) {
     bool on_usb = battery_cardputer_on_usb();
     float mv = g_level_mv;
-    // No level yet (a key skipped the start-up check): a plain reading, no
-    // load. Not kept as the level: with the switch off it is the charger's.
-    if(isnan(mv) && !on_usb) mv = load_test_level(LEVEL_READINGS);
+    // No level yet (a key skipped the start-up check), or the level is from
+    // charging and the cable may be out by now: a plain reading, no load.
+    // Not kept as the level: with the switch off it is the charger's.
+    bool old = isnan(mv) || g_rules.power == BatteryPowerUsb;
+    if(old && !on_usb) mv = load_test_level(LEVEL_READINGS);
     return battery_rules_low_for_recording(&g_rules, mv, on_usb);
 }
 
 bool battery_cardputer_on_usb(void) {
-    return Serial.isPlugged() || g_rules.power == BatteryPowerUsb;
+    // Away from the menu no tests run, so the last answer may be out of date.
+    return Serial.isPlugged() || (g_on_menu && g_rules.power == BatteryPowerUsb);
 }
 
 const char* battery_cardputer_state_name(void) {

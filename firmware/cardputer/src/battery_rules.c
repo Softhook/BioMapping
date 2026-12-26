@@ -392,8 +392,8 @@ bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool
     if(on_usb) return false;
     int pct = battery_pct(level_mv);
     bool level_low = pct >= 0 && pct < BATTERY_LOW_PCT;
-    if(r->verdict == BatteryOnBattery) return r->low || level_low;
-    return r->verdict == BatteryChecking && r->off == BatteryOffNone && level_low;
+    if(r->verdict == BatteryChecking && r->off != BatteryOffNone) return false;
+    return r->low || level_low;
 }
 
 void battery_low_text(int pct, bool large, char* line1_out, size_t size, const char** line2) {
@@ -410,10 +410,18 @@ void battery_low_text(int pct, bool large, char* line1_out, size_t size, const c
     else *line2 = large ? "Charge it soon." : "Charge it before a long walk.";
 }
 
-bool battery_rules_sleep_due(const BatteryRules* r, uint32_t idle_ms, bool on_usb, bool logging) {
+void battery_idle_touch(BatteryIdle* idle, uint32_t now_ms) {
+    idle->touched_ms = now_ms;
+    idle->screen_ms = now_ms;
+}
+
+bool battery_rules_sleep_due(BatteryIdle* idle, uint32_t now_ms, uint32_t may_sleep_since_ms,
+                             bool on_usb, bool logging) {
+    if(on_usb) idle->touched_ms = now_ms;
     if(on_usb || logging) return false;
-    bool battery = r->verdict == BatteryOnBattery || r->verdict == BatteryChecking;
-    return battery && idle_ms >= BATTERY_IDLE_SLEEP_MS;
+    return now_ms - idle->touched_ms >= BATTERY_IDLE_SLEEP_MS &&
+           now_ms - may_sleep_since_ms >= BATTERY_IDLE_SLEEP_MS &&
+           now_ms - idle->screen_ms >= BATTERY_LOOK_MS;
 }
 
 const char* battery_verdict_name(BatteryVerdict v) {

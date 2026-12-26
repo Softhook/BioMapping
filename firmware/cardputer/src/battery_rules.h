@@ -186,6 +186,9 @@ extern "C" {
 // with no key press on a screen that may sleep (the menu, or a session not
 // recording: main.cpp), it goes into deep sleep (sleep_cardputer.h).
 #define BATTERY_IDLE_SLEEP_MS (60u * 60u * 1000u)
+// ...but not while someone may be looking at a screen that has only just
+// come on.
+#define BATTERY_LOOK_MS (60u * 1000u)
 
 typedef enum {
     BatteryPowerUnknown,
@@ -321,14 +324,16 @@ bool battery_rules_wants_fast(const BatteryRules* r);
 // The battery level as a percentage, 0-100, or -1 for NAN.
 int battery_pct(float mv);
 
-// Before a recording starts: is the battery too low for one? Never on USB
-// power (on_usb). On its battery: when the picture is red, or level_mv, the
-// newest reading, is under BATTERY_LOW_PCT. The tests only run on the menu,
-// so during a GPS + GSR or GSR Only visit the newest reading is the one
-// taken when the last recording stopped. With no answer yet (at power-on,
-// or for a few seconds back on the menu) level_mv alone decides: a
-// Cardputer on USB with its switch off reads the charger, 4.1-4.3 V, never
-// low. Not with signs that the switch is off.
+// Before a recording starts: is the battery too low for one? Never when it
+// is known to be on USB power now (on_usb). On its battery: when the picture
+// is red, or level_mv, the newest reading, is under BATTERY_LOW_PCT. The
+// tests only run on the menu, so during a GPS + GSR or GSR Only visit the
+// newest reading is the one taken when the last recording stopped. With no
+// answer yet (at power-on, or for a few seconds back on the menu), or an
+// answer of USB power from before the visit (the cable may be out by now),
+// level_mv alone decides: a Cardputer on USB with its switch off reads the
+// charger, 4.1-4.3 V, never low. Not while checking with signs that the
+// switch is off.
 bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool on_usb);
 
 // The two lines under "Battery low" before a recording, for pct
@@ -339,14 +344,26 @@ bool battery_rules_low_for_recording(const BatteryRules* r, float level_mv, bool
 // line1 is written into line1_out; line2 is a fixed string.
 void battery_low_text(int pct, bool large, char* line1_out, size_t size, const char** line2);
 
-// Untouched for idle_ms on a screen that may sleep: time to sleep? Only
-// on its battery: not on_usb, and the answer "battery", or still "checking"
-// (a session opened before the menu's check had an answer keeps that for
-// as long as it is open, as no checks run there). Then only on_usb tells:
-// on a charger with no computer it may sleep, which does no harm. Never
-// while Battery Log (logging) is on, so that a run down on the menu can
-// still be measured.
-bool battery_rules_sleep_due(const BatteryRules* r, uint32_t idle_ms, bool on_usb, bool logging);
+// When it was last used, for the menu's screen timeout and the sleep.
+typedef struct {
+    uint32_t touched_ms;  // the last key, or the last moment on USB power
+    uint32_t screen_ms;   // the last key, or the screen coming on
+} BatteryIdle;
+
+// A key, or the end of start-up: both start again.
+void battery_idle_touch(BatteryIdle* idle, uint32_t now_ms);
+
+// On a screen that may sleep, and has been one since may_sleep_since_ms:
+// time to sleep? Ask on every pass of the main loop. True once nothing has
+// touched it for BATTERY_IDLE_SLEEP_MS. The screen coming on doesn't start
+// the hour again, as turning over in a bag does that too; it only holds the
+// sleep off for BATTERY_LOOK_MS. Never on_usb: the hour starts when the
+// cable comes out. In a session only a computer counts as on_usb, as no
+// checks run there to see a charger go; asleep on a charger, it still
+// charges. Never while Battery Log (logging) is on, so that a run down on
+// the menu can still be measured.
+bool battery_rules_sleep_due(BatteryIdle* idle, uint32_t now_ms, uint32_t may_sleep_since_ms,
+                             bool on_usb, bool logging);
 
 // The name used in the logs: checking, battery, charging, full,
 // full_or_switch_off, switch_off.

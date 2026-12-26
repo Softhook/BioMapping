@@ -574,11 +574,30 @@ static void test_low_for_recording(void) {
     // Signs that the switch is off: the reading isn't the battery's.
     s.r.off = BatteryOffSeen;
     assert(!battery_rules_low_for_recording(&s.r, 3480, false));
-    // Charging: never.
+    // Charging, known now: never.
     start(&s, -1);
     assert(run(&s, 3, 3700, 2) == BatteryCharging);
-    assert(!battery_rules_low_for_recording(&s.r, 3480, false));
+    assert(!battery_rules_low_for_recording(&s.r, 3480, true));
     printf("  low before a recording: red picture or the newest reading: ok\n");
+}
+
+// A visit to GPS + GSR opened on a charger, then unplugged: the answer stays
+// what it was on the menu, so the newest reading decides.
+static void test_low_after_unplugging_in_a_session(void) {
+    Sim s;
+    start(&s, -1);
+    assert(run(&s, 3, 3550, 2) == BatteryCharging);
+    assert(battery_rules_low_for_recording(&s.r, 3480, false));
+    assert(!battery_rules_low_for_recording(&s.r, 3540, false));
+    // Full, or full or switch off: the same.
+    s.r.verdict = BatteryFull;
+    assert(battery_rules_low_for_recording(&s.r, 3480, false));
+    start(&s, -1);
+    assert(run(&s, 3, 4200, 2) == BatteryFullOrOff);
+    assert(battery_rules_low_for_recording(&s.r, 3480, false));
+    // The switch off and still plugged in: the charger's reading, never low.
+    assert(!battery_rules_low_for_recording(&s.r, 4200, false));
+    printf("  unplugged in a session: the newest reading decides: ok\n");
 }
 
 static void check_low_text_as(bool large, int pct, const char* want1, const char* want2) {
@@ -632,30 +651,60 @@ static void test_low_text_large(void) {
 
 static void test_sleep_when_forgotten(void) {
     const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
-    Sim s;
-    start(&s, -1);
-    // No answer yet (a session opened before the check had one keeps
-    // "checking"): only the USB connection tells.
-    assert(s.r.verdict == BatteryChecking);
-    assert(!battery_rules_sleep_due(&s.r, hour - 1, false, false));
-    assert(battery_rules_sleep_due(&s.r, hour, false, false));
-    assert(!battery_rules_sleep_due(&s.r, hour, true, false));
-    assert(run(&s, 2, 3900, 14) == BatteryOnBattery);
-    assert(!battery_rules_sleep_due(&s.r, hour - 1, false, false));
-    assert(battery_rules_sleep_due(&s.r, hour, false, false));
-    assert(!battery_rules_sleep_due(&s.r, hour, true, false));   // a computer on USB
-    assert(!battery_rules_sleep_due(&s.r, hour, false, true));   // Battery Log on
-    // Charging, full, or the switch off on a charger: never.
-    start(&s, -1);
-    assert(run(&s, 3, 3700, 2) == BatteryCharging);
-    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
-    s.r.verdict = BatteryFull;
-    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
-    s.r.verdict = BatterySwitchOff;
-    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
-    s.r.verdict = BatteryFullOrOff;
-    assert(!battery_rules_sleep_due(&s.r, hour, false, false));
-    printf("  sleep when forgotten: only on its battery, after an hour: ok\n");
+    BatteryIdle idle = {0};
+    battery_idle_touch(&idle, 5000);
+    assert(!battery_rules_sleep_due(&idle, 5000 + hour - 1, 0, false, false));
+    assert(battery_rules_sleep_due(&idle, 5000 + hour, 0, false, false));
+    assert(!battery_rules_sleep_due(&idle, 5000 + hour, 0, false, true));  // Battery Log on
+    // The screen only became one that may sleep later: a fresh hour from then.
+    assert(!battery_rules_sleep_due(&idle, 9000 + hour - 1, 9000, false, false));
+    assert(battery_rules_sleep_due(&idle, 9000 + hour, 9000, false, false));
+    // A key: a fresh hour.
+    battery_idle_touch(&idle, 9000 + hour);
+    assert(!battery_rules_sleep_due(&idle, 9000 + 2 * hour - 1, 9000, false, false));
+    assert(battery_rules_sleep_due(&idle, 9000 + 2 * hour, 9000, false, false));
+    // The clock starting again from 0, after 49 days, changes nothing.
+    battery_idle_touch(&idle, UINT32_MAX - 1000);
+    assert(!battery_rules_sleep_due(&idle, hour - 1002, UINT32_MAX - 1000, false, false));
+    assert(battery_rules_sleep_due(&idle, hour - 1001, UINT32_MAX - 1000, false, false));
+    printf("  sleep when forgotten: an hour after the last key: ok\n");
+}
+
+// Turning face up lights the screen but isn't a key.
+static void test_sleep_turned_over_in_a_bag(void) {
+    const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
+    const uint32_t minute = 60u * 1000u;
+    BatteryIdle idle = {0};
+    battery_idle_touch(&idle, 0);
+    // Every 10 minutes: still asleep once the hour is up and the screen has
+    // been on for BATTERY_LOOK_MS.
+    uint32_t slept_at = 0;
+    for(uint32_t ms = 0; ms <= 3 * hour && !slept_at; ms += 1000) {
+        if(ms % (10 * minute) == 0) idle.screen_ms = ms;
+        if(battery_rules_sleep_due(&idle, ms, 0, false, false)) slept_at = ms;
+    }
+    assert(slept_at == hour + BATTERY_LOOK_MS);
+    // Picked up to be read at 59 min 30 s: not switched off in the hand.
+    battery_idle_touch(&idle, 0);
+    idle.screen_ms = hour - 30000;
+    assert(!battery_rules_sleep_due(&idle, hour, 0, false, false));
+    assert(battery_rules_sleep_due(&idle, hour - 30000 + BATTERY_LOOK_MS, 0, false, false));
+    printf("  sleep when forgotten: turning over in a bag doesn't stop it: ok\n");
+}
+
+static void test_sleep_after_unplugging(void) {
+    const uint32_t hour = BATTERY_IDLE_SLEEP_MS;
+    BatteryIdle idle = {0};
+    battery_idle_touch(&idle, 0);
+    // Two hours on USB power: never.
+    uint32_t ms = 0;
+    for(; ms < 2 * hour; ms += 1000) assert(!battery_rules_sleep_due(&idle, ms, 0, true, false));
+    uint32_t last_on_usb = ms - 1000;
+    // Unplugged: the hour starts then, rather than being long over.
+    assert(!battery_rules_sleep_due(&idle, ms, 0, false, false));
+    assert(!battery_rules_sleep_due(&idle, last_on_usb + hour - 1, 0, false, false));
+    assert(battery_rules_sleep_due(&idle, last_on_usb + hour, 0, false, false));
+    printf("  sleep when forgotten: the hour starts when the cable comes out: ok\n");
 }
 
 static void test_pct_names_and_rules_text(void) {
@@ -740,9 +789,12 @@ int main(void) {
     test_key_forgets_the_direction();
     test_low_battery();
     test_low_for_recording();
+    test_low_after_unplugging_in_a_session();
     test_low_text();
     test_low_text_large();
     test_sleep_when_forgotten();
+    test_sleep_turned_over_in_a_bag();
+    test_sleep_after_unplugging();
     test_pct_names_and_rules_text();
     test_screen_timeout_menu_off();
     printf("all battery rules tests passed\n");

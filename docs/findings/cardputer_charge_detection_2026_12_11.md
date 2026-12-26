@@ -1492,10 +1492,11 @@ mode: menu, recordings, Live Stream, GSR Audio, Wi-Fi Files.
     tick every 10 s and risk glitching GSR Audio. Sample non-blockingly
     (e.g. one `analogReadMilliVolts(BAT_PIN)` per tick or a quick burst
     under 1 ms) and accumulate/median over 10 s.
-  - **Frozen `on_usb` in sessions:** because load tests stop inside a
-    session, starting a recording on a wall charger and unplugging leaves
-    `g_rules.power == BatteryPowerUsb` forever, which would silently
-    disable the guard.
+  - **A charger can't be seen in a session:** load tests stop inside a
+    session, so `g_rules.power` keeps the menu's last answer.
+    `battery_cardputer_on_usb()` allows for this: away from the menu only a
+    computer counts as USB power. The guard still has to decide what to do
+    in a session on a wall charger with a nearly empty battery.
   - **Start-up guard vs. weak chargers & brownout below 3.40 V:** an
     in-between dip (7–12 mV) with no prior answer currently resolves to
     `BatteryOnBattery` immediately, which would falsely deep-sleep a

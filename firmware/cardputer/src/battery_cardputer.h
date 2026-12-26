@@ -58,10 +58,10 @@ bool battery_cardputer_poll(bool on_menu, bool can_test, void (*idle)(void));
 
 // Left alone long enough, on its battery, to go to sleep
 // (battery_rules_sleep_due())? "Left alone" counts from the last key, the
-// return to the menu, the screen coming back on (face up again), or
-// may_sleep_since_ms: when the screen showing became one that may sleep
-// (main.cpp decides which). So a phone dropping out of Live Stream, or a
-// recording stopped by a card fault, starts a fresh hour.
+// return to the menu, the USB cable coming out, or may_sleep_since_ms: when
+// the screen showing became one that may sleep (main.cpp decides which). So
+// a phone dropping out of Live Stream, or a recording stopped by a card
+// fault, starts a fresh hour. Turning it face up doesn't.
 bool battery_cardputer_sleep_due(uint32_t may_sleep_since_ms);
 
 // A key was pressed (keyboard or USB). Returns true if the screen is dark
@@ -90,12 +90,13 @@ int battery_cardputer_pct(void);
 
 // Before a recording starts (on the menu, and again as each recording
 // starts): too low for one? See battery_rules_low_for_recording(). With no
-// level yet it takes a 128 ms reading first.
+// level yet, or in a session opened on USB power, it takes a 128 ms reading
+// first.
 bool battery_cardputer_low_for_recording(void);
 
-// True on USB power, by the menu's last test; a computer is known at once. The
-// calibration wizard and the Resistor Test don't start then, as it makes the
-// readings noisy.
+// True on USB power. A computer is known at once, anywhere; a charger only
+// on the menu, by its last test. The calibration wizard and the Resistor
+// Test don't start then, as it makes the readings noisy.
 bool battery_cardputer_on_usb(void);
 
 // For the status line: the answer's name (checking, battery, charging,
