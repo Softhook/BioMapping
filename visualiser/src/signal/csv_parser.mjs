@@ -424,6 +424,71 @@ export const GSRCSVParser = {
   },
 
   /**
+   * The part of a device file that belongs to its own recording.
+   *
+   * The device reserves 8 MB on the card when a recording starts and gives
+   * back what it didn't use when it ends (core/sd_logger.c). One that never
+   * got to end (flat battery, crash) keeps all of it, and the card doesn't
+   * wipe it: after the last row there can be zeros, or rows of old, deleted
+   * recordings that would be mixed into this walk. Such a file ends in the
+   * zero byte the device writes to reserve the space (unless the card was too
+   * full for all of it); any other file is returned as it is, however it has
+   * been edited.
+   *
+   * The recording ends at the first line that isn't one of its rows, or whose
+   * time doesn't follow on. The row before goes too, unless zeros follow it:
+   * it may be half ours and half an old recording's.
+   *
+   * @param {string} csvText - The file, without a byte-order mark.
+   * @returns {{ text: string, cutOff: boolean }} cutOff: it had no end of its own.
+   * @private
+   */
+  _ownPart(csvText) {
+    const whole = { text: csvText, cutOff: false };
+    if (!csvText.startsWith('# Integrity:') || !csvText.endsWith('\0'))
+      return whole;
+    // Rows are 0.1 s apart, without a gap in any recording so far, so a step
+    // longer than this leads into another recording.
+    const MAX_GAP_S = 1;
+    const ROW = /^\d+(\.\d+)?,[\d.,-]*\r?$/;
+    const commasIn = (line) => line.split(',').length - 1;
+
+    let end = 0; // where the part kept so far ends
+    let headerLines = 0;
+    let commas = -1;
+    while (commas === -1) {
+      const next = csvText.indexOf('\n', end);
+      if (next === -1) return whole;
+      if (csvText[end] !== '#') commas = commasIn(csvText.slice(end, next));
+      headerLines++;
+      end = next + 1;
+    }
+
+    let beforeLastRow = end;
+    let time = 0;
+    for (;;) {
+      const next = csvText.indexOf('\n', end);
+      const line = csvText.slice(end, next === -1 ? undefined : next);
+      const t =
+        ROW.test(line) && commasIn(line) === commas ? parseFloat(line) : NaN;
+      if (!(t >= time && t - time <= MAX_GAP_S)) {
+        // Its own end line: only giving the space back failed.
+        if (line.startsWith('# End ')) {
+          const text = csvText.slice(0, next + 1);
+          const own = GSRCSVParser._verifyIntegrity(text, true, headerLines);
+          if (own.status === 'verified') return { text, cutOff: false };
+        }
+        if (!line.includes('\0')) end = beforeLastRow;
+        break;
+      }
+      time = t;
+      beforeLastRow = end;
+      end = next + 1;
+    }
+    return { text: csvText.slice(0, end), cutOff: true };
+  },
+
+  /**
    * Interpolate GPS coordinates across a dense 10 Hz row list, filling the
    * rows between fixes (the device's 4 Hz fixes, dropouts, and the ~3 Hz
    * live-stream export).
@@ -900,8 +965,13 @@ export const GSRCSVParser = {
    * @private
    */
   _validateRows(rawDataList, tickDts, opts) {
-    const { cutOffLastRow, recordingMode, gsrMissing } = opts;
+    const { cutOff, cutOffLastRow, recordingMode, gsrMissing } = opts;
     const warnings = [];
+    if (cutOff) {
+      warnings.push(
+        'The recording was cut off before it was stopped (a flat battery or a crash). It has been read up to its last whole row; whatever else was on the card after that has been left out.',
+      );
+    }
     if (cutOffLastRow) {
       warnings.push(
         'The recording was cut off part-way through its last row. That row has been left out.',
@@ -1089,6 +1159,8 @@ export const GSRCSVParser = {
     if (csvText.charCodeAt(0) === 0xfeff) {
       csvText = csvText.slice(1);
     }
+    const { text: ownText, cutOff } = GSRCSVParser._ownPart(csvText);
+    csvText = ownText;
     const lines = csvText.split(/\r?\n/);
     if (lines.length < 2) {
       throw new Error('CSV file is empty or has too few lines.');
@@ -1402,7 +1474,7 @@ export const GSRCSVParser = {
     const { noGsr, warnings } = GSRCSVParser._validateRows(
       rawDataList,
       tickDts,
-      { cutOffLastRow, recordingMode, gsrMissing },
+      { cutOff, cutOffLastRow, recordingMode, gsrMissing },
     );
 
     // Sort chronologically

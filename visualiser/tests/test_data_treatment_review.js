@@ -193,6 +193,57 @@ test('a device recording cut off mid-row leaves that row out', () => {
   }
 });
 
+// What a card can hold after a recording that lost power: the end of an old,
+// deleted recording, then zeros. The device's reserved space always ends in
+// a zero byte.
+const oldRows = (fromS, n) =>
+  Array.from(
+    { length: n },
+    (_, i) =>
+      `${(fromS + i / 10).toFixed(2)},52.1000000,-1.2000000,1.0,1.5,18,3,2.50,200.0,900.0\n`,
+  ).join('');
+const OLD_END = '# End rows:900 bytes:60000 crc32:1234abcd overflows:0\n';
+const ownRows = (r) =>
+  r.raw.every((d) => d.val > 4.8) && r.raw.at(-1).time < 10;
+
+test('old recordings left on the card are not read into a cut-off one', () => {
+  const cases = {
+    'old rows, earlier times': `10.00,51.55,2.10,52.1,-1.2,1.0,900.0\n${oldRows(3, 50)}${OLD_END}\0`,
+    'old rows, later times': `.10,52.1,-1.2,1.0,900.0\n${oldRows(700, 50)}${OLD_END}\0\0\0`,
+    'a row half ours and half old, with the right number of commas': `10.00,51.5538002,-0.0690060,1.0,1.5,18,3,2.50,200.0,900.0\n${oldRows(300, 50)}\0`,
+    'zeros only': '10.00,51.5538\0\0\0\0',
+    'zeros, then an old recording': `10.00,51.5538\0\0\0\n${oldRows(10, 50)}${OLD_END}\0`,
+    'another whole recording': `${deviceFile(OLD_END)}\0`,
+  };
+  for (const [name, tail] of Object.entries(cases)) {
+    const r = parseQuiet(deviceFile(tail));
+    assert.ok(ownRows(r), `${name}: last row at ${r.raw.at(-1).time}`);
+    assert.ok(r.raw.length >= 99, `${name}: ${r.raw.length} rows kept`);
+    assert.strictEqual(r.integrity.status, 'incomplete', name);
+    assert.ok(
+      r.warnings.some((w) => w.includes('cut off')),
+      name,
+    );
+  }
+});
+
+test('a finished recording whose unused space was not given back still checks out', () => {
+  const body = deviceFile('');
+  const crc = GSRCSVParser.crc32(body).toString(16).padStart(8, '0');
+  const end = `# End rows:100 bytes:${body.length} crc32:${crc} overflows:0 flush_fails:0\n`;
+  const r = parseQuiet(`${body}${end}${oldRows(700, 50)}${OLD_END}\0`);
+  assert.strictEqual(r.raw.length, 100);
+  assert.strictEqual(r.integrity.status, 'verified');
+  assert.strictEqual(r.warnings, null);
+});
+
+test('a device file edited by hand keeps every row, gaps included', () => {
+  // No zero byte at the end, so nothing is taken for leftovers.
+  const r = parseQuiet(deviceFile(`${oldRows(700, 50)}${OLD_END}`));
+  assert.strictEqual(r.raw.length, 150);
+  assert.strictEqual(r.integrity.status, 'corrupt');
+});
+
 test('a complete last row and an end marker are both still read normally', () => {
   const whole = '10.00,51.5538002,-0.0690060,1.0,1.5,18,3,2.50,200.0,5000.0\n';
   const r = parseQuiet(deviceFile(whole));

@@ -193,6 +193,17 @@ Verification on import:
 - **Marker present, no trailer** — the recording never stopped cleanly (flat
   battery, crash, card pulled mid-write). The rows that are present are
   still usable; the tail may be missing.
+- **Cut off with the reserved space still attached** — the logger reserves
+  8 MB when a recording starts and gives back the unused part when it stops.
+  A recording that never stopped keeps it, and the card doesn't wipe it, so
+  zeros or rows of old, deleted recordings can follow the last row. Such a
+  file ends in a zero byte, the one written to reserve the space (unless the
+  card was too full to reserve all of it).
+  The visualiser then reads only up to the first line that isn't a row of
+  this recording: the wrong number of columns, a time that goes back, or one
+  that jumps ahead by more than 1 s. It also drops the row before, which can
+  be half old, unless zeros follow it. The Python scripts in `scripts/`
+  don't do this.
 - **Trailer present, `crc32` / `rows` / `bytes` disagree with the data** —
   the file was truncated or altered after the Flipper wrote it.
 - **Trailer present and everything matches** — complete and unmodified since
