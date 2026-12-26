@@ -5,7 +5,7 @@
  * into GSRTrackManager below.
  */
 
-import { AppState, sanitizeTrackColor } from '../core/app_state.mjs';
+import { AppState } from '../core/app_state.mjs';
 import { GSR_CONST } from '../core/constants.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
@@ -57,7 +57,7 @@ export const GSRTrackManager = {
     return {
       id: trackId,
       name: trackName,
-      color: sanitizeTrackColor(trackColor) || AppState.getNextTrackColor(),
+      color: trackColor,
       enabled: true,
       analyzer: analyzer,
       filterParams: filterParams,

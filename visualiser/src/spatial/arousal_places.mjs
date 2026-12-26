@@ -139,20 +139,6 @@ export const GSRArousalPlaces = {
         : null;
     const connected =
       trk.connected && trk.connected.length === n ? trk.connected : null;
-    const phasic = Array.isArray(trk.phasic) ? trk.phasic : null;
-    const phasicLen = phasic ? Math.min(n, phasic.length) : 0;
-    const phasicVersion = trk.phasicVersion ?? null;
-    const hashStep = (h, v) => {
-      if (!this._phasicFpF64) {
-        this._phasicFpF64 = new Float64Array(1);
-        this._phasicFpU32 = new Uint32Array(this._phasicFpF64.buffer);
-      }
-      this._phasicFpF64[0] = v > 0 ? v : 0;
-      const u32 = this._phasicFpU32;
-      let next = Math.imul(h ^ u32[0], 0x01000193);
-      next = Math.imul(next ^ u32[1], 0x01000193);
-      return next;
-    };
     let flat = trk._fastCoords;
     if (
       flat &&
@@ -161,43 +147,8 @@ export const GSRArousalPlaces = {
       flat.pathRef === path &&
       flat.delay === delay &&
       flat.connectedRef === connected
-    ) {
-      let phasicHash = flat.phasicHash;
-      let needsRefill =
-        flat.phasicRef !== phasic || flat.phasicLen !== phasicLen;
-      if (phasicVersion !== null) {
-        if (flat.phasicVersion !== phasicVersion) needsRefill = true;
-      } else if (!needsRefill) {
-        phasicHash = 0x811c9dc5 | 0;
-        if (phasic && phasicLen > 0) {
-          for (let i = 0; i < phasicLen; i++) {
-            const p = phasic[i];
-            phasicHash = hashStep(phasicHash, p ? +p.val : 0);
-          }
-        }
-        if (flat.phasicHash !== phasicHash) needsRefill = true;
-      }
-      if (needsRefill) {
-        flat.phasicVals.fill(0);
-        phasicHash = phasicVersion === null ? 0x811c9dc5 | 0 : null;
-        if (phasic) {
-          for (let i = 0; i < phasicLen; i++) {
-            const p = phasic[i];
-            const v = p ? +p.val : 0;
-            if (phasicVersion === null) phasicHash = hashStep(phasicHash, v);
-            if (connected && !connected[i]) continue;
-            if (!(v > 0)) continue;
-            const j = placeRowOf ? placeRowOf(i) : i;
-            if (j >= 0) flat.phasicVals[j] += v;
-          }
-        }
-        flat.phasicRef = phasic;
-        flat.phasicLen = phasicLen;
-        flat.phasicVersion = phasicVersion;
-        flat.phasicHash = phasicHash;
-      }
+    )
       return flat;
-    }
 
     const lats = new Float64Array(n);
     const lons = new Float64Array(n);
@@ -207,6 +158,7 @@ export const GSRArousalPlaces = {
       maxLat = -Infinity,
       minLon = Infinity,
       maxLon = -Infinity;
+    const phasic = Array.isArray(trk.phasic) ? trk.phasic : null;
 
     // Bounding box, so _scorePlace can skip walks that never came near a place.
     for (let i = 0; i < n; i++) {
@@ -233,13 +185,11 @@ export const GSRArousalPlaces = {
         if (lon > maxLon) maxLon = lon;
       }
     }
-    let phasicHash = phasicVersion === null ? 0x811c9dc5 | 0 : null;
     if (phasic) {
-      for (let i = 0; i < phasicLen; i++) {
-        const p = phasic[i];
-        const v = p ? +p.val : 0;
-        if (phasicVersion === null) phasicHash = hashStep(phasicHash, v);
+      const m = Math.min(n, phasic.length);
+      for (let i = 0; i < m; i++) {
         if (connected && !connected[i]) continue;
+        const v = +phasic[i].val;
         if (!(v > 0)) continue;
         const j = placeRowOf ? placeRowOf(i) : i;
         if (j >= 0) phasicVals[j] += v;
@@ -275,10 +225,6 @@ export const GSRArousalPlaces = {
       pathRef: path,
       delay,
       connectedRef: connected,
-      phasicRef: phasic,
-      phasicLen,
-      phasicVersion,
-      phasicHash,
     };
     trk._fastCoords = flat;
     return flat;

@@ -454,7 +454,7 @@ export class RFFluidRenderer {
       let refLat = null;
       for (let i = 0; i < drawPoints.length; i++) {
         const p = drawPoints[i];
-        if (p && typeof p.lat === 'number' && Number.isFinite(p.lat)) {
+        if (p && !isNaN(p.lat)) {
           refLat = p.lat;
           break;
         }
@@ -494,14 +494,7 @@ export class RFFluidRenderer {
 
     for (let i = 0; i < drawPoints.length; i++) {
       const pt = drawPoints[i];
-      if (
-        !pt ||
-        typeof pt.lat !== 'number' ||
-        typeof pt.lon !== 'number' ||
-        !Number.isFinite(pt.lat) ||
-        !Number.isFinite(pt.lon)
-      )
-        continue;
+      if (!pt || isNaN(pt.lat) || isNaN(pt.lon)) continue;
 
       const lat = pt.lat;
       const lon = pt.lon;
@@ -591,16 +584,11 @@ export class RFFluidRenderer {
         });
       }
 
-      // Extract RSSI readings & RF presence flags (require finite numbers —
-      // JS `!isNaN(null)` is true and would coerce missing readings to 0 dBm).
-      const has815 =
-        typeof pt.rssi_815 === 'number' && Number.isFinite(pt.rssi_815);
-      const has868 =
-        typeof pt.rssi_868 === 'number' && Number.isFinite(pt.rssi_868);
-      const has915 =
-        typeof pt.rssi_915 === 'number' && Number.isFinite(pt.rssi_915);
-      const emFogMissing =
-        typeof pt.em_fog !== 'number' || !Number.isFinite(pt.em_fog);
+      // Extract RSSI readings & RF presence flags
+      const has815 = pt.rssi_815 !== undefined && !isNaN(pt.rssi_815);
+      const has868 = pt.rssi_868 !== undefined && !isNaN(pt.rssi_868);
+      const has915 = pt.rssi_915 !== undefined && !isNaN(pt.rssi_915);
+      const emFogMissing = pt.em_fog === undefined || isNaN(pt.em_fog);
       let fog = emFogMissing ? 0 : pt.em_fog;
       if (emFogMissing) {
         const fallback = calcEmFog(pt);
@@ -644,7 +632,7 @@ export class RFFluidRenderer {
       for (let b = 0; b < RF_BANDS.length; b++) {
         const { hasKey, valKey } = RF_BANDS[b];
         const v = node[valKey];
-        if (node[hasKey] && typeof v === 'number' && Number.isFinite(v)) {
+        if (node[hasKey] && !isNaN(v)) {
           if (v < extremes[b].min) extremes[b].min = v;
           if (v > extremes[b].max) extremes[b].max = v;
         }
@@ -669,7 +657,7 @@ export class RFFluidRenderer {
    * the greater of -90 dBm and floor + 3 dB, then a 0..1 ramp up to the peak.
    */
   _normDbm(val, bandKey, floors = null) {
-    if (typeof val !== 'number' || !Number.isFinite(val)) return 0.0;
+    if (val === undefined || isNaN(val)) return 0.0;
     const stats =
       this.options.autoRange && this.rssiStats?.[bandKey]
         ? this.rssiStats[bandKey]
@@ -973,8 +961,7 @@ export class RFFluidRenderer {
       if (!node.hasRf || !node.fanGeo || node.fanGeo.length === 0) continue;
 
       const originPx = project({ lat: node.lat, lon: node.lon });
-      if (!Number.isFinite(originPx.x) || !Number.isFinite(originPx.y))
-        continue;
+      if (isNaN(originPx.x) || isNaN(originPx.y)) continue;
 
       const { rayPoints, maxPxRadius: effectiveRadius } = this._projectNodeFan(
         node,

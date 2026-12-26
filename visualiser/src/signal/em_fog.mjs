@@ -37,7 +37,7 @@ export function calcEmFog(row, bandFloors = null) {
   for (let i = 0; i < SUB_GHZ_BANDS.length; i++) {
     const band = SUB_GHZ_BANDS[i];
     const v = row[band.prop];
-    if (typeof v === 'number' && Number.isFinite(v)) {
+    if (typeof v === 'number' && !isNaN(v)) {
       const floor =
         floors && typeof floors[band.key] === 'number'
           ? floors[band.key]
