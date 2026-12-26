@@ -28,7 +28,6 @@ If the sensor was lost (an I2C failure or a zero reading), only the part
 before it is used. Rows must be the firmware's 10 a second. Needs numpy.
 Written up in docs/findings/cardputer_gsr_noise_investigation.md.
 """
-import math
 import sys
 
 import numpy as np
@@ -49,10 +48,7 @@ def load(path):
         for line in f:
             if line.startswith('#'):
                 if 'GSR Bias' in line:
-                    if 'used_mv:' not in line:
-                        raise ValueError("GSR Bias header missing used_mv:")
-                    parsed_bias = float(line.split('used_mv:')[1].split(',')[0])
-                    bias_mv = parsed_bias if (math.isfinite(parsed_bias) and parsed_bias > 0) else 500.0
+                    bias_mv = float(line.split('used_mv:')[1].split(',')[0])
                 continue
             if names is None:
                 names = line.strip().split(',')
@@ -261,10 +257,9 @@ def report_frozen(t, g, spread):
     near = np.abs(np.diff(g)) <= FROZEN_NS + 1e-6  # rows print to 0.1 nS
     p = near.mean()
     runs = [(s, L) for s, L in runs_of(near) if L >= 3]
-    finite_ds = np.abs(np.diff(spread)) if spread is not None else np.array([])
-    has_spread = spread is not None and bool(np.any(np.isfinite(finite_ds)))
+    ds = np.abs(np.diff(spread)) if spread is not None else np.array([])
+    has_spread = bool(np.any(np.isfinite(ds)))
     if has_spread:
-        ds = finite_ds
         typical = float(np.median(ds[np.isfinite(ds)]))
 
         def frozen(s, L, anywhere):
@@ -291,9 +286,10 @@ def report_frozen(t, g, spread):
         return
     s, L = max(at_write, key=lambda r: r[1])
     detail = f"chance about {p ** L:.0e} at one place"
-    if spread is not None:
-        detail += (f"; hum column changes by at most {ds[s:s + L].max():.2f} nS "
-                   f"(typical {typical:.2f})")
+    hum = ds[s:s + L]
+    hum = hum[np.isfinite(hum)]
+    if hum.size:
+        detail += f"; hum column changes by at most {hum.max():.2f} nS (typical {typical:.2f})"
     verdict = "FROZEN" if frozen(s, L, False) else "could be chance"
     print(f"    at the first SD write: {L + 1} nearly equal rows from {t[s]:.1f} s, "
           f"{detail}: {verdict}")

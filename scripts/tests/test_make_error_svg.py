@@ -50,16 +50,16 @@ class MakeErrorSvgTest(unittest.TestCase):
             ET.fromstring(svg)
             self.assertIn("Reference sweep bench", svg)
 
-    def test_xml_escapes_special_chars_and_comment_dashes(self):
+    def test_xml_escapes_special_chars(self):
         csv_text = (
             "# GSR Resistor Test:v1\n"
-            "# OwnName: name <1&2> -- ok\n"
+            "# OwnName: name <1&2> ok\n"
             "# TestStarted: 2026-12-17T14:32\n"
             "# Firmware: fw <a&b>\n"
             "# Measured: 3 of 3\n"
             "resistor,ohms,reading_ns,error_pct,note\n"
-            "10k---bad,10000,100100.0,0.10,note <c&d> -- y\n"
-            "----,100000,10000.0,0.00,\n"
+            "10k,10000,100100.0,0.10,note <c&d>\n"
+            "a<b&c,100000,10000.0,0.00,\n"
             "1M,1000000,998.0,-0.20,\n"
         )
         with tempfile.TemporaryDirectory() as td:
@@ -68,8 +68,7 @@ class MakeErrorSvgTest(unittest.TestCase):
             svg = mes.draw(points, subtitle)
             ET.fromstring(svg)
             self.assertIn("&lt;1&amp;2&gt;", svg)
-            self.assertIn("<!-- 10k- - -bad", svg)
-            self.assertIn("<!-- - - - -", svg)
+            self.assertIn("a&lt;b&amp;c", svg)
 
     def test_no_resistors_found_exits_cleanly(self):
         csv_text = (

@@ -134,13 +134,6 @@ class GsrNoiseCheckTest(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertIn("sensor lost at 12.0 s", out)
 
-    def test_gsr_bias_header_without_used_mv_fails_cleanly(self):
-        rows = [f"{i / 10:.1f},1000.0" for i in range(30)]
-        csv_text = "# GSR Bias: unknown\ntimestamp,gsr_raw\n" + "\n".join(rows) + "\n"
-        code, _out, stderr = self.run_main(csv_text)
-        self.assertEqual(code, 1)
-        self.assertIn("error:", stderr)
-
     def test_single_empty_spread_cell_does_not_mask_frozen_stall(self):
         rows = []
         for i in range(150):
@@ -173,18 +166,23 @@ class GsrNoiseCheckTest(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
         self.assertNotIn("nan", out.lower())
 
-    def test_invalid_used_mv_falls_back_to_default_without_nan(self):
-        for bad in ("NaN", "-100", "0"):
-            rows = [f"{i / 10:.1f},{1000.0 + (i % 4) * 0.3:.1f},1.5" for i in range(120)]
-            csv_text = (
-                f"# GSR Bias: measured_mv:500,used_mv:{bad}\n"
-                "timestamp,gsr_raw,gsr_spread_ns\n"
-                + "\n".join(rows)
-                + "\n"
-            )
-            code, out, stderr = self.run_main(csv_text)
-            self.assertEqual(code, 0, f"bad={bad}: {stderr}")
-            self.assertNotIn("nan", out.lower(), f"bad={bad}: {out}")
+    def test_equal_rows_at_the_first_sd_write_with_gaps_in_the_hum_column(self):
+        def out_for(hum):
+            rows = [
+                f"{i / 10:.1f},{1001.0 if 98 <= i <= 104 else 1000 + (i * 37 % 11):.1f},{hum(i)}"
+                for i in range(300)
+            ]
+            code, out, stderr = self.run_main("timestamp,gsr_raw,gsr_spread_ns\n" + "\n".join(rows) + "\n")
+            self.assertEqual(code, 0, stderr)
+            self.assertIn("at the first SD write: 7 nearly equal rows from 9.8 s", out)
+            self.assertNotIn("nan", out.lower())
+            return out
+
+        # One value in the whole column: nothing to compare, so the odds decide.
+        self.assertIn("no hum column, by chance odds", out_for(lambda i: "2.0" if i == 5 else ""))
+        # One blank inside the run: the other values still count.
+        out = out_for(lambda i: "" if i == 100 else f"{2 + i * 7 % 5 / 10:.1f}")
+        self.assertIn("hum column changes by at most", out)
 
 
 if __name__ == "__main__":

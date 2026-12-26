@@ -174,8 +174,7 @@ def draw(points, subtitle):
         label = f"{name} ({e:+.2f}%)" if name in ("10k", "47k", "50k", "1M", "3M", "3.3M", "9M") and room else name
         if name == "9M": label = f"9MΩ ({e:+.1f}%)"
         bold = ' font-weight="700"' if name in ("47k", "50k", "9M") else ""
-        safe_comment_name = re.sub(r"-{2,}", lambda m: " ".join(m.group(0)), name)
-        o.append(f'      <!-- {safe_comment_name} ({e:+.2f}%) -->')
+        o.append(f'      <!-- {name} ({e:+.2f}%) -->')
         o.append(f'      <circle cx="{x(ohms)}" cy="{y(e):.1f}" r="4.5" fill="{fill}" /><text x="{x(ohms)}" y="{label_ys[i]:.1f}" text-anchor="middle" fill="{text}"{bold}>{escape(label)}</text>')
     o.append('    </g>')
     o.append(f'    <line x1="0" y1="{HEIGHT}" x2="760" y2="{HEIGHT}" stroke="#64748b" stroke-width="1.5" />')
