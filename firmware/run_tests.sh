@@ -288,6 +288,18 @@ gcc -Wall -Wextra -Werror -I . -o build/test_battery_rules \
 ./build/test_battery_rules
 
 echo
+echo "== test_load_test (Cardputer battery: never read during a recording) =="
+g++ -std=c++17 -Wall -Wextra -Werror -I . -I core -isystem tests/shims/arduino \
+    -o build/test_load_test tests/test_load_test.cpp cardputer/src/load_test.cpp
+./build/test_load_test
+# load_test.cpp holds the block, so no other file may read the battery.
+if grep -rnE "analogRead|adc_oneshot|adc1_get|getBattery" cardputer/src | grep -v "^cardputer/src/load_test.cpp:"; then
+    echo "The battery is read outside load_test.cpp, which holds the block during recordings" >&2
+    exit 1
+fi
+echo "  only load_test.cpp reads the battery: ok"
+
+echo
 echo "== test_sound_level (sound logger: A-weighting and loudness maths) =="
 gcc -Wall -Wextra -Werror -I . -o build/test_sound_level \
     tests/test_sound_level.c cardputer_sound/src/sound_level.c -lm

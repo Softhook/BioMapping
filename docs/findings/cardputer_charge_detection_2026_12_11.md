@@ -1463,7 +1463,13 @@ December shapes the bottom):
   empty").
 
 **2. A battery guard in the firmware.** One piece that runs in every
-mode: menu, recordings, Live Stream, GSR Audio, Wi-Fi Files.
+mode except a recording: menu, Live Stream, GSR Audio, Wi-Fi Files.
+
+**Decided 26 December: the battery is never read during a recording.** So
+the guard can't stop a recording near empty, and the points below about
+recordings no longer apply. `load_test.cpp`, the only file that reads the
+battery, refuses while a recording runs, and `test_load_test.cpp` checks
+it. The warning before a recording starts is what protects a walk.
 
 - A plain battery reading every 10 s (the same 128-reading average used
   after a walk; not the 1.2 s load test). Not stored in the recording,

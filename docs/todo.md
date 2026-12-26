@@ -295,9 +295,9 @@ What was fixed, tested and rejected, or left alone is in
   3.40 V still has about 8% (2½ hours), 3.50 V about 19%. The new table is
   in the findings note, "Charge from empty", and in `battery_pct()`
   since 19 Dec (low warning moved from 3.68 to 3.50 V). Next: the battery
-  guard (agreed 19 Dec): stop cleanly near empty on any screen, recordings
-  included (plan in the findings note, "Plan: stop before the battery is
-  flat"). Later: other Cardputers' batteries to compare. The Cardputer has no fuel-gauge chip, so
+  guard (agreed 19 Dec): stop cleanly near empty on any screen except a
+  recording (decided 26 Dec: the battery is never read during a recording;
+  plan in the findings note, "Plan: stop before the battery is flat"). Later: other Cardputers' batteries to compare. The Cardputer has no fuel-gauge chip, so
   this is still only a voltage guess, and it reads high while charging over
   USB. See
   [the findings note](findings/cardputer_charge_detection_2026_12_11.md#measured-on-affix-kitty-18-december).

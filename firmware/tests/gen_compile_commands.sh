@@ -94,6 +94,9 @@ cardputer/src/motion_sums.c|-Icore
 tests/test_battery_rules.c|
 cardputer/src/battery_rules.c|
 
+tests/test_load_test.cpp|-Icore -Itests/shims/arduino
+cardputer/src/load_test.cpp|-Icore -Itests/shims/arduino
+
 tests/test_bt_stream.c|-Iflipper -Itests/shims
 flipper/bt_stream.c|-Iflipper -Itests/shims
 tests/shims/bt_ble_mock.c|-Iflipper -Itests/shims

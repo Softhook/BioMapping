@@ -19,6 +19,12 @@
 // Tests run at start-up (in the big battery view) and on the quiet menu
 // screens, at 240 MHz (the dip is about 3 mV smaller at the menu's 80 MHz),
 // and stop the moment a key is pressed (battery_cardputer.cpp).
+//
+// Never during a recording: a reading holds up the main loop, which could
+// cost a row, and a test's load switches at the GSR's own rhythm. Every
+// battery reading goes through the functions below, and all of them refuse
+// while a recording runs. Nothing else may read the battery pin
+// (run_tests.sh checks).
 
 #include <stdint.h>
 
@@ -38,15 +44,16 @@ void load_test_begin(void);
 
 // Runs one test, which takes 1.2 s. idle() is called about every 20 ms
 // meanwhile (for the keys, the motion sensor); if it returns true, the test
-// stops there, with the load off at once, and is thrown away. Returns true
+// stops there, with the load off at once, and is thrown away. Returns false
+// at once, with the load left off, during a recording. Returns true
 // and fills in level_mv, dip_mv, spread_mv, readings and disturbed of *out
 // once a whole test has run (disturbed when a half got fewer than
 // LOAD_TEST_MIN_READINGS); start_ms and screen_on are the caller's.
 bool load_test_run(BatteryTest* out, bool (*idle)(void));
 
 // A reading with no extra load: the mean of `readings` readings 1 ms apart,
-// in mV.
+// in mV. NAN, with nothing read, during a recording.
 float load_test_level(int readings);
 
-// A quick reading with no extra load (32 ms), in mV.
+// A quick reading with no extra load (32 ms), in mV. NAN during a recording.
 float load_test_quick_level(void);

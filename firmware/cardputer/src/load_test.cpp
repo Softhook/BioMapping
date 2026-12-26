@@ -6,11 +6,20 @@
 
 #include <atomic>
 
+#include "session_cardputer.h"
+
 // G10: the battery reading, through a 100k/100k divider, so the pin sees half.
 static const int BAT_PIN = 10;
 static const gpio_num_t IR_PIN = GPIO_NUM_44;
 static const int QUICK_READINGS = 32;
 static const uint32_t IDLE_EVERY_MS = 20;
+
+// The battery is never read, and the load never switched on, while a
+// recording runs (load_test.h). Asked of the session itself, so no caller
+// can forget it.
+static bool blocked(void) {
+    return g_session.core.recording.active;
+}
 
 static std::atomic<bool> g_spin{false};
 static volatile uint32_t g_spin_sink = 0;
@@ -82,6 +91,7 @@ static bool half(bool loaded, Sum* sum, bool (*idle)(void), uint32_t* last_idle,
 }
 
 bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
+    if(blocked()) return false;
     Sum rest_first, rest_second, loaded;
     bool whole = true;
     uint32_t last_idle = millis();
@@ -101,7 +111,7 @@ bool load_test_run(BatteryTest* out, bool (*idle)(void)) {
 }
 
 float load_test_level(int readings) {
-    if(readings <= 0) return NAN;
+    if(readings <= 0 || blocked()) return NAN;
     double sum = 0;
     for(int i = 0; i < readings; i++) {
         sum += analogReadMilliVolts(BAT_PIN);

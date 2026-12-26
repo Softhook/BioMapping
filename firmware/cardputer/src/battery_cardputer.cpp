@@ -152,6 +152,7 @@ static bool menu_test_idle(void) {
 static int refresh_level(void) {
     if(g_rules.off != BatteryOffNone || !g_rules.switch_on_known) return -1;
     float mv = load_test_level(LEVEL_READINGS);
+    if(isnan(mv)) return -1;
     g_level_mv = mv;
     return (int)lroundf(mv);
 }
