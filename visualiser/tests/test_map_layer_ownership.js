@@ -1955,12 +1955,19 @@ test('_renderArousalPlacesFor: a rapid drag in Collective view defers recompute,
   mapManager.renderCollectiveData(window.AppState.collectiveManager, {}); // primes the cache
 
   const spy = spyOnArousalCompute(window);
+  // Frames under 140 ms apart count as a drag. The clock stands still for
+  // these three, so a busy computer can't turn them into separate moves.
+  const realNow = Date.now;
+  const now = realNow();
+  mapManager._arousalLastRenderTs = now;
+  Date.now = () => now;
   try {
     // three back-to-back frames (mid-drag): each changes mergeM, none may recompute
     for (let i = 0; i < 3; i++) {
       setPlacesSetting(window, 'placeMergeDistance', mergeDistance(window) + 5);
       mapManager.refreshArousalPlaces();
     }
+    Date.now = realNow;
     assert.strictEqual(
       spy.counts.compactClusters,
       0,
@@ -1982,6 +1989,7 @@ test('_renderArousalPlacesFor: a rapid drag in Collective view defers recompute,
       'exactly one recompute once the drag settles',
     );
   } finally {
+    Date.now = realNow;
     spy.restore();
   }
 });
