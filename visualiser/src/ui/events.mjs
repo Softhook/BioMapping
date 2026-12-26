@@ -130,10 +130,32 @@ export const GSREvents = {
     const btn = GSREvents._id(btnId);
     const card = GSREvents._id(cardId);
     if (!btn || !card) return;
+    const inSidebar = card.classList.contains('control-card');
+    const what = inSidebar ? '' : ' Panel';
+    const sync = () => {
+      const collapsed = card.classList.contains('collapsed');
+      btn.setAttribute('aria-expanded', String(!collapsed));
+      btn.title = `${collapsed ? 'Expand' : 'Collapse'}${what}`;
+    };
+    sync();
+    // Other code opens and shuts cards too, by their class.
+    new MutationObserver(sync).observe(card, {
+      attributes: true,
+      attributeFilter: ['class'],
+    });
     btn.addEventListener('click', () => {
       const collapsed = card.classList.toggle('collapsed');
       if (onToggle) onToggle(collapsed);
     });
+    // In the sidebar the whole heading opens and shuts its card.
+    const heading = inSidebar ? btn.closest('h2') : null;
+    if (heading) {
+      heading.classList.add('collapsible-header');
+      heading.addEventListener('click', (e) => {
+        const target = /** @type {HTMLElement} */ (e.target);
+        if (!target.closest('button')) btn.click();
+      });
+    }
   },
 
   /**
@@ -521,6 +543,13 @@ export const GSREvents = {
     ]) {
       const b = document.getElementById(id);
       if (b) b.style.display = showLayerBtns ? '' : 'none';
+    }
+    // These two views draw no hotspots. Peaks stays: it also switches the
+    // marks in the overview strip under the graph.
+    const hotspotsBtn = document.getElementById('btnToggleHotspots');
+    if (hotspotsBtn) {
+      const noHotspots = v === 'motion' || v === 'heartRate';
+      hotspotsBtn.style.display = noHotspots ? 'none' : '';
     }
     redraw();
   },

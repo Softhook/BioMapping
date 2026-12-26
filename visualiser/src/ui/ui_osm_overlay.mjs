@@ -13,7 +13,11 @@ import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
+import { JunctionDebug } from '../map/junction_debug.mjs';
 import { OsmCache } from '../osm/osm_cache.mjs';
+
+const JUNCTION_ENABLED_TITLE =
+  'Debug: ring every detected junction passage (ring = decision: orange turn, blue straight, purple reverse, grey ambiguous, green control; dot = why flagged: orange choice, blue tag-change only, purple both). Needs OSM-enriched tracks.';
 
 export const OsmOverlayUI = {
   /**
@@ -88,6 +92,32 @@ export const OsmOverlayUI = {
   _osmFetching: false,
 
   /**
+   * The Junctions button works only with street shapes in memory: grey it out
+   * without them, and say what is missing. Called by syncOsmOverlay and by
+   * ensureOsmGeoms, the two places that hear of new shapes or another walk.
+   */
+  syncJunctionButton() {
+    const btn = /** @type {HTMLButtonElement|null} */ (
+      document.getElementById('btnToggleJunctionDebug')
+    );
+    if (!btn) return;
+    const enriched = this.getActiveViewTracks()
+      .map((t) => t.analyzer)
+      .filter((a) => a?.isEnriched);
+    const ready = enriched.some((a) => a.osmGeoms?.ways);
+    btn.disabled = !ready;
+    btn.title = ready
+      ? JUNCTION_ENABLED_TITLE
+      : enriched.length > 0
+        ? 'Needs OpenStreetMap shapes — switch on OSM first'
+        : 'Needs OpenStreetMap data — retrieve Spatial Data first';
+    if (!ready && JunctionDebug.isOn()) {
+      btn.classList.remove('active');
+      JunctionDebug.toggle(false);
+    }
+  },
+
+  /**
    * Reconcile the OSM overlay with the CURRENT intent (GSRUI._osmOverlayOn) and
    * the CURRENT render surface, using only geometry already in memory. Pure
    * reconcile — synchronous, no network, swallows its own errors so it is safe
@@ -95,6 +125,7 @@ export const OsmOverlayUI = {
    */
   syncOsmOverlay() {
     try {
+      this.syncJunctionButton();
       const on = this._osmOverlayOn;
       const mm = AppState.mapManager;
 

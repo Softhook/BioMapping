@@ -166,6 +166,28 @@ export const MapPopups = {
           ),
     );
 
+    // Compact one-line summary of the peak's measurements.
+    // Match graph scrubber/tooltip and map marker placement by showing place time.
+    const metaParts = [];
+    if (Number.isFinite(peak.time)) {
+      const placeTime = peak.time - (analyzerRef.responseDelay || 0);
+      metaParts.push(analyzerRef.formatClockTime(placeTime));
+    }
+    if (Number.isFinite(peak.amplitude)) {
+      metaParts.push(`${peak.amplitude.toFixed(3)} µS`);
+    }
+    const riseTime = peak.riseTime ?? peak.time - peak.onsetTime;
+    if (Number.isFinite(riseTime)) {
+      metaParts.push(`${riseTime.toFixed(1)} s rise`);
+    }
+    if (Number.isFinite(peak.qualityScore)) {
+      metaParts.push(`${Math.round(peak.qualityScore * 100)}% quality`);
+    }
+    if (metaParts.length > 0) {
+      const meta = L.DomUtil.create('div', 'popup-peak-meta', container);
+      meta.textContent = metaParts.join(' · ');
+    }
+
     // Empty (peak still at its default numbered name) shows the "Enter label…"
     // placeholder; a previously-entered label shows as the value.
     const input = L.DomUtil.create(

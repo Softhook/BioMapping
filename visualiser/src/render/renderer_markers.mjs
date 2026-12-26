@@ -247,7 +247,14 @@ export const RendererMarkers = {
             if (labelText.length > 22) {
               labelText = `${labelText.substring(0, 19)}...`;
             }
-            text(labelText, xPeak, yPeak - 8);
+            // Keep the whole label on the graph for a peak near its edge.
+            const halfW = textWidth(labelText) / 2 + 4;
+            const labelX = constrain(
+              xPeak,
+              GSR_CONST.MARGIN.left + halfW,
+              width - GSR_CONST.MARGIN.right - halfW,
+            );
+            text(labelText, labelX, Math.max(12, yPeak - 8));
             textStyle(NORMAL);
           }
           if (isHovered) {
@@ -491,7 +498,7 @@ export const RendererMarkers = {
           textSize(9);
           textStyle(BOLD);
           textAlign(CENTER, BOTTOM);
-          text('★', xPeak, yPeak - 20);
+          text('★', xPeak, Math.max(10, yPeak - 20));
           textStyle(NORMAL);
         }
       }

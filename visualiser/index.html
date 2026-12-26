@@ -93,9 +93,9 @@
               <i class="fa-solid fa-cloud-arrow-up cloud-icon"></i>
               <p class="drop-text">Drag & drop GSR CSVs, a project .zip, or photos and voice notes</p>
               <p class="separator">or</p>
-              <label for="fileInput" class="btn btn-primary">
+              <button type="button" id="browseFilesBtn" class="btn btn-primary">
                 <i class="fa-solid fa-folder-open"></i> Browse Files
-              </label>
+              </button>
               <input type="file" id="fileInput" accept=".csv,.txt,.zip,image/*,audio/*,.m4a,.mp4,.mp3,.ogg,.oga,.aac,.wav,.webm,.3gp" multiple style="display: none;">
             </div>
 
@@ -945,7 +945,7 @@
                 <button class="btn btn-outline active" id="btnToggleMapHotspots" title="Show or hide top hotspot stars on the map" type="button">Hotspots</button>
                 <button class="btn btn-outline active" id="btnToggleMapLabels" title="Show or hide peak labels on the map" type="button">Labels</button>
                 <button class="btn btn-outline active" id="btnToggleMapClusters" title="Show or hide grouped arousal places on the map" type="button">Places</button>
-                <button class="btn btn-outline" id="btnToggleJunctionDebug" title="Debug: ring every detected junction passage (ring = decision: orange turn, blue straight, purple reverse, grey ambiguous, green control; dot = why flagged: orange choice, blue tag-change only, purple both). Needs OSM-enriched tracks." type="button">Junctions</button>
+                <button class="btn btn-outline" id="btnToggleJunctionDebug" title="Needs OpenStreetMap data — retrieve Spatial Data first" disabled type="button">Junctions</button>
                 <button class="btn btn-outline" id="btnToggleOsmShapes" title="Toggle OpenStreetMap layers (2D building/park/water shapes, 3D buildings on the globe). Retrieves the data on demand — from the shared local cache, or the Overpass API — the first time it is switched on." type="button">OSM</button>
                 <button class="btn btn-outline" id="btnToggleNdviLayer" title="Toggle Sentinel-2 NDVI satellite tile layer" type="button">NDVI</button>
                 <!-- Collective view only (styles.css) -->
@@ -967,30 +967,40 @@
                      this control is hidden and #topoSource (below) drives the
                      contour surface's Topography Source instead (styles.css). -->
                 <select id="mapColoringMetric" class="select-control" title="Select Map Metric">
-                  <option value="gsr" selected>GSR Signal</option>
-                  <option value="tonic">Tonic (SCL)</option>
-                  <option value="phasic">Phasic (SCR)</option>
-                  <option value="peakDensity">Peak Density</option>
-                  <option value="phasicAUC">Phasic AUC</option>
-                  <option value="arousalIndex">Arousal Index</option>
-                  <option value="triIndex">Tri Index</option>
-                  <option value="edasymp">EDASymp</option>
-                  <option value="responseDynamics" disabled>Rise Speed</option>
-                  <option value="motionEffort" disabled>Physical Effort (MAD)</option>
-                  <option value="em_fog">EM Fog</option>
-                  <option value="hdopQuality">GPS Accuracy</option>
-                  <option value="roadClass" disabled class="osm-option">Road Class</option>
-                  <option value="distMajorRoad" disabled class="osm-option">Dist to Road</option>
-                  <option value="inPark" disabled class="osm-option">In Park</option>
-                  <option value="greenPct" disabled class="osm-option">Green Space</option>
-                  <option value="distGreen" disabled class="osm-option">Dist to Green</option>
-                  <option value="canopyPct" disabled class="osm-option">Tree Canopy</option>
-                  <option value="ndvi_50m" disabled class="ndvi-option">NDVI (50m Buffer)</option>
-                  <option value="ndvi" disabled class="ndvi-option">Point NDVI</option>
-                  <option value="buildingDensity" disabled class="osm-option">Building Density</option>
-                  <option value="distWater" disabled class="osm-option">Dist to Water</option>
-                  <option value="treeDensity" disabled class="osm-option">Tree Density</option>
-                  <option value="amenityCount" disabled class="osm-option">Amenity Count</option>
+                  <optgroup label="Skin Conductance">
+                    <option value="gsr" selected>GSR Signal</option>
+                    <option value="tonic">Tonic (SCL)</option>
+                    <option value="phasic">Phasic (SCR)</option>
+                    <option value="peakDensity">Peak Density</option>
+                    <option value="phasicAUC">Phasic AUC</option>
+                  </optgroup>
+                  <optgroup label="Derived Indices">
+                    <option value="arousalIndex">Arousal Index</option>
+                    <option value="triIndex">Tri Index</option>
+                    <option value="edasymp">EDASymp</option>
+                    <option value="responseDynamics" disabled>Rise Speed</option>
+                  </optgroup>
+                  <optgroup label="Signal &amp; Motion">
+                    <option value="motionEffort" disabled>Physical Effort (MAD)</option>
+                    <option value="em_fog">EM Fog</option>
+                    <option value="hdopQuality">GPS Accuracy</option>
+                  </optgroup>
+                  <optgroup label="OpenStreetMap">
+                    <option value="roadClass" disabled class="osm-option">Road Class</option>
+                    <option value="distMajorRoad" disabled class="osm-option">Dist to Road</option>
+                    <option value="inPark" disabled class="osm-option">In Park</option>
+                    <option value="greenPct" disabled class="osm-option">Green Space</option>
+                    <option value="distGreen" disabled class="osm-option">Dist to Green</option>
+                    <option value="canopyPct" disabled class="osm-option">Tree Canopy</option>
+                    <option value="buildingDensity" disabled class="osm-option">Building Density</option>
+                    <option value="distWater" disabled class="osm-option">Dist to Water</option>
+                    <option value="treeDensity" disabled class="osm-option">Tree Density</option>
+                    <option value="amenityCount" disabled class="osm-option">Amenity Count</option>
+                  </optgroup>
+                  <optgroup label="Satellite NDVI">
+                    <option value="ndvi_50m" disabled class="ndvi-option">NDVI (50m Buffer)</option>
+                    <option value="ndvi" disabled class="ndvi-option">Point NDVI</option>
+                  </optgroup>
                 </select>
                 <!-- Collective-only: the metric the shared contour surface is built
                      from. Shown in place of #mapColoringMetric while in collective
@@ -1049,12 +1059,12 @@
             <table class="peaks-table" id="peaksTable">
               <thead>
                 <tr>
-                  <th class="sortable" data-sort="index" title="Sort by Number">No. <i class="fa-solid fa-sort sort-icon"></i></th>
-                  <th class="sortable" data-sort="label" title="Sort by Label">Label <i class="fa-solid fa-sort sort-icon"></i></th>
-                  <th class="sortable" data-sort="amplitude" title="Sort by Amplitude">Amplitude (<span class="unit">μS</span>) <i class="fa-solid fa-sort sort-icon"></i></th>
-                  <th class="sortable" data-sort="riseTime" title="Sort by Rise Time">Rise Time (s) <i class="fa-solid fa-sort sort-icon"></i></th>
-                  <th class="sortable" data-sort="quality" title="Sort by Quality">Quality <i class="fa-solid fa-sort sort-icon"></i></th>
-                  <th class="sortable" data-sort="excluded" title="Sort by Exclusion">Excl. <i class="fa-solid fa-sort sort-icon"></i></th>
+                  <th class="sortable" data-sort="index" title="Sort by Number"><button type="button" class="th-sort-btn">No. <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                  <th class="sortable" data-sort="label" title="Sort by Label"><button type="button" class="th-sort-btn">Label <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                  <th class="sortable" data-sort="amplitude" title="Sort by Amplitude"><button type="button" class="th-sort-btn">Amplitude (<span class="unit">μS</span>) <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                  <th class="sortable" data-sort="riseTime" title="Sort by Rise Time"><button type="button" class="th-sort-btn">Rise Time (s) <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                  <th class="sortable" data-sort="quality" title="Sort by Quality"><button type="button" class="th-sort-btn">Quality <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                  <th class="sortable" data-sort="excluded" title="Sort by Exclusion"><button type="button" class="th-sort-btn">Excl. <i class="fa-solid fa-sort sort-icon"></i></button></th>
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -1093,11 +1103,11 @@
               <table class="peaks-table" id="correlationTable">
                 <thead>
                   <tr>
-                    <th class="sortable" data-sort="name" title="Sort by Environmental Factor">Environmental Factor <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="rPhasic" title="Sort by Phasic r (momentary arousal) — also switches the chart below">Phasic (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="rTonic" title="Sort by Tonic r (baseline arousal) — also switches the chart below">Tonic (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="rPeaks" title="Sort by Peaks r (arousal peak rate) — also switches the chart below">Peaks (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="interpretation" title="Sort by Plain-English Summary">What it suggests <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="name" title="Sort by Environmental Factor"><button type="button" class="th-sort-btn">Environmental Factor <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="rPhasic" title="Sort by Phasic r (momentary arousal) — also switches the chart below"><button type="button" class="th-sort-btn">Phasic (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="rTonic" title="Sort by Tonic r (baseline arousal) — also switches the chart below"><button type="button" class="th-sort-btn">Tonic (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="rPeaks" title="Sort by Peaks r (arousal peak rate) — also switches the chart below"><button type="button" class="th-sort-btn">Peaks (<em>r</em>) <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="interpretation" title="Sort by Plain-English Summary"><button type="button" class="th-sort-btn">What it suggests <i class="fa-solid fa-sort sort-icon"></i></button></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1192,11 +1202,11 @@
               <table class="peaks-table" id="roadArousalTable">
                 <thead>
                   <tr>
-                    <th class="sortable" data-sort="name" title="Sort by Street Environment (hover rows for specific UK road types)">Street Environment <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="peakRate" title="Sort by Peak Rate (peaks per minute)">Peak Rate <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable sort-desc" data-sort="meanPhasic" title="Sort by Mean Phasic arousal (hover values for 95% confidence range)">Mean Phasic (<span class="unit">μS</span>) <i class="fa-solid fa-sort-down sort-icon"></i></th>
-                    <th class="sortable" data-sort="meanTonic" title="Sort by Mean Tonic level (hover values for 95% confidence range)">Mean Tonic (<span class="unit">μS</span>) <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="timeSpent" title="Time spent in this environment and share of your profiled walk">Time <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="name" title="Sort by Street Environment (hover rows for specific UK road types)"><button type="button" class="th-sort-btn">Street Environment <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="peakRate" title="Sort by Peak Rate (peaks per minute)"><button type="button" class="th-sort-btn">Peak Rate <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable sort-desc" data-sort="meanPhasic" title="Sort by Mean Phasic arousal (hover values for 95% confidence range)"><button type="button" class="th-sort-btn">Mean Phasic (<span class="unit">μS</span>) <i class="fa-solid fa-sort-down sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="meanTonic" title="Sort by Mean Tonic level (hover values for 95% confidence range)"><button type="button" class="th-sort-btn">Mean Tonic (<span class="unit">μS</span>) <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="timeSpent" title="Time spent in this environment and share of your profiled walk"><button type="button" class="th-sort-btn">Time <i class="fa-solid fa-sort sort-icon"></i></button></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1265,12 +1275,12 @@
               <table class="peaks-table" id="junctionsTable">
                 <thead>
                   <tr>
-                    <th class="sortable" data-sort="phase" title="Sort by Stage">Stage <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="metric" title="Sort by Measure">Measure <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="meanTurn" title="Sort by Turning Mean (hover values for sample count)"><i class="fa-solid fa-arrow-turn-up" style="color:#e8590c; margin-right:4px;"></i> Turning <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="meanStraight" title="Sort by Going Straight Mean (hover values for plain-road baseline &amp; sample count)"><i class="fa-solid fa-arrow-up" style="color:#1c7ed6; margin-right:4px;"></i> Going straight <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="diff" title="Sort by Turning minus Going straight difference">Difference <i class="fa-solid fa-sort sort-icon"></i></th>
-                    <th class="sortable" data-sort="pVal" title="Sort by statistical strength (hover chip for exact p and adjusted q)">Verdict <i class="fa-solid fa-sort sort-icon"></i></th>
+                    <th class="sortable" data-sort="phase" title="Sort by Stage"><button type="button" class="th-sort-btn">Stage <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="metric" title="Sort by Measure"><button type="button" class="th-sort-btn">Measure <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="meanTurn" title="Sort by Turning Mean (hover values for sample count)"><button type="button" class="th-sort-btn"><i class="fa-solid fa-arrow-turn-up" style="color:#e8590c; margin-right:4px;"></i> Turning <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="meanStraight" title="Sort by Going Straight Mean (hover values for plain-road baseline &amp; sample count)"><button type="button" class="th-sort-btn"><i class="fa-solid fa-arrow-up" style="color:#1c7ed6; margin-right:4px;"></i> Going straight <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="diff" title="Sort by Turning minus Going straight difference"><button type="button" class="th-sort-btn">Difference <i class="fa-solid fa-sort sort-icon"></i></button></th>
+                    <th class="sortable" data-sort="pVal" title="Sort by statistical strength (hover chip for exact p and adjusted q)"><button type="button" class="th-sort-btn">Verdict <i class="fa-solid fa-sort sort-icon"></i></button></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1409,8 +1419,11 @@
   <!-- One photo full size, or one voice note (ui/media_viewer.mjs) -->
   <dialog class="media-viewer" id="mediaViewer" aria-label="Photo or voice note">
     <button class="popup-close-btn popup-close-btn--inverse" id="btnMediaViewerClose" type="button" title="Close" aria-label="Close"></button>
+    <button class="media-viewer-nav media-viewer-nav--prev" id="btnMediaViewerPrev" type="button" title="Previous (←)" aria-label="Previous photo or voice note" hidden>◀</button>
+    <button class="media-viewer-nav media-viewer-nav--next" id="btnMediaViewerNext" type="button" title="Next (→)" aria-label="Next photo or voice note" hidden>▶</button>
     <div class="media-viewer-body" id="mediaViewerBody"></div>
     <div class="media-viewer-caption" id="mediaViewerCaption"></div>
+    <div class="media-viewer-counter" id="mediaViewerCounter" hidden></div>
   </dialog>
 
 </body>

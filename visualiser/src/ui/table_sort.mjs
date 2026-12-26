@@ -54,15 +54,17 @@ export function updateSortHeaders(tableId, column, direction) {
     const icon = th.querySelector('.sort-icon');
     th.classList.remove('sort-asc', 'sort-desc');
     if (th.dataset.sort === column) {
-      th.classList.add(direction === 'desc' ? 'sort-desc' : 'sort-asc');
+      const desc = direction === 'desc';
+      th.classList.add(desc ? 'sort-desc' : 'sort-asc');
+      th.setAttribute?.('aria-sort', desc ? 'descending' : 'ascending');
       if (icon) {
-        icon.className =
-          'fa-solid ' +
-          (direction === 'desc' ? 'fa-sort-down' : 'fa-sort-up') +
-          ' sort-icon';
+        icon.className = `fa-solid ${desc ? 'fa-sort-down' : 'fa-sort-up'} sort-icon`;
       }
-    } else if (icon) {
-      icon.className = 'fa-solid fa-sort sort-icon';
+    } else {
+      th.setAttribute?.('aria-sort', 'none');
+      if (icon) {
+        icon.className = 'fa-solid fa-sort sort-icon';
+      }
     }
   });
 }

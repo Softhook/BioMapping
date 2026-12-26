@@ -238,26 +238,37 @@ test('table headers update sort classes and icons on click', async () => {
   assert.ok(thAmp && thLabel);
 
   // Click Amplitude
-  thAmp.click();
+  const btnAmp = thAmp.querySelector('.th-sort-btn');
+  const btnLabel = thLabel.querySelector('.th-sort-btn');
+  assert.ok(btnAmp && btnAmp.tagName === 'BUTTON' && btnAmp.type === 'button');
+  assert.ok(
+    btnLabel && btnLabel.tagName === 'BUTTON' && btnLabel.type === 'button',
+  );
+  btnAmp.click();
   assert.strictEqual(window.AppState.peakSortColumn, 'amplitude');
   assert.strictEqual(window.AppState.peakSortDirection, 'asc');
   assert.ok(thAmp.classList.contains('sort-asc'));
+  assert.strictEqual(thAmp.getAttribute('aria-sort'), 'ascending');
+  assert.strictEqual(thLabel.getAttribute('aria-sort'), 'none');
   assert.ok(thAmp.querySelector('.sort-icon').classList.contains('fa-sort-up'));
   assert.ok(!thLabel.classList.contains('sort-asc'));
 
   // Click Amplitude again (toggle desc)
-  thAmp.click();
+  btnAmp.click();
   assert.strictEqual(window.AppState.peakSortDirection, 'desc');
   assert.ok(thAmp.classList.contains('sort-desc'));
+  assert.strictEqual(thAmp.getAttribute('aria-sort'), 'descending');
   assert.ok(
     thAmp.querySelector('.sort-icon').classList.contains('fa-sort-down'),
   );
 
   // Click Label
-  thLabel.click();
+  btnLabel.click();
   assert.strictEqual(window.AppState.peakSortColumn, 'label');
   assert.strictEqual(window.AppState.peakSortDirection, 'asc');
   assert.ok(thLabel.classList.contains('sort-asc'));
+  assert.strictEqual(thLabel.getAttribute('aria-sort'), 'ascending');
+  assert.strictEqual(thAmp.getAttribute('aria-sort'), 'none');
   assert.ok(
     !thAmp.classList.contains('sort-asc') &&
       !thAmp.classList.contains('sort-desc'),

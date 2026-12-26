@@ -33,7 +33,25 @@ const $ = (id) => document.getElementById(id);
 
 let onClosed = null;
 let currentItem = null;
+/** @type {{ items: any[], captionFor: (item: any) => { before?: string, after?: string } } | null} */
+let navState = null;
 let viewerBound = false;
+
+function updateViewerNav() {
+  const prev = $('btnMediaViewerPrev');
+  const next = $('btnMediaViewerNext');
+  const counter = $('mediaViewerCounter');
+  const items = navState?.items ?? [];
+  const show = items.length > 1;
+  if (prev) prev.hidden = !show;
+  if (next) next.hidden = !show;
+  if (counter) {
+    counter.hidden = !show;
+    const idx = currentItem ? items.indexOf(currentItem) : -1;
+    counter.textContent =
+      show && idx >= 0 ? `${idx + 1} / ${items.length}` : '';
+  }
+}
 
 export const GSRMediaViewer = {
   init() {
@@ -42,6 +60,8 @@ export const GSRMediaViewer = {
     if (!dialog) return;
     viewerBound = true;
     $('btnMediaViewerClose')?.addEventListener('click', () => this.close());
+    $('btnMediaViewerPrev')?.addEventListener('click', () => this.step(-1));
+    $('btnMediaViewerNext')?.addEventListener('click', () => this.step(1));
     dialog.addEventListener('click', (e) => {
       if (e.target !== dialog) return; // not the dark area around it
       // Text selected in the name box by dragging, and let go of out there, is
@@ -55,6 +75,23 @@ export const GSRMediaViewer = {
       if (e.key === 'Escape') {
         e.preventDefault();
         this.close();
+        return;
+      }
+      if (
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight') &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !dialog.querySelector('.name-box') &&
+        !(
+          /** @type {HTMLElement|null} */ (e.target)?.closest?.(
+            'input, textarea, select, audio',
+          )
+        ) &&
+        (navState?.items?.length ?? 0) > 1
+      ) {
+        e.preventDefault();
+        this.step(e.key === 'ArrowLeft' ? -1 : 1);
       }
     });
     dialog.addEventListener('close', () => {
@@ -66,8 +103,9 @@ export const GSRMediaViewer = {
    * @param {any} item
    * @param {{before?: string, after?: string}} caption - text around its name
    * @param {() => void} [whenClosed]
+   * @param {{ items: any[], captionFor: (it: any) => { before?: string, after?: string } }} [nav]
    */
-  open(item, caption, whenClosed) {
+  open(item, caption, whenClosed, nav) {
     const dialog = /** @type {HTMLDialogElement|null} */ ($('mediaViewer'));
     const body = $('mediaViewerBody');
     if (!dialog || !body) {
@@ -76,7 +114,38 @@ export const GSRMediaViewer = {
     }
     if (dialog.open) this.close();
     onClosed = whenClosed ?? null;
+    navState = nav?.items?.length ? nav : null;
     currentItem = item;
+
+    const content = this._renderCurrent(item, caption);
+
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    if (content instanceof HTMLAudioElement) tryPlayAudio(content);
+  },
+
+  /** Step to the previous (-1) or next (+1) sibling item in place. */
+  step(delta) {
+    const items = navState?.items;
+    if (!items || items.length <= 1 || !currentItem) return;
+    const idx = items.indexOf(currentItem);
+    const next = items[(idx + delta + items.length) % items.length];
+    currentItem = next;
+    const content = this._renderCurrent(next, navState.captionFor(next));
+    // The old name or player may have had the keyboard. Keep it in the viewer:
+    // otherwise the next key goes to the page behind.
+    if (!$('mediaViewer').contains(document.activeElement)) {
+      $('btnMediaViewerClose').focus();
+    }
+    if (content instanceof HTMLAudioElement) tryPlayAudio(content);
+  },
+
+  /** Replace the open viewer's content without closing the dialog. */
+  _renderCurrent(item, caption) {
+    const body = $('mediaViewerBody');
+    if (!body) return null;
+    const prevAudio = body.querySelector('audio');
+    if (prevAudio) stopPlayheadAudio(prevAudio);
 
     const isPhoto = item.type === 'photo';
     let content;
@@ -100,15 +169,23 @@ export const GSRMediaViewer = {
       buildMediaName(item),
       caption.after ?? '',
     );
-
-    if (typeof dialog.showModal === 'function') dialog.showModal();
-    else dialog.setAttribute('open', '');
-    if (content instanceof HTMLAudioElement) tryPlayAudio(content);
+    updateViewerNav();
+    return content;
   },
 
-  /** Close the viewer if its item is no longer in `validItems`. */
+  /** Close the viewer if its item is no longer in `validItems`, or prune deleted siblings. */
   closeIfMissing(validItems) {
-    if (currentItem && !validItems.includes(currentItem)) this.close();
+    if (currentItem && !validItems.includes(currentItem)) {
+      this.close();
+      return;
+    }
+    if (navState?.items?.length) {
+      const kept = navState.items.filter((it) => validItems.includes(it));
+      if (kept.length !== navState.items.length) {
+        navState.items = kept;
+        updateViewerNav();
+      }
+    }
   },
 
   close() {
@@ -126,6 +203,8 @@ export const GSRMediaViewer = {
     if (audio) stopPlayheadAudio(audio);
     body?.replaceChildren(); // stops the sound
     currentItem = null;
+    navState = null;
+    updateViewerNav();
     const tell = onClosed;
     onClosed = null;
     tell?.();

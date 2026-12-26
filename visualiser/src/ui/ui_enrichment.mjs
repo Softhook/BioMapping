@@ -227,6 +227,7 @@ export const EnrichmentUI = {
       }
     }
 
+    this.syncJunctionButton();
     const ok = validTracks.some((t) => t.analyzer?.osmGeoms);
     return { ok, fetched, cached, failed, tooBig };
   },

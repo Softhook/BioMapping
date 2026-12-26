@@ -1030,6 +1030,79 @@ describe('In the app', () => {
     assert.equal(body.querySelector('img')?.alt, 'two');
   });
 
+  it('media viewer steps between sibling items with buttons and arrow keys without firing whenClosed', async () => {
+    const { window, track, $, ui } = await bootWithWalk();
+    await ui.addFiles(two());
+    const dialog = $('mediaViewer');
+    const body = $('mediaViewerBody');
+    const prevBtn = $('btnMediaViewerPrev');
+    const nextBtn = $('btnMediaViewerNext');
+    const counter = $('mediaViewerCounter');
+    let closed = 0;
+
+    dialog.showModal = () => {
+      dialog.setAttribute('open', '');
+    };
+    dialog.close = () => {
+      dialog.removeAttribute('open');
+      dialog.dispatchEvent(new window.Event('close'));
+    };
+
+    const arrow = (key) =>
+      dialog.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+    ui.openViewer(track.mediaItems[0], () => closed++);
+    assert.equal(prevBtn.hidden, false);
+    assert.equal(nextBtn.hidden, false);
+    assert.equal(counter.hidden, false);
+    assert.equal(counter.textContent, '1 / 2');
+    assert.equal(body.querySelector('img')?.alt, 'one');
+
+    nextBtn.click();
+    assert.equal(counter.textContent, '2 / 2');
+    assert.equal(body.querySelector('img')?.alt, 'two');
+    assert.equal(closed, 0, 'stepping does not close the viewer');
+
+    arrow('ArrowLeft');
+    assert.equal(counter.textContent, '1 / 2');
+    assert.equal(body.querySelector('img')?.alt, 'one');
+    assert.equal(closed, 0);
+
+    // Do not step while renaming inside .name-box.
+    $('mediaViewerCaption').querySelector('.media-name').click();
+    arrow('ArrowRight');
+    assert.equal(counter.textContent, '1 / 2');
+    assert.equal(body.querySelector('img')?.alt, 'one');
+
+    // Stepping on after a rename replaces the name that had the keyboard: it
+    // stays in the viewer, or the next key would go to the page behind.
+    $('mediaViewerCaption')
+      .querySelector('.name-box')
+      .dispatchEvent(
+        new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    assert.ok(window.document.activeElement.matches('.media-name'));
+    arrow('ArrowRight');
+    assert.equal(counter.textContent, '2 / 2');
+    assert.ok(dialog.contains(window.document.activeElement));
+
+    // Deleting a sibling while open prunes navState and hides the arrows.
+    ui.openViewer(track.mediaItems[0], () => closed++);
+    window.GSRMediaViewer.closeIfMissing([track.mediaItems[0]]);
+    assert.equal(prevBtn.hidden, true);
+    assert.equal(nextBtn.hidden, true);
+    assert.equal(counter.hidden, true);
+    assert.equal(body.querySelector('img')?.alt, 'one');
+    dialog.close();
+    assert.equal(closed, 2);
+  });
+
   it('a badge sits at its place time and can be dragged and undone', async () => {
     const { window, track, $, ui, App } = await bootWithWalk();
     const { GSRMediaGraph, GSR_CONST } = window;

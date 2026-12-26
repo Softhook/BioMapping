@@ -79,6 +79,7 @@ test('MapPopups builds .popup-header rows for single, hotspot, collective, and A
     peaks: [peak, hotspot],
     memorableEvents: [hotspot],
     sampleRate: 1,
+    formatClockTime: () => '10:02:13',
     getCoordinates: () => ({ lat: 51.5, lon: -0.1 }),
     placeRowOf: (i) => i,
   };
@@ -238,6 +239,7 @@ test('the arrows of the graph card are hidden when there is only one photo', () 
     css,
     /\.gsr-media-card-nav\[hidden\][^{}]*\{\s*display:\s*none;/,
   );
+  assert.match(css, /\.media-viewer-nav\[hidden\][^{}]*\{\s*display:\s*none;/);
 });
 
 test('mediaName drops the file extension, and calls a camera-numbered photo "Photo"', async () => {
@@ -277,4 +279,73 @@ test('Street View takes the keyboard focus, and gives it back when shut', async 
   assert.strictEqual(doc.activeElement.id, 'svTabGoogle');
   window.GSRUI.closeStreetViewModal();
   assert.strictEqual(doc.activeElement, opener);
+});
+
+test('peak popup renders a compact .popup-peak-meta summary when measurements exist', async () => {
+  const { window } = await bootApp();
+  const doc = window.document;
+  window.L = {
+    ...window.L,
+    DomUtil: {
+      create(tag, className, parent) {
+        const el = doc.createElement(tag);
+        if (className) el.className = className;
+        if (parent) parent.appendChild(el);
+        return el;
+      },
+    },
+    DomEvent: {
+      on(el, ev, fn) {
+        el.addEventListener(ev, fn);
+      },
+      stopPropagation(e) {
+        e?.stopPropagation?.();
+      },
+      disableClickPropagation() {},
+    },
+  };
+  const marker = { closePopup() {}, getPopup: () => null };
+  const formattedTimes = [];
+  const analyzer = {
+    raw: [{ lat: 51.5, lon: -0.1, val: 1 }],
+    peaks: [],
+    memorableEvents: [],
+    sampleRate: 1,
+    responseDelay: 2,
+    formatClockTime: (t) => {
+      formattedTimes.push(t);
+      return '10:02:13';
+    },
+    getCoordinates: () => ({ lat: 51.5, lon: -0.1 }),
+    placeRowOf: (i) => i,
+  };
+  const full = window.MapPopups.buildSinglePeakPopup(
+    analyzer,
+    {
+      index: 0,
+      time: 135,
+      onsetTime: 133,
+      amplitude: 0.4567,
+      qualityScore: 0.85,
+      label: '',
+    },
+    0,
+    { lat: 51.5, lon: -0.1 },
+    marker,
+  );
+  assert.ok(full.firstElementChild.classList.contains('popup-header'));
+  assert.deepStrictEqual(formattedTimes, [133]);
+  assert.strictEqual(
+    full.querySelector('.popup-peak-meta')?.textContent,
+    '10:02:13 · 0.457 µS · 2.0 s rise · 85% quality',
+  );
+
+  const bare = window.MapPopups.buildSinglePeakPopup(
+    analyzer,
+    { index: 0, label: '' },
+    0,
+    { lat: 51.5, lon: -0.1 },
+    marker,
+  );
+  assert.strictEqual(bare.querySelector('.popup-peak-meta'), null);
 });

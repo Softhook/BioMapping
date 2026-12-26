@@ -39,18 +39,14 @@ export const FileExportEvents = {
     AppState.dropZone.addEventListener('click', (e) => {
       if (e.target === AppState.fileInput) return;
       if (typeof window.showOpenFilePicker === 'function') {
-        // Intercept clicks on the drop zone and its <label for="fileInput">
-        // so showOpenFilePicker captures file handles for same-folder saving.
-        e.preventDefault();
+        // showOpenFilePicker captures file handles for same-folder saving.
         GSRTrackManager._browserFsSave = GSRFullscreen.active;
         GSRTrackManager.openFilesWithPicker();
         return;
       }
-      if (!e.target.closest('label')) {
-        // Save browser fullscreen state before the file dialog opens
-        GSRTrackManager._browserFsSave = GSRFullscreen.active;
-        AppState.fileInput.click();
-      }
+      // Save browser fullscreen state before the file dialog opens
+      GSRTrackManager._browserFsSave = GSRFullscreen.active;
+      AppState.fileInput.click();
     });
 
     // ── Export Buttons ────────────────────────────────────────────────────────

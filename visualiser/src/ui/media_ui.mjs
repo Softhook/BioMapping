@@ -597,20 +597,27 @@ export const GSRMediaUI = {
 
   /** Show a photo full size, or a voice note's player. */
   openViewer(item, whenClosed, track = AppState.activeTrack) {
-    const timeText = track
-      ? item.matched
-        ? popupText(track, item)
-        : describeItemTime(track, item)
-      : '';
-    const walk = AppState.viewMode === 'collective' && track?.name;
-    GSRMediaViewer.open(
-      item,
-      {
+    const captionFor = (it) => {
+      const timeText = track
+        ? it.matched
+          ? popupText(track, it)
+          : describeItemTime(track, it)
+        : '';
+      const walk = AppState.viewMode === 'collective' && track?.name;
+      return {
         before: walk ? `${walk} · ` : '',
         after: timeText ? ` · ${timeText}` : '',
-      },
-      whenClosed,
-    );
+      };
+    };
+    const items = track
+      ? (track.mediaItems ?? []).filter(
+          (m) => Boolean(m.matched) === Boolean(item.matched),
+        )
+      : [item];
+    GSRMediaViewer.open(item, captionFor(item), whenClosed, {
+      items,
+      captionFor,
+    });
   },
 
   /** Jump from a Collective media pin to its walk in Single view. */

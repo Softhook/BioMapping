@@ -223,6 +223,7 @@ export function setup() {
   const h = container.clientHeight || 450;
   AppState.myCanvas = createCanvas(w, h);
   AppState.myCanvas.parent('canvasContainer');
+  textFont('Inter, sans-serif');
   installCanvasInputListeners(AppState.myCanvas.elt);
 
   Controllers.events.cacheDOMElements();

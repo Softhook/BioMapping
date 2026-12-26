@@ -261,9 +261,14 @@ export const PeaksTableUI = {
       } else {
         // The peakMarkers flat array is gone; resolve the
         // marker for this peak index from the track layerGroups instead.
-        const peakMarker = AppState.mapManager?.getPeakMarkerByIndex(idx);
-        if (peakMarker) {
+        // With Peaks switched off the marker exists but is not on the map and
+        // cannot open a popup: go to the spot instead.
+        const mm = AppState.mapManager;
+        const peakMarker = mm?.getPeakMarkerByIndex(idx);
+        if (peakMarker && mm.map.hasLayer(peakMarker)) {
           setTimeout(() => peakMarker.openPopup(), 100);
+        } else {
+          mm?.focusOnPeakLocation(idx, AppState.analyzer);
         }
       }
     }

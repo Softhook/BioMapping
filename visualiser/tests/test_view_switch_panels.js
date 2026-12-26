@@ -824,3 +824,219 @@ test('saveGoogleMapsKey still embeds Street View in-session when localStorage th
     }
   }
 });
+
+test('the Motion and Pulse & Steps views hide the Hotspots button but keep Peaks, which marks the overview strip', async () => {
+  const { window, $ } = await boot();
+  const sel = $('graphView');
+  const shown = (id) => $(id).style.display !== 'none';
+
+  for (const [view, hotspots] of [
+    ['motion', false],
+    ['heartRate', false],
+    ['phasic', true],
+    ['signal', true],
+  ]) {
+    sel.querySelector(`option[value="${view}"]`).disabled = false;
+    sel.value = view;
+    window.GSREvents.applyGraphView();
+    assert.strictEqual(shown('btnToggleHotspots'), hotspots, view);
+    assert.strictEqual(shown('btnTogglePeaks'), true, view);
+  }
+});
+
+test('mapColoringMetric groups all 24 options into 5 optgroups without breaking OSM/NDVI toggles', async () => {
+  const { $ } = await boot();
+  const sel = $('mapColoringMetric');
+  const groups = [...sel.querySelectorAll('optgroup')];
+  assert.strictEqual(groups.length, 5);
+  assert.deepStrictEqual(
+    groups.map((g) => g.label),
+    [
+      'Skin Conductance',
+      'Derived Indices',
+      'Signal & Motion',
+      'OpenStreetMap',
+      'Satellite NDVI',
+    ],
+  );
+  assert.strictEqual(sel.querySelectorAll('option').length, 24);
+  assert.strictEqual(sel.querySelectorAll('.osm-option').length, 10);
+  assert.strictEqual(sel.querySelectorAll('.ndvi-option').length, 2);
+});
+
+test('btnToggleJunctionDebug disables without enriched OSM ways and auto-turns off JunctionDebug', async () => {
+  const { window, $ } = await boot();
+  const btn = $('btnToggleJunctionDebug');
+  assert.strictEqual(btn.disabled, true, 'starts disabled');
+
+  window.GSRUI.updateEnvironmentalDashboard = () => {};
+  const baseAnalyzer = {
+    raw: [{ time: 0, val: 1, lat: 51.5, lon: -0.1 }],
+    isEnriched: false,
+    osmGeoms: null,
+  };
+  window.AppState.viewMode = 'single';
+  window.AppState.analyzer = baseAnalyzer;
+  window.GSRUI.refreshOsmControls();
+  assert.strictEqual(btn.disabled, true, 'stays disabled without enrichment');
+
+  window.AppState.analyzer = {
+    ...baseAnalyzer,
+    isEnriched: true,
+    osmGeoms: null,
+  };
+  window.GSRUI.refreshOsmControls();
+  assert.strictEqual(
+    btn.disabled,
+    true,
+    'stays disabled without osmGeoms.ways',
+  );
+  assert.match(btn.title, /shapes/i);
+
+  window.AppState.analyzer = {
+    ...baseAnalyzer,
+    isEnriched: true,
+    osmGeoms: { ways: [] },
+  };
+  window.GSRUI.refreshOsmControls();
+  assert.strictEqual(btn.disabled, false, 'enables when enriched with ways');
+
+  btn.classList.add('active');
+  window.JunctionDebug._on = true;
+
+  window.AppState.analyzer = baseAnalyzer;
+  window.GSRUI.refreshOsmControls();
+  assert.strictEqual(btn.disabled, true);
+  assert.strictEqual(btn.classList.contains('active'), false);
+  assert.strictEqual(window.JunctionDebug.isOn(), false);
+});
+
+test('the Junctions button wakes up when the shapes arrive by the Junction Turns tab, not only by the OSM button', async () => {
+  const { window, $ } = await boot();
+  const btn = $('btnToggleJunctionDebug');
+  window.GSRUI.updateEnvironmentalDashboard = () => {};
+  window.AppState.viewMode = 'single';
+  const analyzer = {
+    raw: [{ time: 0, val: 1, lat: 51.5, lon: -0.1 }],
+    isEnriched: true,
+    osmGeoms: null,
+  };
+  window.AppState.analyzer = analyzer;
+  window.GSRUI.refreshOsmControls();
+  assert.strictEqual(btn.disabled, true);
+
+  // Street data already in memory, so nothing is asked of the network.
+  window.OSMEnricher.setAnalyzerOsmJson(
+    analyzer,
+    { elements: [] },
+    { minLat: 51, maxLat: 52, minLon: -1, maxLon: 1 },
+  );
+  window.GSRUI.getSpatialTracks = () => ({
+    validTracks: [{ id: 1, analyzer }],
+  });
+  await window.GSRUI.ensureOsmGeoms();
+  assert.strictEqual(btn.disabled, false);
+});
+
+test('focusOnPeak from graph falls back to focusOnPeakLocation when map Peaks marker is hidden', async () => {
+  const { window } = await boot();
+  window.AppState.viewMode = 'single';
+  window.AppState.surfaceView = 'map';
+  window.AppState.analyzer = {
+    raw: [{ time: 0, val: 1, lat: 51.5, lon: -0.1 }],
+    peaks: [{ index: 0, time: 10, onsetTime: 8, amplitude: 0.5 }],
+    responseDelay: 0,
+    placeOf: () => ({ lat: 51.5, lon: -0.1 }),
+  };
+  window.AppState.timeAxisSpan = 60;
+  window.AppState.clampViewStart = (t) => t;
+  window.GSRUI.hasActiveSpatialData = () => true;
+
+  let popped = 0;
+  let focused = null;
+  const fakeMarker = {
+    openPopup() {
+      popped++;
+    },
+  };
+  const mm = window.AppState.mapManager;
+  mm.getPeakMarkerByIndex = () => fakeMarker;
+  mm.focusOnPeakLocation = (idx) => {
+    focused = idx;
+  };
+
+  let onMap = false;
+  mm.map.hasLayer = () => onMap;
+  window.GSRUI.focusOnPeak(0, 'graph');
+  await new Promise((r) => setTimeout(r, 120));
+  assert.strictEqual(focused, 0, 'panned to peak location when marker hidden');
+  assert.strictEqual(popped, 0, 'did not call openPopup on hidden marker');
+
+  focused = null;
+  onMap = true;
+  window.GSRUI.focusOnPeak(0, 'graph');
+  await new Promise((r) => setTimeout(r, 120));
+  assert.strictEqual(popped, 1, 'opened popup when marker visible');
+  assert.strictEqual(focused, null);
+});
+
+test('collapsible sidebar headers toggle card, sync aria-expanded/title, and skip inner buttons', async () => {
+  const { $ } = await boot();
+  const card = $('gsrFilteringCard');
+  const btn = $('btnGsrFilteringCollapse');
+  const h2 = card.querySelector('h2');
+
+  assert.strictEqual(card.classList.contains('collapsed'), true);
+  assert.strictEqual(btn.getAttribute('aria-expanded'), 'false');
+  assert.strictEqual(btn.title, 'Expand');
+
+  h2.click();
+  assert.strictEqual(card.classList.contains('collapsed'), false);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(btn.getAttribute('aria-expanded'), 'true');
+  assert.strictEqual(btn.title, 'Collapse');
+
+  // Programmatic class change keeps aria-expanded and title in sync.
+  card.classList.add('collapsed');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.strictEqual(btn.getAttribute('aria-expanded'), 'false');
+  assert.strictEqual(btn.title, 'Expand');
+
+  // Clicking another button inside #mediaCard h2 must not collapse the card.
+  const mediaCard = $('mediaCard');
+  const mediaBtn = $('btnMediaCollapse');
+  const eyeBtn = $('btnMediaToggleVisible');
+  mediaCard.classList.remove('collapsed');
+  await new Promise((r) => setTimeout(r, 0));
+  eyeBtn.click();
+  assert.strictEqual(mediaCard.classList.contains('collapsed'), false);
+  assert.strictEqual(mediaBtn.getAttribute('aria-expanded'), 'true');
+});
+
+test('browseFilesBtn is a keyboard-focusable button wired into dropZone', async () => {
+  const { window, $ } = await boot();
+  const btn = $('browseFilesBtn');
+  assert.ok(btn, '#browseFilesBtn exists');
+  assert.strictEqual(btn.tagName, 'BUTTON');
+  assert.strictEqual(btn.type, 'button');
+  assert.ok($('dropZone').contains(btn));
+  assert.strictEqual(
+    window.document.querySelector('label[for="fileInput"]'),
+    null,
+  );
+
+  let clicked = false;
+  const origShow = window.showOpenFilePicker;
+  const origClick = $('fileInput').click;
+  try {
+    delete window.showOpenFilePicker;
+    $('fileInput').click = () => {
+      clicked = true;
+    };
+    btn.click();
+    assert.strictEqual(clicked, true);
+  } finally {
+    window.showOpenFilePicker = origShow;
+    $('fileInput').click = origClick;
+  }
+});

@@ -65,6 +65,7 @@ const P5_GLOBAL_NAMES = [
   'text',
   'textAlign',
   'textSize',
+  'textFont',
   'textStyle',
   'vertex',
   'loop',
