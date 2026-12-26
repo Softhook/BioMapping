@@ -326,10 +326,10 @@ export const MapPopups = {
    * the dwell-normalised score plus the aggregates behind it and, when OSM
    * enrichment has run, the street context at the place centroid.
    * @param {Object} place - Record from GSRArousalPlaces.buildPlaces().
-   * @param {{collective:boolean, activeTrackCount:number}} ctx
+   * @param {{activeTrackCount:number}} ctx
    */
   buildArousalPlacePopup(place, ctx) {
-    const multiTrack = ctx?.collective && ctx.activeTrackCount > 1;
+    const multiTrack = ctx?.activeTrackCount > 1;
 
     const container = L.DomUtil.create('div');
     container.className = 'map-popup-card compact';

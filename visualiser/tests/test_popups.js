@@ -155,7 +155,7 @@ test('MapPopups builds .popup-header rows for single, hotspot, collective, and A
       firstTime: 30,
       osm: null,
     },
-    { collective: false, activeTrackCount: 1 },
+    { activeTrackCount: 1 },
   );
   assert.ok(place.firstElementChild.classList.contains('popup-header'));
   assert.match(place.firstElementChild.textContent, /3 peaks/);

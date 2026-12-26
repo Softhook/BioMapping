@@ -91,7 +91,7 @@ function makeMap(photos = [0, 100, 200, 290].map((deg) => around(20, deg))) {
     map,
     getCollectivePlaceGeoms,
     _arousalPlaceParams,
-    _lastArousalInput: { view: { collective: true } },
+    _lastArousalInput: { view: { activeTrackCount: 1 } },
     _renderedPlaceGeoms: [{ label: 'A', ...PLACE, rings: [ring] }],
   };
   const track = {

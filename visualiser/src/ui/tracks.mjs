@@ -256,9 +256,9 @@ export const GSRTrackManager = {
   },
 
   /**
-   * The open walk takes the GPS and Places sliders' values. Called only when
-   * the person moves one of them. Single view only: Collective view's Places
-   * settings are its own (GSRStorage.saveCollectivePlaces).
+   * The open walk takes the GPS sliders' values. Called only when the person
+   * moves one of them (Places settings are Collective-only: see
+   * GSRStorage.saveCollectivePlaces).
    */
   saveActiveGpsParams() {
     if (AppState.viewMode !== 'single') return;
@@ -268,23 +268,7 @@ export const GSRTrackManager = {
 
   loadActiveGpsParams(track) {
     if (!track?.gpsFilterParams) return;
-    // Slider-key mapping lives once in GSRStorage.writeGpsSliderValues (its
-    // mirror of saveActiveGpsParams' readGpsSliderValues). Outside Single view
-    // the Places sliders are not the walk's (Collective view shows its own
-    // settings there); in Single view a walk saved before it had Places
-    // settings gets the defaults rather than the previous slider value.
-    if (AppState.viewMode !== 'single') {
-      GSRStorage.writeGpsSliderValues(track.gpsFilterParams, {
-        skipKeys: GSRStorage.PLACE_KEYS,
-      });
-      return;
-    }
-    const AP = GSR_CONST.AROUSAL_PLACES;
-    GSRStorage.writeGpsSliderValues({
-      placeMergeDistance: AP.mergeM,
-      maxArousalPlaces: AP.maxPlaces,
-      ...track.gpsFilterParams,
-    });
+    GSRStorage.writeGpsSliderValues(track.gpsFilterParams);
   },
 
   /**

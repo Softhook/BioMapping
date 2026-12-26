@@ -1,7 +1,7 @@
 /**
  * Pass/fail check, in real Google Chrome, that the zoom speed-ups kept the
- * map working: canvas peak dots, their taps and popups, Arousal Place
- * popups, the Peaks toggle, SVG export, and an idle map at rest.
+ * map working: canvas peak dots, their taps and popups, the Peaks toggle,
+ * SVG export, an idle map at rest, and Arousal Place popups in Collective view.
  *
  *   node tests/manual/zoom_perf/check.js [--device=desktop|phone] [--headful]
  *                                        [--root=<visualiser folder>]
@@ -68,7 +68,8 @@ async function main() {
       // On a phone the map runs past the bottom of the screen, and the first
       // press would scroll it up under the tap. Bring it fully into view.
       mgr.map.getContainer().scrollIntoView({ block: 'center' });
-      return { peaks: peaks.length };
+      const ll = best.getLatLng();
+      return { peaks: peaks.length, bestLat: ll.lat, bestLon: ll.lng };
     });
     await B.sleep(1500);
 
@@ -126,15 +127,102 @@ async function main() {
       popup = await page.evaluate(
         () => document.querySelector('#map .leaflet-popup textarea') !== null,
       );
-      await page.evaluate(() => window.__mgr.map.closePopup());
+      await page.evaluate(() => {
+        window.__mgr.map.closePopup();
+      });
       await B.sleep(400); // let it fade out, or it takes the next click
     }
     check('tapping a dot opens its peak popup', popup === true);
 
-    // 4. Arousal Place outlines under the dots still take clicks. A place's
-    // centre is often under a hotspot star or a peak dot, which are drawn
-    // above places and rightly take the click, so click a spot inside the
-    // place that nothing else covers.
+    // 4. The Peaks toggle hides and restores the dots.
+    const visible = () =>
+      page.evaluate(
+        () =>
+          window.__peaks().filter((p) => window.__mgr.map.hasLayer(p)).length,
+      );
+    const shown = await visible();
+    await page.click('#btnToggleMapPeaks');
+    await B.sleep(400);
+    const hidden = await visible();
+    await page.click('#btnToggleMapPeaks');
+    await B.sleep(400);
+    const restored = await visible();
+    check(
+      'the Peaks toggle hides and restores the dots',
+      shown > 0 && hidden === 0 && restored === shown,
+      `${shown} → ${hidden} → ${restored}`,
+    );
+
+    // 5. SVG export includes every dot.
+    const svgDots = await page.evaluate(async () => {
+      const { GSRMapExporter } = await window.pageImport(
+        '/src/map/map_exporter.mjs',
+      );
+      const built = await GSRMapExporter._build(window.__mgr);
+      return (built.svg.match(/<circle [^>]*\/>/g) || []).length;
+    });
+    check(
+      'SVG export includes the dots',
+      svgDots >= setup.peaks,
+      `${svgDots} circles for ${setup.peaks} peaks`,
+    );
+
+    // 6. A map at rest leaves the page idle (no animation repainting it).
+    await page.tracing.start({
+      categories: [
+        'devtools.timeline',
+        'disabled-by-default-devtools.timeline',
+      ],
+    });
+    await B.sleep(3000);
+    const trace = JSON.parse(
+      Buffer.from(await page.tracing.stop()).toString('utf8'),
+    );
+    const busyByThread = new Map();
+    for (const e of trace.traceEvents) {
+      if (e.name !== 'RunTask' || !e.dur) continue;
+      const k = `${e.pid}:${e.tid}`;
+      busyByThread.set(k, (busyByThread.get(k) || 0) + e.dur / 1000);
+    }
+    const mains = new Set(
+      trace.traceEvents
+        .filter(
+          (e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain',
+        )
+        .map((e) => `${e.pid}:${e.tid}`),
+    );
+    const restMs = Math.max(
+      0,
+      ...[...busyByThread].filter(([k]) => mains.has(k)).map(([, ms]) => ms),
+    );
+    check(
+      'the page is idle with the map at rest',
+      restMs < 300,
+      `${restMs.toFixed(0)} ms busy in 3 s`,
+    );
+
+    // 7. Arousal Place outlines under the dots still take clicks in Collective
+    // view (Places are Collective-only). Clear any error toast left by check #5's
+    // stubbed-tile SVG export so it cannot sit over #btnCollectiveView. A place's
+    // centre is often under a hotspot star or a peak dot, which are drawn above
+    // places and rightly take the click, so click a spot inside the place that
+    // nothing else covers.
+    await page.evaluate(() => {
+      document.getElementById('gsr-error-toasts')?.remove();
+    });
+    await page.$eval('#btnCollectiveView', (el) => el.click());
+    await page.waitForSelector('#mapPanel[data-view="collective"]', {
+      timeout: 5000,
+    });
+    await B.sleep(1500);
+    await page.evaluate(
+      ({ lat, lon }) => {
+        window.__mgr.map.setView([lat, lon], 17, { animate: false });
+        window.__mgr.map.getContainer().scrollIntoView({ block: 'center' });
+      },
+      { lat: setup.bestLat, lon: setup.bestLon },
+    );
+    await B.sleep(600);
     const place = await page.evaluate(() => {
       const map = window.__mgr.map;
       const size = map.getSize();
@@ -182,7 +270,9 @@ async function main() {
       const text = await page.evaluate(
         () => document.querySelector('#map .leaflet-popup')?.textContent || '',
       );
-      await page.evaluate(() => window.__mgr.map.closePopup());
+      await page.evaluate(() => {
+        window.__mgr.map.closePopup();
+      });
       check('clicking an Arousal Place opens its popup', /peaks/.test(text));
     } else {
       check(
@@ -191,73 +281,6 @@ async function main() {
         'no place on screen has a spot a click would reach',
       );
     }
-
-    // 5. The Peaks toggle hides and restores the dots.
-    const visible = () =>
-      page.evaluate(
-        () =>
-          window.__peaks().filter((p) => window.__mgr.map.hasLayer(p)).length,
-      );
-    const shown = await visible();
-    await page.click('#btnToggleMapPeaks');
-    await B.sleep(400);
-    const hidden = await visible();
-    await page.click('#btnToggleMapPeaks');
-    await B.sleep(400);
-    const restored = await visible();
-    check(
-      'the Peaks toggle hides and restores the dots',
-      shown > 0 && hidden === 0 && restored === shown,
-      `${shown} → ${hidden} → ${restored}`,
-    );
-
-    // 6. SVG export includes every dot.
-    const svgDots = await page.evaluate(async () => {
-      const { GSRMapExporter } = await window.pageImport(
-        '/src/map/map_exporter.mjs',
-      );
-      const built = await GSRMapExporter._build(window.__mgr);
-      return (built.svg.match(/<circle [^>]*\/>/g) || []).length;
-    });
-    check(
-      'SVG export includes the dots',
-      svgDots >= setup.peaks,
-      `${svgDots} circles for ${setup.peaks} peaks`,
-    );
-
-    // 7. A map at rest leaves the page idle (no animation repainting it).
-    await page.tracing.start({
-      categories: [
-        'devtools.timeline',
-        'disabled-by-default-devtools.timeline',
-      ],
-    });
-    await B.sleep(3000);
-    const trace = JSON.parse(
-      Buffer.from(await page.tracing.stop()).toString('utf8'),
-    );
-    const busyByThread = new Map();
-    for (const e of trace.traceEvents) {
-      if (e.name !== 'RunTask' || !e.dur) continue;
-      const k = `${e.pid}:${e.tid}`;
-      busyByThread.set(k, (busyByThread.get(k) || 0) + e.dur / 1000);
-    }
-    const mains = new Set(
-      trace.traceEvents
-        .filter(
-          (e) => e.name === 'thread_name' && e.args?.name === 'CrRendererMain',
-        )
-        .map((e) => `${e.pid}:${e.tid}`),
-    );
-    const restMs = Math.max(
-      0,
-      ...[...busyByThread].filter(([k]) => mains.has(k)).map(([, ms]) => ms),
-    );
-    check(
-      'the page is idle with the map at rest',
-      restMs < 300,
-      `${restMs.toFixed(0)} ms busy in 3 s`,
-    );
 
     check(
       'no page errors',

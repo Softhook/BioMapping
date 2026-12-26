@@ -413,8 +413,7 @@ async function bootWithRecordingL() {
 }
 
 // Same as bootWithRecordingL() but leaves GSRSpatialClustering defined — used
-// only by the skipClustering tests below, which need real cluster-blob
-// layers to assert survive-by-reference (vs. replaced) behavior.
+// only by the Arousal Places tests below, which need real place outlines.
 async function bootWithRecordingLClusteringOn() {
   const { window } = await bootApp();
   suppressRfFluidLifecycle(window);
@@ -450,17 +449,20 @@ function addTrack(window, id, name, csvText) {
 }
 
 /**
- * Change one of the open walk's Arousal Places settings, as moving its slider
- * does (the slider saves into the walk; the map reads the walk).
+ * Change one of Collective view's Arousal Places settings, as moving its slider
+ * does (the slider saves into AppState.collectivePlaces).
  */
-function setPlacesSetting(track, key, value) {
-  track.gpsFilterParams = { ...track.gpsFilterParams, [key]: value };
+function setPlacesSetting(window, key, value) {
+  window.AppState.collectivePlaces = {
+    ...window.AppState.collectivePlaces,
+    [key]: value,
+  };
 }
 
-/** The open walk's current merge distance (m). */
-function mergeDistance(window, track) {
+/** Collective view's current merge distance (m). */
+function mergeDistance(window) {
   return (
-    track.gpsFilterParams.placeMergeDistance ??
+    window.AppState.collectivePlaces.placeMergeDistance ??
     window.GSR_CONST.AROUSAL_PLACES.mergeM
   );
 }
@@ -1646,70 +1648,44 @@ test('togglePeakExclusion (ui_peaks_table.mjs): commits via refreshPeakMarkers, 
   );
 });
 
-// ── refreshPeakMarkers skipClustering ────────────────────────────────────────
-// Found via real A/B benchmarking: refreshPeakMarkers() unconditionally
-// recomputed the Arousal Places layer even for a label-only edit, which the
-// clusterer can't be affected by (it only reads lat/lon/amplitude per
-// non-excluded peak, plus phasic). updatePeakLabel() now passes
-// { skipClustering: true }; togglePeakExclusion() must NOT, since excluding a
-// peak changes the active-peak set. These tests need real cluster layers, so they
-// use bootWithRecordingLClusteringOn() instead of the suite's usual
-// bootWithRecordingL() (which nulls GSRSpatialClustering out of scope for
-// every other test in this file).
+// ── Single view skips Arousal Places ─────────────────────────────────────────
+// Arousal Places are Collective-view-only. Single-track renderData() and
+// refreshPeakMarkers() (used by updatePeakLabel() and togglePeakExclusion())
+// must never compute or render cluster layers.
 
-test('updatePeakLabel (ui_peaks_table.mjs): a label edit leaves existing Arousal Place layers untouched by reference', async () => {
+test('Single view renderData(): produces no Arousal Places and never runs compactClusters/buildPlaces', async () => {
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
   const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
   window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
 
-  const clustersBefore = mapManager.clusterLayers.slice();
-  assert.ok(
-    clustersBefore.length > 0,
-    'fixture renders at least one Arousal Place layer',
-  );
-
-  window.GSRUI.updatePeakLabel(0, 'Interesting spot');
+  const spy = spyOnArousalCompute(window);
+  try {
+    mapManager.renderData(track.analyzer, track.gpsFilterParams);
+  } finally {
+    spy.restore();
+  }
 
   assert.strictEqual(
-    track.analyzer.peaks[0].label,
-    'Interesting spot',
-    'label was actually committed',
+    mapManager.clusterLayers.length,
+    0,
+    'Single view renders zero Arousal Place layers',
   );
-  assert.deepStrictEqual(
-    mapManager.clusterLayers,
-    clustersBefore,
-    'a label edit must not recompute Arousal Places — the clusterer input (lat/lon/amplitude) is unaffected by a label',
+  assert.strictEqual(
+    spy.counts.compactClusters,
+    0,
+    'Single view does not run compactClusters',
+  );
+  assert.strictEqual(
+    spy.counts.buildPlaces,
+    0,
+    'Single view does not run buildPlaces',
   );
 });
 
-test('togglePeakExclusion (ui_peaks_table.mjs): an exclusion toggle DOES recompute Arousal Place layers (clusterer input changed)', async () => {
-  const { window, mapManager } = await bootWithRecordingLClusteringOn();
+test('updatePeakLabel and togglePeakExclusion in Single view keep clusterLayers empty while replacing markers', async () => {
+  const { window, map, mapManager } = await bootWithRecordingLClusteringOn();
   const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
   window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
-
-  const clustersBefore = mapManager.clusterLayers.slice();
-  assert.ok(
-    clustersBefore.length > 0,
-    'fixture renders at least one Arousal Place layer',
-  );
-
-  window.GSRUI.togglePeakExclusion(0);
-
-  // Excluding a peak changes the active-peak set that feeds the clusterer, so
-  // the layers must be rebuilt — assert the array was actually touched
-  // (new instances), not reused by reference like the label-edit path.
-  assert.notDeepStrictEqual(
-    mapManager.clusterLayers,
-    clustersBefore,
-    'toggling exclusion must recompute Arousal Places, unlike a label edit',
-  );
-});
-
-test('refreshPeakMarkers({ skipClustering: true }): replaces peak/connector layers exactly like the default call, only clustering differs', async () => {
-  const { window, map, mapManager } = await bootWithRecordingLClusteringOn();
-  const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
 
   const byKind = (layers, kinds) =>
@@ -1720,37 +1696,40 @@ test('refreshPeakMarkers({ skipClustering: true }): replaces peak/connector laye
   ]);
   assert.ok(peakBefore.length > 0, 'fixture renders at least one peak marker');
 
-  track.analyzer.peaks[0].label = 'Edited label';
-  mapManager.refreshPeakMarkers(track.analyzer, track.gpsFilterParams, {
-    skipClustering: true,
-  });
+  window.GSRUI.updatePeakLabel(0, 'Interesting spot');
+  assert.strictEqual(track.analyzer.peaks[0].label, 'Interesting spot');
+  assert.strictEqual(mapManager.clusterLayers.length, 0);
 
-  const peakAfter = byKind(track.layerGroup.getLayers(), ['peak', 'connector']);
+  const peakAfterLabel = byKind(track.layerGroup.getLayers(), [
+    'peak',
+    'connector',
+  ]);
   assert.ok(
-    peakBefore.every((l) => !peakAfter.includes(l)),
-    'old peak/connector layer instances are still replaced, not reused',
+    peakBefore.every((l) => !peakAfterLabel.includes(l)),
+    'old peak/connector layer instances are replaced',
   );
   peakBefore.forEach((l) => {
-    assert.ok(
-      !map.hasLayer(l),
-      'old peak/connector layer removed from the map',
-    );
+    assert.ok(!map.hasLayer(l), 'old peak/connector layer removed from map');
   });
-  peakAfter.forEach((l) => {
-    assert.ok(
-      map.hasLayer(l),
-      'new peak/connector layer is on the map via the track group',
-    );
-  });
+
+  window.GSRUI.togglePeakExclusion(0);
+  assert.strictEqual(mapManager.clusterLayers.length, 0);
+  const peakAfterExclude = byKind(track.layerGroup.getLayers(), [
+    'peak',
+    'connector',
+  ]);
+  assert.ok(
+    peakAfterLabel.every((l) => !peakAfterExclude.includes(l)),
+    'peak/connector layer instances are replaced on exclusion toggle',
+  );
 });
 
-// ── Arousal Places compute cache (perf-routes doc §2.4 follow-up) ──────────────
+// ── Arousal Places compute cache (Collective view only) ──────────────────────
 // _renderArousalPlacesFor() memoises compactClusters() + buildPlaces() +
-// getConcaveBlob() on a fingerprint of every input they read. A GSR/GPS slider
-// frame that doesn't change the clusterer's inputs must hit the cache and skip
-// ~35ms of the ~36ms refresh; a change to the active peak set (exclusion) or the
-// merge distance must miss it. The Leaflet layers are always rebuilt fresh — only
-// the geometry compute is cached.
+// getConcaveBlob() on a fingerprint of every input they read. A re-render that
+// doesn't change the clusterer's inputs must hit the cache; a change to the
+// active peak set (exclusion) or the merge distance must miss it. The Leaflet
+// layers are always rebuilt fresh — only the geometry compute is cached.
 
 function spyOnArousalCompute(window) {
   const SC = window.GSRSpatialClustering,
@@ -1783,11 +1762,11 @@ function spyOnArousalCompute(window) {
   };
 }
 
-test('_renderArousalPlacesFor: an unchanged re-render reuses the cache (no re-cluster / re-score / re-blob)', async () => {
+test('_renderArousalPlacesFor: an unchanged re-render in Collective view reuses the cache (no re-cluster / re-score / re-blob)', async () => {
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
-  const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
-  window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
+  addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
+  window.AppState.viewMode = 'collective';
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
 
   const clustersFirst = mapManager.clusterLayers.slice();
   assert.ok(
@@ -1797,7 +1776,7 @@ test('_renderArousalPlacesFor: an unchanged re-render reuses the cache (no re-cl
 
   const spy = spyOnArousalCompute(window);
   try {
-    mapManager.renderData(track.analyzer, track.gpsFilterParams);
+    mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
   } finally {
     spy.restore();
   }
@@ -1824,20 +1803,21 @@ test('_renderArousalPlacesFor: an unchanged re-render reuses the cache (no re-cl
   );
   assert.ok(
     clustersFirst.every((l) => !mapManager.clusterLayers.includes(l)),
-    'a cache hit still yields fresh Leaflet layer instances (clearMap removed the old ones)',
+    'a cache hit still yields fresh Leaflet layer instances (clearCollectiveLayers removed the old ones)',
   );
 });
 
-test('_renderArousalPlacesFor: toggling peak exclusion misses the cache (active-peak set changed)', async () => {
+test('_renderArousalPlacesFor: toggling peak exclusion in Collective view misses the cache (active-peak set changed)', async () => {
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
   const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
-  window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
+  window.AppState.viewMode = 'collective';
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
 
   mapManager._arousalLastRenderTs = 0; // a deliberate toggle after idle, not a drag frame
   const spy = spyOnArousalCompute(window);
   try {
-    window.GSRUI.togglePeakExclusion(0);
+    track.analyzer.setPeakExcluded(0, !track.analyzer.peaks[0].excluded);
+    mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
   } finally {
     spy.restore();
   }
@@ -1853,17 +1833,17 @@ test('_renderArousalPlacesFor: toggling peak exclusion misses the cache (active-
   );
 });
 
-test('refreshArousalPlaces(): rebuilds only the Arousal Place layers, leaving path/peak/hotspot untouched', async () => {
+test('refreshArousalPlaces(): rebuilds only the Arousal Place layers in Collective view, leaving path/peak/hotspot untouched', async () => {
   const { window, map, mapManager } = await bootWithRecordingLClusteringOn();
   const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
-  window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
+  window.AppState.viewMode = 'collective';
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
 
   const byKind = (layers, kinds) =>
     layers.filter((l) => kinds.includes(l._gsrKind));
   const before = track.layerGroup.getLayers();
-  const pathBefore = byKind(before, ['path']);
-  const peakBefore = byKind(before, ['peak', 'connector']);
+  const pathBefore = byKind(before, ['collectivePath']);
+  const peakBefore = byKind(before, ['collectivePeak', 'collectiveConnector']);
   const hotspotBefore = byKind(before, ['hotspot']);
   const clustersBefore = mapManager.clusterLayers.slice();
   assert.ok(
@@ -1875,12 +1855,12 @@ test('refreshArousalPlaces(): rebuilds only the Arousal Place layers, leaving pa
 
   const after = track.layerGroup.getLayers();
   assert.deepStrictEqual(
-    byKind(after, ['path']),
+    byKind(after, ['collectivePath']),
     pathBefore,
     'path layers untouched by reference',
   );
   assert.deepStrictEqual(
-    byKind(after, ['peak', 'connector']),
+    byKind(after, ['collectivePeak', 'collectiveConnector']),
     peakBefore,
     'peak/connector layers untouched by reference',
   );
@@ -1902,9 +1882,9 @@ test('refreshArousalPlaces(): rebuilds only the Arousal Place layers, leaving pa
 
 test('clearMap: a later zoom does not put the previous Arousal Place outlines back', async () => {
   const { window, map, mapManager } = await bootWithRecordingLClusteringOn();
-  const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
-  window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
+  addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
+  window.AppState.viewMode = 'collective';
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
   const outlines = mapManager.clusterLayers.filter(
     (l) => l._gsrKind === 'arousalPlace',
   );
@@ -1921,15 +1901,11 @@ test('clearMap: a later zoom does not put the previous Arousal Place outlines ba
 
 test('refreshArousalPlaces(): a changed merge distance re-runs clustering (cache miss on P.mergeM)', async () => {
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
-  const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
-  window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
+  addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
+  window.AppState.viewMode = 'collective';
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
 
-  setPlacesSetting(
-    track,
-    'placeMergeDistance',
-    mergeDistance(window, track) + 20,
-  );
+  setPlacesSetting(window, 'placeMergeDistance', mergeDistance(window) + 20);
 
   mapManager._arousalLastRenderTs = 0; // settled value, not a mid-drag frame
   const spy = spyOnArousalCompute(window);
@@ -1947,11 +1923,11 @@ test('refreshArousalPlaces(): a changed merge distance re-runs clustering (cache
 
 test('refreshArousalPlaces(): a changed max places slider re-slices places and rebuilds layer', async () => {
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
-  const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
-  window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams);
+  addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
+  window.AppState.viewMode = 'collective';
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
 
-  setPlacesSetting(track, 'maxArousalPlaces', 1);
+  setPlacesSetting(window, 'maxArousalPlaces', 1);
 
   mapManager._arousalLastRenderTs = 0; // settled value, not a mid-drag frame
   const spy = spyOnArousalCompute(window);
@@ -1972,21 +1948,17 @@ test('refreshArousalPlaces(): a changed max places slider re-slices places and r
   );
 });
 
-test('_renderArousalPlacesFor: a rapid drag defers recompute, then the settle timer runs it once', async () => {
+test('_renderArousalPlacesFor: a rapid drag in Collective view defers recompute, then the settle timer runs it once', async () => {
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
-  const track = addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
-  window.AppState.viewMode = 'single';
-  mapManager.renderData(track.analyzer, track.gpsFilterParams); // primes the cache
+  addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
+  window.AppState.viewMode = 'collective';
+  mapManager.renderCollectiveData(window.AppState.collectiveManager, {}); // primes the cache
 
   const spy = spyOnArousalCompute(window);
   try {
     // three back-to-back frames (mid-drag): each changes mergeM, none may recompute
     for (let i = 0; i < 3; i++) {
-      setPlacesSetting(
-        track,
-        'placeMergeDistance',
-        mergeDistance(window, track) + 5,
-      );
+      setPlacesSetting(window, 'placeMergeDistance', mergeDistance(window) + 5);
       mapManager.refreshArousalPlaces();
     }
     assert.strictEqual(
@@ -2014,7 +1986,7 @@ test('_renderArousalPlacesFor: a rapid drag defers recompute, then the settle ti
   }
 });
 
-test('refreshArousalPlaces(): falls back to a full rerenderMap() when nothing has rendered yet', async () => {
+test('refreshArousalPlaces(): falls back to rerenderMap() in Collective view, and is a no-op in Single view', async () => {
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
   let rerendered = 0;
   const orig = window.GSRUI.rerenderMap;
@@ -2022,15 +1994,24 @@ test('refreshArousalPlaces(): falls back to a full rerenderMap() when nothing ha
     rerendered++;
   };
   try {
+    window.AppState.viewMode = 'single';
     mapManager.refreshArousalPlaces();
+    assert.strictEqual(
+      rerendered,
+      0,
+      'Single view ignores refreshArousalPlaces()',
+    );
+
+    window.AppState.viewMode = 'collective';
+    mapManager.refreshArousalPlaces();
+    assert.strictEqual(
+      rerendered,
+      1,
+      'no cached Arousal Places input in Collective view → defer to full render path',
+    );
   } finally {
     window.GSRUI.rerenderMap = orig;
   }
-  assert.strictEqual(
-    rerendered,
-    1,
-    'no cached Arousal Places input → defer to the full render path',
-  );
 });
 
 // ── refreshPath ──────────────────────────────────────────────────────────────

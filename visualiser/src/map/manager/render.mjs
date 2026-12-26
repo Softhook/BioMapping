@@ -147,13 +147,13 @@ export class GSRMapRender extends GSRMapToggles {
   }
 
   /**
-   * Re-render ONLY the active track's peak markers (+ connector lines +
-   * spatial-cluster blobs) instead of the full renderData() path/peak/hotspot
-   * rebuild. For changes that only affect peak data — e.g. a label edit, which
-   * changes at most one on-map label chip plus label-collision layout for the
-   * rest — renderData()'s full clearMap()+rebuild is disproportionate cost:
-   * rebuilding every path polyline segment and every hotspot marker for a
-   * text-only change on tracks with hundreds/thousands of peaks.
+   * Re-render ONLY the active track's peak markers (+ connector lines) instead
+   * of the full renderData() path/peak/hotspot rebuild. For changes that only
+   * affect peak data — e.g. a label edit, which changes at most one on-map
+   * label chip plus label-collision layout for the rest — renderData()'s full
+   * clearMap()+rebuild is disproportionate cost: rebuilding every path
+   * polyline segment and every hotspot marker for a text-only change on tracks
+   * with hundreds/thousands of peaks.
    *
    * Falls back to the full renderData() when there's no resolvable managed
    * track (the legacy no-track fallback — see _getTrackLayerGroup's doc
@@ -161,27 +161,7 @@ export class GSRMapRender extends GSRMapToggles {
    * removal isn't possible, and it's rare enough not to be worth a second
    * removal mechanism.
    *
-   * Cluster blobs (`this.clusterLayers`) are a manager-wide array, not
-   * track-scoped — _renderPeakMarkers() always appends to it without
-   * clearing first (clearMap()/clearCollectiveLayers() own that job), so it
-   * must be cleared here too or a second call would leave duplicate blobs on
-   * the map. UNLESS options.skipClustering is set (see below), in which
-   * case the existing cluster blobs are already correct and left untouched
-   * — same reasoning as leaving path/hotspot layers alone.
-   *
-   * @param {{skipClustering?: boolean, refreshHotspots?: boolean}} [options].
-   *   skipClustering: true only when the caller's change is provably
-   *   invisible to the Arousal Places clusterer (GSRSpatialClustering
-   *   .compactClusters() + GSRArousalPlaces.buildPlaces() — lat/lon/amplitude
-   *   per non-excluded peak plus phasic, see _renderArousalPlacesFor()) — a
-   *   label edit qualifies (ui_peaks_table.mjs: updatePeakLabel()), an exclusion toggle
-   *   does NOT (togglePeakExclusion() must omit this / pass false,
-   *   since excluding a peak changes the active-peak set). Measured:
-   *   clustering was ~33ms of a ~36ms single-track refresh, the
-   *   reason this method was only ~1.1x faster than a full renderData()
-   *   rebuild for a label edit despite already skipping path/hotspot work.
-   *   (The compute is now also fingerprint-cached — see
-   *   _renderArousalPlacesFor.)
+   * @param {{refreshHotspots?: boolean}} [options]
    *   refreshHotspots: true when the caller's change can flip whether a peak
    *   should render as a hotspot star (a label edit can't; an exclusion
    *   toggle can, since a hotspot IS a peak — see togglePeakExclusion()).
@@ -197,10 +177,6 @@ export class GSRMapRender extends GSRMapToggles {
     if (!activeTrack) {
       this.renderData(analyzer, gpsParams);
       return;
-    }
-
-    if (!opts.skipClustering) {
-      this._clearArousalPlaceLayers();
     }
 
     // 'hotspot' only joins the stripped/rebuilt kind set when the caller
@@ -219,9 +195,7 @@ export class GSRMapRender extends GSRMapToggles {
       activeTrack,
       kinds,
       () => {
-        this._renderPeakMarkers(analyzer, activeTrack, {
-          skipClustering: !!opts.skipClustering,
-        });
+        this._renderPeakMarkers(analyzer, activeTrack);
         if (opts.refreshHotspots) {
           this._renderHotspotMarkers(analyzer, activeTrack);
         }
@@ -291,7 +265,7 @@ export class GSRMapRender extends GSRMapToggles {
   /**
    * True when the open walk already has its path on the map and the active
    * colouring metric does not depend on detected peaks, so peak-threshold
-   * drags can refresh only peak/hotspot/place layers without rebuilding paths.
+   * drags can refresh only peak/hotspot layers without rebuilding paths.
    */
   canRefreshPeaksWithoutPath(track) {
     return (

@@ -134,7 +134,6 @@ test('public API the page depends on is present', () => {
     'togglePeaks',
     'toggleHotspots',
     'toggleLabels',
-    'toggleClusters',
     'setBasemap',
     'toggle3DBuildings',
     'apply3DBuildingStyle',
@@ -1024,7 +1023,7 @@ test('a LEFT_CLICK on a peak marker reports its analyzer.peaks index to onPeakCl
   );
 });
 
-// ── Panel-header layer parity with the 2D map (hotspots / labels / clusters) ─
+// ── Panel-header layer parity with the 2D map (hotspots / labels) ──────────
 
 /** A 2-point analysed track with peaks/hotspots at known coords. */
 function parityTrack() {
@@ -1139,47 +1138,6 @@ test('renderData places peak/hotspot markers through the Response delay', () => 
   // peak sample at t=10 → marker planted where the walker was 3 s earlier
   // (row 7), for the peak spire AND the hotspot star.
   assert.ok(seen.includes(7), 'marker position resolved 3 s back');
-  mgr.destroy();
-});
-
-test('clusterPolygons handed in by the 2D view render as ground blobs; toggleClusters(false) clears', () => {
-  freshEnv();
-  installWallCapture();
-  const { GSRGlobeManager } = loadFresh();
-  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
-  mgr.flyToTrack = () => {};
-  const { analyzer, drawPoints } = parityTrack();
-
-  const clusterPolygons = [
-    {
-      ring: [
-        [0, 0],
-        [0, 0.002],
-        [0.002, 0.002],
-        [0.002, 0],
-      ],
-      color: '#ff5252',
-      fillOpacity: 0.3,
-    },
-    { ring: [[1, 1]] }, // degenerate — skipped
-  ];
-  mgr.renderData(
-    analyzer,
-    {},
-    { drawPoints, clusterPolygons, isPreview: true },
-  );
-  assert.ok(
-    mgr.clusterEntities.length > 0,
-    'the valid hull became fill + outline entities',
-  );
-  assert.strictEqual(
-    mgr.currentClusterPolygons,
-    clusterPolygons,
-    'hulls cached for a later toggle',
-  );
-
-  mgr.toggleClusters(false);
-  assert.strictEqual(mgr.clusterEntities.length, 0, 'cluster blobs cleared');
   mgr.destroy();
 });
 
@@ -1647,7 +1605,6 @@ test('clearTrackEntities, clearPeakEntities, clearRfEntities do not throw when v
   assert.doesNotThrow(() => mgr.clearPeakEntities());
   assert.doesNotThrow(() => mgr.clearRfEntities());
   assert.doesNotThrow(() => mgr.clearHotspotEntities());
-  assert.doesNotThrow(() => mgr.clearClusterEntities());
 });
 
 test('flyToTrack releases follow-cam scrub before flying', () => {
@@ -2784,9 +2741,7 @@ test('startTour rebuilds the wall as one hidden instance per segment, with timin
     'growing head wall added',
   );
   assert.ok(env.tick.fn, 'tick listener registered');
-  assert.strictEqual(mgr._clusterBlobSig, 'replay', 'Places hidden');
   mgr.stopTour();
-  assert.notStrictEqual(mgr._clusterBlobSig, 'replay', 'Places redrawn');
   mgr.destroy();
 });
 
@@ -3406,9 +3361,8 @@ test('Group B regressions: clear on <2 points, building style guard, replay togg
   mgr.apply3DBuildingStyle('realistic');
   assert.strictEqual(built, 0);
 
-  // Toggles re-apply replay reveal during replay and hide clusters.
+  // Toggles re-apply replay reveal during replay.
   let reveals = 0;
-  let clusters = 0;
   mgr._replay = { time: 5 };
   mgr._applyReplayReveal = () => {
     reveals++;
@@ -3417,17 +3371,11 @@ test('Group B regressions: clear on <2 points, building style guard, replay togg
   mgr.currentPeaks = [];
   mgr._renderPeakSpires = () => {};
   mgr._renderHotspots = () => {};
-  mgr._renderClusterBlobs = () => {
-    clusters++;
-  };
   mgr.clearPeakEntities = () => {};
   mgr.clearHotspotEntities = () => {};
-  mgr.clearClusterEntities = () => {};
   mgr.togglePeaks(true);
   mgr.toggleHotspots(true);
-  mgr.toggleClusters(true);
   assert.strictEqual(reveals, 2);
-  assert.strictEqual(clusters, 0);
 });
 
 test('Wave 2: setViewPerspective and renderData clear stop orbit and tour cleanly', () => {

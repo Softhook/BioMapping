@@ -58,8 +58,7 @@ export const GSRCollectiveProject = {
   },
 
   // Collective view's own Arousal Places settings (AppState.collectivePlaces),
-  // saved under manifest.settings.sliders. Each walk keeps its own separate
-  // Places settings in its gpsFilterParams (its own CSV).
+  // saved under manifest.settings.sliders.
   COLLECTIVE_SLIDER_KEYS: GSRStorage.PLACE_KEYS,
   CONTOUR_KEYS: GSRStorage.CONTOUR_KEYS,
 
@@ -147,8 +146,7 @@ export const GSRCollectiveProject = {
       activeTrackIndex: activeIndex,
       tracks: manifestTracks,
       settings: {
-        // Collective view's own Places settings, not the sliders (which show
-        // the open walk's in Single view).
+        // Collective view's own Places settings.
         sliders: this._collectiveSliderValues(AppState.collectivePlaces),
         contour: this._pickValues(AppState.contourControls, this.CONTOUR_KEYS),
         // The project's one Response delay (s).

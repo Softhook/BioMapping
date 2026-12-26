@@ -200,7 +200,7 @@ function places(ctx, a, p) {
   ctx.mm._renderArousalPlacesFor(
     activePeaks(a, 'walk'),
     [ctx.mm._placesTrack('walk', a)],
-    { collective: false, activeTrackCount: 1 },
+    { activeTrackCount: 1 },
   );
   return ctx.drawn || [];
 }

@@ -140,7 +140,6 @@ const arousalPlaces = {
     // settings (merge distance, blob size…) and the walk as Arousal Places
     // takes it (smoothed path, Response delay pairing).
     const P = mapManager._arousalPlaceParams({
-      collective: false,
       activeTrackCount: 1,
     });
     const placeOpts = { ...GSR_CONST.AROUSAL_PLACES, ...P };
@@ -260,14 +259,12 @@ const gpsPipeline = {
 // ───────────────────────────────────────────────────────────────────────────
 const renderSingle = {
   name: 'render-single',
-  title:
-    'single-track map — renderData() full · refreshPeakMarkers() warm cache · refreshPeakMarkers() forced miss',
+  title: 'single-track map — renderData() full · refreshPeakMarkers()',
   perTrack: true,
   columns: [
     { key: 'peaks', label: 'peaks' },
     { key: 'renderMs', label: 'renderData' },
-    { key: 'warmMs', label: 'refresh warm' },
-    { key: 'missMs', label: 'refresh miss' },
+    { key: 'refreshMs', label: 'refresh' },
   ],
   run({ h, mapManager, track, GSR_CONST, opts }) {
     const p = JSON.parse(JSON.stringify(GSR_CONST.GPS_DEFAULT));
@@ -279,35 +276,20 @@ const renderSingle = {
 
     // renderData with an UNCHANGED gps param set — the common case after a GSR
     // slider drag: the GPS pipeline is a _gpsCache hit, so this isolates the
-    // path + peak-marker + arousal rebuild. A GPS-slider frame (cold pipeline)
+    // path + peak-marker rebuild. A GPS-slider frame (cold pipeline)
     // is the `gps-pipeline` area.
     const render = h.bench(
       () => mapManager.renderData(track.analyzer, p),
       B(opts, { iters: 8 }),
     );
-    const warm = h.bench(
-      () =>
-        mapManager.refreshPeakMarkers(track.analyzer, p, {
-          skipClustering: false,
-        }),
-      B(opts, { iters: 8 }),
-    );
-    let flip = 0;
-    const firstPeak = track.analyzer.peaks.find((pk) => !pk.excluded);
-    const miss = h.bench(
-      () => {
-        if (firstPeak) firstPeak.amplitude += flip++ % 2 ? -1e-4 : 1e-4;
-        mapManager.refreshPeakMarkers(track.analyzer, p, {
-          skipClustering: false,
-        });
-      },
+    const refresh = h.bench(
+      () => mapManager.refreshPeakMarkers(track.analyzer, p),
       B(opts, { iters: 8 }),
     );
     return {
       peaks: track.peaks,
       renderMs: render.median,
-      warmMs: warm.median,
-      missMs: miss.median,
+      refreshMs: refresh.median,
     };
   },
 };

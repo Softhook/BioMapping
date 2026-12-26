@@ -113,8 +113,8 @@ export const ViewSwitcherEvents = {
         if (from !== 'live') {
           AppState.mapManager?.frameWalkIfCutOff?.(AppState.activeTrack);
         }
-        // The sliders may still show Collective's Places settings: show the
-        // open walk's own again.
+        // Restore the open walk's own GSR and GPS sliders (Places belongs
+        // only to Collective view).
         const track = AppState.activeTrack;
         if (track && Controllers.trackManager) {
           Controllers.trackManager.loadActiveTrackParams(track);

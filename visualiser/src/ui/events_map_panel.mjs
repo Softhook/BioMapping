@@ -59,7 +59,7 @@ export const MapPanelEvents = {
     /**
      * @param {string} btnId
      * @param {string} mmMethod
-     * @param {{g3dName?: 'clusters'|'hotspots'|'labels'|'peaks'|'rf', onAfter?: (on: boolean) => void, respectDisabled?: boolean}} [opts]
+     * @param {{g3dName?: 'hotspots'|'labels'|'peaks'|'rf', onAfter?: (on: boolean) => void, respectDisabled?: boolean}} [opts]
      */
     const bindMapToggle = (
       btnId,
@@ -104,7 +104,6 @@ export const MapPanelEvents = {
     // Toggling Arousal Places in Collective view changes whether media orbits
     // place halos or uses 360° standoffs, so re-sync the media layer too.
     bindMapToggle('btnToggleMapClusters', 'toggleClusters', {
-      g3dName: 'clusters',
       onAfter: () => {
         if (AppState.viewMode === 'collective') Controllers.mediaUi?.sync();
       },

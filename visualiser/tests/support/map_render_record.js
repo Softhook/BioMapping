@@ -96,9 +96,6 @@ async function mapRenderRecord() {
         if (weight === WEIGHTS[0] && metric === METRICS[0]) {
           rec[`peaks_${delay}s`] = part(drawn.peakMarkers.map(layer));
           rec[`hotspots_${delay}s`] = part(drawn.hotspots.map(layer));
-          rec[`places_${delay}s`] = part(
-            (mapManager.clusterLayers || []).map(layer),
-          );
         }
       }
     }

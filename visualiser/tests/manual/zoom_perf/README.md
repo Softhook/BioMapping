@@ -69,12 +69,12 @@ On Single Track (`--device=desktop` by default, or `phone`), framed on the
 densest group of peaks:
 
 1. plain peaks are drawn on the map's canvas, not as page elements
-2. the dots are drawn on top of the path and Arousal Place shapes
+2. the dots are drawn on top of the path and shapes
 3. tapping a dot (slightly off-centre) opens its peak popup
-4. clicking an Arousal Place opens its popup (the dots don't block it)
-5. the Peaks toggle hides and restores the dots
-6. SVG export includes the dots
-7. the page is idle with the map at rest (no animation repainting it)
+4. the Peaks toggle hides and restores the dots
+5. SVG export includes the dots
+6. the page is idle with the map at rest (no animation repainting it)
+7. clicking an Arousal Place in Collective view opens its popup (the dots don't block it)
 8. no page errors
 
 `--root=<visualiser folder>` checks another copy, e.g. an older checkout. On

@@ -435,14 +435,14 @@ test('peak Street View: faces the way the walker was going at the place the peak
   }
 });
 
-test('Arousal Places "first visit": the time the walker was at the place, as on the graph', () => {
+test('Arousal Places "first visit": Single view skips Places; Collective view uses place time', () => {
   const { GSRMapPeaks } = require('../src/map/manager/peaks.mjs');
   const proto = GSRMapPeaks.prototype;
   const stub = () => ({ addTo() {}, bindPopup() {}, on() {} });
   global.L = { polyline: stub };
   const a = walk({}, 2);
   const active = a.peaks.filter((p) => !p.excluded);
-  let single = null;
+  let singleCalled = false;
   const mgr = {
     map: { latLngToLayerPoint: () => ({ x: 0, y: 0 }) },
     _buildPeakMarker: stub,
@@ -450,11 +450,16 @@ test('Arousal Places "first visit": the time the walker was at the place, as on 
     _attachTrackLayer() {},
     _registerTrackLayer() {},
     _placesTrack: () => ({}),
-    _renderArousalPlacesFor: (peaks) => {
-      single = peaks;
+    _renderArousalPlacesFor: () => {
+      singleCalled = true;
     },
   };
-  proto._renderPeakMarkers.call(mgr, a, a.raw, null, {});
+  proto._renderPeakMarkers.call(mgr, a, null);
+  assert.strictEqual(
+    singleCalled,
+    false,
+    'Single view must not compute Arousal Places',
+  );
   const group = [];
   proto._renderCollectiveTrackPeaks.call(
     mgr,
@@ -463,16 +468,11 @@ test('Arousal Places "first visit": the time the walker was at the place, as on 
     '#f00',
     group,
   );
-  for (const [name, peaks] of [
-    ['single view', single],
-    ['group view', group],
-  ]) {
-    assert.deepStrictEqual(
-      peaks.map((p) => p.time),
-      active.map((p) => p.time - 2),
-      name,
-    );
-  }
+  assert.deepStrictEqual(
+    group.map((p) => p.time),
+    active.map((p) => p.time - 2),
+    'group view',
+  );
 });
 
 // ── Nothing shifts time on its own ──────────────────────────────────────────

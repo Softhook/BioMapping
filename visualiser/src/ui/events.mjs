@@ -369,16 +369,10 @@ export const GSREvents = {
   },
 
   /**
-   * Save a moved Arousal Places slider. In Collective view the value is
-   * Collective view's own setting and no walk's is touched; in Single view it
-   * belongs to the open walk only.
+   * Save a moved Arousal Places slider into Collective view's settings.
    */
   saveArousalPlacesSetting() {
-    if (AppState.viewMode === 'collective') {
-      GSRStorage.saveCollectivePlaces();
-    } else {
-      Controllers.trackManager?.saveActiveGpsParams();
-    }
+    GSRStorage.saveCollectivePlaces();
   },
 
   /**

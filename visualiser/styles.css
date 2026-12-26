@@ -3270,9 +3270,8 @@ input[type="range"]:focus-visible,
   display: none !important;
 }
 
-/* Min Walks per Place only means something across several walks, and the
-   contour surface is Collective view's alone. */
-.main-layout:not(.collective-mode) #minPlaceWalksGroup,
+/* Arousal Places and the contour surface are Collective view's alone. */
+.main-layout:not(.collective-mode) #arousalPlacesGroup,
 .main-layout:not(.collective-mode) #contourSettingsCard {
   display: none;
 }
@@ -3289,8 +3288,9 @@ input[type="range"]:focus-visible,
    panel leaves .main-layout while it is full screen.
    ───────────────────────────────────────────────────────────────────────────── */
 
-/* Collective view's own controls: Iso, Surf, Tracks, and the Topography
-   Source dropdown in place of the map colour dropdown. */
+/* Collective view's own controls: Places, Contours, Surface, Tracks, and the
+   Topography Source dropdown in place of the map colour dropdown. */
+#mapPanel:not([data-view="collective"]) #btnToggleMapClusters,
 #mapPanel:not([data-view="collective"]) #btnToggleMapIsolines,
 #mapPanel:not([data-view="collective"]) #btnToggleMapSurface,
 #mapPanel:not([data-view="collective"]) #btnToggleMapTracks,
@@ -3403,7 +3403,6 @@ input[type="range"]:focus-visible,
 .main-layout.street-mode #ndviGroup,
 .main-layout.street-mode #graphOverlayGroup,
 .main-layout.street-mode #gpsTrackWeightGroup,
-.main-layout.street-mode #arousalPlacesGroup,
 .main-layout.street-mode #mapDisplay3DGroup,
 .main-layout.street-mode .track-library-footer,
 .main-layout.street-mode .export-buttons > .btn:not(#exportProjectBtn) {

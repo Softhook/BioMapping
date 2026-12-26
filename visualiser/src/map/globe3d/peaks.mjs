@@ -1,19 +1,16 @@
 /**
- * GSRGlobeManager — peak spires, memorable-event hotspots, and spatial
- * cluster ground blobs.
- * Class layer for GSRGlobeManager peak spires, memorable-event hotspots, and spatial
- * cluster ground blobs (`GSRGlobePeaks extends GSRGlobeRf`).
+ * GSRGlobeManager — peak spires and memorable-event hotspots.
+ * Class layer for GSRGlobeManager peak spires and memorable-event hotspots
+ * (`GSRGlobePeaks extends GSRGlobeRf`).
  *
  * Reads the batched marker collections (this._peakPoints / this._peakLabels /
- * this._hotspotLabels) and entity arrays (this.peakEntities / hotspotEntities /
- * clusterEntities) set up by the base class; _getMetricSeries and its cache
- * stay in globe3d_base.mjs since the wall renderer and the tour waypoint builder
- * read it too.
+ * this._hotspotLabels) and entity arrays (this.peakEntities / hotspotEntities)
+ * set up by the base class; _getMetricSeries and its cache stay in
+ * globe3d_base.mjs since the wall renderer and the tour waypoint builder read
+ * it too.
  */
 import { isHiDpi } from './globe3d_base.mjs';
 import { GSRGlobeRf } from './rf.mjs';
-
-/** @import { GSRGlobeManager } from '../globe3d.mjs' */
 
 export class GSRGlobePeaks extends GSRGlobeRf {
   /**
@@ -311,129 +308,6 @@ export class GSRGlobePeaks extends GSRGlobeRf {
         star._biomapPeakIndex = peakIdx;
         this.hotspotEntities.push(star);
       }
-    });
-  }
-
-  /**
-   * Cheap content fingerprint of the current cluster hulls + their visibility.
-   * `_pushFromMap` rebuilds `clusterPolygons` (a fresh array, fresh rings) on
-   * every 2D `map:rendered`, but the hulls themselves only change when the merge
-   * slider or the active-peak set moves — so the fingerprint, not array
-   * identity, decides whether the ground blobs need rebuilding. The replay
-   * tour hides them (a place summarises the whole walk, so it can't be drawn
-   * "so far"); its own signature makes leaving the replay redraw them. @protected
-   */
-  _clusterBlobSignature() {
-    if (this._replay) return 'replay';
-    const polys = this.currentClusterPolygons || [];
-    if (!polys.length) return this.showClusters ? 'empty' : 'off';
-    let s = (this.showClusters ? 'on:' : 'off:') + polys.length;
-    for (const p of polys) {
-      const ring = p?.ring || [];
-      s +=
-        '|' +
-        ring.length +
-        ',' +
-        (p.color || '') +
-        ',' +
-        (p.fillOpacity == null ? '' : p.fillOpacity);
-      if (ring.length) {
-        const a = ring[0],
-          m = ring[ring.length >> 1];
-        s +=
-          ',' +
-          (+a[0]).toFixed(5) +
-          ',' +
-          (+a[1]).toFixed(5) +
-          ',' +
-          (+m[0]).toFixed(5) +
-          ',' +
-          (+m[1]).toFixed(5);
-      }
-    }
-    return s;
-  }
-
-  /**
-   * Rebuild the ground blobs only when the hulls or the Clusters toggle changed
-   * since the last sync — otherwise the existing clamp-to-ground entities stay
-   * put (no remove+add blink).
-   */
-  _syncClusterBlobs() {
-    const sig = this._clusterBlobSignature();
-    if (sig === this._clusterBlobSig) return;
-    // Defined further down the class chain (globe3d/toggles.mjs).
-    /** @type {GSRGlobeManager} */ (
-      /** @type {unknown} */ (this)
-    ).clearClusterEntities();
-    if (this.showClusters && !this._replay) this._renderClusterBlobs();
-    this._clusterBlobSig = sig;
-  }
-
-  /**
-   * Draw the 2D map's spatial-cluster hulls as translucent ground blobs. The
-   * hulls are computed by the 2D view (GSRSpatialClustering, driven by the
-   * sidebar sliders) and handed in via renderData({ clusterPolygons }) so the
-   * two surfaces can't drift — this class only rasterises them.
-   */
-  _renderClusterBlobs() {
-    const polys = this.currentClusterPolygons || [];
-    if (!polys.length || !this.viewer) return;
-
-    polys.forEach((poly) => {
-      const ring = poly?.ring || [];
-      if (ring.length < 3) return;
-
-      const flat = [];
-      let sumLat = 0,
-        sumLon = 0;
-      for (let i = 0; i < ring.length; i++) {
-        flat.push(ring[i][1], ring[i][0]); // [lat,lon] -> lon,lat
-        sumLat += ring[i][0];
-        sumLon += ring[i][1];
-      }
-      const positions = Cesium.Cartesian3.fromDegreesArray(flat);
-      const baseColor = Cesium.Color.fromCssColorString(
-        poly.color || '#ff5252',
-      );
-      const fillAlpha = poly.fillOpacity != null ? poly.fillOpacity : 0.25;
-
-      const fillEnt = this.viewer.entities.add({
-        name: 'Arousal place',
-        polygon: {
-          hierarchy: new Cesium.PolygonHierarchy(positions),
-          material: baseColor.withAlpha(fillAlpha),
-          classificationType: Cesium.ClassificationType.BOTH,
-        },
-      });
-      this.clusterEntities.push(fillEnt);
-
-      // The outline is NOT clamp-to-ground: a ground polyline and the
-      // ClassificationType fill resolve depth in different passes and shimmer
-      // where they coincide. Lift it a few cm above the surface instead — over
-      // the sampled terrain height when Cesium World Terrain is on, else 0
-      // (the flat ellipsoid the rest of the 3D scene is built against).
-      // Solid colour, not PolylineDashMaterialProperty: Cesium recomputes the
-      // dash pattern relative to the camera every frame, which reads as the
-      // outline crawling whenever the camera moves.
-      const groundH = this._groundHeightAt(
-        sumLat / ring.length,
-        sumLon / ring.length,
-      );
-      const outH = groundH + 0.3;
-      const outFlat = [];
-      for (let i = 0; i < ring.length; i++) {
-        outFlat.push(ring[i][1], ring[i][0], outH);
-      }
-      outFlat.push(ring[0][1], ring[0][0], outH); // close the ring
-      const outlineEnt = this.viewer.entities.add({
-        polyline: {
-          positions: Cesium.Cartesian3.fromDegreesArrayHeights(outFlat),
-          width: 2.0,
-          material: baseColor.withAlpha(0.9),
-        },
-      });
-      this.clusterEntities.push(outlineEnt);
     });
   }
 }

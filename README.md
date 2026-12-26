@@ -175,7 +175,7 @@ The visualiser provides a full suite of research-grade methods for ambulatory ED
   - *Pedestrian GPS Filter Pipeline* — HDOP and fix-type gating, a constant-velocity Kalman filter with a Rauch-Tung-Striebel smoother (holding position while you stand still), optional road snapping, and smooth 10 Hz path reconstruction between fixes. Details in [`docs/gps_filtering_pipeline.md`](docs/gps_filtering_pipeline.md).
   - *Dual 2D/3D Rendering* — Toggle between interactive 2D maps and 3D globe terrain.
   - *Multi-Metric Path Colouring* — Dynamically colour paths by raw GSR, phasic arousal, tonic level, peak density, or RF field activity.
-  - *Spatial Hotspots & "Places"* — Spatial clustering of emotional arousal sites along walking routes.
+  - *Spatial Hotspots & "Places"* — Stars mark each walk's strongest responses. In Collective view, "Places" outline the spots where arousal peaks cluster across the walks.
   - *Collective Emotion Topography* — Multi-track aggregation generating shared contour surfaces and arousal isolines across groups of participants.
   - *Environmental Layers* — Overlaid OpenStreetMap geometries (buildings, parks, water), Sentinel-2 NDVI satellite vegetation greenness, and tri-band RF fluid fields.
 

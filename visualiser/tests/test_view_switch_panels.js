@@ -597,6 +597,39 @@ test('Surface Opacity and Min Walks per Place show when they are off, and Peak P
   assert.strictEqual($('peakPreservationGroup').style.display, '');
 });
 
+test('Arousal Places sidebar group and map Places button are shown only in Collective view', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const css = fs.readFileSync(path.join(__dirname, '../styles.css'), 'utf8');
+  assert.match(
+    css,
+    /\.main-layout:not\(\.collective-mode\)\s+#arousalPlacesGroup\b[^{]*\{[^}]*\bdisplay:\s*none\b/,
+    'styles.css hides #arousalPlacesGroup outside collective mode with display: none',
+  );
+  assert.match(
+    css,
+    /#mapPanel:not\(\[data-view="collective"\]\)\s+#btnToggleMapClusters\b[^{]*\{[^}]*\bdisplay:\s*none\b/,
+    'styles.css hides #btnToggleMapClusters outside collective mode with display: none',
+  );
+
+  const { $, click } = await boot();
+  const layout = $('mapPanel').closest('.main-layout');
+  assert.ok(!layout.classList.contains('collective-mode'));
+  assert.strictEqual($('mapPanel').dataset.view, 'single');
+
+  click($('btnCollectiveView'));
+  assert.ok(layout.classList.contains('collective-mode'));
+  assert.strictEqual($('mapPanel').dataset.view, 'collective');
+
+  click($('btnStreetView'));
+  assert.ok(!layout.classList.contains('collective-mode'));
+  assert.strictEqual($('mapPanel').dataset.view, 'street');
+
+  click($('btnLiveView'));
+  assert.ok(!layout.classList.contains('collective-mode'));
+  assert.strictEqual($('mapPanel').dataset.view, 'live');
+});
+
 test('Street View modal hides Mapillary link on Google tab and loads embed on key save', async () => {
   const { window, $ } = await boot();
   const prevStorageDesc = Object.getOwnPropertyDescriptor(

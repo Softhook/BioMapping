@@ -123,7 +123,6 @@ function changed(track) {
     AppState.mapManager?.refreshPeakMarkers?.(
       track.analyzer,
       track.gpsFilterParams,
-      { skipClustering: true },
     );
   }
   AppState.emit('media:updated');

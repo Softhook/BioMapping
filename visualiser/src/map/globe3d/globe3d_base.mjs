@@ -235,20 +235,15 @@ export class GSRGlobeBase {
     // (GSRAnalyzer.placeOf).
     this.trackWidth = options.trackWidth || 5;
     // Panel-header layer toggles that mirror the 2D map's. Hotspots are
-    // analyzer.memorableEvents (same set the flat map dots use); cluster blobs
-    // are the 2D map's already-computed concave hulls, handed in via
-    // renderData({ clusterPolygons }) so the 2D view stays the source of truth.
+    // analyzer.memorableEvents (same set the flat map dots use).
     this.showHotspots = true;
     this.showLabels = true;
-    this.showClusters = true;
-    this.currentClusterPolygons = [];
 
     // Entity / primitive collections
     this.trackEntities = [];
     this.wallPrimitive = null;
     this.peakEntities = [];
     this.hotspotEntities = [];
-    this.clusterEntities = [];
     this.scrubEntity = null;
     this.buildingsTileset = null;
     this.buildingPrimitive = null;
@@ -558,7 +553,6 @@ export class GSRGlobeBase {
     this.currentPeaks = [];
     if (this._metricSeriesCache) this._metricSeriesCache.clear();
     this._mc = null;
-    this._clusterBlobSig = null;
   }
 
   /** Surface a recoverable problem to the user via GSRNotices, falling back to console. */
@@ -973,10 +967,6 @@ export class GSRGlobeBase {
    * @param {Array}   [opts.drawPoints]  Display points from the host (the exact
    *                                     array the 2D map drew). Required — at least
    *                                     2 points, or nothing renders.
-   * @param {Array}   [opts.clusterPolygons]  Spatial-cluster hulls the 2D map has
-   *                                     already computed — [{ ring:[[lat,lon],…],
-   *                                     color, fillOpacity }]. Drawn as ground
-   *                                     blobs when the Clusters toggle is on.
    * @param {boolean} [opts.isPreview=false]  Suppress the initial fly-to-track.
    */
   renderData(analyzer, gpsParams, opts = {}) {
@@ -1000,11 +990,7 @@ export class GSRGlobeBase {
       isPreview = false,
       colorMetric,
       colorRange,
-      clusterPolygons,
     } = opts;
-    this.currentClusterPolygons = Array.isArray(clusterPolygons)
-      ? clusterPolygons
-      : [];
 
     if (colorMetric) this.activeColoringMetric = colorMetric;
     this.externalColorRange =
@@ -1207,16 +1193,14 @@ export class GSRGlobeBase {
   }
 
   /**
-   * Clear and rebuild every 3D layer (wall + path, peak spires, hotspots,
-   * cluster ground-blobs, RF volume) from the cached track, all inside one
-   * EntityCollection batch so the Cesium Visualizers diff the add/remove churn
-   * once rather than per entity.
+   * Clear and rebuild every 3D layer (wall + path, peak spires, hotspots, RF
+   * volume) from the cached track, all inside one EntityCollection batch so
+   * the Cesium Visualizers diff the add/remove churn once rather than per
+   * entity.
    *
    * Shared by renderData() (a fresh track — currentAnalyzer/currentDrawPoints/
    * currentPeaks are assigned just before the call) and _refreshTrack() (a
-   * slider-driven refresh from the same cached track). Both had grown a
-   * byte-identical copy of this sequence, so a fix to one — the batch, the
-   * clear order, _syncClusterBlobs — had to be mirrored into the other by hand.
+   * slider-driven refresh from the same cached track).
    * @protected
    */
   _rebuildLayers() {
@@ -1235,10 +1219,6 @@ export class GSRGlobeBase {
         self._renderPeakSpires(this.currentAnalyzer, this.currentPeaks);
       }
       if (this.showHotspots) self._renderHotspots(this.currentAnalyzer);
-      // Ground blobs only when the hulls / Clusters toggle actually changed — a
-      // GSR/GPS/extrusion/metric slider push never touches them, and
-      // clamp-to-ground primitives blink on remove+add (see _syncClusterBlobs).
-      self._syncClusterBlobs();
       // Replay tour: hide the wall segments / markers the clock hasn't reached.
       if (this._replay) this._applyReplayReveal();
       // RF volume: its raw Primitive is lost on context restore and stale after
@@ -1284,7 +1264,7 @@ export class GSRGlobeBase {
     if (this._hotspotLabels) prims.raiseToTop(this._hotspotLabels);
   }
 
-  /** Re-draw the wall + the peak/hotspot/cluster/RF layers from the cached track. */
+  /** Re-draw the wall + the peak/hotspot/RF layers from the cached track. */
   _refreshTrack() {
     // May run a frame late now (setExtrusionScale coalesces via rAF), so guard
     // the viewer explicitly in case a destroy()/context-loss landed in between.

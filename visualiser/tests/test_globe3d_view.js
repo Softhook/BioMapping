@@ -226,7 +226,6 @@ test('shared header toggles dispatch to the globe manager while 3D is the mounte
     ['btnToggleMapPeaks', 'peaks'],
     ['btnToggleMapHotspots', 'hotspots'],
     ['btnToggleMapLabels', 'labels'],
-    ['btnToggleMapClusters', 'clusters'],
     ['btnToggleRFFluid', 'rf'],
   ]) {
     const btn = window.document.getElementById(btnId);
@@ -238,6 +237,15 @@ test('shared header toggles dispatch to the globe manager while 3D is the mounte
       `#${btnId} click reached the globe manager`,
     );
   }
+
+  // Places is Collective-only, so clicking it never touches the 3D globe.
+  const callsBeforePlaces = calls.length;
+  window.document.getElementById('btnToggleMapClusters').click();
+  assert.strictEqual(
+    calls.length,
+    callsBeforePlaces,
+    '#btnToggleMapClusters does not forward to the 3D globe',
+  );
 
   V.manager = null;
   V.isActive = false;

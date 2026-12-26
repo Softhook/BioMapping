@@ -224,7 +224,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     this._renderArousalPlacesFor(
       allActivePeaksAcrossTracks,
       activeTracks.map((t) => this._placesTrack(t.id, t.analyzer)),
-      { collective: true, activeTrackCount: activeTracks.length },
+      { activeTrackCount: activeTracks.length },
     );
 
     // 2. Zoom and Pan Map to fit collective bounding envelope BEFORE projecting

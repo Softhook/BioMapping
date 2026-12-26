@@ -768,12 +768,12 @@ test('saveActiveGpsParams: leaves the walk alone outside Single view', () => {
     resetSpies();
     global.AppState = freshAppState({ viewMode });
     const t1 = makeTrack('t1');
-    const own = { maxHdop: 3, maxSpeed: 3, placeMergeDistance: 35 };
+    const own = { maxHdop: 3, maxSpeed: 3, trackWeight: 5 };
     t1.gpsFilterParams = own;
     global.AppState.collectiveManager.addTrack(t1);
     global.AppState.activeTrackId = 't1';
     global.GSRStorage = setSingletonShape(RealGSRStorage, {
-      readGpsSliderValues: () => ({ placeMergeDistance: 100 }),
+      readGpsSliderValues: () => ({ trackWeight: 9 }),
     });
 
     GSRTrackManager.saveActiveGpsParams();
@@ -798,7 +798,7 @@ test('saveActiveGpsParams: no-op when there is no active track', () => {
 // loadActiveGpsParams delegates the slider-key mapping to
 // GSRStorage.writeGpsSliderValues (covered directly in test_storage.js); it
 // only owns the guard for an absent/param-less track.
-test('loadActiveGpsParams: forwards gpsFilterParams to GSRStorage.writeGpsSliderValues', () => {
+test('loadActiveGpsParams: forwards gpsFilterParams directly to GSRStorage.writeGpsSliderValues', () => {
   resetSpies();
   global.AppState = freshAppState();
   const seen = [];
@@ -809,21 +809,8 @@ test('loadActiveGpsParams: forwards gpsFilterParams to GSRStorage.writeGpsSlider
 
   const gpsParams = { maxSpeed: 3, rdpTolerance: 1.5 };
   GSRTrackManager.loadActiveGpsParams({ gpsFilterParams: gpsParams });
-  // A walk saved without Places settings gets the defaults, not the
-  // previous slider value; one that has its own keeps them.
-  GSRTrackManager.loadActiveGpsParams({
-    gpsFilterParams: { placeMergeDistance: 80, maxArousalPlaces: 5 },
-  });
 
-  const AP = require('../src/core/constants.mjs').GSR_CONST.AROUSAL_PLACES;
-  assert.deepStrictEqual(seen, [
-    {
-      placeMergeDistance: AP.mergeM,
-      maxArousalPlaces: AP.maxPlaces,
-      ...gpsParams,
-    },
-    { placeMergeDistance: 80, maxArousalPlaces: 5 },
-  ]);
+  assert.deepStrictEqual(seen, [gpsParams]);
   global.GSRStorage = setSingletonShape(RealGSRStorage, defaultGSRStorage);
   delete global.AppState;
 });

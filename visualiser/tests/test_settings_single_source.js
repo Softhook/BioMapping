@@ -70,34 +70,61 @@ test('Single view analyses the open walk with its saved settings, not what a sli
   assert.notStrictEqual(walk('a').filterParams.peakThreshold, 0.2);
 });
 
-test('in Collective view the Places sliders save into Collective’s settings only, and the map reads them', async () => {
+test('Places sliders save into Collective’s settings only, and Single view neither reads nor renders Places', async () => {
   const { window, AS, walk, move } = await boot();
-  const walkPlaces = structuredClone(walk('a').gpsFilterParams);
+  const walkGps = structuredClone(walk('a').gpsFilterParams);
   window.GSREvents.showView('collective');
   move('placeMergeDistance', 85);
   assert.strictEqual(AS.collectivePlaces.placeMergeDistance, 85);
   assert.deepStrictEqual(
     walk('a').gpsFilterParams,
-    walkPlaces,
+    walkGps,
     'the open walk’s settings are untouched',
   );
 
   const mm = AS.mapManager;
   assert.strictEqual(
-    mm._arousalPlaceParams({ collective: true, activeTrackCount: 2 }).mergeM,
+    mm._arousalPlaceParams({ activeTrackCount: 2 }).mergeM,
     85,
     'the Collective map uses Collective’s setting',
   );
-  assert.strictEqual(
-    mm._arousalPlaceParams({ collective: false, activeTrackCount: 1 }).mergeM,
-    walkPlaces.placeMergeDistance ?? window.GSR_CONST.AROUSAL_PLACES.mergeM,
-    'a single walk’s map uses the walk’s own',
-  );
 
-  // Back in Single view the sliders show the walk's own value again.
+  // Single view renders no Places and does not overwrite Collective's setting.
   window.GSREvents.showView('single');
+  assert.strictEqual(mm.clusterLayers.length, 0);
+  assert.strictEqual(AS.collectivePlaces.placeMergeDistance, 85);
   assert.strictEqual(
     Number(window.document.getElementById('placeMergeDistance').value),
-    walkPlaces.placeMergeDistance ?? window.GSR_CONST.AROUSAL_PLACES.mergeM,
+    85,
+    'Single view leaves Collective’s Places slider value alone',
   );
+
+  // Back in Collective view the slider still shows 85.
+  window.GSREvents.showView('collective');
+  assert.strictEqual(
+    Number(window.document.getElementById('placeMergeDistance').value),
+    85,
+  );
+});
+
+test('a project opened in Single view shows its saved Places settings once Collective view opens', async () => {
+  const { window, AS } = await boot();
+  const saved = {
+    placeMergeDistance: 90,
+    maxArousalPlaces: 7,
+    minPlaceWalks: 3,
+  };
+  window.GSRCollectiveProject._restoreProjectState(
+    { settings: { sliders: saved, contour: {} } },
+    'a',
+  );
+  assert.deepStrictEqual({ ...AS.collectivePlaces }, saved);
+
+  window.GSREvents.showView('collective');
+  const $ = (id) => window.document.getElementById(id);
+  for (const [id, value] of Object.entries(saved)) {
+    assert.strictEqual(Number($(id).value), value, `#${id} shows it`);
+  }
+  assert.strictEqual($('valPlaceMergeDistance').innerText, '90 m');
+  assert.strictEqual($('valMinPlaceWalks').innerText, '3 walks');
 });

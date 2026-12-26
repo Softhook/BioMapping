@@ -123,12 +123,9 @@ export const GSRStorage = {
   ],
 
   /**
-   * The Arousal Places settings. Each walk has its own (in gpsFilterParams,
-   * shown in Single view) and Collective view has a separate set
-   * (AppState.collectivePlaces); the same sliders show whichever applies.
+   * The Arousal Places settings. They belong only to Collective view
+   * (AppState.collectivePlaces), never to an individual walk.
    * Keep in step with GSRCollectiveProject.COLLECTIVE_SLIDER_KEYS.
-   * minPlaceWalks is Collective-only: it is never read into a walk's
-   * gpsFilterParams (see saveCollectivePlaces).
    */
   PLACE_KEYS: ['placeMergeDistance', 'maxArousalPlaces', 'minPlaceWalks'],
 
@@ -171,7 +168,6 @@ export const GSRStorage = {
     const S = AppState.sliders;
     if (!S) return null;
     const D = GSR_CONST.GPS_DEFAULT;
-    const AP = GSR_CONST.AROUSAL_PLACES;
     const maxSpeed = sliderVal(S.gpsMaxSpeed, D.maxSpeed);
     return {
       maxHdop: sliderVal(S.gpsMaxHdop, D.maxHdop),
@@ -179,18 +175,16 @@ export const GSRStorage = {
       rdpTolerance: sliderVal(S.gpsRDP, D.rdpTolerance),
       downsample: sliderVal(S.gpsDownsample, D.downsample ? 1 : 0, parseInt),
       trackWeight: sliderVal(S.gpsTrackWeight, D.trackWeight, parseInt),
-      placeMergeDistance: sliderVal(S.placeMergeDistance, AP.mergeM),
-      maxArousalPlaces: sliderVal(S.maxArousalPlaces, AP.maxPlaces, parseInt),
     };
   },
 
   /**
-   * Write GPS and spatial clustering slider values to the DOM.
+   * Write per-walk GPS slider values to the DOM. Only keys in `gpsMap` are
+   * written.
    *
    * @param {object} gps - GPS parameter values.
-   * @param {{skipKeys?: string[]}} [opts] - keys to leave untouched
    */
-  writeGpsSliderValues(gps, { skipKeys = [] } = {}) {
+  writeGpsSliderValues(gps) {
     if (!gps || typeof gps !== 'object') return;
     const S = AppState.sliders;
     if (!S) return;
@@ -201,15 +195,13 @@ export const GSRStorage = {
       rdpTolerance: 'gpsRDP',
       downsample: 'gpsDownsample',
       trackWeight: 'gpsTrackWeight',
-      placeMergeDistance: 'placeMergeDistance',
-      maxArousalPlaces: 'maxArousalPlaces',
     };
 
     for (const [key, val] of Object.entries(gps)) {
-      if (val === undefined || skipKeys.includes(key)) continue;
-      const sliderKey =
-        gpsMap[key] || `gps${key.charAt(0).toUpperCase()}${key.slice(1)}`;
-      const slider = S[sliderKey] || S[key];
+      if (val === undefined) continue;
+      const sliderKey = gpsMap[key];
+      if (!sliderKey) continue;
+      const slider = S[sliderKey];
       if (slider) {
         slider.value = val;
       }
@@ -218,16 +210,18 @@ export const GSRStorage = {
 
   /** Store the Places sliders' values as Collective view's own settings. */
   saveCollectivePlaces() {
-    const gps = this.readGpsSliderValues();
-    if (!gps) return;
+    const S = AppState.sliders;
+    if (!S) return;
+    const AP = GSR_CONST.AROUSAL_PLACES;
     const current = {
-      ...gps,
-      minPlaceWalks: sliderVal(
-        AppState.sliders.minPlaceWalks,
-        GSR_CONST.AROUSAL_PLACES.minWalks,
-        parseInt,
-      ),
+      placeMergeDistance: sliderVal(S.placeMergeDistance, AP.mergeM),
+      maxArousalPlaces: sliderVal(S.maxArousalPlaces, AP.maxPlaces, parseInt),
+      minPlaceWalks: sliderVal(S.minPlaceWalks, AP.minWalks, parseInt),
     };
+    if (!AppState.collectivePlaces) {
+      AppState.collectivePlaces = current;
+      return;
+    }
     for (const key of this.PLACE_KEYS) {
       AppState.collectivePlaces[key] = current[key];
     }
@@ -257,7 +251,12 @@ export const GSRStorage = {
 
   /** Show Collective view's own Places settings on the sliders. */
   showCollectivePlaces() {
-    this.writeGpsSliderValues(AppState.collectivePlaces);
+    const S = AppState.sliders;
+    if (!S) return;
+    for (const key of this.PLACE_KEYS) {
+      const val = AppState.collectivePlaces?.[key];
+      if (val !== undefined && S[key]) S[key].value = val;
+    }
   },
 
   /**

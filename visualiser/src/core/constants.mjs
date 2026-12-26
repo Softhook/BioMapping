@@ -584,15 +584,15 @@ export const GSR_CONST = {
     ampWeightMax: 3.0, // ceiling so one extreme outlier can't blow out the whole field
   },
 
-  // ── Arousal Places ──────────────────────────────────────────────────────
+  // ── Arousal Places (Collective view only) ───────────────────────────────
   // The map's discrete, clickable "where did responses concentrate" layer
   // (spatial/arousal_places.mjs buildPlaces + map/manager/arousal_places.mjs
   // _renderArousalPlaces).
   // A place is a proximity cluster of arousal peaks, scored by dwell-normalised
   // phasic-response energy so "lots of peaks because the walker dawdled here"
-  // doesn't outrank a genuinely arousing spot. mergeM (#placeMergeDistance)
-  // and maxPlaces (#maxArousalPlaces) are the two UI sliders;
-  // everything else is derived or fixed.
+  // doesn't outrank a genuinely arousing spot. mergeM (#placeMergeDistance),
+  // maxPlaces (#maxArousalPlaces) and minWalks (#minPlaceWalks) are the three
+  // UI sliders; everything else is derived or fixed.
   AROUSAL_PLACES: {
     mergeM: 35, // default grouping radius in metres (compactClusters leader radius)
     seedSeparationFactor: 1.8, // compactClusters: two place centres must be >= this * mergeM apart;
@@ -609,11 +609,11 @@ export const GSR_CONST = {
     minMembers: 3, // drop single-walk clusters smaller than this (kept if >=2 walks agree)
     maxPlaces: 20, // cap the map to the top-N places by rank score
     minWalks: 2, // Collective view (#minPlaceWalks): a place needs peaks from at least this
-    // many walks; 1 = off. Capped at the number of loaded walks. Single view ignores it.
+    // many walks; 1 = off. Capped at the number of loaded walks.
     walkRankExponent: 0.5, // rank score = rate * (walks that reacted ** this): a place 4
     // walks reacted at needs half the rate of a one-walk place to rank level with it.
-    // Calm passes already lower the rate, so this doesn't favour busy routes. Single
-    // view (always one walk) is unaffected; 0 = rank by rate alone.
+    // Calm passes already lower the rate, so this doesn't favour busy routes.
+    // A lone walk in Collective view is unaffected; 0 = rank by rate alone.
   },
 
   // ── Overlap-aware path colour ─────────────────────────────────────────

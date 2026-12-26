@@ -448,7 +448,7 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
         getCollectivePlaceGeoms,
         _arousalPlaceParams,
         showClusters: true,
-        _lastArousalInput: { view: { collective: true } },
+        _lastArousalInput: { view: { activeTrackCount: 2 } },
         _renderedPlaceGeoms: [{ label: 'P1', lat: 51.5, lon: -0.1, rings: [] }],
       };
 
@@ -495,9 +495,9 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       const popupNoPlace = createdMarkers[0].popupFn();
       assert.equal(popupNoPlace.textContent.includes('P1'), false);
 
-      // Stale Single-view cache is ignored when _lastArousalInput is not collective
+      // Once the map is cleared (no last input), no place is named
       mapManager.showClusters = true;
-      mapManager._lastArousalInput = { view: { collective: false } };
+      mapManager._lastArousalInput = null;
       syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
       assert.equal(
         createdMarkers[0].popupFn().textContent.includes('P1'),
@@ -505,7 +505,7 @@ describe('syncCollectiveMediaOnMap (Leaflet integration)', () => {
       );
 
       // Restore collective places for zoom check
-      mapManager._lastArousalInput = { view: { collective: true } };
+      mapManager._lastArousalInput = { view: { activeTrackCount: 2 } };
       syncCollectiveMediaOnMap(mapManager, [t1, t2], { visible: true });
 
       // Zooming updates icon sizing

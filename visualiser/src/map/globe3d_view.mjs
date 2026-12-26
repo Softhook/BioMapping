@@ -876,7 +876,7 @@ export const GSRGlobe3DView = {
    * A shared layer toggle was flipped. events_map_panel.mjs has already driven the 2D map
    * and the button's .active class; mirror it onto the globe. No-op unless the
    * 3D surface is mounted.
-   * @param {'peaks'|'hotspots'|'labels'|'clusters'|'rf'} name
+   * @param {'peaks'|'hotspots'|'labels'|'rf'} name
    * @param {boolean} on
    */
   applyToggle(name, on) {
@@ -892,9 +892,6 @@ export const GSRGlobe3DView = {
         break;
       case 'labels':
         mgr.toggleLabels(on);
-        break;
-      case 'clusters':
-        mgr.toggleClusters(on);
         break;
       case 'rf':
         if (els.rfRow) els.rfRow.style.display = on ? 'flex' : 'none';
@@ -1060,7 +1057,6 @@ export const GSRGlobe3DView = {
       mgr.showPeaks = !!mm.showPeaks;
       mgr.showHotspots = !!mm.showHotspots;
       mgr.showLabels = !!mm.showLabels;
-      mgr.showClusters = !!mm.showClusters;
     }
 
     const rfBtn2d = document.getElementById('btnToggleRFFluid');
@@ -1276,23 +1272,6 @@ export const GSRGlobe3DView = {
     // Single-track scope: reuse the 2D view's exact drawPoints.
     const drawPoints = mm._lastDrawPoints || [];
 
-    // Hand the 2D map's already-computed spatial-cluster hulls to the globe so
-    // its "Clusters" toggle draws the same blobs (see _renderClusterBlobs).
-    const clusterPolygons = [];
-    for (const poly of mm.clusterLayers || []) {
-      if (!poly || typeof poly.getLatLngs !== 'function') continue;
-      let latlngs = poly.getLatLngs();
-      while (Array.isArray(latlngs) && Array.isArray(latlngs[0]))
-        latlngs = latlngs[0]; // outer ring
-      if (!Array.isArray(latlngs) || latlngs.length < 3) continue;
-      const o = poly.options || {};
-      clusterPolygons.push({
-        ring: latlngs.map((ll) => [ll.lat, ll.lng]),
-        color: o.fillColor || o.color,
-        fillOpacity: o.fillOpacity,
-      });
-    }
-
     // Frame the track when the caller asked (surface first opened) OR when the
     // active track changed since the last push — picking a different track in
     // the left library list should pan the globe to fit it, like the 2D map.
@@ -1305,7 +1284,6 @@ export const GSRGlobe3DView = {
       drawPoints: drawPoints && drawPoints.length >= 2 ? drawPoints : undefined,
       colorMetric: metric,
       colorRange,
-      clusterPolygons,
       isPreview: !(opts.fly || trackChanged),
     });
     GSRGlobe3DMedia.render(mgr, AppState.activeTrack);

@@ -407,13 +407,10 @@ test('GSRCollectiveProject.exportProject() with a loaded track completes success
 // Two walks whose CSVs carry different GSR + GPS settings.
 const csvWith = (gsr, gps) =>
   `# FilterParams:${JSON.stringify(gsr)}\n# GpsFilterParams:${JSON.stringify(gps)}\n${SAMPLE_CSV}`;
-const ANNA = csvWith(
-  { peakThreshold: 0.2, shapeMinSnr: 4 },
-  { placeMergeDistance: 20, maxSpeed: 2.0 },
-);
+const ANNA = csvWith({ peakThreshold: 0.2, shapeMinSnr: 4 }, { maxSpeed: 2.0 });
 const BEN = csvWith(
   { peakThreshold: 0.045, shapeMinSnr: 2.5 },
-  { placeMergeDistance: 80, maxSpeed: 6.0 },
+  { maxSpeed: 6.0 },
 );
 
 async function bootWithAnnaAndBen() {
@@ -473,11 +470,11 @@ test("collective view: clicking tracks never overwrites another track's GSR sett
   );
 });
 
-test("collective view: Places sliders are Collective view's own setting — no walk's is changed, and each view keeps its own", async () => {
+test("collective view: Places sliders are Collective view's own setting — no walk's is changed", async () => {
   const { window, document, anna, ben, click } = await bootWithAnnaAndBen();
   const slider = document.getElementById('placeMergeDistance');
-  const annaOwn = anna.gpsFilterParams.placeMergeDistance;
-  const benOwn = ben.gpsFilterParams.placeMergeDistance;
+  assert.strictEqual(anna.gpsFilterParams.placeMergeDistance, undefined);
+  assert.strictEqual(ben.gpsFilterParams.placeMergeDistance, undefined);
   click('btnCollectiveView');
 
   slider.value = '55';
@@ -485,15 +482,16 @@ test("collective view: Places sliders are Collective view's own setting — no w
   await new Promise((r) => setTimeout(r, 50)); // rafCoalesce
 
   assert.strictEqual(window.AppState.collectivePlaces.placeMergeDistance, 55);
-  assert.strictEqual(anna.gpsFilterParams.placeMergeDistance, annaOwn);
-  assert.strictEqual(ben.gpsFilterParams.placeMergeDistance, benOwn);
+  assert.strictEqual(anna.gpsFilterParams.placeMergeDistance, undefined);
+  assert.strictEqual(ben.gpsFilterParams.placeMergeDistance, undefined);
 
   window.GSRTrackManager.switchActiveTrack(anna.id);
   assert.strictEqual(slider.value, '55', 'not reset by a click');
 
-  // Single view shows the open walk's own value; back in Collective, its own.
+  // Switching to Single view and back leaves Collective's Places setting alone.
   click('btnSingleView');
-  assert.strictEqual(slider.value, String(annaOwn));
+  assert.strictEqual(window.AppState.collectivePlaces.placeMergeDistance, 55);
+  assert.strictEqual(slider.value, '55');
   click('btnCollectiveView');
   assert.strictEqual(slider.value, '55');
 });
@@ -514,7 +512,7 @@ test("returning to Single view restores the active track's own settings into the
   window.GSRTrackManager.switchActiveTrack(anna.id);
   click('btnSingleView');
   assert.strictEqual(document.getElementById('peakThreshold').value, '0.2');
-  assert.strictEqual(document.getElementById('placeMergeDistance').value, '20');
+  assert.strictEqual(document.getElementById('gpsMaxSpeed').value, '2');
   assert.strictEqual(anna.filterParams.peakThreshold, 0.2);
 });
 

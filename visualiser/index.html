@@ -557,7 +557,7 @@
                 <span class="slider-value" id="valPlaceMergeDistance">35 m</span>
               </div>
               <input type="range" id="placeMergeDistance" min="10" max="120" step="5" value="35">
-              <p class="help-text">Group arousal peaks into one place when they fall within this distance of each other. Each place is scored by arousal energy per unit dwell time; in the collective view it is styled by how many walks agree.</p>
+              <p class="help-text">Group arousal peaks into one place when they fall within this distance of each other. Each place is scored by arousal energy per unit dwell time and styled by how many walks agree.</p>
             </div>
 
             <div class="slider-group">
@@ -944,6 +944,7 @@
                 <button class="btn btn-outline active" id="btnToggleMapPeaks" title="Show or hide peak markers on the map" type="button">Peaks</button>
                 <button class="btn btn-outline active" id="btnToggleMapHotspots" title="Show or hide top hotspot stars on the map" type="button">Hotspots</button>
                 <button class="btn btn-outline active" id="btnToggleMapLabels" title="Show or hide peak labels on the map" type="button">Labels</button>
+                <!-- Collective view only (styles.css) -->
                 <button class="btn btn-outline active" id="btnToggleMapClusters" title="Show or hide grouped arousal places on the map" type="button">Places</button>
                 <button class="btn btn-outline" id="btnToggleJunctionDebug" title="Needs OpenStreetMap data — retrieve Spatial Data first" disabled type="button">Junctions</button>
                 <button class="btn btn-outline" id="btnToggleOsmShapes" title="Toggle OpenStreetMap layers (2D building/park/water shapes, 3D buildings on the globe). Retrieves the data on demand — from the shared local cache, or the Overpass API — the first time it is switched on." type="button">OSM</button>

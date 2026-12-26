@@ -9,8 +9,8 @@
  * refreshCollectivePeakMarkers).
  *
  * The Arousal Places layer lives in its own split (manager/arousal_places.mjs);
- * _renderPeakMarkers() and renderCollectiveData() both feed it via
- * _renderArousalPlacesFor().
+ * renderCollectiveData() feeds it via _renderArousalPlacesFor() (Collective
+ * view only).
  *
  * Cartographic label placement + HTML builders live in GSRLabelManager
  * (render/label_placement.mjs); peak-popup DOM builders in MapPopups
@@ -268,10 +268,8 @@ export class GSRMapPeaks extends GSRMapPath {
     return collectLabelObstacles(this, tracksOrTrack, opts);
   }
 
-  _renderPeakMarkers(analyzer, track, options) {
-    options = options || {};
+  _renderPeakMarkers(analyzer, track) {
     const trackId = track ? track.id : 'single';
-    const activePeaks = options.skipClustering ? null : [];
 
     this._labelledPeakEntries = [];
     this._lastLabelRelayout = { mode: 'single', analyzer, track };
@@ -288,22 +286,12 @@ export class GSRMapPeaks extends GSRMapPath {
       buildPopup: (peak, index, coords, marker) =>
         MapPopups.buildSinglePeakPopup(analyzer, peak, index, coords, marker),
       onClick: (index) => GSRUI.focusOnPeak(index, 'map'),
-      activePeaksSink: activePeaks,
+      activePeaksSink: null,
       trackId,
       obstacles: track
         ? collectLabelObstacles(this, track, { collective: false })
         : null,
     });
-
-    if (!options.skipClustering && activePeaks) {
-      /** @type {GSRMapManager} */ (
-        /** @type {unknown} */ (this)
-      )._renderArousalPlacesFor(
-        activePeaks,
-        [this._placesTrack(trackId, analyzer)],
-        { collective: false, activeTrackCount: 1 },
-      );
-    }
   }
 
   /**

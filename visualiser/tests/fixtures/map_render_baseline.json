@@ -1,5 +1,5 @@
 {
-  "savedFrom": "adf418f",
+  "savedFrom": "6eb1e31",
   "parts": {
     "line_0s_w5_gsr": {
       "count": 1,
@@ -12,10 +12,6 @@
     "hotspots_0s": {
       "count": 6,
       "hash": "f52ea8a1d290da72"
-    },
-    "places_0s": {
-      "count": 13,
-      "hash": "5005a3195efe3af3"
     },
     "line_0s_w5_phasic": {
       "count": 1,
@@ -85,10 +81,6 @@
       "count": 6,
       "hash": "916bbfe719e36277"
     },
-    "places_2s": {
-      "count": 13,
-      "hash": "62aeb2eb75745db7"
-    },
     "line_2s_w5_phasic": {
       "count": 1,
       "hash": "bb49b569025799b4"
@@ -156,10 +148,6 @@
     "hotspots_5.3s": {
       "count": 6,
       "hash": "465a049978f86235"
-    },
-    "places_5.3s": {
-      "count": 13,
-      "hash": "242170903eb2b137"
     },
     "line_5.3s_w5_phasic": {
       "count": 1,

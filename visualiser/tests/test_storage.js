@@ -234,8 +234,14 @@ test('readGpsSliderValues: falls back to GPS_DEFAULT for every field when slider
     !('peakLatency' in result),
     'the Response delay is a project setting, not a GPS one',
   );
-  assert.strictEqual(result.placeMergeDistance, 35);
-  assert.strictEqual(result.maxArousalPlaces, 20);
+  assert.ok(
+    !('placeMergeDistance' in result),
+    'Places settings belong only to Collective view',
+  );
+  assert.ok(
+    !('maxArousalPlaces' in result),
+    'Places settings belong only to Collective view',
+  );
 });
 
 test('readGpsSliderValues: reads values from present sliders', () => {
@@ -255,8 +261,8 @@ test('readGpsSliderValues: reads values from present sliders', () => {
   assert.strictEqual(result.rdpTolerance, 1.5);
   assert.strictEqual(result.downsample, 1);
   assert.strictEqual(result.trackWeight, 8);
-  assert.strictEqual(result.placeMergeDistance, 50);
-  assert.strictEqual(result.maxArousalPlaces, 12);
+  assert.ok(!('placeMergeDistance' in result));
+  assert.ok(!('maxArousalPlaces' in result));
 });
 
 // ── GSRStorage.readContourSliderValues() ────────────────────────────────
@@ -822,6 +828,32 @@ test('applyPreset: unchanged radii do not re-enrich', () => {
   assert.deepStrictEqual(uiCalls, []);
 });
 
+test('saveCollectivePlaces and showCollectivePlaces: round-trip all 3 PLACE_KEYS independently of GPS sliders', () => {
+  resetGlobals();
+  global.AppState.collectivePlaces = {};
+  global.AppState.sliders = {
+    placeMergeDistance: el(65),
+    maxArousalPlaces: el(14),
+    minPlaceWalks: el(3),
+  };
+  GSRStorage.saveCollectivePlaces();
+  assert.deepStrictEqual(global.AppState.collectivePlaces, {
+    placeMergeDistance: 65,
+    maxArousalPlaces: 14,
+    minPlaceWalks: 3,
+  });
+
+  global.AppState.sliders = {
+    placeMergeDistance: el(0),
+    maxArousalPlaces: el(0),
+    minPlaceWalks: el(0),
+  };
+  GSRStorage.showCollectivePlaces();
+  assert.strictEqual(global.AppState.sliders.placeMergeDistance.value, 65);
+  assert.strictEqual(global.AppState.sliders.maxArousalPlaces.value, 14);
+  assert.strictEqual(global.AppState.sliders.minPlaceWalks.value, 3);
+});
+
 test('resetCollectivePlaces: restores the shipped Arousal Places defaults', () => {
   resetGlobals();
   global.AppState.collectivePlaces = {
@@ -872,7 +904,7 @@ test('applyPreset: swallows an error thrown by track.analyzer.analyze() and stil
 
 // ── GSRStorage.writeGpsSliderValues() ───────────────────────────────────
 
-test('writeGpsSliderValues: sets GPS slider values and handles mapped keys', () => {
+test('writeGpsSliderValues: sets per-walk GPS sliders and ignores legacy Places keys', () => {
   resetGlobals();
   const S = {
     gpsMaxHdop: el(0),
@@ -880,8 +912,8 @@ test('writeGpsSliderValues: sets GPS slider values and handles mapped keys', () 
     gpsRDP: el(0),
     gpsDownsample: el(0),
     gpsTrackWeight: el(0),
-    placeMergeDistance: el(0),
-    maxArousalPlaces: el(0),
+    placeMergeDistance: el(55),
+    maxArousalPlaces: el(9),
   };
   global.AppState.sliders = S;
 
@@ -900,8 +932,8 @@ test('writeGpsSliderValues: sets GPS slider values and handles mapped keys', () 
   assert.strictEqual(S.gpsRDP.value, 1.2);
   assert.strictEqual(S.gpsDownsample.value, 1);
   assert.strictEqual(S.gpsTrackWeight.value, 3);
-  assert.strictEqual(S.placeMergeDistance.value, 40);
-  assert.strictEqual(S.maxArousalPlaces.value, 15);
+  assert.strictEqual(S.placeMergeDistance.value, '55');
+  assert.strictEqual(S.maxArousalPlaces.value, '9');
 });
 
 test('applyPreset: rejects primitive values and arrays', () => {

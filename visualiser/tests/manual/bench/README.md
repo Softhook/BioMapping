@@ -47,7 +47,7 @@ Filenames may omit `.csv`.
 | `arousal-places` | `compactClusters` + `buildPlaces` + every `getConcaveBlob`, split out | peak/merge slider, exclusion toggle |
 | `label-placement` | `GSRLabelManager.computeLabelPositions` at 25 / 100 / all peaks labelled | every peak-marker render |
 | `gps-pipeline` | `_getOrBuildDrawPoints` for a GPS-slider frame (maxSpeed nudged each iter so the whole cache chain, reconstruct included, genuinely misses) | every GPS-slider frame |
-| `render-single` | `renderData()` full · `refreshPeakMarkers()` warm-cache · forced miss | single-track map redraw |
+| `render-single` | `renderData()` full · `refreshPeakMarkers()` | single-track map redraw |
 | `graph-draw` | p5 `draw()` at full zoom and a 60 s window (16.6 ms = one 60fps frame) | every hover / scrub / redraw |
 | `contour-surface` | `generateContourSurface()` IDW vs "peaks" KDE | collective contour slider |
 | `render-collective` | `renderCollectiveData()` **cold**, with the `buildPlaces` portion broken out | enter collective / add track / exclusion / merge slider |
@@ -60,10 +60,10 @@ as one fixture (one row); the rest are one row per track.
 - **Mock Leaflet.** Layer add/remove is modelled with Maps/Arrays, no real DOM.
   Pure-compute numbers (`analyze`, `arousal-places`, `label-placement`,
   `signal-metrics`, `gps-pipeline`) are faithful. Anything that builds map
-  layers (`render-single` warm, `render-collective`) understates a real
+  layers (`render-single`, `render-collective`) understates a real
   browser — the browser adds marker/polygon DOM cost on top.
 - **Fresh boot + track reload per area.** `analyze()` mutates its analyzer;
-  `renderData()` warms the GPS + Arousal Places caches; `generateContourSurface`
+  `renderData()` warms the GPS cache; `generateContourSurface`
   reads a warm `filteredGps`. Sharing one context across areas silently made
   later areas look 3–6× faster (measured). Cost: ~150 ms boot + one
   `analyze()` per track, per area. A `default` run is ~19 s.

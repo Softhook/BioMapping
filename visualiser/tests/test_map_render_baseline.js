@@ -2,8 +2,8 @@
  * The map must draw exactly what it drew when the record was saved: every
  * track-line piece and its colour (including where the walk retraces itself
  * and the colours are pooled), peak dots, connectors, hotspots, the legend
- * range and the Arousal Places, single and Collective, at several Response
- * delays, line widths and colour metrics. Guards the drawing speed-ups
+ * range and the Collective Arousal Places, at several Response delays, line
+ * widths and colour metrics. Guards the drawing speed-ups
  * (values worked out once per point, cached gap breaks, reused 3×3 overlap
  * lookups, Response delay lookup tables) against changing the picture.
  *

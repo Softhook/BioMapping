@@ -4,7 +4,7 @@
  * (`GSRGlobeToggles extends GSRGlobePeaks`).
  *
  * Mirrors the 2D map's show/clear surface (see manager/toggles.mjs /
- * manager/layers.mjs) for the 3D peak/hotspot/cluster/track layers.
+ * manager/layers.mjs) for the 3D peak/hotspot/track layers.
  * clearAll() is the one teardown entry point a track switch or context loss
  * calls, and reaches across into the OSM/RF class layers' own clear methods.
  */
@@ -47,18 +47,6 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
       this._renderHotspots(this.currentAnalyzer);
       if (this._replay) this._applyReplayReveal();
     }
-    this._requestRender();
-  }
-
-  /**
-   * Toggle the spatial-cluster ground blobs (hulls handed in by the 2D view via
-   * renderData({ clusterPolygons })).
-   */
-  toggleClusters(visible) {
-    this.showClusters = visible;
-    this.clearClusterEntities();
-    if (visible && !this._replay) this._renderClusterBlobs();
-    this._clusterBlobSig = this._clusterBlobSignature(); // keep _syncClusterBlobs in step
     this._requestRender();
   }
 
@@ -125,15 +113,6 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
     this.hotspotEntities = [];
   }
 
-  /** Clear the spatial-cluster ground-blob entities. */
-  clearClusterEntities() {
-    if (!this.viewer) return;
-    this.clusterEntities.forEach((ent) => {
-      this.viewer.entities.remove(ent);
-    });
-    this.clusterEntities = [];
-  }
-
   /**
    * Clear all entities
    */
@@ -141,10 +120,8 @@ export class GSRGlobeToggles extends GSRGlobePeaks {
     this.clearTrackEntities();
     this.clearPeakEntities();
     this.clearHotspotEntities();
-    this.clearClusterEntities();
     this.clearOsmBuildingEntities();
     this.clearRfEntities();
-    this._clusterBlobSig = null; // force the next _syncClusterBlobs to rebuild
     if (this.scrubEntity) this.scrubEntity.show = false;
   }
 }

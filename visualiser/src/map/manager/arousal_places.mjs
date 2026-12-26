@@ -4,11 +4,9 @@
  * "place" records (dwell-normalised scoring in spatial/arousal_places.mjs),
  * each drawn as a clipped concave outline.
  *
- * _renderArousalPlacesFor() is the single entry point for both views:
- * _renderPeakMarkers() (manager/peaks.mjs) passes one track's active peaks,
- * renderCollectiveData() (manager/collective.mjs) passes every active
- * track's. It reads the params, clusters, scores, and hands off to
- * _renderArousalPlaces().
+ * _renderArousalPlacesFor() is Collective-view-only: renderCollectiveData()
+ * (manager/collective.mjs) passes every active track's peaks. It reads the
+ * params, clusters, scores, and hands off to _renderArousalPlaces().
  */
 import { AppState } from '../../core/app_state.mjs';
 import { GSR_CONST } from '../../core/constants.mjs';
@@ -35,17 +33,16 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
    * O(places x raw samples) dwell/energy scan + one getConcaveBlob() KDE per
    * place — is memoised on `this._arousalPlacesCache`, keyed by a fingerprint of
    * every input it reads (active peak set, per-track raw/phasic identity, the
-   * merge-distance params, view mode). renderData()/renderCollectiveData() re-run
-   * this on every GSR/GPS slider frame; when nothing the clusterer sees has
-   * changed (the common case — a GPS smoothing nudge, a non-arousal panel
-   * toggle), the cache hit skips ~35 ms of the ~36 ms cost and only the cheap
-   * Leaflet layer rebuild runs. Mirrors _getOrBuildDrawPoints()'s _gpsCache
-   * pattern (manager/process.mjs).
+   * Places settings, number of walks). renderCollectiveData() re-runs this on
+   * every redraw; when nothing the clusterer sees has changed (the common case —
+   * a contour slider, a non-arousal panel toggle), the cache hit skips nearly
+   * all of the cost and only the cheap Leaflet layer rebuild runs. Mirrors
+   * _getOrBuildDrawPoints()'s _gpsCache pattern (manager/process.mjs).
    *
    * @param {Array<{lat,lon,amplitude,trackId,time}>} peaks
    * @param {Array<{id,sampleRate,raw,filteredGps,pathKey,phasic,osmVersion}>} scoreTracks - Tracks buildPlaces()
-   *   scans for dwell/energy: one entry single-track, N in collective.
-   * @param {{collective:boolean, activeTrackCount:number}} view
+   *   scans for dwell/energy: every active walk in Collective view.
+   * @param {{activeTrackCount:number}} view
    */
   _renderArousalPlacesFor(peaks, scoreTracks, view) {
     if (!peaks || peaks.length === 0) return;
@@ -96,7 +93,6 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
     this._arousalLastRenderTs = Date.now();
 
     this._renderArousalPlaces(places, blobRings, {
-      collective: view.collective,
       activeTrackCount: view.activeTrackCount,
       refAmplitude,
       drawGapFactor: P.drawGapFactor,
@@ -132,7 +128,7 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
   /**
    * Re-render ONLY the Arousal Places layer — the scoped refresh for the
    * "Place Merge Distance" slider (#placeMergeDistance), which reshapes places
-   * but leaves the path, peak, hotspot and (collective) contour layers it never
+   * but leaves the path, peak, hotspot and contour layers it never
    * touches. A full rerenderMap() rebuilt all of those for nothing (perf-routes
    * doc SS2.2); this strips just `this.clusterLayers` and replays
    * _renderArousalPlacesFor() with the last input, so the fingerprint misses
@@ -142,6 +138,7 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
    * track rendered, or the last render produced no places).
    */
   refreshArousalPlaces() {
+    if (AppState.viewMode !== 'collective') return;
     if (!this.map || !this._lastArousalInput) {
       GSRUI.rerenderMap();
       return;
@@ -230,7 +227,6 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
     mixF(P.sigma);
     mixF(P.blobRadius);
     mixF(P.drawGapFactor);
-    mixF(view.collective ? 1 : 0);
     mixF(view.activeTrackCount || 0);
     mixF(P.minWalks);
 
@@ -238,36 +234,31 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
   }
 
   /**
-   * The Arousal Places settings for this draw: Collective view's own
-   * (AppState.collectivePlaces) or the open walk's (its gpsFilterParams), plus
-   * the fixed AROUSAL_PLACES constants. A missing setting uses the default.
+   * The Arousal Places settings for this draw: Collective view's settings
+   * (AppState.collectivePlaces) plus the fixed AROUSAL_PLACES constants. A
+   * missing setting uses the default.
    * mergeM is the compactClusters() leader radius;
    * maxPlaces caps the top-ranked places rendered;
-   * minWalks is the walk requirement actually applied: Collective view only
-   * (Single view is always one walk), and never more than the walks loaded, so
-   * loading fewer walks than the slider asks for means "all of them", not "none";
+   * minWalks is never more than the walks loaded, so loading fewer walks than
+   * the slider asks for means "all of them", not "none";
    * sigma / blobRadius only shape the cosmetic getConcaveBlob() outline, not the
    * place score (dwell-normalised energy, computed in spatial/arousal_places.mjs).
    * @private
    */
   _arousalPlaceParams(view) {
     const C = GSR_CONST.AROUSAL_PLACES;
-    const saved = view.collective
-      ? AppState.collectivePlaces
-      : AppState.activeTrack?.gpsFilterParams || {};
+    const saved = AppState.collectivePlaces;
     const num = (v, fallback) =>
       typeof v === 'number' && !isNaN(v) ? v : fallback;
-    const mergeM = num(saved.placeMergeDistance, C.mergeM);
-    const maxPlaces = Math.max(1, num(saved.maxArousalPlaces, C.maxPlaces));
-    const minWalks = view.collective
-      ? Math.max(
-          1,
-          Math.min(
-            num(saved.minPlaceWalks, C.minWalks),
-            view.activeTrackCount || 1,
-          ),
-        )
-      : 1;
+    const mergeM = num(saved?.placeMergeDistance, C.mergeM);
+    const maxPlaces = Math.max(1, num(saved?.maxArousalPlaces, C.maxPlaces));
+    const minWalks = Math.max(
+      1,
+      Math.min(
+        num(saved?.minPlaceWalks, C.minWalks),
+        view?.activeTrackCount || 1,
+      ),
+    );
 
     return {
       mergeM,
@@ -283,13 +274,10 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
   /**
    * Rendered Collective Arousal Place geometries for media halo layout, with
    * each place's resolved `footprintRadiusM`. Returns `[]` when places are
-   * hidden or the current view is not Collective.
+   * hidden or none have been drawn.
    */
   getCollectivePlaceGeoms() {
-    if (
-      this.showClusters === false ||
-      !this._lastArousalInput?.view?.collective
-    ) {
+    if (this.showClusters === false || !this._lastArousalInput) {
       return [];
     }
     const { mergeM } = this._arousalPlaceParams(this._lastArousalInput.view);
@@ -363,14 +351,14 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
    * its farthest vertex stays within drawGapFactor (<= 0.5) of the nearest other
    * place.
    *
-   * Layers go on this.clusterLayers (shared with the globe3d handoff and the
+   * Layers go on this.clusterLayers (shared with the SVG export and the
    * clear paths) and honour this.showClusters.
    *
    * @param {Array<ArousalPlace>} places - Ranked place records, best-first.
    * @param {Array<Array<Array<{lat,lon}>>>} blobRings - Per-place getConcaveBlob()
    *   output (array of closed rings), parallel to `places`. Precomputed and
    *   memoised by _renderArousalPlacesFor() so a cache hit skips the KDE passes.
-   * @param {{collective:boolean, activeTrackCount:number, refAmplitude:number,
+   * @param {{activeTrackCount:number, refAmplitude:number,
    *   drawGapFactor:number}} ctx
    * @private
    */
@@ -432,14 +420,14 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
 
   /**
    * Outline style for one Arousal Place.
-   * Collective view (2+ active tracks): the amber→red ramp is inter-track
-   * *agreement* (walks that reacted / walks that passed through); a one-walker
-   * place renders faint and dashed ("provisional"). Single-track (or a lone collective track): the
-   * ramp is the dwell-normalised `rate`, min→max-normalised across this render.
+   * With 2+ walks shown, the amber→red ramp is inter-track *agreement* (walks
+   * that reacted / walks that passed through); a one-walker place renders faint
+   * and dashed ("provisional"). With only one walk shown, the ramp is the
+   * dwell-normalised `rate`, min→max-normalised across this render.
    * @private
    */
   _placeStyle(place, ctx, rateMin, rateMax) {
-    const multiTrack = ctx.collective && ctx.activeTrackCount > 1;
+    const multiTrack = ctx.activeTrackCount > 1;
     let ratio;
     if (multiTrack) {
       ratio = Math.max(0, Math.min(1, place.trackCount / place.visitCount));

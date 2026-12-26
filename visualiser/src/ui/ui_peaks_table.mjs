@@ -56,14 +56,9 @@ export const PeaksTableUI = {
     // the collective surface.
     if (AppState.viewMode === 'single') {
       if (AppState.mapManager) {
-        // skipClustering: true — a label edit can't change the Arousal Places
-        // clusterer's input (lat/lon/amplitude per non-excluded peak), so
-        // recomputing the places here is provably wasted (see
-        // refreshPeakMarkers()'s own doc comment).
         AppState.mapManager.refreshPeakMarkers(
           AppState.analyzer,
           AppState.activeTrack?.gpsFilterParams,
-          { skipClustering: true },
         );
       }
       this._showSavedPeakLabel(idx);
@@ -283,13 +278,9 @@ export const PeaksTableUI = {
     analyzer.setPeakExcluded(idx, !analyzer.peaks[idx].excluded);
     // Exclusions are saved in the CSV alongside labels — same unsaved warning.
     this._markUnsavedLabels(track);
-    // Refresh displays. Same path/hotspot-skip reasoning as updatePeakLabel():
-    // refreshPeakMarkers() rebuilds just the peak-marker layer instead of
-    // renderData()'s full path+peaks+hotspots rebuild. Unlike a label edit,
-    // this does NOT pass skipClustering — excluding a peak changes the Arousal
-    // Places clusterer's input set (activePeaks filters on ap.peak.excluded),
-    // so the places must be recomputed here (see refreshPeakMarkers()'s
-    // doc comment).
+    // Refresh displays. Same path-skip reasoning as updatePeakLabel():
+    // refreshPeakMarkers() rebuilds just the peak and hotspot markers instead
+    // of renderData()'s full path+peaks+hotspots rebuild.
     if (AppState.viewMode === 'single') {
       this._showPeakExclusionState(idx);
       if (typeof AppState.analyzer?.getStats === 'function') {
