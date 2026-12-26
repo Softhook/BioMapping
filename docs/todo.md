@@ -89,6 +89,37 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
   ESP-IDF (`idf.py` + LovyanGFX) if on-device heap measurements (reconciling `sd_cardputer.cpp`'s
   54 KB vs. 180–220 KB) or battery tests hit a real wall.
 
+- **Cardputer: `Get Time` on the main menu (time over Wi-Fi)** — *Idea, not
+  built.* The clock is lost at every switch-off and only the GPS sets it.
+  `GPS + GSR` waits for the GPS time, but `GSR Only` keeps the GPS asleep, so
+  after a switch-on its recordings are named `nodate` and have no start time.
+  `Get Time` would set the clock with one press, with no web page and no phone:
+  - **First time in a place:** it lists the Wi-Fi networks nearby. Pick one and
+    type its password on the keyboard; the Cardputer remembers it. Include a
+    way to forget a network.
+  - **After that:** it joins a network it knows, gets the time from an ordinary
+    internet time server (NTP), switches Wi-Fi off and shows, for example,
+    "Clock set 14:32". Probably 5 to 10 seconds (a guess, not measured).
+  - **Rules:** Wi-Fi is on only while this screen is open, never during a
+    recording. The GPS stays in charge: it already sets the clock again when it
+    is 2 seconds or more out (`clock_rule.c`).
+  - **Already there:** the Wi-Fi and NTP code in the ESP32 toolkit, and reading
+    typed letters (`tca8418_keys.c`). **New:** the network list, the password
+    screen, storing networks, and fetching the time. The menu's "GPS clock set"
+    needs other words when the time came from Wi-Fi.
+  - **Won't work with:** networks with a sign-in web page (say "No internet
+    here"), networks that want a username too (such as university Wi-Fi), and
+    5 GHz-only networks. Away from home, a phone hotspot can be a saved network
+    (on an iPhone, with "Maximise Compatibility" on).
+  - **Passwords** would be stored without encryption. On devices that are lent
+    out, use a guest network or a hotspot.
+  - **Looked at and left out:** joining any open network by itself (sign-in
+    pages, and using networks without permission) and NTS, the secure kind of
+    internet time (needs parts that are switched off in our ESP32 toolkit, and
+    file names don't need it).
+  - A clock chip on the next board would do the same with nothing to press: see
+    [NEXT_REVISION.md](../hardware/NEXT_REVISION.md#a-clock-chip-that-keeps-time-while-switched-off).
+
 - **Airport / acoustic context** — would a microphone make sense there? The
   old proposal is `research/acoustic_aircraft_detection_proposal.md` (local
   only; also in git history before commit `1a7806a`).
