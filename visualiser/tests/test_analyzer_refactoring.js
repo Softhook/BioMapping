@@ -266,6 +266,29 @@ test('GSRAnalyzer parseCSV: header-only CSV throws no-valid-data error', () => {
   assert.throws(() => a.parseCSV('time,gsr\n'), /No valid numeric data/);
 });
 
+test('GSRAnalyzer parseCSV: a Resistor Test file is refused, not read as a recording', () => {
+  const root = path.join(__dirname, '..', '..');
+  // One file of each version, as the Cardputer saved them (v1 and v2).
+  for (const n of ['0002', '0004']) {
+    const csv = fs.readFileSync(
+      path.join(root, `docs/gsr_sweeps/gsr_test_affix-kitty_${n}.csv`),
+      'utf8',
+    );
+    assert.throws(
+      () => new GSRAnalyzer().parseCSV(csv),
+      /This is a Resistor Test file, not a recording/,
+    );
+  }
+  // The first line the firmware writes today.
+  assert.match(
+    fs.readFileSync(
+      path.join(root, 'firmware/cardputer/src/resistor_test.c'),
+      'utf8',
+    ),
+    /"# GSR Resistor Test:v/,
+  );
+});
+
 // ── Extracted helper: GSRCSVParser ───────────────────────────────────────────
 
 test('GSRCSVParser.parse: returns the documented result fields', () => {

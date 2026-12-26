@@ -391,7 +391,7 @@ Defined in `core/gsr_sensor.h` as `GSR_VALID_MIN_NS` and `GSR_VALID_MAX_NS`. The
 
 ## Resistor Test Files (Cardputer)
 
-`gsr_test_<own name>_NNNN.csv`, from `Options > GSR Calibration > Resistor Test`, isn't a recording: it holds one row for each known resistor, after a row with only the leads (no resistor) (`firmware/cardputer/src/resistor_test.c`). `scripts/make_error_svg.py` draws the error graph from it.
+`gsr_test_<own name>_NNNN.csv`, from `Options > GSR Calibration > Resistor Test`, isn't a recording: it holds one row for each known resistor, after a row with only the leads (no resistor) (`firmware/cardputer/src/resistor_test.c`). `scripts/make_error_svg.py` draws the error graph from it. The visualiser doesn't open it, and says why.
 
 The header lines `DeviceName`, `HardwareAddress`, `Firmware`, `GPSChipID` and `GSR Calibration` are the same as a recording's. Every line is always there: what isn't known is written as `unknown`, and no calibration as `none`. The others:
 
