@@ -569,13 +569,6 @@ export const GSRCSVParser = {
             JSON.parse(line.substring('# GpsFilterParams:'.length).trim()),
             GSR_CONST.GPS_DEFAULT,
           );
-          // Arousal Places settings are Collective-only now; drop any left over
-          // from older per-walk CSV exports.
-          if (importedGpsFilterParams) {
-            delete importedGpsFilterParams.placeMergeDistance;
-            delete importedGpsFilterParams.maxArousalPlaces;
-            delete importedGpsFilterParams.minPlaceWalks;
-          }
         } catch (e) {
           console.warn('Failed to parse GpsFilterParams metadata:', e);
         }

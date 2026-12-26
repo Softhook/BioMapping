@@ -72,16 +72,6 @@ test('a retired baseline method falls back to the default', () => {
   );
 });
 
-test('legacy Places keys in GpsFilterParams are dropped on import', () => {
-  const m = meta(
-    '# GpsFilterParams: {"maxSpeed":4.5,"placeMergeDistance":80,"maxArousalPlaces":5,"minPlaceWalks":3}\n',
-  );
-  assert.strictEqual(m.importedGpsFilterParams.maxSpeed, 4.5);
-  assert.ok(!('placeMergeDistance' in m.importedGpsFilterParams));
-  assert.ok(!('maxArousalPlaces' in m.importedGpsFilterParams));
-  assert.ok(!('minPlaceWalks' in m.importedGpsFilterParams));
-});
-
 test('unreadable values are ignored, not fatal', () => {
   const warn = console.warn;
   console.warn = () => {};

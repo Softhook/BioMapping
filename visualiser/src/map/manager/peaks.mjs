@@ -286,7 +286,6 @@ export class GSRMapPeaks extends GSRMapPath {
       buildPopup: (peak, index, coords, marker) =>
         MapPopups.buildSinglePeakPopup(analyzer, peak, index, coords, marker),
       onClick: (index) => GSRUI.focusOnPeak(index, 'map'),
-      activePeaksSink: null,
       trackId,
       obstacles: track
         ? collectLabelObstacles(this, track, { collective: false })

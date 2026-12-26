@@ -513,10 +513,6 @@ export const NDVISampler = {
   // Provider rate-limit tracker (mirroring OverpassClient)
   _providerRateLimits: new Map(),
 
-  _sleepWithSignal(ms, signal) {
-    return sleep(ms, signal);
-  },
-
   /**
    * Enforce rate limit cooldown for a provider before firing requests.
    * @param {string} providerId
@@ -526,7 +522,7 @@ export const NDVISampler = {
     const nextAllowed = this._providerRateLimits.get(providerId);
     if (nextAllowed && Date.now() < nextAllowed) {
       const wait = nextAllowed - Date.now();
-      await this._sleepWithSignal(wait, signal);
+      await sleep(wait, signal);
     }
   },
 
@@ -551,7 +547,7 @@ export const NDVISampler = {
 
     const retry = async (attempt, waitMs, reason) => {
       onRetry(attempt + 1, waitMs, reason);
-      await this._sleepWithSignal(waitMs, signal);
+      await sleep(waitMs, signal);
     };
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {

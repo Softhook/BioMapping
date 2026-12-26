@@ -71,11 +71,6 @@ export const BuildingAvoidance = {
     );
   },
 
-  /** True when a way has at least 3 vertices and forms a closed ring. */
-  _isClosedRing(way) {
-    return GeoUtils.isClosedWay(way);
-  },
-
   /** True when geom is a solid OSM building footprint (closed way or multipolygon). */
   isSolidBuilding(geom) {
     const b = geom?.tags?.building;
@@ -117,14 +112,14 @@ export const BuildingAvoidance = {
         fn(a, b);
       }
     };
-    if (geom.type === 'way' && this._isClosedRing(geom)) {
+    if (geom.type === 'way' && GeoUtils.isClosedWay(geom)) {
       visitRing(geom.coordinates);
     } else if (geom.type === 'relation') {
       for (const w of geom.outerWays || []) {
-        if (this._isClosedRing(w)) visitRing(w.coordinates);
+        if (GeoUtils.isClosedWay(w)) visitRing(w.coordinates);
       }
       for (const w of geom.innerWays || []) {
-        if (this._isClosedRing(w)) visitRing(w.coordinates);
+        if (GeoUtils.isClosedWay(w)) visitRing(w.coordinates);
       }
     }
   },
