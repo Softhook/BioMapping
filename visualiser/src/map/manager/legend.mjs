@@ -6,10 +6,10 @@
  * from `buildLegendHtml()`, which reads the current colouring metric / data
  * range / view mode off instance state (this.activeColoringMetric,
  * this._legendMinVal / _legendMaxVal / _legendUniqueVals,
- * this._collectiveTopographySource, this.showRFFluid / rfFluidRenderer /
- * hasRfData). `buildLegendHtml()` is also called by
- * GSRGlobe3DView._updateLegend (globe3d_view.mjs) so the 3D globe shows the
- * same legend.
+ * this._collectiveTopographySource / _collectiveNormalised,
+ * this.showRFFluid / rfFluidRenderer / hasRfData). `buildLegendHtml()` is
+ * also called by GSRGlobe3DView._updateLegend (globe3d_view.mjs) so the 3D
+ * globe shows the same legend.
  */
 import { AppState } from '../../core/app_state.mjs';
 import { GSR_CONST } from '../../core/constants.mjs';
@@ -57,6 +57,18 @@ function metricUnit(metric) {
     ...GSR_CONST.SATELLITE_METRICS,
   ].find((m) => m.key === metric);
   return envMetric?.unit && envMetric.unit !== 'index' ? envMetric.unit : '';
+}
+
+/**
+ * Display unit for a Collective surface. With Normalise Tracks on, a value is
+ * how far it is above or below that walk's own usual level (a z-score), no
+ * longer an amount in μS or peaks a minute.
+ * @param {string} source - a GSR_CONST.TOPOGRAPHY_SOURCES key
+ * @param {boolean} normalised
+ */
+export function topographyUnit(source, normalised) {
+  const unit = GSR_CONST.TOPOGRAPHY_SOURCES[source]?.unit ?? 'μS';
+  return normalised && unit ? 'z' : unit;
 }
 
 /** Append a unit to a legend end value ('%' hugs the number, others spaced). */
@@ -114,12 +126,12 @@ export class GSRMapLegend extends GSRMapViewport {
     let html = '';
 
     if (isCollective) {
-      const topoSource =
-        /** @type {GSRMapManager} */ (/** @type {unknown} */ (this))
-          ._collectiveTopographySource || 'phasic';
-      const topoCfg = GSR_CONST.TOPOGRAPHY_SOURCES[topoSource];
-      const title = topoCfg?.label || 'Topography';
-      const unit = topoCfg?.unit ?? 'μS';
+      const { _collectiveTopographySource, _collectiveNormalised } =
+        /** @type {GSRMapManager} */ (/** @type {unknown} */ (this));
+      const topoSource = _collectiveTopographySource || 'phasic';
+      const title =
+        GSR_CONST.TOPOGRAPHY_SOURCES[topoSource]?.label || 'Topography';
+      const unit = topographyUnit(topoSource, _collectiveNormalised);
 
       const minV = this._legendMinVal;
       const maxV = this._legendMaxVal;

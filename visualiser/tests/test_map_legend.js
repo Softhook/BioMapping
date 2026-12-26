@@ -150,6 +150,55 @@ test('Map Legend: collective mode - Phasic AUC topography', async () => {
   assert.ok(html.includes('<span>2.5 μS·s</span>'), 'Max value carries unit');
 });
 
+test('Map Legend: with Normalise Tracks on, no surface is labelled in μS or per minute', () => {
+  const { GSR_CONST } = require('../src/core/constants.mjs');
+  const { topographyUnit } = require('../src/map/manager/legend.mjs');
+  for (const [source, { unit }] of Object.entries(
+    GSR_CONST.TOPOGRAPHY_SOURCES,
+  )) {
+    assert.strictEqual(topographyUnit(source, false), unit, source);
+    // Peak Arousal Hotspots has no unit either way.
+    assert.strictEqual(topographyUnit(source, true), unit && 'z', source);
+  }
+});
+
+test('Map Legend: the Collective key follows the Normalise Tracks setting of the drawn surface', async () => {
+  const { window, document } = await bootApp();
+  window.setup();
+  const mm = window.AppState.mapManager;
+  const legendDiv = document.createElement('div');
+  mm._legendControl = { getContainer: () => legendDiv };
+  window.AppState.viewMode = 'collective';
+  const manager = {
+    generateContourSurface: () => ({
+      contours: [],
+      grid: [[0]],
+      minVal: -0.5,
+      maxVal: 0.7,
+      bounds: { minLat: 51.5, maxLat: 51.51, minLon: -0.1, maxLon: -0.09 },
+      sortedVals: [],
+    }),
+  };
+  const keyFor = (params) => {
+    mm.renderContours(manager, params);
+    mm.updateLegend();
+    return [...legendDiv.querySelectorAll('.legend-labels span')].map(
+      (s) => s.textContent,
+    );
+  };
+  const topographySource = 'peak_density';
+  assert.deepStrictEqual(keyFor({ topographySource, normalizeZScore: true }), [
+    '-0.500',
+    '0.700 z',
+  ]);
+  assert.deepStrictEqual(keyFor({ topographySource, normalizeZScore: false }), [
+    '-0.500',
+    '0.700 /min',
+  ]);
+  // Left out, the surface is normalised, so the key must say so.
+  assert.deepStrictEqual(keyFor({ topographySource }), ['-0.500', '0.700 z']);
+});
+
 test('GSRUI.drawRegressionScatterPlot: data source resolution matches viewMode', async () => {
   const { window } = await bootApp();
   window.setup();

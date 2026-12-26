@@ -20,6 +20,7 @@ import { GSRSpatialClustering } from '../../spatial/spatial_clustering.mjs';
 import { Hillshade } from '../hillshade.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { GSRMapArousalPlaces } from './arousal_places.mjs';
+import { topographyUnit } from './legend.mjs';
 
 /**
  * GSRMapManager: the whole class chain, for calls to methods that later links define.
@@ -323,6 +324,8 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       upsampledCoverageRatioGrid,
     } = surfaceData;
     this._collectiveTopographySource = contourParams.topographySource;
+    // On unless switched off, as in generateContourSurface().
+    this._collectiveNormalised = contourParams.normalizeZScore !== false;
     this._legendMinVal = minVal;
     this._legendMaxVal = maxVal;
     const { surfaceOpacity = 0.4 } = contourParams;
@@ -565,9 +568,10 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     contours.forEach((c) => {
       const color = MapColors.getHslColor(c.ratio, 100, 55);
       const formattedVal = c.level.toFixed(3);
-      const unit =
-        GSR_CONST.TOPOGRAPHY_SOURCES[contourParams.topographySource]?.unit ??
-        'μS';
+      const unit = topographyUnit(
+        contourParams.topographySource,
+        this._collectiveNormalised,
+      );
 
       const stitchedPaths = GSRSpatialClustering.stitchSegments(c.segments);
 
