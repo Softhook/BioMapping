@@ -250,13 +250,13 @@ export class GSRMapArousalPlaces extends GSRMapPeaks {
     const saved = AppState.collectivePlaces;
     const num = (v, fallback) =>
       typeof v === 'number' && !isNaN(v) ? v : fallback;
-    const mergeM = num(saved?.placeMergeDistance, C.mergeM);
-    const maxPlaces = Math.max(1, num(saved?.maxArousalPlaces, C.maxPlaces));
+    const mergeM = num(saved.placeMergeDistance, C.mergeM);
+    const maxPlaces = Math.max(1, num(saved.maxArousalPlaces, C.maxPlaces));
     const minWalks = Math.max(
       1,
       Math.min(
-        num(saved?.minPlaceWalks, C.minWalks),
-        view?.activeTrackCount || 1,
+        num(saved.minPlaceWalks, C.minWalks),
+        view.activeTrackCount || 1,
       ),
     );
 

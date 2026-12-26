@@ -286,3 +286,42 @@ test('hovering a null lower-graph sample shows honest missing-data text in heart
     );
   }
 });
+
+test('peak labels and hotspot stars stay on the graph for a peak near its edge', async () => {
+  const { window, AppState } = await bootScrub();
+  const { MARGIN } = window.GSR_CONST;
+  // As p5 does it.
+  window.constrain = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  window.textWidth = (s) => s.length * 6;
+  const label = 'By the station';
+  const at = (index) => ({
+    index,
+    onsetIndex: index,
+    time: index,
+    onsetTime: index,
+    val: 1,
+    amplitude: 0.5,
+    label,
+  });
+  AppState.analyzer.peaks = [at(0), at(10), at(19)];
+  AppState.analyzer.memorableEvents = [AppState.analyzer.peaks[1]];
+  let drawn = [];
+  window.text = (str, x, y) => drawn.push({ str, x, y });
+
+  // A reading of 1 on a scale up to 1 puts every peak at the very top.
+  window.GSRRenderer.drawPeakMarkers(0, 19, 0, 1, 0, 200);
+  const labels = drawn.filter((d) => d.str === label);
+  assert.strictEqual(labels.length, 3);
+  for (const { x, y } of labels) {
+    const half = window.textWidth(label) / 2;
+    assert.ok(x - half >= MARGIN.left, `starts on the graph, x=${x}`);
+    assert.ok(x + half <= window.width - MARGIN.right, `ends on it, x=${x}`);
+    assert.ok(y >= 10, `not cut off at the top, y=${y}`);
+  }
+
+  drawn = [];
+  window.GSRRenderer.drawHotspotMarkers(0, 19, 0, 1, 0, 200);
+  const stars = drawn.filter((d) => d.str === '★');
+  assert.strictEqual(stars.length, 1);
+  assert.ok(stars[0].y >= 9, `star not cut off, y=${stars[0].y}`);
+});

@@ -1979,16 +1979,16 @@ test('_renderArousalPlacesFor: a rapid drag in Collective view defers recompute,
   const { window, mapManager } = await bootWithRecordingLClusteringOn();
   addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
   window.AppState.viewMode = 'collective';
-  mapManager.renderCollectiveData(window.AppState.collectiveManager, {}); // primes the cache
 
-  const spy = spyOnArousalCompute(window);
-  // Frames under 140 ms apart count as a drag. The clock stands still for
-  // these three, so a busy computer can't turn them into separate moves.
+  // Frames under 140 ms apart count as a drag. The clock stands still from the
+  // first draw on, so a busy computer can't turn them into separate moves.
   const realNow = Date.now;
   const now = realNow();
-  mapManager._arousalLastRenderTs = now;
   Date.now = () => now;
+  const spy = spyOnArousalCompute(window);
   try {
+    mapManager.renderCollectiveData(window.AppState.collectiveManager, {}); // primes the cache
+    spy.counts.compactClusters = 0;
     // three back-to-back frames (mid-drag): each changes mergeM, none may recompute
     for (let i = 0; i < 3; i++) {
       setPlacesSetting(window, 'placeMergeDistance', mergeDistance(window) + 5);
@@ -2019,6 +2019,29 @@ test('_renderArousalPlacesFor: a rapid drag in Collective view defers recompute,
     Date.now = realNow;
     spy.restore();
   }
+});
+
+test('Collective Arousal Places count the walks, in the outline and for the Minimum Walks setting', async () => {
+  const { window, mapManager } = await bootWithRecordingLClusteringOn();
+  addTrack(window, 't1', 't1.csv', CLUSTER_CSV);
+  // The same walk again, but this walker didn't react anywhere.
+  addTrack(window, 't2', 't2.csv', CLUSTER_CSV).analyzer.peaks = [];
+  window.AppState.viewMode = 'collective';
+
+  const drawWithMinimum = (walks) => {
+    setPlacesSetting(window, 'minPlaceWalks', walks);
+    mapManager._arousalLastRenderTs = 0;
+    mapManager.renderCollectiveData(window.AppState.collectiveManager, {});
+    return mapManager._arousalPlacesCache.places;
+  };
+
+  const places = drawWithMinimum(1);
+  assert.ok(places.length > 0, 'one walker is enough at 1');
+  const ctx = mapManager._lastArousalInput.view;
+  const { tooltip } = mapManager._placeStyle(places[0], ctx, 0, 1);
+  assert.match(tooltip, /1\/2 walks reacted/);
+
+  assert.strictEqual(drawWithMinimum(2).length, 0, 'nobody else reacted there');
 });
 
 test('refreshArousalPlaces(): falls back to rerenderMap() in Collective view, and is a no-op in Single view', async () => {

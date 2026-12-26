@@ -218,10 +218,6 @@ export const GSRStorage = {
       maxArousalPlaces: sliderVal(S.maxArousalPlaces, AP.maxPlaces, parseInt),
       minPlaceWalks: sliderVal(S.minPlaceWalks, AP.minWalks, parseInt),
     };
-    if (!AppState.collectivePlaces) {
-      AppState.collectivePlaces = current;
-      return;
-    }
     for (const key of this.PLACE_KEYS) {
       AppState.collectivePlaces[key] = current[key];
     }
@@ -254,7 +250,7 @@ export const GSRStorage = {
     const S = AppState.sliders;
     if (!S) return;
     for (const key of this.PLACE_KEYS) {
-      const val = AppState.collectivePlaces?.[key];
+      const val = AppState.collectivePlaces[key];
       if (val !== undefined && S[key]) S[key].value = val;
     }
   },

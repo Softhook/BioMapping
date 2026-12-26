@@ -199,6 +199,40 @@ test('Map Legend: the Collective key follows the Normalise Tracks setting of the
   assert.deepStrictEqual(keyFor({ topographySource }), ['-0.500', '0.700 z']);
 });
 
+test('Collective contour lines give their level in the same unit as the key', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const mm = window.AppState.mapManager;
+  const [a, b, c] = [51.5, 51.501, 51.502].map((lat) => ({ lat, lon: -0.1 }));
+  const segments = [
+    [a, b],
+    [b, c],
+  ];
+  const manager = {
+    generateContourSurface: () => ({
+      contours: [{ level: 0.25, ratio: 0.5, segments }],
+      grid: [], // no shading: the test page can't paint
+      minVal: -0.5,
+      maxVal: 0.7,
+      bounds: { minLat: 51.5, maxLat: 51.51, minLon: -0.1, maxLon: -0.09 },
+      sortedVals: [],
+    }),
+  };
+  const realPolyline = L.polyline;
+  const labels = [];
+  L.polyline = () => ({ bindTooltip: (t) => labels.push(t), addTo() {} });
+  try {
+    for (const normalizeZScore of [true, false])
+      mm.renderContours(manager, {
+        topographySource: 'peak_density',
+        normalizeZScore,
+      });
+  } finally {
+    L.polyline = realPolyline;
+  }
+  assert.deepStrictEqual(labels, ['Level: 0.250 z', 'Level: 0.250 /min']);
+});
+
 test('GSRUI.drawRegressionScatterPlot: data source resolution matches viewMode', async () => {
   const { window } = await bootApp();
   window.setup();

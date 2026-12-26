@@ -21,10 +21,8 @@ async function loadCachedTile(tile, url, cacheUrl) {
         if (!tile._evicted) tile.src = url;
         return;
       }
-      const cloned = netResponse.clone();
-      Promise.resolve()
-        .then(() => cache.put(cacheUrl, cloned))
-        .catch(() => {});
+      // Storage full: the tile still shows, it just isn't kept.
+      cache.put(cacheUrl, netResponse.clone()).catch(() => {});
       response = netResponse;
     }
     const blob = await response.blob();

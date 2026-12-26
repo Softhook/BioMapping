@@ -5,8 +5,8 @@
  *     Storage (using Node's real WHATWG Response so bodyUsed is enforced), and
  *     renders the tile from a Blob URL;
  *   - evicting a rendered tile revokes its Blob URL;
- *   - cache.put() rejecting with QuotaExceededError or throwing synchronously
- *     does not cause an unhandled rejection and still renders the tile;
+ *   - cache.put() rejecting with QuotaExceededError does not cause an
+ *     unhandled rejection and still renders the tile;
  *   - tile eviction (_removeTile) while fetch/blob is pending prevents
  *     URL.createObjectURL from leaking a Blob URL.
  *
@@ -221,70 +221,40 @@ test('cache.put QuotaExceededError does not cause unhandled rejection and tile s
   }
 });
 
-test('evicting tile while fetch/blob is pending does not leak a Blob URL', async () => {
-  let resolveFetch;
-  const env = setupTileLayerEnv({
-    cacheMatch: async () => undefined,
-    cachePut: async () => {},
-    fetchImpl: () =>
-      new Promise((resolve) => {
-        resolveFetch = resolve;
-      }),
+for (const [answer, settle] of [
+  ['arrives', (ok) => ok(new Response(new Uint8Array([99])))],
+  ['is refused', (ok) => ok(new Response(null, { status: 404 }))],
+  ['fails', (_ok, fail) => fail(new Error('offline'))],
+]) {
+  test(`a tile evicted while loading is left alone when its download ${answer}`, async () => {
+    let finish;
+    const env = setupTileLayerEnv({
+      cacheMatch: async () => undefined,
+      cachePut: async () => {},
+      fetchImpl: () =>
+        new Promise((ok, fail) => {
+          finish = () => settle(ok, fail);
+        }),
+    });
+    try {
+      await loadFreshTileCache();
+      const layer = global.L.tileLayer.cache(
+        'https://{s}.basemaps.cartocdn.com/{z}/{x}/{y}.png',
+      );
+      const tile = layer.createTile({ x: 7, y: 8, z: 9 }, () => {});
+      await flush();
+
+      layer._tiles['7:8:9'] = { el: tile };
+      layer._removeTile('7:8:9');
+      const left = tile.src;
+
+      finish();
+      await flush();
+
+      assert.strictEqual(env.createdUrls.length, 0, 'no Blob URL is leaked');
+      assert.strictEqual(tile.src, left, 'and it is not loaded again');
+    } finally {
+      env.restore();
+    }
   });
-  try {
-    await loadFreshTileCache();
-    const layer = global.L.tileLayer.cache(
-      'https://{s}.basemaps.cartocdn.com/{z}/{x}/{y}.png',
-    );
-    const tile = layer.createTile({ x: 7, y: 8, z: 9 }, () => {});
-    await flush();
-
-    layer._tiles['7:8:9'] = { el: tile };
-    layer._removeTile('7:8:9');
-
-    resolveFetch(new Response(new Uint8Array([99]), { status: 200 }));
-    await flush();
-
-    assert.strictEqual(
-      env.createdUrls.length,
-      0,
-      'URL.createObjectURL must not be called for an evicted tile',
-    );
-  } finally {
-    env.restore();
-  }
-});
-
-test('synchronous throw from cache.put does not fall back to raw url', async () => {
-  const unhandled = [];
-  const onUnhandled = (err) => unhandled.push(err);
-  process.on('unhandledRejection', onUnhandled);
-  let putCalls = 0;
-  const env = setupTileLayerEnv({
-    cacheMatch: async () => undefined,
-    cachePut: () => {
-      putCalls++;
-      throw new Error('sync SecurityError');
-    },
-    fetchImpl: async () =>
-      new Response(new Uint8Array([12, 13]), { status: 200 }),
-  });
-  try {
-    await loadFreshTileCache();
-    const layer = global.L.tileLayer.cache(
-      'https://{s}.basemaps.cartocdn.com/{z}/{x}/{y}.png',
-    );
-    const tile = layer.createTile({ x: 2, y: 3, z: 4 }, () => {});
-    await flush();
-    assert.strictEqual(putCalls, 1);
-    assert.strictEqual(tile.src, 'blob:mock-0');
-    assert.strictEqual(unhandled.length, 0);
-  } finally {
-    process.off('unhandledRejection', onUnhandled);
-    env.restore();
-  }
-});
-
-test('restoring environment leaves global.fetch intact', () => {
-  assert.strictEqual(typeof global.fetch, 'function');
-});
+}

@@ -5,6 +5,7 @@
 const assert = require('node:assert');
 const test = require('node:test');
 const { bootApp } = require('./support/boot_app.js');
+const { StreetStrip } = require('../src/spatial/street_strip.mjs');
 
 const SAVED = {
   streets: [
@@ -72,6 +73,62 @@ test('streets from a project count as saved until one is changed', async () => {
   document.getElementById('btnStreetDelete').click();
   assert.strictEqual(street.streets.length, 0);
   assert.strictEqual(leaveAsks(), false);
+});
+
+test('drawing a street, moving a point and changing how it follows the road are unsaved work too', async () => {
+  const { document, street, leaveAsks } = await bootWithStreets();
+  const real = { _frame: street._frame, _layers: street._layers };
+  street._frame = StreetStrip.frame({ lat: 51.5, lon: -0.1 });
+  const realMarker = L.marker;
+  const drag = {};
+  L.marker = () => {
+    const m = {
+      addTo: () => m,
+      on: (event, run) => {
+        drag[event] = run;
+        return m;
+      },
+      getLatLng: () => ({ lat: 51.502, lng: -0.1 }),
+    };
+    return m;
+  };
+  const changes = {
+    draw: () => {
+      street._drawMode = 'straight';
+      street._drawing = {
+        points: [
+          { x: 0, y: 0 },
+          { x: 200, y: 0 },
+        ],
+      };
+      street._finishDraw();
+      assert.strictEqual(street.streets.length, 3);
+    },
+    'move a point': () => {
+      const s = street.streets[0];
+      street._layers = { hl: { clearLayers() {} } };
+      street._addHandle({}, s, s.points[0], 0);
+      drag.dragend();
+      street._layers = real._layers;
+      assert.strictEqual(s.points[0].lat, 51.502);
+    },
+    'follow the road': () => {
+      document.getElementById('streetModeRoad').click();
+      assert.strictEqual(street._active().mode, 'road');
+    },
+  };
+  try {
+    for (const [name, change] of Object.entries(changes)) {
+      street.importStreets(SAVED);
+      street._syncModeButtons('straight');
+      assert.strictEqual(leaveAsks(), false, `before ${name}`);
+      change();
+      assert.strictEqual(leaveAsks(), true, `after ${name}`);
+    }
+  } finally {
+    Object.assign(street, real);
+    L.marker = realMarker;
+  }
 });
 
 test('opening a project says when streets would be lost, even with no walks loaded', async () => {

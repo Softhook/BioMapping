@@ -143,22 +143,30 @@ test('MapPopups builds .popup-header rows for single, hotspot, collective, and A
   assert.ok(col.querySelector('.popup-dot'));
   assert.match(col.firstElementChild.textContent, /Canal Walk · Peak #1/);
 
-  const place = window.MapPopups.buildArousalPlacePopup(
-    {
-      label: 'Market Square',
-      memberCount: 3,
-      rate: 1.5,
-      energy: 4.2,
-      dwellSeconds: 75,
-      meanAmp: 0.4,
-      maxAmp: 0.8,
-      firstTime: 30,
-      osm: null,
-    },
-    { activeTrackCount: 1 },
-  );
+  const record = {
+    label: 'Market Square',
+    memberCount: 3,
+    trackCount: 1,
+    visitCount: 2,
+    provisional: true,
+    rate: 1.5,
+    energy: 4.2,
+    dwellSeconds: 75,
+    meanAmp: 0.4,
+    maxAmp: 0.8,
+    firstTime: 30,
+    osm: null,
+  };
+  const popupFor = (activeTrackCount) =>
+    window.MapPopups.buildArousalPlacePopup(record, { activeTrackCount });
+  const place = popupFor(1);
   assert.ok(place.firstElementChild.classList.contains('popup-header'));
   assert.match(place.firstElementChild.textContent, /3 peaks/);
+  assert.doesNotMatch(place.textContent, /Walks reacted/);
+  assert.match(
+    popupFor(2).textContent,
+    /Walks reacted:1 of 2 that passed \(provisional\)/,
+  );
 });
 
 test('the graph card opens with a header that names the photo without its file extension', async () => {
