@@ -103,6 +103,22 @@ class GsrNoiseCheckTest(unittest.TestCase):
         self.assertIn("30 s stretches:", out)
         self.assertNotIn("nan", out.lower())
 
+    def test_part_second_at_the_end_is_left_out_of_the_hum_by_second(self):
+        def hum_line(count):
+            rows = [
+                f"{i / 10:.1f},{1000.0 + (i % 7) * 0.5:.1f},{50.0 if i >= 200 else 2.0 + (i // 10 % 3) * 0.2:.1f}"
+                for i in range(count)
+            ]
+            code, out, stderr = self.run_main("timestamp,gsr_raw,gsr_spread_ns\n" + "\n".join(rows) + "\n")
+            self.assertEqual(code, 0, stderr)
+            return [line for line in out.splitlines() if "second by second" in line]
+
+        # Rows 200-202 are a wild three-row start to second 20.
+        self.assertEqual(len(hum_line(203)), 1)
+        self.assertIn("±0.16 nS", hum_line(203)[0])
+        # Three whole seconds always line up perfectly, so nothing is said.
+        self.assertEqual(hum_line(35), [])
+
     def test_step_jump_is_detected(self):
         rows = [f"{i / 10:.1f},{1000.0 if i < 100 else 1020.0:.1f}" for i in range(200)]
         csv_text = "timestamp,gsr_raw\n" + "\n".join(rows) + "\n"

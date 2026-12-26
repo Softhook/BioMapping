@@ -314,10 +314,13 @@ def report_spread(g, spread, sec, slot, k_dip, ns_per_count, ns_per_step):
     if dip_m.any() and other_m.any():
         print(f"    at the dip slot {spread[dip_m].mean():.2f} nS, "
               f"elsewhere {spread[other_m].mean():.2f} nS")
-    # Hum and reading second by second, each with its trend removed.
-    secs = [s for s in range(int(sec.min()), int(sec.max()) + 1)
-            if (sec == s).sum() >= 2 and not np.all(np.isnan(spread[sec == s]))]
-    if len(secs) < 2:
+    # Hum and reading second by second, each with its trend removed. The last
+    # second is left out: it is usually cut short, and the mean of a few rows
+    # is much noisier than the mean of ten. Two or three seconds always line
+    # up perfectly once their trend is gone, so it takes at least four.
+    secs = [s for s in range(int(sec.min()), int(sec.max()))
+            if not np.all(np.isnan(spread[sec == s]))]
+    if len(secs) < 4:
         return
     hum = np.array([np.nanmean(spread[sec == s]) for s in secs])
     rd = np.array([g[sec == s].mean() for s in secs])
