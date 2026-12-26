@@ -14,7 +14,7 @@
  *     (_lastDrawPoints / activeColoringMetric / _legendMinVal|_legendMaxVal),
  *     pushed on every 'map:rendered';
  *   - the single map-panel header (zoom / RF + band / Peaks / Hotspots /
- *     Labels / Clusters / metric / the OSM button, which toggles 3D buildings
+ *     Labels / metric / the OSM button, which toggles 3D buildings
  *     here) is the 2D map's; events_map_panel.mjs dispatches it via applyToggle /
  *     applyRfMode / applyBuildings / zoom / fitTrack while 3D is mounted;
  *   - the 3D-only settings sub-section (#mapDisplay3DGroup: wall-height scale,
@@ -72,7 +72,7 @@ export const GSRGlobe3DView = {
     const $ = (id) => document.getElementById(id);
     // Only the 3D globe's own surface + its 3D-only settings sub-section
     // (#mapDisplay3DGroup). The shared header controls (zoom / RF + band /
-    // Peaks / Hotspots / Labels / Clusters / metric / the OSM button, which
+    // Peaks / Hotspots / Labels / metric / the OSM button, which
     // toggles 3D buildings while the globe is mounted) are the 2D map's —
     // src/ui/events_map_panel.mjs dispatches them here via applyToggle / applyRfMode /
     // applyBuildings / zoom.
@@ -850,7 +850,7 @@ export const GSRGlobe3DView = {
   //
   // There is one map-panel header now; Leaflet and Cesium are swapped inside
   // the panel. The header's zoom / RF + band / Peaks / Hotspots / Labels /
-  // Clusters / metric controls (and the OSM button) belong to the 2D map (still
+  // metric controls (and the OSM button) belong to the 2D map (still
   // "chief"). events_map_panel.mjs drives the 2D map + button state, then calls the
   // methods below to mirror the result onto the globe whenever it is mounted.
 

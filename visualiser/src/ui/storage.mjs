@@ -400,7 +400,7 @@ export const GSRStorage = {
 
     writeGsrSlidersToDom(gsr, S);
 
-    // Restore GPS & Spatial Clustering sliders
+    // Restore GPS sliders
     const gpsBefore = this.readGpsSliderValues();
     this.writeGpsSliderValues(gps);
     const gpsAfter = this.readGpsSliderValues();

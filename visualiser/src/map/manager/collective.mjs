@@ -31,6 +31,10 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
    * Remove all collective track paths and peak markers from the map.
    */
   clearCollectiveLayers() {
+    if (this._arousalSettleTimer) {
+      clearTimeout(this._arousalSettleTimer);
+      this._arousalSettleTimer = null;
+    }
     // The collective per-track layers live in the track
     // layerGroups — clear them here too (idempotent with clearMap) so the
     // "uncheck the last track" path (which calls this without a re-render)

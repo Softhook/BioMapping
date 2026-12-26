@@ -3318,8 +3318,8 @@ input[type="range"]:focus-visible,
   display: none;
 }
 
-/* Collective view's map toolbar carries three extra toggles (Contours, Surface,
-   Tracks). Let its dropdowns narrow (their text ellipsises) before the
+/* Collective view's map toolbar carries four extra toggles (Places, Contours,
+   Surface, Tracks). Let its dropdowns narrow (their text ellipsises) before the
    toolbar wraps: a 70px basis each decides the line breaks, then they grow
    back towards their full width when there's room. Topography Source has the
    longer names, so it takes the larger share. */

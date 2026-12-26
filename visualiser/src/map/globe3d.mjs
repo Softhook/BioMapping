@@ -19,7 +19,7 @@
 //   globe3d/globe3d_base.mjs  viewer, basemaps, track ribbon, camera
 //   globe3d/osm.mjs           3D OSM buildings (geometry in buildings.mjs)
 //   globe3d/rf.mjs            RF expanse (geometry in rf_expanse.mjs)
-//   globe3d/peaks.mjs         peak spires, hotspots, cluster ground blobs
+//   globe3d/peaks.mjs         peak spires and hotspots
 //   globe3d/toggles.mjs       layer visibility toggles + entity clearing
 //   globe3d/navigation.mjs    fly-to / focus + turntable orbit
 //   globe3d/hotspot_tour.mjs  hotspot-to-hotspot tour
