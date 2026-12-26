@@ -4,7 +4,7 @@
 
 /**
  * GSREvents — scrub-dot relay to the map, timeline zoom/reset buttons, curve
- * show/hide toggles, unsaved-labels unload guard. Merged into GSREvents by
+ * show/hide toggles, unsaved-work unload guard. Merged into GSREvents by
  * events.mjs.
  */
 import { AppState } from '../core/app_state.mjs';
@@ -12,7 +12,7 @@ import { Controllers } from '../core/controllers.mjs';
 
 export const TimelineEvents = {
   /**
-   * Scrub-dot relay to the map, timeline zoom/reset buttons, curve show/hide toggles, unsaved-labels unload guard.
+   * Scrub-dot relay to the map, timeline zoom/reset buttons, curve show/hide toggles, unsaved-work unload guard.
    */
   _bindTimelineControls() {
     // ── Shared scrub channel: relay to the 2D map ────────────────────────────
@@ -64,7 +64,7 @@ export const TimelineEvents = {
             (t) => t.hasUnsavedLabels || t.hasUnsavedMedia,
           )
         : false;
-      if (hasDirty) {
+      if (hasDirty || Controllers.street?.hasUnsavedStreets()) {
         e.preventDefault();
         e.returnValue = '';
       }

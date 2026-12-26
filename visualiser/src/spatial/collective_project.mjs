@@ -369,6 +369,8 @@ export const GSRCollectiveProject = {
           t.hasUnsavedLabels = false;
           if (!failedTrackIds.has(t.id)) t.hasUnsavedMedia = false;
         }
+        // Null when they couldn't be written (exportStreets() said so).
+        if (manifest.streets) Controllers.street?.markStreetsSaved();
         Controllers.mediaUi?.sync();
         if (unsavedMedia.length) {
           GSRNotices.warn(
@@ -394,14 +396,24 @@ export const GSRCollectiveProject = {
     if (!this._requireJSZip('import')) return;
     if (!file) return;
 
-    if (AppState.collectiveManager.tracks.length > 0) {
-      const unsaved = AppState.collectiveManager.tracks.some(
-        (t) => t.hasUnsavedLabels || t.hasUnsavedMedia,
-      );
+    const unsavedStreets = !!Controllers.street?.hasUnsavedStreets();
+    if (AppState.collectiveManager.tracks.length > 0 || unsavedStreets) {
+      const atRisk = [];
+      if (unsavedStreets) atRisk.push('streets');
+      if (
+        AppState.collectiveManager.tracks.some(
+          (t) => t.hasUnsavedLabels || t.hasUnsavedMedia,
+        )
+      )
+        atRisk.push('labels', 'photos', 'voice notes');
+      const list = atRisk.join(', ').replace(/, ([^,]*)$/, ' or $1');
+      const lost = list
+        ? ` ${list[0].toUpperCase()}${list.slice(1)} that you have not saved will be lost.`
+        : '';
       // Ask via the shared notices layer (decision dialog).
       const choice = await GSRNotices.dialog({
         title: 'Replace Loaded Tracks',
-        message: `Importing this project will replace all currently loaded tracks.${unsaved ? ' Labels, photos or voice notes that you have not saved will be lost.' : ''} Continue?`,
+        message: `Importing this project will replace all currently loaded tracks.${lost} Continue?`,
         buttons: [{ label: 'Import', value: 'import', style: 'primary' }],
         dismissLabel: 'Cancel',
         tone: 'warn',

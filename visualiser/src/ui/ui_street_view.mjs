@@ -58,6 +58,8 @@ export const GSRStreetView = {
   /** @type {{ id: number, name: string, mode: string, points: { lat: number, lon: number }[], path: { lat: number, lon: number }[] }[]} */
   streets: [],
   activeId: null,
+  /** Streets drawn, changed or deleted since the project was last saved. */
+  _unsaved: false,
   colourBy: 'peak',
   /** "Between your clicks": 'road' or 'straight'. */
   _drawMode: 'road',
@@ -102,6 +104,16 @@ export const GSRStreetView = {
 
   _active() {
     return this.streets.find((s) => s.id === this.activeId) || null;
+  },
+
+  /** True when there are streets that closing the page would lose. */
+  hasUnsavedStreets() {
+    return this._unsaved && this.streets.length > 0;
+  },
+
+  /** The project file now holds the streets as they are. */
+  markStreetsSaved() {
+    this._unsaved = false;
   },
 
   // ── Entering and leaving ────────────────────────────────────────────────
@@ -637,6 +649,7 @@ export const GSRStreetView = {
       this._dragging = false;
       const ll = m.getLatLng();
       s.points[i] = { lat: ll.lat, lon: ll.lng };
+      this._unsaved = true;
       this._rebuildPath(s);
     });
   },
@@ -952,6 +965,7 @@ export const GSRStreetView = {
       path: path.map((q) => this._frame.toLatLon(q.x, q.y)),
     };
     this.streets.push(s);
+    this._unsaved = true;
     this._endDraw();
     this._select(s.id, false);
   },
@@ -1114,6 +1128,7 @@ export const GSRStreetView = {
     }
     const i = this.streets.indexOf(s);
     this.streets.splice(i, 1);
+    this._unsaved = true;
     this._passCount.delete(s.id);
     const next = this.streets[Math.max(0, i - 1)];
     this._select(next ? next.id : null, false);
@@ -1171,6 +1186,7 @@ export const GSRStreetView = {
       this._cancelDraw();
       this.streets = [];
       this.activeId = null;
+      this._unsaved = false;
       this._passCount.clear();
       const latLons = (list) =>
         (Array.isArray(list) ? list : [])
@@ -1283,6 +1299,7 @@ export const GSRStreetView = {
       const s = this._active();
       if (t.id !== 'streetNameInput' || !s) return;
       s.name = t.value.trim() || 'Untitled street';
+      this._unsaved = true;
       document.getElementById('streetTitle').textContent = s.name;
     });
     on('streetList', 'keydown', (e) => {
@@ -1309,6 +1326,7 @@ export const GSRStreetView = {
         const s = this._active();
         if (s) {
           s.mode = this._drawMode;
+          this._unsaved = true;
           this._rebuildPath(s);
         }
       });
@@ -1317,6 +1335,7 @@ export const GSRStreetView = {
       if (!s) return;
       s.points.reverse();
       s.path.reverse();
+      this._unsaved = true;
       this._select(s.id, false);
     });
     for (const b of document.querySelectorAll('[data-street-colour]'))
