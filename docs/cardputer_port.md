@@ -225,7 +225,7 @@ Little gain is expected. The measured noise is mostly slow and analogue, not the
 
 All of the GPS logic is shared ([core/gps_uart.c](../firmware/core/gps_uart.c)): the M10Q's setup commands and checking each reply, sleep and wake, the speed change to 115200, the chip ID, reading NMEA sentences, and the 5-second watchdog. The Cardputer side ([gps_cardputer.cpp](../firmware/cardputer/src/gps_cardputer.cpp)) uses serial port 1 on G13 and G15, with an 8 KB receive buffer, held open from start-up to power-off. Bytes are read on the main loop.
 
-- **When the GPS runs.** At power-up the module is brought up at 115200, its backup clock is read, and it is left running to find satellites. It keeps running on the menu and between GPS sessions, so it keeps its satellites. Modes that don't use it (`GSR Only`, `Diagnostics`, `GSR Calibration`, `Wi-Fi Files`, `GSR Audio`) put it to sleep, and the next GPS session wakes it. The Flipper does the same (the code is shared), but doesn't read the backup clock.
+- **When the GPS runs.** At power-up the module is brought up at 115200, its backup clock is read, and it is put straight back to sleep to save battery. It sleeps on the menu and in every mode that doesn't use it. `GPS + GSR` and `Live Stream` wake it, and leaving them puts it back to sleep. While asleep it keeps its clock and satellite data, as long as the power switch is on. The Flipper is different: its GPS keeps running on the menu, and only the modes that don't use it (`GSR Only`, `Diagnostics`, calibration) put it to sleep. It also doesn't read the backup clock.
 - **The wake check** ([wake_watch.c](../firmware/cardputer/src/wake_watch.c)). Waking the module means waiting for its first clean byte. The ESP32's serial driver reports a garbled byte separately, before the byte itself can be read, and leaves that report switched off, so `gps_cardputer_port_open()` switches it on. After a report, bytes are ignored for 30 ms. A byte that isn't NMEA text also counts as garbled.
 - **Lost bytes.** `gps_rx_drops` counts the times the chip's own receive queue overflowed (the driver doesn't say how many bytes went). A full 8 KB buffer only holds bytes back, so it is a near miss, shown as `gps_full` in the USB log.
 - **After a pause.** When a slow moment holds up the main loop, the missed rows are written at once, and the GPS bytes that arrived meanwhile are read a slice at a time between them, so each row gets the position of its own moment ([tick_schedule.c](../firmware/cardputer/src/tick_schedule.c)).
@@ -320,7 +320,7 @@ They can't cover the real keyboard (keys over USB skip the keyboard chip), a con
 
 These changes haven't been recorded as checked on the device:
 
-1. A full `hw_test.py` run since the GPS changes of 24 November, including the start-up backup-clock read (`[Clock] set from GPS backup RTC`) and a second GPS session starting without a wake.
+1. A full `hw_test.py` run since the GPS changes of 24 November, including the start-up backup-clock read (`[Clock] set from GPS backup RTC`) and a second GPS session waking the GPS from its sleep on the menu.
 2. The calibration wizard on the Cardputer, then the 47 kΩ recording and the full resistor sweep, to compare accuracy with the Flipper.
 3. One minute of typing during a recording: the GSR shouldn't move.
 4. The clock set before the fix. Enter before the fix: the strip and beep, then the fanfare and the recording starting by itself, face down; Enter again cancelling. Unplugging the GPS mid-session doesn't print `[Clock] reset from GPS`.
@@ -330,9 +330,9 @@ These changes haven't been recorded as checked on the device:
 8. The G0 button as Enter: in the menus, waking the menu screen, arming, starting, and the 2-second hold to stop; nothing while face down.
 9. Hold to stop: a quick press doesn't stop a recording, a 2-second hold does, in `Live Stream` too.
 10. By ear, with Sound on: the start-up click and menu volume, the louder alert and recording tones, the GSR Audio soundscapes, and Esc in GSR Audio fading out cleanly. No crackle in GSR Audio, and no clicks when a recording starts or stops or when Sound is switched off: the sound chip now powers down and up at those moments. Also whether the speaker in GSR Audio adds noise to the GSR.
-11. Start-up: holding Enter through the animation doesn't start a session; the menu's GPS line shows its three states (asleep, clock set, no GPS time).
+11. Start-up: holding Enter through the animation doesn't start a session; the menu's GPS line says "GPS asleep", also after a GPS session.
 12. On battery with no computer attached, the once-a-second USB status line doesn't hold anything up.
-13. Battery life, now that the GPS runs on the menu.
+13. Battery life, now that the GPS sleeps on the menu.
 
 ### Checks on the Flipper
 
