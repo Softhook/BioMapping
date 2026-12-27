@@ -7,6 +7,12 @@
  *   label  Its name in the panel.
  *   stops  Two or more [red, green, blue] colours (0-255), evenly spaced from
  *          the lowest reading to the highest.
+ *
+ * What makes a good one: it gets steadily darker or steadily lighter, or it has
+ * two sides that both darken away from a pale middle; red-green colour-blind
+ * people can tell its parts apart; its palest colour still shows on the light
+ * street map; and no part of it looks like the grey of "no reading" (#9ca3af).
+ * tests/test_color_spreads.js measures the second and the last.
  */
 export const GRADIENTS = {
   greenRed: {
@@ -19,12 +25,80 @@ export const GRADIENTS = {
   },
   blueRed: {
     label: 'Blue to red',
-    // The middle is a warm pale grey, to keep it apart from the blue-grey of a
-    // stretch with no reading.
+    // The middle is a warm pale grey, and the blues before it stay clear blues,
+    // to keep both apart from the blue-grey of a stretch with no reading.
     stops: [
       [33, 102, 172],
+      [61, 147, 219],
+      [147, 200, 243],
       [216, 209, 200],
+      [240, 168, 147],
+      [223, 94, 85],
       [200, 20, 40],
+    ],
+  },
+  blueYellowRed: {
+    label: 'Blue, yellow, red',
+    // The warm-and-cool look of green to red, in colours that red-green
+    // colour-blind people can tell apart (after ColorBrewer's RdYlBu).
+    stops: [
+      [36, 80, 159],
+      [47, 143, 212],
+      [134, 208, 222],
+      [243, 210, 80],
+      [242, 152, 58],
+      [222, 85, 48],
+      [171, 15, 46],
+    ],
+  },
+  purpleOrange: {
+    label: 'Purple to orange',
+    // Two-sided like blue to red (after ColorBrewer's PuOr): the easiest
+    // two-sided pair for colour-blind people.
+    stops: [
+      [85, 40, 143],
+      [139, 95, 208],
+      [201, 169, 236],
+      [222, 211, 203],
+      [243, 185, 120],
+      [232, 129, 42],
+      [176, 74, 0],
+    ],
+  },
+  yellowPurple: {
+    label: 'Yellow to purple',
+    // Steadily darker, so high readings stand out on the light street map and
+    // the order survives black-and-white printing (after CARTO's Sunset).
+    stops: [
+      [245, 200, 66],
+      [242, 142, 83],
+      [220, 90, 120],
+      [160, 63, 151],
+      [84, 48, 140],
+    ],
+  },
+  mintNavy: {
+    label: 'Mint to navy',
+    // Steadily darker too, all cool: the red peak dots stand out on it (after
+    // CARTO's BluYl).
+    stops: [
+      [159, 219, 143],
+      [79, 192, 156],
+      [26, 154, 168],
+      [27, 105, 153],
+      [39, 57, 122],
+    ],
+  },
+  purpleGold: {
+    label: 'Purple to gold',
+    // Steadily lighter, so high readings stand out on the dark satellite
+    // picture in 3D.
+    stops: [
+      [91, 42, 140],
+      [160, 51, 138],
+      [220, 74, 104],
+      [245, 132, 64],
+      [247, 195, 60],
     ],
   },
 };

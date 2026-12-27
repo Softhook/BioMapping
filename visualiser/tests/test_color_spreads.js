@@ -165,8 +165,79 @@ test('a gradient runs through its colours in even steps, and stops at its ends',
   assert.strictEqual(Gradients.hex('greenRed', NaN), '#00ff00');
   assert.strictEqual(
     Gradients.css('blueRed'),
-    'linear-gradient(90deg, #2166ac, #d8d1c8, #c81428)',
+    'linear-gradient(90deg, #2166ac, #3d93db, #93c8f3, #d8d1c8, #f0a893, #df5e55, #c81428)',
   );
+});
+
+// How a colour looks: [lightness, green-red, blue-yellow] in OKLab, times 100,
+// where equal distances look about equally different (Ottosson 2020). With a
+// `see` matrix, as a colour-blind person sees it.
+const mul = (m, v) => m.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+function look(rgb, see) {
+  let c = rgb.map((v) => {
+    const x = v / 255;
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  });
+  if (see) c = mul(see, c).map((v) => Math.min(1, Math.max(0, v)));
+  const lms = mul(
+    [
+      [0.4122214708, 0.5363325363, 0.0514459929],
+      [0.2119034982, 0.6806995451, 0.1073969566],
+      [0.0883024619, 0.2817188376, 0.6299787005],
+    ],
+    c,
+  ).map(Math.cbrt);
+  return mul(
+    [
+      [21.04542553, 79.3617785, -0.40720468],
+      [197.79984951, -242.8592205, 45.05937099],
+      [2.59040371, 78.27717662, -80.8675766],
+    ],
+    lms,
+  );
+}
+// The two kinds of red-green colour blindness (Machado et al. 2009).
+const COLOUR_BLIND = {
+  protan: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deutan: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+};
+const apart = (a, b) => Math.hypot(...a.map((v, k) => v - b[k]));
+
+test('gradients work for red-green colour-blind people and keep clear of the "no reading" grey', () => {
+  const NO_READING = look([0x9c, 0xa3, 0xaf]);
+  const smallest = (id) => {
+    const colours = Array.from({ length: 31 }, (_, i) =>
+      Gradients.rgb(id, i / 30),
+    );
+    const fromGrey = colours.map((c) => apart(look(c), NO_READING));
+    const quarterApart = Object.values(COLOUR_BLIND).flatMap((see) => {
+      const seen = colours.map((c) => look(c, see));
+      return seen.flatMap((a, i) => seen.slice(i + 8).map((b) => apart(a, b)));
+    });
+    return {
+      grey: Math.min(...fromGrey),
+      blind: Math.min(...quarterApart),
+    };
+  };
+  // Green to red falls short for colour-blind people: kept because people know it.
+  for (const id of Object.keys(GRADIENTS).filter((g) => g !== 'greenRed')) {
+    const { grey, blind } = smallest(id);
+    assert.ok(grey > 7, `${id} comes within ${grey} of the grey`);
+    assert.ok(
+      blind > 7,
+      `${id}: two readings a quarter of the scale apart look ${blind} apart`,
+    );
+  }
+  // The measure does catch a bad one.
+  assert.ok(smallest('greenRed').blind < 3);
 });
 
 test('relief shading darkens and lightens a gradient as HSL lightness does', () => {
@@ -335,7 +406,10 @@ test('the gradient and the spread are independent: every pair can be used', asyn
     assert.strictEqual(picked('spread'), spread, 'and the other way round');
     const blue = pathColours();
     assert.ok(readings(blue).every((p) => /^#[0-9a-f]{6}$/.test(p[0])));
-    assert.match(keyBar(), /#2166ac,#d8d1c8,#c81428/);
+    assert.match(
+      keyBar(),
+      /#2166ac,#3d93db,#93c8f3,#d8d1c8,#f0a893,#df5e55,#c81428/,
+    );
     // The same pieces of path and the same numbers, only in new colours.
     const lengths = (pieces) => pieces.map((p) => p[1]);
     assert.deepStrictEqual(lengths(blue), lengths(green));
@@ -359,7 +433,10 @@ test('Collective view follows both choices: surface, contour lines and key', asy
     pick('gradient', 'blueRed');
     const blue = surface();
     assert.deepStrictEqual(key(), greenKey);
-    assert.match(keyBar(), /#2166ac,#d8d1c8,#c81428/);
+    assert.match(
+      keyBar(),
+      /#2166ac,#3d93db,#93c8f3,#d8d1c8,#f0a893,#df5e55,#c81428/,
+    );
     // Every cell and contour line has changed colour, and none is missing.
     const shared = (a, b) => [...new Set(a)].filter((c) => new Set(b).has(c));
     for (const part of ['cells', 'lines']) {
