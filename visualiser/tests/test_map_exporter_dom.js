@@ -67,3 +67,59 @@ test('solidColourBehind: see-through backgrounds are laid over what is behind th
     global.window = before;
   }
 });
+
+test('cornerControlSvg: anchors 3-label legend spans start / middle / end and 2-label spans start / end', async () => {
+  const { JSDOM } = require('jsdom');
+  const { cornerControlSvg } = await import('../src/map/map_exporter_dom.mjs');
+  const { window } = new JSDOM(
+    `<body>
+      <div id="map">
+        <div id="legend3" class="map-legend">
+          <div class="legend-labels with-middle" style="display:flex;justify-content:space-between">
+            <span>0.00</span><span>0.50</span><span>4.80 μS</span>
+          </div>
+        </div>
+        <div id="legend2" class="map-legend">
+          <div class="legend-labels" style="display:flex;justify-content:space-between">
+            <span>0.0</span><span>4.8 μS</span>
+          </div>
+        </div>
+      </div>
+    </body>`,
+  );
+  const rect = {
+    left: 0,
+    top: 0,
+    right: 120,
+    bottom: 20,
+    width: 120,
+    height: 20,
+  };
+  window.Element.prototype.getBoundingClientRect = () => rect;
+  window.Range.prototype.getBoundingClientRect = () => rect;
+  const savedWindow = global.window;
+  const savedDocument = global.document;
+  const savedNodeFilter = global.NodeFilter;
+  global.window = window;
+  global.document = window.document;
+  global.NodeFilter = window.NodeFilter;
+  try {
+    const ctx = {
+      el: window.document.getElementById('map'),
+      w: 800,
+      h: 600,
+    };
+    const anchorsOf = (id) => {
+      const svg = cornerControlSvg(ctx, window.document.getElementById(id));
+      return [...svg.items.join('').matchAll(/text-anchor="(\w+)"/g)].map(
+        (m) => m[1],
+      );
+    };
+    assert.deepStrictEqual(anchorsOf('legend3'), ['start', 'middle', 'end']);
+    assert.deepStrictEqual(anchorsOf('legend2'), ['start', 'end']);
+  } finally {
+    global.window = savedWindow;
+    global.document = savedDocument;
+    global.NodeFilter = savedNodeFilter;
+  }
+});

@@ -496,13 +496,25 @@ export function cornerControlSvg(ctx, control) {
     }
   }
   for (const run of textRuns(control)) {
-    // The right-hand value of a "low … high" row stays against its edge.
+    // Values in a "low … high" row stay against their edge; a middle value
+    // stays centred under the bar.
     const row = run.el.parentElement;
-    const apart =
-      row &&
-      window.getComputedStyle(row).justifyContent === 'space-between' &&
-      row.firstElementChild !== run.el;
-    parts.push(textSvg(run, at, apart ? 'end' : 'start'));
+    const textAlign = window.getComputedStyle(run.el).textAlign;
+    const isSpaceBetween =
+      row && window.getComputedStyle(row).justifyContent === 'space-between';
+    const align =
+      textAlign === 'center'
+        ? 'middle'
+        : textAlign === 'right' ||
+            textAlign === 'end' ||
+            (isSpaceBetween &&
+              row.firstElementChild !== run.el &&
+              row.lastElementChild === run.el)
+          ? 'end'
+          : isSpaceBetween && row.firstElementChild !== run.el
+            ? 'middle'
+            : 'start';
+    parts.push(textSvg(run, at, align));
   }
   items.push(`<g id="${nextId('Control_')}">${parts.join('')}</g>`);
   return { defs, items };

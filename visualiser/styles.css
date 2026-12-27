@@ -2023,7 +2023,8 @@ input[type="range"]:focus-visible,
   gap: 2px;
 }
 .legend-gradient {
-  width: 120px;
+  width: 100%;
+  min-width: 120px;
   height: 12px;
   border-radius: 2px;
 }
