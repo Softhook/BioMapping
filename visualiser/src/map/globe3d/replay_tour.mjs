@@ -233,17 +233,24 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
     this._applyReplayReveal();
     const head = this._replayHeadPoint(r.time);
-    if (!this._isPaused) r.camera.update(head, dt);
-    // The scrub dot rides the wall's growing tip, so it glides with it
-    // rather than snapping to the nearest recorded point; in a skipped gap
-    // (no head segment) it sits at the head.
-    const tip = r.tip;
-    if (tip) this.setScrubPosition(tip.lat, tip.lon, tip.height);
-    else this.setScrubPosition(head.lat, head.lon);
-    // Cesium has already placed this frame's entities (the dot and the wall's
-    // tip) by the time this tick runs. Place them again, or they are drawn a
-    // frame behind the camera and jerk back whenever a frame is slow.
-    this.viewer.dataSourceDisplay?.update(this.viewer.clock.currentTime);
+    if (!this._isPaused) {
+      r.camera.update(head, dt);
+      // The scrub dot rides the wall's growing tip, so it glides with it
+      // rather than snapping to the nearest recorded point; in a skipped gap
+      // (no head segment) it sits at the head.
+      const tip = r.tip;
+      if (tip) this.setScrubPosition(tip.lat, tip.lon, tip.height);
+      else this.setScrubPosition(head.lat, head.lon);
+      r.placedTipHeight = tip ? tip.height : null;
+      // Cesium has already placed this frame's entities (the dot and the wall's
+      // tip) by the time this tick runs. Place them again, or they are drawn a
+      // frame behind the camera and jerk back whenever a frame is slow.
+      this.viewer.dataSourceDisplay?.update(this.viewer.clock.currentTime);
+    } else if (r.tip && r.tip.height !== r.placedTipHeight) {
+      // Keep the paused dot on top of the wall if Extrusion Scale changes.
+      this.setScrubPosition(r.tip.lat, r.tip.lon, r.tip.height);
+      r.placedTipHeight = r.tip.height;
+    }
     if (this._replayCallback) {
       const jumped = Boolean(r.jumped);
       r.jumped = false;
