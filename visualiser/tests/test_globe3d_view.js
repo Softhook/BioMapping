@@ -871,6 +871,53 @@ test('_onReplayTourProgress moves the graph cursor to the replay head and scroll
   assert.strictEqual(AppState.tourRunning, false);
 });
 
+test('a replay redraws the graph only when it would look different', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const V = window.GSRGlobe3DView;
+  const AppState = window.AppState;
+  AppState.analyzer.raw = Array.from({ length: 1001 }, (_, i) => ({ time: i }));
+  AppState.totalDuration = 1000;
+  // One screen pixel a second with the whole walk showing.
+  AppState.myCanvas = { width: 1000, elt: {} };
+  window.devicePixelRatio = 1;
+  let visible = true;
+  V._graphVisible = () => visible;
+  let draws = 0;
+  window.redraw = () => draws++;
+  // Ten seconds of the walk, 0.1 s to a frame; returns how often it was drawn.
+  let now = 100;
+  const play = () => {
+    draws = 0;
+    for (let k = 0; k < 100; k++) {
+      now += 0.1;
+      V._onReplayTourProgress({ time: now, lat: 51.5, lon: -0.1, origIdx: 1 });
+    }
+    return draws;
+  };
+
+  AppState.viewDuration = AppState.timeAxisSpan;
+  AppState.viewStartTime = 0;
+  const whole = play();
+  // Ten pixels in half-pixel steps, some of them a frame late by rounding.
+  assert.ok(whole >= 16 && whole <= 21, `every half pixel (${whole} times)`);
+
+  AppState.viewDuration = 100;
+  assert.strictEqual(play(), 100, 'zoomed in, the graph scrolls every frame');
+
+  // Behind a 3D view that fills the screen: not drawn, then drawn on return,
+  // even if the replay is paused by then.
+  visible = false;
+  assert.strictEqual(play(), 0);
+  V.onPanelFullscreenChange(false);
+  assert.strictEqual(draws, 1);
+
+  V._onReplayTourProgress(null);
+  draws = 0;
+  V.onPanelFullscreenChange(false);
+  assert.strictEqual(draws, 0, 'no replay, nothing to catch up on');
+});
+
 test('_onHotspotTourStep flags a running tour and sets the playhead, and clears both when the tour stops', async () => {
   const { window } = await bootApp();
   window.setup();

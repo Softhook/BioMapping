@@ -155,8 +155,8 @@ export const RendererCurve = {
     }
   },
 
-  _drawVertices(ctx, data, tMin, yMin, yBottom, useCurveVertex) {
-    const vertexFn = useCurveVertex ? curveVertex : vertex;
+  /** Call `vertexFn(x, y)` with the screen position of every drawn sample. */
+  _drawVertices(ctx, data, tMin, yMin, yBottom, vertexFn) {
     this._forEachSampleIndex(ctx, (i) => {
       const d = data[i];
       const x = GSR_CONST.MARGIN.left + (d.time - tMin) * ctx.xScale;
@@ -199,21 +199,27 @@ export const RendererCurve = {
       stroke(lineColor);
       strokeWeight(lineWt);
 
-      beginShape();
-      if (ctx.useSpline) {
-        const dFirst = data[ctx.startIdx];
-        const xFirst =
-          GSR_CONST.MARGIN.left + (dFirst.time - tMin) * ctx.xScale;
-        const yFirst = yBottom + (dFirst.val - yMin) * ctx.yScale;
-        curveVertex(xFirst, yFirst);
-        this._drawVertices(ctx, data, tMin, yMin, yBottom, true);
-        const dLast = data[ctx.endIdx];
-        const xLast = GSR_CONST.MARGIN.left + (dLast.time - tMin) * ctx.xScale;
-        const yLast = yBottom + (dLast.val - yMin) * ctx.yScale;
-        curveVertex(xLast, yLast);
-      } else {
-        this._drawVertices(ctx, data, tMin, yMin, yBottom, false);
+      if (!ctx.useSpline) {
+        // The same path p5's vertex() and endShape() make, without the array
+        // p5 builds for every point.
+        drawingContext.beginPath();
+        this._drawVertices(ctx, data, tMin, yMin, yBottom, (x, y) =>
+          drawingContext.lineTo(x, y),
+        );
+        drawingContext.stroke();
+        return;
       }
+
+      beginShape();
+      const dFirst = data[ctx.startIdx];
+      const xFirst = GSR_CONST.MARGIN.left + (dFirst.time - tMin) * ctx.xScale;
+      const yFirst = yBottom + (dFirst.val - yMin) * ctx.yScale;
+      curveVertex(xFirst, yFirst);
+      this._drawVertices(ctx, data, tMin, yMin, yBottom, curveVertex);
+      const dLast = data[ctx.endIdx];
+      const xLast = GSR_CONST.MARGIN.left + (dLast.time - tMin) * ctx.xScale;
+      const yLast = yBottom + (dLast.val - yMin) * ctx.yScale;
+      curveVertex(xLast, yLast);
       endShape();
     });
   },
@@ -266,13 +272,13 @@ export const RendererCurve = {
 
       if (ctx.useSpline) {
         curveVertex(xStart, yBottom);
-        this._drawVertices(ctx, data, tMin, yMin, yBottom, true);
+        this._drawVertices(ctx, data, tMin, yMin, yBottom, curveVertex);
         const xEnd =
           GSR_CONST.MARGIN.left + (data[ctx.endIdx].time - tMin) * ctx.xScale;
         curveVertex(xEnd, yBottom);
         vertex(xEnd, yBottom);
       } else {
-        this._drawVertices(ctx, data, tMin, yMin, yBottom, false);
+        this._drawVertices(ctx, data, tMin, yMin, yBottom, vertex);
         const xEnd =
           GSR_CONST.MARGIN.left + (data[ctx.endIdx].time - tMin) * ctx.xScale;
         vertex(xEnd, yBottom);

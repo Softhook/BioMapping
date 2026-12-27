@@ -19,12 +19,13 @@
  *     clock position;
  *   - peak circles/labels and hotspot stars appear once the clock reaches
  *     the place they are drawn at (the Response delay before the peak).
- * A chase camera follows the head from behind and to one side, easing round
- * as the walk turns while keeping whatever zoom/tilt the user gives it.
+ * A chase camera (./chase_camera.mjs) follows the head from behind and to one
+ * side.
  * Stopping the replay (or reaching the end) rebuilds the normal full, merged
  * wall.
  */
 import { GeoUtils } from '../../gps/geo_utils.mjs';
+import { ReplayChaseCamera } from './chase_camera.mjs';
 import { GSRGlobeHotspotTour } from './hotspot_tour.mjs';
 
 // Walk seconds replayed per real second at the default 1× auto-camera speed.
@@ -36,36 +37,6 @@ const GAP_SKIP_S = 15.0;
 // Longest real-time step one frame may take, so a backgrounded tab doesn't
 // leap the replay forward on return.
 const MAX_FRAME_S = 0.25;
-// Chase-camera defaults; the user's own zoom/tilt replaces them once they touch
-// the camera. The camera sits behind and to the right of the walker, looking
-// this far left of the direction of travel: straight behind would see the
-// wall edge-on and hide its height profile.
-const CHASE_SIDE_DEG = -58.0;
-const CHASE_RANGE_M = 260.0;
-const CHASE_PITCH_DEG = -28.0;
-// The direction of travel runs from where the route was last this far from the
-// walker to where it next will be. A distance, not a time: GPS wander while
-// the walker stands still, and small wiggles in the line, then don't swing the
-// camera round.
-const BEARING_REACH_M = 40.0;
-// Exponential ease rate (1/s, real time) of the camera heading towards the
-// direction of travel, applied twice so a turn starts and ends gently — ~2 s
-// to cover most of it.
-const HEADING_EASE_PER_S = 1.0;
-// Same kind of ease (1/s, real time) for the camera's aim height. The wall's
-// height follows the GSR signal sample-to-sample, so aiming straight at it
-// bobs the camera up and down; this lags it by ~1.5 s instead.
-const AIM_HEIGHT_EASE_PER_S = 0.7;
-// The camera's ground aim point is the route averaged over a window centred on
-// the replay head (triangular weights, AIM_WINDOW_SAMPLES per side), not the
-// head itself: uneven GPS point spacing makes the head speed up and slow down
-// point-to-point, which jerks the camera forwards and backwards. The route
-// ahead is already recorded, so a centred window smooths without any lag. The
-// half-width is AIM_WINDOW_REAL_S of real time at the current replay speed,
-// but never under AIM_WINDOW_MIN_S of walk time.
-const AIM_WINDOW_REAL_S = 1.0;
-const AIM_WINDOW_MIN_S = 4.0;
-const AIM_WINDOW_SAMPLES = 6;
 // Left/Right hotspot jumps land this many walk seconds before the hotspot so
 // its rise is seen being drawn.
 const HOTSPOT_LEAD_S = 4.0;
@@ -86,10 +57,6 @@ const trailOpacity = (ageS, trailSeconds) => {
   const left = (trailSeconds - ageS) / (trailSeconds * (1 - TRAIL_WHOLE_SHARE));
   return Math.max(0, Math.round(left * TRAIL_STEPS) / TRAIL_STEPS);
 };
-
-/** Exponential ease of `from` towards `to` at `ratePerSec` over `dtSec`. */
-const ease = (from, to, ratePerSec, dtSec) =>
-  from + (to - from) * (1 - Math.exp(-ratePerSec * dtSec));
 
 const nowMs = () =>
   typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -131,21 +98,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     this._replay = {
       time: pts[0].time,
       lastTickMs: null,
-      // Chase camera. `target` is the last look-at point, so the user's zoom
-      // can be read back as the camera's distance to it; `setHeading` and
-      // `setPitch` are the camera's angles just after that look, so a drag or
-      // tilt shows as a change from them.
-      target: null,
-      setHeading: null,
-      setPitch: null,
-      range: CHASE_RANGE_M,
-      pitch: Cesium.Math.toRadians(CHASE_PITCH_DEG),
-      heading: null,
-      // `heading` eases towards `turnTo`, which eases towards `chaseHeading`,
-      // the last clear direction of travel.
-      turnTo: null,
-      chaseHeading: null,
-      aimHeight: null,
+      camera: new ReplayChaseCamera(this),
       // Only segments [from, to) of _replaySegs are drawn on `wallRef`; reset
       // when a rebuild swaps the wall primitive.
       from: 0,
@@ -280,7 +233,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
     this._applyReplayReveal();
     const head = this._replayHeadPoint(r.time);
-    if (!this._isPaused) this._updateReplayCamera(head, dt);
+    if (!this._isPaused) r.camera.update(head, dt);
     // The scrub dot rides the wall's growing tip, so it glides with it
     // rather than snapping to the nearest recorded point; in a skipped gap
     // (no head segment) it sits at the head.
@@ -530,137 +483,5 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
         ),
       },
     });
-  }
-
-  // ── Chase camera ─────────────────────────────────────────────────────────
-
-  /**
-   * Chase camera: look at the (smoothed) replay head from behind and to one
-   * side (CHASE_SIDE_DEG), heading eased round as the walk turns. What the
-   * user does to the camera is read back each frame, so a wheel-zoom or tilt
-   * sticks; a heading drag is gently steered back.
-   */
-  _updateReplayCamera(head, dtSec) {
-    const r = this._replay;
-    const camera = this.viewer.camera;
-    this._readBackUserCamera(r, camera);
-
-    // Aim at the wall's mid-height so its top and base both stay in frame,
-    // eased so the camera doesn't bounce with the GSR.
-    const aimHeight = this._getPointHeight(head.origIdx) * 0.5;
-    r.aimHeight =
-      r.aimHeight == null
-        ? aimHeight
-        : ease(r.aimHeight, aimHeight, AIM_HEIGHT_EASE_PER_S, dtSec);
-
-    r.chaseHeading = this._chaseHeadingAt(head.time) ?? r.chaseHeading;
-    if (r.heading == null) {
-      r.heading = r.turnTo = r.chaseHeading ?? 0;
-    } else if (r.chaseHeading != null) {
-      const turn = (from, to) =>
-        ease(
-          from,
-          this._shortestHeadingTo(to, from),
-          HEADING_EASE_PER_S,
-          dtSec,
-        );
-      r.turnTo = turn(r.turnTo, r.chaseHeading);
-      r.heading = turn(r.heading, r.turnTo);
-    }
-
-    const ground = this._replayAimPoint(head.time);
-    r.target = Cesium.Cartesian3.fromDegrees(
-      ground.lon,
-      ground.lat,
-      r.aimHeight,
-    );
-    camera.lookAt(
-      r.target,
-      new Cesium.HeadingPitchRange(r.heading, r.pitch, r.range),
-    );
-    r.setHeading = camera.heading;
-    r.setPitch = camera.pitch;
-  }
-
-  /**
-   * Adopt whatever the user did to the camera since the last frame: its
-   * distance to the last target (wheel-zoom), and the change in its pitch
-   * (tilt, clamped to [-89°, -10°]) and heading (drag). No-op on the first
-   * frame. Only the change is taken: Cesium reports both angles for the
-   * camera's own spot on the curved Earth, a hair off the ones asked for at the
-   * target, and copying them back every frame would slowly tip the view over.
-   */
-  _readBackUserCamera(r, camera) {
-    if (!r.target) return;
-    const d = Cesium.Cartesian3.distance(camera.positionWC, r.target);
-    if (typeof d === 'number' && isFinite(d) && d > 20) r.range = d;
-    const tilted = camera.pitch - r.setPitch;
-    if (isFinite(tilted)) {
-      r.pitch = Math.min(
-        Cesium.Math.toRadians(-10),
-        Math.max(Cesium.Math.toRadians(-89), r.pitch + tilted),
-      );
-    }
-    const turned = camera.heading - r.setHeading;
-    if (isFinite(turned)) r.heading += turned;
-  }
-
-  /**
-   * The chase heading (radians) at replay `time`: the direction of travel over
-   * BEARING_REACH_M of route each way, turned CHASE_SIDE_DEG. Null when that
-   * gives no clear direction: a turn-round, where both ends are the same way,
-   * or a walk that goes nowhere.
-   */
-  _chaseHeadingAt(time) {
-    const pts = this.currentDrawPoints;
-    const head = this._replayHeadPoint(time);
-    // Plain sums: a long stop has thousands of points to look past each frame.
-    const { degToMeterLat, degToMeterLon } = GeoUtils.getGeodesicScale(
-      head.lat,
-    );
-    const distSq = (p, q) => {
-      const dy = (p.lat - q.lat) * degToMeterLat;
-      const dx = (p.lon - q.lon) * degToMeterLon;
-      return dx * dx + dy * dy;
-    };
-    const reachSq = BEARING_REACH_M * BEARING_REACH_M;
-    let i = head.drawIdx;
-    while (i > 0 && distSq(pts[i], head) < reachSq) i--;
-    let j = Math.min(head.drawIdx + 1, pts.length - 1);
-    while (j < pts.length - 1 && distSq(pts[j], head) < reachSq) j++;
-    const back = pts[i];
-    const ahead = pts[j];
-    if (distSq(back, ahead) < reachSq / 4) return null;
-    const bearing = GeoUtils.bearingDeg(
-      back.lat,
-      back.lon,
-      ahead.lat,
-      ahead.lon,
-    );
-    return Cesium.Math.toRadians(bearing + CHASE_SIDE_DEG);
-  }
-
-  /**
-   * Smoothed ground aim point for the chase camera at replay `time`: the
-   * route averaged over a centred, triangular-weighted window (see
-   * AIM_WINDOW_REAL_S).
-   */
-  _replayAimPoint(time) {
-    const half = Math.max(
-      AIM_WINDOW_MIN_S,
-      AIM_WINDOW_REAL_S * this._replaySpeed(),
-    );
-    let lat = 0;
-    let lon = 0;
-    let wSum = 0;
-    for (let k = -AIM_WINDOW_SAMPLES; k <= AIM_WINDOW_SAMPLES; k++) {
-      const f = k / (AIM_WINDOW_SAMPLES + 1);
-      const w = 1 - Math.abs(f);
-      const p = this._replayHeadPoint(time + f * half);
-      lat += w * p.lat;
-      lon += w * p.lon;
-      wSum += w;
-    }
-    return { lat: lat / wSum, lon: lon / wSum };
   }
 }

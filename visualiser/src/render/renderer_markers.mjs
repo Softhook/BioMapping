@@ -7,6 +7,18 @@ import { GSR_CONST } from '../core/constants.mjs';
 import { ResponseDynamics } from '../signal/response_dynamics.mjs';
 import { EXCLUDED_STYLE, getQualityColor } from './renderer_constants.mjs';
 
+// p5 colours by their CSS text. p5 works the text out afresh every time it is
+// given some, and every peak on the graph wants the same few.
+const parsedColors = new Map();
+const cssColor = (css) => {
+  let c = parsedColors.get(css);
+  if (!c) {
+    c = color(css);
+    parsedColors.set(css, c);
+  }
+  return c;
+};
+
 export const RendererMarkers = {
   /**
    * Pixel-per-unit scale factors for the active full-height plot.
@@ -181,13 +193,17 @@ export const RendererMarkers = {
       // transparent) small dot so the full peak census reads as present at a
       // glance, while staying clearly lighter-weight than a hotspot (which
       // is solid-filled, larger, and carries a shaded region + connector).
-      const restStroke = isExcluded ? color(lineClr) : color(`${peakColor}d0`);
-      const restFill = isExcluded ? color(canvasBg) : color(`${peakColor}70`);
+      const restStroke = isExcluded
+        ? cssColor(lineClr)
+        : cssColor(`${peakColor}d0`);
+      const restFill = isExcluded
+        ? cssColor(canvasBg)
+        : cssColor(`${peakColor}70`);
 
       if (showPhasicRegion && isEmphasized) {
         const fillClr = isExcluded
-          ? color(lineClr + EXCLUDED_STYLE.fillAlpha)
-          : color(`${peakColor}4b`);
+          ? cssColor(lineClr + EXCLUDED_STYLE.fillAlpha)
+          : cssColor(`${peakColor}4b`);
         this._drawPeakShadedRegion(
           p,
           tMin,
@@ -216,16 +232,16 @@ export const RendererMarkers = {
         stroke(
           isEmphasized
             ? isExcluded
-              ? color(lineClr)
-              : color(peakColor)
+              ? cssColor(lineClr)
+              : cssColor(peakColor)
             : restStroke,
         );
         strokeWeight(markerWt);
         fill(
           isActive
             ? isExcluded
-              ? color(lineClr)
-              : color(peakColor)
+              ? cssColor(lineClr)
+              : cssColor(peakColor)
             : restFill,
         );
         circle(xPeak, yPeak, isEmphasized ? 7 : 4);
@@ -238,7 +254,7 @@ export const RendererMarkers = {
         if (!AppState.tourRunning) {
           if (AppState.viewDuration < 300 || isActive || isHovered) {
             noStroke();
-            if (isExcluded) fill(color(EXCLUDED_STYLE.color));
+            if (isExcluded) fill(cssColor(EXCLUDED_STYLE.color));
             else fill(peakColor);
             textSize(10);
             textStyle(BOLD);

@@ -63,6 +63,10 @@ export const GSRGlobe3DView = {
   // _onReplayTourProgress).
   _lastReplayTime: null,
 
+  // `{ start, time }` the graph was last drawn at during a replay: the left
+  // edge of its view, and the playhead (see _followReplayOnGraph).
+  _replayOnGraph: null,
+
   // ── Init & wiring ──────────────────────────────────────────────────────────
 
   init() {
@@ -476,29 +480,52 @@ export const GSRGlobe3DView = {
   _onReplayTourProgress(p) {
     if (!p) {
       GSRGlobe3DView._lastReplayTime = null;
+      GSRGlobe3DView._replayOnGraph = null;
       GSRGlobe3DView._endTour();
       return;
     }
-    // Every frame the replay head moves, so the graph scrolls in even steps
-    // in time with the screen; a fixed-interval throttle lands on 3 frames,
-    // then 4, at 60 Hz, which stutters. A paused replay still ticks every
-    // frame with the head standing still, so skip those.
+    // A paused replay still ticks every frame with the head standing still,
+    // so skip those.
     if (p.time === GSRGlobe3DView._lastReplayTime) return;
     GSRGlobe3DView._lastReplayTime = p.time;
     AppState.tourHeadTime = p.time;
     AppState.tourRunning = true;
 
     GSRGlobe3DView._emitTourCursor(p.lat, p.lon, p.origIdx);
-    const dur = AppState.viewDuration;
-    if (GSRGlobe3DView._graphVisible() && dur < AppState.timeAxisSpan) {
-      AppState.viewStartTime = AppState.clampViewStart(p.time - dur * 0.75);
-    }
     GSRGlobe3DMedia.onReplayProgress(
       GSRGlobe3DView.manager,
       AppState.activeTrack,
       p.time,
       { jumped: Boolean(p.jumped) },
     );
+    GSRGlobe3DView._followReplayOnGraph(p.time);
+  },
+
+  /**
+   * Keep the replay's playhead in view on the graph, and redraw the graph if
+   * that shows. A graph zoomed in scrolls, so it is drawn every frame, in even
+   * steps in time with the screen (a fixed-interval throttle lands on 3 frames,
+   * then 4, at 60 Hz, which stutters). On one showing the whole walk only the
+   * playhead moves, by far less than a pixel a frame, so it is drawn once that
+   * comes to half a screen pixel. One that is hidden is not drawn at all.
+   */
+  _followReplayOnGraph(time) {
+    if (!GSRGlobe3DView._graphVisible()) return;
+    const dur = AppState.viewDuration;
+    if (dur < AppState.timeAxisSpan) {
+      AppState.viewStartTime = AppState.clampViewStart(time - dur * 0.75);
+    }
+    const start = AppState.viewStartTime;
+    const drawn = GSRGlobe3DView._replayOnGraph;
+    // Not a number if the canvas isn't there yet, and then it always draws.
+    const pixelsPerS =
+      ((AppState.myCanvas?.width ?? NaN) * window.devicePixelRatio) / dur;
+    if (
+      drawn?.start === start &&
+      Math.abs(time - drawn.time) * pixelsPerS < 0.5
+    )
+      return;
+    GSRGlobe3DView._replayOnGraph = { start, time };
     if (typeof redraw === 'function') redraw();
   },
 
@@ -524,10 +551,15 @@ export const GSRGlobe3DView = {
   /**
    * Panel fullscreen entered / exited (wired from GSRLayoutManager). Entering
    * hides the GSR graph, so drop any globe-driven scrub cursor and hand the
-   * graph scrubber back — reverse-hover scrubbing resumes on exit.
+   * graph scrubber back — reverse-hover scrubbing resumes on exit, where the
+   * graph is drawn again: a replay leaves it alone while it is hidden.
    */
   onPanelFullscreenChange(on) {
-    if (!on) return;
+    if (!on) {
+      if (GSRGlobe3DView._replayOnGraph && typeof redraw === 'function')
+        redraw();
+      return;
+    }
     GSRGlobe3DView._setGlobeScrub(NaN, NaN);
     GSRGlobe3DView._lastScrubKey = null;
     GSRGlobe3DView._releaseScrubSource('globe', true);

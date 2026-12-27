@@ -157,19 +157,18 @@ export const RendererInteraction = {
       // flag are computed from the canvas' own layout box, which can go stale
       // or keep overlapping whatever took its place once the canvas is hidden
       // by CSS rather than actually moved/removed.
-      const onCanvas =
-        AppState.myCanvas &&
-        (typeof document.elementFromPoint !== 'function' ||
-          document.elementFromPoint(winMouseX, winMouseY) ===
-            AppState.myCanvas.elt);
+      // It is asked last: it makes the browser bring its layout up to date.
       const onPlot =
-        onCanvas &&
+        AppState.myCanvas &&
         mouseX >= GSR_CONST.MARGIN.left &&
         mouseX <= width - GSR_CONST.MARGIN.right &&
         mouseY >= GSR_CONST.MARGIN.top &&
         mouseY <= plotBottom &&
         !AppState.isDragging &&
-        !GSRMediaGraph.dragging;
+        !GSRMediaGraph.dragging &&
+        (typeof document.elementFromPoint !== 'function' ||
+          document.elementFromPoint(winMouseX, winMouseY) ===
+            AppState.myCanvas.elt);
       if (!onPlot) {
         if (!tourHover) {
           this._clearScrub();
