@@ -15,7 +15,8 @@
 // which shares the device's lock with the parser, and gps_uart_is_ready(),
 // which is set once inside create() and never changes after.
 // Do NOT hold the app's own main lock when calling gps_uart_handle_rx():
-// a reconfigure inside it waits for seconds.
+// a reconfigure inside it waits for seconds (about 5 at most, see
+// GPS_CONFIGURE_REPLIES_MS).
 //
 // The waits: waking the module, the baud switch and each set-up packet's
 // reply are timed sequences confirmed on real hardware, so they are kept as
