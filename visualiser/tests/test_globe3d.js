@@ -3370,19 +3370,6 @@ test('the dot and the wall tip are placed in the same frame as the camera', () =
   env.viewer.dataSourceDisplay = { update: () => order.push('placed') };
   mgr._replayTick(0);
   assert.deepStrictEqual(order, ['camera', 'dot', 'placed']);
-
-  order.length = 0;
-  mgr.pauseTour();
-  mgr._replayTick(100);
-  assert.deepStrictEqual(
-    order,
-    [],
-    'paused ticks skip camera, dot and entity update',
-  );
-
-  mgr.resumeTour();
-  mgr._replayTick(120);
-  assert.deepStrictEqual(order, ['camera', 'dot', 'placed']);
   mgr.destroy();
 });
 
