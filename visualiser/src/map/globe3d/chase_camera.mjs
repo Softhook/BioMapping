@@ -44,8 +44,9 @@ const ease = (from, to, ratePerSec, dtSec) =>
   from + (to - from) * (1 - Math.exp(-ratePerSec * dtSec));
 
 export class ReplayChaseCamera {
-  constructor(globe) {
+  constructor(globe, gapSkipS = 15.0) {
     this.globe = globe;
+    this.gapSkipS = gapSkipS;
     // The last look-at point, so the user's zoom can be read back as the
     // camera's distance to it.
     this.target = null;
@@ -97,7 +98,7 @@ export class ReplayChaseCamera {
       this.heading = turn(this.heading, this.turnTo);
     }
 
-    const ground = this._aimPointAt(head.time);
+    const ground = this._aimPointAt(head);
     this.target = Cesium.Cartesian3.fromDegrees(
       ground.lon,
       ground.lat,
@@ -153,9 +154,22 @@ export class ReplayChaseCamera {
     };
     const reachSq = BEARING_REACH_M * BEARING_REACH_M;
     let i = head.drawIdx;
-    while (i > 0 && distSq(pts[i], head) < reachSq) i--;
-    let j = Math.min(head.drawIdx + 1, pts.length - 1);
-    while (j < pts.length - 1 && distSq(pts[j], head) < reachSq) j++;
+    while (
+      i > 0 &&
+      pts[i].time - pts[i - 1].time <= this.gapSkipS &&
+      distSq(pts[i], head) < reachSq
+    )
+      i--;
+    let j = head.drawIdx;
+    if (j < pts.length - 1 && pts[j + 1].time - pts[j].time <= this.gapSkipS) {
+      j++;
+      while (
+        j < pts.length - 1 &&
+        pts[j + 1].time - pts[j].time <= this.gapSkipS &&
+        distSq(pts[j], head) < reachSq
+      )
+        j++;
+    }
     const back = pts[i];
     const ahead = pts[j];
     if (distSq(back, ahead) < reachSq / 4) return null;
@@ -169,22 +183,46 @@ export class ReplayChaseCamera {
   }
 
   /**
-   * Smoothed ground aim point at replay `time`: the route averaged over a
-   * centred, triangular-weighted window (see AIM_WINDOW_REAL_S).
+   * Smoothed ground aim point at the replay `head`: the route averaged over a
+   * centred, triangular-weighted window (see AIM_WINDOW_REAL_S), clamped to
+   * the current contiguous leg so it stops at `> this.gapSkipS` gaps.
    */
-  _aimPointAt(time) {
+  _aimPointAt(head) {
     const globe = this.globe;
+    const pts = globe.currentDrawPoints;
+    const time = head.time;
     const half = Math.max(
       AIM_WINDOW_MIN_S,
       AIM_WINDOW_REAL_S * globe._replaySpeed(),
     );
+    const loTime = time - half;
+    const hiTime = time + half;
+    let i = head.drawIdx;
+    while (
+      i > 0 &&
+      pts[i].time > loTime &&
+      pts[i].time - pts[i - 1].time <= this.gapSkipS
+    )
+      i--;
+    let j = head.drawIdx;
+    while (
+      j < pts.length - 1 &&
+      pts[j].time < hiTime &&
+      pts[j + 1].time - pts[j].time <= this.gapSkipS
+    )
+      j++;
+    const tMax = Math.min(hiTime, pts[j].time);
+    // Keep tMin <= tMax even if head.time ever sits inside a gap past pts[j].
+    const tMin = Math.min(tMax, Math.max(loTime, pts[i].time));
+
     let lat = 0;
     let lon = 0;
     let wSum = 0;
     for (let k = -AIM_WINDOW_SAMPLES; k <= AIM_WINDOW_SAMPLES; k++) {
       const f = k / (AIM_WINDOW_SAMPLES + 1);
       const w = 1 - Math.abs(f);
-      const p = globe._replayHeadPoint(time + f * half);
+      const sampleTime = Math.min(tMax, Math.max(tMin, time + f * half));
+      const p = globe._replayHeadPoint(sampleTime);
       lat += w * p.lat;
       lon += w * p.lon;
       wSum += w;

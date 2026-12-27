@@ -3373,6 +3373,70 @@ test('the dot and the wall tip are placed in the same frame as the camera', () =
   mgr.destroy();
 });
 
+test('chase camera does not aim or look across a >15 s recording gap', () => {
+  replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  // 21 s gap (times[119]=119, times[120]=140) — shorter than the 40 s look-ahead
+  // window at 2× speed so both _aimPointAt and _headingAt would cross without clamping.
+  const times = Array.from({ length: 240 }, (_, i) => (i < 120 ? i : i + 20));
+  replayTrack(mgr, 240, { times });
+  // Leg 1 heads north along lon -0.1; leg 2 starts ~3.5 km east-northeast and heads east.
+  mgr.currentDrawPoints.forEach((p, i) => {
+    if (i < 120) {
+      p.lat = 51.5 + (i * 1.4) / 111320;
+      p.lon = -0.1;
+    } else {
+      p.lat = 51.52;
+      p.lon = -0.05 + ((i - 120) * 1.4) / 69300;
+    }
+  });
+  mgr.startReplayTour();
+  mgr.setAutoCameraSpeed(2);
+  const cam = mgr._replay.camera;
+
+  const beforeGap = mgr._replayHeadPoint(119);
+  const aimBefore = cam._aimPointAt(beforeGap);
+  assert.ok(
+    Math.abs(aimBefore.lon - -0.1) < 1e-9,
+    `aim before gap was not pulled east (${aimBefore.lon})`,
+  );
+  assert.ok(
+    aimBefore.lat < 51.502,
+    `aim before gap stayed on leg 1 (${aimBefore.lat})`,
+  );
+  const headingBefore = (cam._headingAt(beforeGap) * 180) / Math.PI;
+  assert.ok(
+    Math.abs(headingBefore - -58) < 1,
+    `heading before gap followed leg 1 (${headingBefore}°)`,
+  );
+
+  const afterGap = mgr._replayHeadPoint(140);
+  const aimAfter = cam._aimPointAt(afterGap);
+  assert.ok(
+    Math.abs(aimAfter.lat - 51.52) < 1e-9,
+    `aim after gap stayed on leg 2 (${aimAfter.lat})`,
+  );
+  assert.ok(
+    aimAfter.lon >= -0.05,
+    `aim after gap was not pulled west (${aimAfter.lon})`,
+  );
+  const headingAfter = (cam._headingAt(afterGap) * 180) / Math.PI;
+  assert.ok(
+    Math.abs(headingAfter - 32) < 1,
+    `heading after gap followed leg 2 (${headingAfter}°)`,
+  );
+
+  // If head.time ever sits inside a gap, tMin still stays <= tMax and valid.
+  const insideGap = mgr._replayHeadPoint(130);
+  const aimInGap = cam._aimPointAt(insideGap);
+  assert.ok(
+    Math.abs(aimInGap.lon - -0.1) < 1e-9 && aimInGap.lat < 51.502,
+    `aim inside gap stays at leg 1 end (${aimInGap.lat}, ${aimInGap.lon})`,
+  );
+  mgr.destroy();
+});
+
 test('reaching the end stops the replay and restores the normal merged wall', () => {
   const env = replayEnv();
   const { GSRGlobeManager } = loadFresh();

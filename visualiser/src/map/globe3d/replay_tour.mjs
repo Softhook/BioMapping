@@ -98,7 +98,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     this._replay = {
       time: pts[0].time,
       lastTickMs: null,
-      camera: new ReplayChaseCamera(this),
+      camera: new ReplayChaseCamera(this, GAP_SKIP_S),
       // Only segments [from, to) of _replaySegs are drawn on `wallRef`; reset
       // when a rebuild swaps the wall primitive.
       from: 0,
