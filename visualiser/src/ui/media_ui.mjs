@@ -16,6 +16,7 @@ import { AppState } from '../core/app_state.mjs';
 import { BusyOverlay } from '../core/busy_overlay.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import { GpsPipeline } from '../gps/gps_pipeline.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { syncCollectiveMediaOnMap } from '../media/collective_media_layer.mjs';
 import { GSRGlobe3DMedia } from '../media/globe3d_media.mjs';
@@ -66,15 +67,19 @@ const shownTrack = () =>
 const findItem = (track, itemId) =>
   track?.mediaItems.find((m) => m.id === itemId) ?? null;
 
-/** The walk's route as the map draws it. */
+/**
+ * The walk's route as the map draws it, with every position on it: a photo
+ * goes where the walker was, not part of the way between two far-off points.
+ */
 function routeOf(track) {
   const mm = AppState.mapManager;
   if (typeof mm?._getOrBuildDrawPoints !== 'function') return null;
-  return mm._getOrBuildDrawPoints(
+  const { drawPoints } = mm._getOrBuildDrawPoints(
     track.id,
     track.analyzer,
     track.gpsFilterParams || {},
-  ).drawPoints;
+  );
+  return GpsPipeline.withDroppedPositions(drawPoints, track.analyzer);
 }
 
 function redrawGraph() {

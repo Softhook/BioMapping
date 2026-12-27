@@ -830,26 +830,27 @@ describe('In the 3D tours', () => {
 describe('In the app', () => {
   const { bootApp } = require('./support/boot_app.js');
 
-  function walkCsv(seconds = 120) {
+  // `walkedAt` is how many seconds' worth of walking is done by time t.
+  function walkCsv(seconds = 120, walkedAt = (t) => t) {
     const lines = [
       `# RecordingStartTime:${WALK_START}`,
       'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
     ];
     for (let t = 0; t <= seconds; t++) {
       lines.push(
-        `${t.toFixed(2)},${(51.5 + t * 0.00002).toFixed(7)},-0.1000000,1.0,1.5,8,3,1.5,0.0,${(2 + Math.sin(t / 10) * 0.3).toFixed(2)},3.0`,
+        `${t.toFixed(2)},${(51.5 + walkedAt(t) * 0.00002).toFixed(7)},-0.1000000,1.0,1.5,8,3,1.5,0.0,${(2 + Math.sin(t / 10) * 0.3).toFixed(2)},3.0`,
       );
     }
     return lines.join('\n');
   }
 
-  async function bootWithWalk() {
+  async function bootWithWalk(csv = walkCsv()) {
     const { window } = await bootApp();
     globalThis.width = window.width = 1000;
     globalThis.height = window.height = 400;
     window.setup();
     const track = window.GSRTrackManager._addTrackFromCsv(
-      walkCsv(),
+      csv,
       'walk_1',
       'walk.csv',
     );
@@ -894,6 +895,35 @@ describe('In the app', () => {
     assert.equal(card.hidden, true);
     assert.equal(rows(), 0);
     assert.equal(track.hasUnsavedMedia, false, 'nothing left to save');
+  });
+
+  it('photos keep their place, and go where they are dropped, when the drawn line is simplified', async () => {
+    // A straight walk with a minute's stop, from 20 s to 80 s.
+    const { track, ui, App } = await bootWithWalk(
+      walkCsv(120, (t) => Math.min(t, 20) + Math.max(0, t - 80)),
+    );
+    const metresNorth = (lat) => (lat - 51.5) * 111320;
+    await ui.addFiles(two());
+    const [item] = track.mediaItems;
+    assert.equal(item.time, 30);
+    const before = metresNorth(item.lat);
+
+    track.gpsFilterParams = { ...track.gpsFilterParams, rdpTolerance: 5 };
+    ui.sync();
+    const { drawPoints } = App.mapManager._getOrBuildDrawPoints(
+      track.id,
+      track.analyzer,
+      track.gpsFilterParams,
+    );
+    assert.equal(drawPoints.length, 2, 'only the two ends are left');
+    assert.ok(
+      Math.abs(metresNorth(item.lat) - before) < 0.5,
+      `the pin moved from ${before} m to ${metresNorth(item.lat)} m`,
+    );
+
+    const { lat, lon } = track.analyzer.filteredGps[100];
+    ui.dropOnMap(item.id, lat, lon);
+    assert.ok(Math.abs(item.time - 100) <= 1, `dropped at ${item.time} s`);
   });
 
   it('sync offset +/- buttons, slider, and reset shift all media together', async () => {
