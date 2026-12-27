@@ -13,6 +13,7 @@
 import { ResponseDynamics } from '../../signal/response_dynamics.mjs';
 import { ColorSpreads } from '../color_spreads.mjs';
 import { MapColors } from '../map_colors.mjs';
+import { BREAK_S, routeBreaks } from './route_breaks.mjs';
 
 /**
  * Metrics whose values are an arousal magnitude and so make sense as a wall
@@ -96,8 +97,8 @@ export class GlobeTrackWall {
     for (let i = 1; i < n - 1; i++) {
       const p = drawPoints[i];
       const stride = i - kept;
-      const gapBefore = p.time - drawPoints[i - 1].time > 15.0;
-      const gapAfter = drawPoints[i + 1].time - p.time > 15.0;
+      const gapBefore = p.time - drawPoints[i - 1].time > BREAK_S;
+      const gapAfter = drawPoints[i + 1].time - p.time > BREAK_S;
 
       let keep =
         p.isRfPeak ||
@@ -297,6 +298,8 @@ export class GlobeTrackWall {
       minVal,
     );
 
+    const breaks = routeBreaks(wallPts, analyzer);
+
     // One fromDegreesArray for the whole thinned path — positions[i] ↔ wallPts[i].
     const flat = new Array(wallPts.length * 2);
     for (let i = 0; i < wallPts.length; i++) {
@@ -361,9 +364,8 @@ export class GlobeTrackWall {
       const p1 = wallPts[i];
       const p2 = wallPts[i + 1];
 
-      // Time gap (paused / lost fix > 15 s) breaks both the wall run and the
-      // ground line.
-      if (Math.abs(p2.time - p1.time) > 15.0) {
+      // A pause or a lost fix breaks both the wall run and the ground line.
+      if (breaks[i + 1]) {
         flushRun();
         continue;
       }

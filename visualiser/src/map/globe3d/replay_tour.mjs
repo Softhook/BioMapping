@@ -27,13 +27,11 @@
 import { GeoUtils } from '../../gps/geo_utils.mjs';
 import { ReplayChaseCamera } from './chase_camera.mjs';
 import { GSRGlobeHotspotTour } from './hotspot_tour.mjs';
+import { routeBreaks } from './route_breaks.mjs';
 
 // Walk seconds replayed per real second at the default 1× auto-camera speed.
 // The Up/Down shortcuts scale it 0.25×–4× (5×–80× real time).
 const REPLAY_BASE_SPEED = 20;
-// Matches the wall's own time-gap rule (GlobeTrackWall.render): a pause or lost
-// fix longer than this is skipped straight over rather than replayed as dead air.
-const GAP_SKIP_S = 15.0;
 // Longest real-time step one frame may take, so a backgrounded tab doesn't
 // leap the replay forward on return.
 const MAX_FRAME_S = 0.25;
@@ -274,13 +272,22 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     return lo;
   }
 
-  /** Jump over a >GAP_SKIP_S pause/lost-fix gap to the next recorded point. */
+  /** Whether the route breaks between drawn point `i` and the next. */
+  _replayBreaksAfter(i) {
+    return Boolean(
+      routeBreaks(this.currentDrawPoints, this.currentAnalyzer)[i + 1],
+    );
+  }
+
+  /**
+   * Jump over a pause or lost fix to the next recorded point, rather than
+   * replay it as dead air. The wall has the same breaks.
+   */
   _skipReplayGap(time) {
     const pts = this.currentDrawPoints;
     const i = this._drawIndexAtTime(time);
     const next = pts[i + 1];
-    if (next && next.time - pts[i].time > GAP_SKIP_S) return next.time;
-    return time;
+    return next && this._replayBreaksAfter(i) ? next.time : time;
   }
 
   /**
@@ -294,7 +301,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     const p = pts[i];
     const q = pts[i + 1];
     let f = 0;
-    if (q && q.time > p.time && q.time - p.time <= GAP_SKIP_S) {
+    if (q && q.time > p.time && !this._replayBreaksAfter(i)) {
       f = Math.min(1, Math.max(0, (time - p.time) / (q.time - p.time)));
     }
     return {
