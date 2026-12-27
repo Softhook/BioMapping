@@ -159,6 +159,39 @@ test('resolveSeries: derived field, then raw-GSR fallback for an unknown metric'
   );
 });
 
+test('exported wall is flat where the cuffs were off, as on screen', () => {
+  // The readings of rows 1 and 2 were taken with the cuffs off.
+  const cuffsOff = {
+    ...analyzer,
+    phasic: [{ val: 1 }, { val: 9 }, { val: 9 }, { val: 1 }],
+    gsrConnectedMask: Uint8Array.from([1, 0, 0, 1]),
+  };
+  const heights = (metric, a = cuffsOff) => {
+    const opts = { metric, baseHeight: 2, extrusionScale: 10 };
+    const wall = JSON.parse(GSRGlobe3DExport.buildCzml(a, drawPoints, opts))[1]
+      .wall;
+    const kml = GSRGlobe3DExport.buildKml(a, drawPoints, opts);
+    const fromKml = [...kml.matchAll(/^-0\.\d+,51\.\d+,([\d.]+)$/gm)];
+    assert.deepStrictEqual(
+      fromKml.map((m) => Number(m[1])),
+      wall.maximumHeights,
+    );
+    return wall.maximumHeights;
+  };
+  assert.deepStrictEqual(heights('phasic'), [12, 2, 2, 12]);
+  assert.deepStrictEqual(heights('gsr'), [12, 2, 2, 42]);
+  // Not a skin reading, so the cuffs make no difference.
+  assert.deepStrictEqual(heights('em_fog'), [102, 202, 302, 402]);
+  // A place shows the reading that came later: the gap moves back with it.
+  const delayed = {
+    ...cuffsOff,
+    raw: cuffsOff.raw.map((d, time) => ({ ...d, time })),
+    responseDelay: 1,
+    readingAt: (i) => (i + 1 < 4 ? i + 1 : -1),
+  };
+  assert.deepStrictEqual(heights('phasic', delayed), [2, 2, 12, 2]);
+});
+
 test('motionEffort is not shifted by electrodermal ResponseDelay in 3D export or 3D globe, and empty motionEffort does not fall back to raw GSR', () => {
   const { GSRGlobeBase } = G3D('globe3d_base.mjs');
   const delayedAnalyzer = {

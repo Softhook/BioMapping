@@ -22,24 +22,28 @@ export const GSRGlobe3DExport = {
   /**
    * Per-sample float series for `metric`, indexed like analyzer.raw and
    * arranged by place, as the wall is drawn: skin data
-   * shows the reading its Response delay later (ResponseDelay.byPlace);
+   * shows the reading its Response delay later (ResponseDelay.byPlace), and
+   * null, which is flat, where the cuffs were off;
    * non-skin data (EM fog, physical effort) stays where it was measured.
    */
   resolveSeries(analyzer, metric) {
+    const worn = analyzer.gsrConnectedMask;
+    const skinByPlace = (vals) =>
+      ResponseDelay.byPlace(
+        analyzer,
+        worn ? vals.map((v, i) => (worn[i] ? v : null)) : vals,
+      );
     const field =
       metric !== 'responseDynamics' ? SERIES_FIELD[metric] : undefined;
     if (field && analyzer[field] && analyzer[field].length > 0) {
       const vals = analyzer[field].map(seriesValue);
-      return MapColors.BODY_METRICS.has(metric)
-        ? ResponseDelay.byPlace(analyzer, vals)
-        : vals;
+      return MapColors.BODY_METRICS.has(metric) ? skinByPlace(vals) : vals;
     }
     const raw = analyzer.raw || [];
     if (field && !MapColors.BODY_METRICS.has(metric)) {
       return new Array(raw.length).fill(null);
     }
-    return ResponseDelay.byPlace(
-      analyzer,
+    return skinByPlace(
       raw.map((d) =>
         d.gsr !== undefined ? d.gsr : d.val !== undefined ? d.val : 0,
       ),
