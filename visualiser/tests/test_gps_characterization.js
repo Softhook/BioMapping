@@ -139,6 +139,7 @@ if (trackFiles.length === 0) {
       const csvText = fs.readFileSync(path.join(TRACKS_DIR, file), 'utf8');
       if (
         csvText.startsWith('# GSR Resistor Test') ||
+        csvText.startsWith('# Battery test log') ||
         csvText.startsWith('# Sound level test log')
       ) {
         t.skip(`${file}: non-GPS logger file`);
