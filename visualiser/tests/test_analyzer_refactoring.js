@@ -289,6 +289,30 @@ test('GSRAnalyzer parseCSV: a Resistor Test file is refused, not read as a recor
   );
 });
 
+test('GSRAnalyzer parseCSV: a Battery Log file is refused, not read as a recording', () => {
+  const csv = `# Battery test log
+# Firmware:Cardputer 1.1.0 (Battery Log)
+cycle,ms,why,batt_mv,dip_mv,spread_mv,slope_mv_min,top_mv,usb_link,screen,used,verdict
+1,577,start,4146.9,8.98,2.1,,,0,1,1,checking
+2,2101,fast,4147.2,9.10,1.8,,,0,1,1,battery
+`;
+  assert.throws(
+    () => new GSRAnalyzer().parseCSV(csv),
+    /This is a Battery Log file, not a recording/,
+  );
+  // The first line the firmware writes today.
+  assert.match(
+    fs.readFileSync(
+      path.join(
+        __dirname,
+        '../../firmware/cardputer/src/battery_log_cardputer.cpp',
+      ),
+      'utf8',
+    ),
+    /"# Battery test log\\n"/,
+  );
+});
+
 // ── Extracted helper: GSRCSVParser ───────────────────────────────────────────
 
 test('GSRCSVParser.parse: returns the documented result fields', () => {

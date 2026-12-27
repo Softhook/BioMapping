@@ -1165,10 +1165,15 @@ export const GSRCSVParser = {
     if (lines.length < 2) {
       throw new Error('CSV file is empty or has too few lines.');
     }
-    // One row per resistor, no time column: "ohms" would be read as one (it
-    // ends in "ms"), giving a recording months long.
-    if (lines[0].startsWith('# GSR Resistor Test:')) {
-      throw new Error('This is a Resistor Test file, not a recording.');
+    // The Cardputer keeps these next to its recordings. Their "ohms" and "ms"
+    // columns would be read as seconds, giving a recording months long.
+    for (const [start, name] of [
+      ['# GSR Resistor Test:', 'Resistor Test'],
+      ['# Battery test log', 'Battery Log'],
+    ]) {
+      if (lines[0].startsWith(start)) {
+        throw new Error(`This is a ${name} file, not a recording.`);
+      }
     }
 
     const meta = GSRCSVParser._parseMetadataLines(lines);
