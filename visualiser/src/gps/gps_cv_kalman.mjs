@@ -18,7 +18,8 @@
  *     predicted velocity, and the position follows the matching arc, so F
  *     becomes [I  B; 0  R] (_fillF). With no turn it is the F above. The
  *     smoother uses the same F.
- *   - stillness: while the device is held still, a tight zero velocity
+ *   - stillness: while the device is held still, or in weak signal while no
+ *     steps are taken (MotionImu.enrichFixes), a tight zero velocity
  *     (ZUPT_SIGMA_MS) is applied after the Doppler reading. It passes the
  *     same gate, so on a smooth bus ride, where Doppler says moving, it is
  *     rejected.

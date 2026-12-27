@@ -157,6 +157,28 @@ and below about 0.5 m/s a ride of more than 5 seconds could be pinned as
 one stop. Probably
 rare on these walks. **Revisit if** a walk shows it.
 
+**Update 2026-12-27:** in weak signal, taking no steps now also counts as
+"still" (question 6), so an escalator indoors is a little more likely to be
+drawn as standing. In a made-up 30-second ride at 0.5 m/s the drawn path was
+about 2 m worse.
+
+### 6. Shops: false bursts and drift while you stand
+
+**Done 2026-12-27.** Two things went wrong in shops: the GPS drifted while
+you stood with busy hands, and after a dropout it could come back for just a
+second, far away. The app now ignores brief bursts in a dropout, and in weak
+signal it treats "no steps" as standing. The rules and numbers are in
+[`gps_filtering_pipeline.md`](../gps_filtering_pipeline.md) §3.1 and §3.2.
+
+**Tried and left out:** averaging the GPS error over longer than 3 seconds.
+It looked better when known GPS errors (from a device left lying still for
+hours) were added to good walks. But walks along the same street didn't
+agree any better with it, and with the false speeds from a real shop stop it
+made no difference.
+
+**Revisit if** a shop visit is still drawn wandering, or a real short
+moment of good GPS goes missing from a drawn path.
+
 ## Walks that would help
 
 - More ordinary walks with GPS and motion: every question needs them.

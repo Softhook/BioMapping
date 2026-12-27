@@ -69,6 +69,19 @@ const IMU_BRIDGE_MIN_UNSTILL_S = 0.5;
 // are ~90–350+ m off even when HDOP looks low. The 99.9 "unknown" sentinel is
 // kept (see GeoUtils.isKnownHacc).
 const GPS_MAX_HACC_M = 30.0;
+// Brief bursts of reception during a dropout, typically a second or two inside
+// a shop (dropBriefBursts): a run of fixes shorter than BURST_MAX_S with no
+// fixes for BURST_GAP_S on both sides. Hiding GPS on real walks, skipping a
+// burst of up to 8.5 s beat keeping it, except an honest 5 m one in a gap of
+// 2 minutes.
+const BURST_MAX_S = 10;
+const BURST_GAP_S = 5;
+// Such a burst is only kept when it claims at least this accuracy (m) ...
+const BURST_KEEP_HACC_M = 3.0;
+// ... and is no further from the last fix than the steps taken since, plus
+// this many times its claimed accuracy (which understates the real error by
+// about 3x, see GPS_MAX_HACC_M).
+const BURST_REACH_HACC_MULT = 3;
 // Decay constant (s) for blending endpoint speeds onto non-still, non-walking
 // rows inside an IMU dead-reckoning bridge: carries speed across brief missed
 // steps near a GPS anchor without inventing phantom walking minutes into an
@@ -415,8 +428,9 @@ export const GpsPipeline = {
   },
 
   /**
-   * Clean the fixes from collectFixes: HDOP and fix-type gates → Kalman
-   * filter + smoother → road-snap pull. Returns a new array.
+   * Clean the fixes from collectFixes: HDOP, fix-type and hAcc gates →
+   * brief bursts dropped (with motion data) → Kalman filter + smoother →
+   * road-snap pull. Returns a new array.
    *
    * The road snap comes after the filter on purpose. Snapped positions fed
    * into the filter would be treated as measurements, so a wrong snap (e.g.
@@ -440,7 +454,10 @@ export const GpsPipeline = {
     let pts = GpsPipeline.applyHdopGate(fixes, maxHdop);
     pts = GpsPipeline.applyFixTypeGate(pts);
     pts = GpsPipeline.applyHaccGate(pts);
-    if (motion && raw) pts = MotionImu.enrichFixes(pts, raw, motion);
+    if (motion && raw) {
+      pts = GpsPipeline.dropBriefBursts(pts, raw, motion);
+      pts = MotionImu.enrichFixes(pts, raw, motion);
+    }
     pts = GpsCvKalman.apply(pts, { maxSpeed });
     if (snappedGps) pts = GpsPipeline.applySnapCorrection(pts, snappedGps);
     return pts;
@@ -474,6 +491,80 @@ export const GpsPipeline = {
   applyHaccGate(pts, maxHacc = GPS_MAX_HACC_M) {
     return pts.filter(
       (d) => !GeoUtils.isKnownHacc(d.hacc) || d.hacc <= maxHacc,
+    );
+  },
+
+  /**
+   * Drop brief bursts of reception in the middle of a GPS dropout. Indoors
+   * the chip can get a position for a second or two that is far off, and
+   * after a long gap the Kalman filter's outlier gate is wide open: its
+   * uncertainty grows with the time that has passed, not with the steps
+   * taken, so it follows the burst out and back. Without the burst the steps
+   * and gyro draw the whole gap, which on real walks lands closer than a
+   * weak burst in the middle of it does.
+   *
+   * A burst is kept when its best fix claims BURST_KEEP_HACC_M or better and
+   * the steps since the last fix could have reached it, or when motion
+   * readings are missing around it. Fixes at the very start and end of the
+   * walk are always kept: there is nothing on the other side to draw from.
+   *
+   * @param {Array<GSRFix>} pts
+   * @param {Array<GSRRow>} raw
+   * @param {import('./motion_imu.mjs').MotionSummary} motion
+   */
+  dropBriefBursts(pts, raw, motion) {
+    const out = [];
+    let start = 0;
+    while (start < pts.length) {
+      let end = start + 1;
+      while (
+        end < pts.length &&
+        pts[end].time - pts[end - 1].time < BURST_GAP_S
+      ) {
+        end++;
+      }
+      const run = pts.slice(start, end);
+      const last = out[out.length - 1];
+      const next = pts[end];
+      const isBurst =
+        last &&
+        next &&
+        run[run.length - 1].time - run[0].time < BURST_MAX_S &&
+        run[0].time - last.time >= BURST_GAP_S;
+      if (
+        !isBurst ||
+        GpsPipeline._burstIsUsable(run, last, next, raw, motion)
+      ) {
+        for (const pt of run) out.push(pt);
+      }
+      start = end;
+    }
+    return out;
+  },
+
+  /** Whether a brief burst between fixes `last` and `next` is worth keeping (dropBriefBursts). */
+  _burstIsUsable(run, last, next, raw, motion) {
+    const moveTime = MotionImu.integrateMoveTime(
+      motion,
+      raw,
+      last.origIdx,
+      next.origIdx,
+    );
+    if (!Number.isFinite(moveTime)) return true;
+    let best = null;
+    for (const pt of run) {
+      if (GeoUtils.isKnownHacc(pt.hacc) && !(best && best.hacc <= pt.hacc)) {
+        best = pt;
+      }
+    }
+    if (!best || best.hacc > BURST_KEEP_HACC_M) return false;
+    const steps = motion.steps.filter(
+      (s) => s.index > last.origIdx && s.index <= best.origIdx,
+    ).length;
+    const reachM =
+      steps * motion.stepLengthM + BURST_REACH_HACC_MULT * best.hacc;
+    return (
+      GeoUtils.haversineMeters(last.lat, last.lon, best.lat, best.lon) <= reachM
     );
   },
 

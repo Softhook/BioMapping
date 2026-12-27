@@ -834,6 +834,180 @@ test('a stop inside a long GPS gap stays in one place on the drawn path', () => 
   assert.ok(join > 0 && join < 0.3, `step into the fix ${join.toFixed(2)} m`);
 });
 
+/**
+ * 10 Hz rows of a walk east at 1.4 m/s with a stop in the middle, as in a
+ * shop: the walker stands from `stopFrom` to `stopTo` (s) but the hands keep
+ * moving, so the device is never held still. `fixAt(t, e)` returns the GPS
+ * fields of a row or null for none; `e` is the true position (m east).
+ */
+function shopWalk({ stopFrom, stopTo, end, fixAt }) {
+  const raw = [];
+  let e = 0;
+  for (let i = 0; i <= end * 10; i++) {
+    const t = i / 10;
+    const standing = t >= stopFrom && t < stopTo;
+    const v = standing ? 0 : 1.4;
+    if (i > 0) e += v * 0.1;
+    // Steps bounce at 1.8 Hz; hands sway slowly and too weakly for a step.
+    const bounce = standing
+      ? 45 * Math.sin(2 * Math.PI * 0.7 * t)
+      : 250 * Math.sin(2 * Math.PI * 1.8 * t);
+    const fix = i % 5 === 0 || i % 5 === 3 ? fixAt(t, e, v) : null;
+    raw.push({
+      time: t,
+      val: 5.0,
+      lat: fix ? LAT0 + (fix.n ?? 0) / M_LAT : NaN,
+      lon: fix ? LON0 + fix.e / M_LON : NaN,
+      hdop: fix ? 1.0 : NaN,
+      pdop: fix ? 1.5 : NaN,
+      hacc: fix ? fix.hacc : NaN,
+      fixType: fix ? 3 : 0,
+      speedKts: fix ? fix.v * MS_TO_KTS : NaN,
+      course: fix ? 90 : NaN,
+      hasGps: !!fix,
+      _isGpsFix: !!fix,
+      ax_mg: 0,
+      ay_mg: 0,
+      az_mg: -1000 + bounce,
+      gx_dps: 0,
+      gy_dps: 0,
+      gz_dps: 0,
+    });
+  }
+  return raw;
+}
+
+function drawnPath(raw) {
+  const an = { raw, sampleRate: 10, hasMotionData: true };
+  GpsPipeline.ensureFilteredGps(an, { maxHdop: 3.0, maxSpeed: 3.0 });
+  return an.filteredGps.map(toEN);
+}
+
+test('a brief burst of GPS far off, inside a shop, does not pull the drawn path away', () => {
+  // GPS for 20 s of walking and again from t = 160 s; in between the walker
+  // stands from 25 to 155 s and the chip finds a position for a second or a
+  // few, well away from the shop.
+  const walk = (burst) =>
+    shopWalk({
+      stopFrom: 25,
+      stopTo: 155,
+      end: 180,
+      fixAt: (t, e, v) => {
+        if (t < 20 || t > 160) return { e, v, hacc: 1.5 };
+        if (burst && t >= 90 && t <= 90 + burst.len) {
+          return { e, n: burst.off, v: 0.6, hacc: burst.hacc };
+        }
+        return null;
+      },
+    });
+  const clean = drawnPath(walk(null));
+  const strayed = (burst) =>
+    Math.max(
+      ...drawnPath(walk(burst)).map((p, i) =>
+        Math.hypot(p.e - clean[i].e, p.n - clean[i].n),
+      ),
+    );
+  for (const burst of [
+    { len: 1, off: 25, hacc: 8 },
+    { len: 1, off: 60, hacc: 12 },
+    { len: 1, off: 200, hacc: 25 },
+    { len: 8, off: 60, hacc: 12 },
+    // Claims to be accurate, but no steps could have led there.
+    { len: 1, off: 60, hacc: 2 },
+  ]) {
+    const d = strayed(burst);
+    assert.ok(
+      d < 0.01,
+      `${burst.len} s burst ${burst.off} m off claiming ${burst.hacc} m moved the path ${d.toFixed(1)} m`,
+    );
+  }
+});
+
+test('dropBriefBursts keeps good bursts, long runs, the ends of the walk and walks without steps data', () => {
+  // Walking throughout; GPS at the start, a burst at t = 60 s, and GPS again
+  // from t = 100 s.
+  const walk = (burst, opts = {}) => {
+    const raw = shopWalk({
+      stopFrom: 1e9,
+      stopTo: 1e9,
+      end: 120,
+      fixAt: (t, e, v) => {
+        if (t < 20 || (t > 100 && !opts.endsWithBurst)) {
+          return { e, v, hacc: 1.5 };
+        }
+        if (t >= 60 && t < 60 + burst.len) return { e, v, hacc: burst.hacc };
+        return null;
+      },
+    });
+    if (opts.noMotion) {
+      for (const r of raw) if (r.time > 25 && r.time < 95) r.az_mg = NaN;
+    }
+    const pts = GpsPipeline.collectFixes(raw);
+    const motion = MotionImu.analyze(raw, 10);
+    const kept = GpsPipeline.dropBriefBursts(pts, raw, motion);
+    const inBurst = (p) => p.time >= 60 && p.time < 60 + burst.len;
+    assert.strictEqual(
+      kept.filter((p) => !inBurst(p)).length,
+      pts.filter((p) => !inBurst(p)).length,
+      'fixes outside the burst are never dropped',
+    );
+    return kept.some(inBurst);
+  };
+  assert.strictEqual(walk({ len: 1, hacc: 8 }), false, 'weak burst');
+  assert.strictEqual(walk({ len: 1, hacc: 2 }), true, 'good, within reach');
+  assert.strictEqual(walk({ len: 15, hacc: 8 }), true, 'not brief');
+  assert.strictEqual(
+    walk({ len: 1, hacc: 8 }, { endsWithBurst: true }),
+    true,
+    'last fixes of the walk',
+  );
+  assert.strictEqual(
+    walk({ len: 1, hacc: 8 }, { noMotion: true }),
+    true,
+    'motion readings missing around it',
+  );
+});
+
+test('weak GPS wander while standing with busy hands is not drawn as walking', () => {
+  // Stand from 20 to 100 s. The GPS wanders 15 m and reports a false 0.7 m/s.
+  const wander = (hacc, v) =>
+    shopWalk({
+      stopFrom: 20,
+      stopTo: 100,
+      end: 120,
+      fixAt: (t, e, walkV) =>
+        t < 20 || t > 100
+          ? { e, v: walkV, hacc: 1.5 }
+          : { e, n: 15 * Math.sin((t - 20) / 12), v, hacc },
+    });
+  const raw = wander(8, 0.7);
+  const motion = MotionImu.analyze(raw, 10);
+  // The device itself is not still, so only the no-steps rule can apply.
+  let deviceStill = 0;
+  for (let i = 250; i < 950; i++) deviceStill += motion.isStill[i];
+  assert.strictEqual(deviceStill, 0);
+  const stillAt = (r, t) => {
+    const m = MotionImu.analyze(r, 10);
+    const fixes = MotionImu.enrichFixes(GpsPipeline.collectFixes(r), r, m);
+    return fixes.find((f) => f.time >= t).imuStill;
+  };
+  assert.strictEqual(stillAt(raw, 60), true);
+  assert.strictEqual(stillAt(raw, 10), false, 'walking');
+  assert.strictEqual(stillAt(raw, 21), false, 'under 2 s since a step');
+  assert.strictEqual(stillAt(wander(1.5, 0.7), 60), false, 'good signal');
+  assert.strictEqual(stillAt(wander(8, 3), 60), false, 'a bus takes no steps');
+  const noReadings = wander(8, 0.7);
+  for (const r of noReadings) if (r.time > 55 && r.time < 65) r.az_mg = NaN;
+  assert.strictEqual(stillAt(noReadings, 60), false, 'steps cannot be seen');
+
+  const p = drawnPath(raw).slice(250, 950);
+  let len = 0;
+  for (let i = 1; i < p.length; i++) {
+    len += Math.hypot(p[i].e - p[i - 1].e, p[i].n - p[i - 1].n);
+  }
+  assert.ok(len < 15, `drew ${len.toFixed(1)} m while standing`);
+});
+
 // ── 5. Motion-driven step display (HeartRate + GSRAnalyzer) ──────────────────
 
 test('GSRAnalyzer uses motion sensor steps for stepRate/stepSummary even without GPS', () => {

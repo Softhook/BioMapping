@@ -158,7 +158,7 @@ interface GSRFix {
   origIdx: number;
   /** Integrated horizontal yaw change from the previous fix, radians anticlockwise (optional, IMU). */
   dTheta?: number;
-  /** Whether the IMU says the walker was standing still at this fix (optional). */
+  /** Whether the IMU says the walker was standing at this fix: held still, or no steps in weak signal (optional). */
   imuStill?: boolean;
   /** Whether the IMU detected steady walking steps at this fix (optional). */
   imuMoving?: boolean;

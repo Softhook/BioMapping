@@ -93,6 +93,12 @@ export const MotionImu = {
   MIN_TURN_VALID_FRAC: 0.7,
   /** Weight given to non-still, non-stepping rows (fidgeting/shuffling) in gap moving time. */
   NEITHER_MOVE_WEIGHT: 0.15,
+  /** In weak GPS signal, a fix this long (s) from any walking step counts as standing (_noStepMask). */
+  STAND_NO_STEP_S: 2.0,
+  /** hAcc (m) above which the signal is weak enough for that rule. */
+  STAND_MIN_HACC_M: 3.0,
+  /** Doppler speed (m/s) from which that rule stops applying: a bus or train takes no steps either. */
+  STAND_MAX_SPEED_MS: 1.0,
   /** Minimum straight good-GPS windows needed to estimate gyro yaw zero-rate bias. */
   MIN_YAW_BIAS_SAMPLES: 30,
   /** Maximum plausible BMI270 gyro yaw zero-rate bias (deg/s). */
@@ -702,9 +708,45 @@ export const MotionImu = {
   },
 
   /**
+   * Rows with no walking step within STAND_NO_STEP_S either side (1 = none).
+   * Steps can't be seen where readings are missing or the device is being
+   * turned over (`!turnValid`), so a row is 0 unless at least
+   * MIN_TURN_VALID_FRAC of that time could have shown one.
+   * @private
+   */
+  _noStepMask(motion) {
+    const n = motion.turnValid.length;
+    const pad = Math.round(this.STAND_NO_STEP_S * motion.sampleRate);
+    const steps = new Int32Array(n + 1);
+    const seen = new Int32Array(n + 1);
+    for (const step of motion.steps) steps[step.index + 1] = 1;
+    for (let k = 0; k < n; k++) {
+      steps[k + 1] += steps[k];
+      seen[k + 1] = seen[k] + motion.turnValid[k];
+    }
+    const mask = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
+      const lo = Math.max(0, k - pad);
+      const hi = Math.min(n, k + pad + 1);
+      if (
+        steps[hi] === steps[lo] &&
+        seen[hi] - seen[lo] >= this.MIN_TURN_VALID_FRAC * (hi - lo)
+      ) {
+        mask[k] = 1;
+      }
+    }
+    return mask;
+  },
+
+  /**
    * Attach per-fix IMU quantities (`dTheta`, `imuMoveDt`, `imuStill`,
    * `imuMoving`) to a list of fixes from `GpsPipeline.collectFixes`.
    * Returns a new array; input is untouched.
+   *
+   * `imuStill` is set while the device is held still (`motion.isStill`), and
+   * also, in weak signal only, while the walker takes no steps: in a shop the
+   * hands keep moving, so the device is rarely still, and the GPS wander
+   * would be drawn as walking.
    *
    * @param {Array<GSRFix>} fixes
    * @param {Array<GSRRow>} raw
@@ -713,6 +755,7 @@ export const MotionImu = {
    */
   enrichFixes(fixes, raw, motion) {
     if (!motion || !fixes || fixes.length === 0) return fixes;
+    const noStep = this._noStepMask(motion);
     const out = new Array(fixes.length);
     for (let i = 0; i < fixes.length; i++) {
       const f = fixes[i];
@@ -725,11 +768,16 @@ export const MotionImu = {
         if (turn.valid) dTheta = turn.dTheta;
         imuMoveDt = this.integrateMoveTime(motion, raw, prevIdx, idx);
       }
+      const standing =
+        noStep[idx] === 1 &&
+        GeoUtils.isKnownHacc(f.hacc) &&
+        f.hacc > this.STAND_MIN_HACC_M &&
+        f.speedKts * GeoUtils.KNOTS_TO_MS < this.STAND_MAX_SPEED_MS;
       out[i] = {
         ...f,
         dTheta,
         imuMoveDt,
-        imuStill: motion.isStill[idx] === 1,
+        imuStill: motion.isStill[idx] === 1 || standing,
         imuMoving: motion.isMoving[idx] === 1,
       };
     }
