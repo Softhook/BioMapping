@@ -158,7 +158,10 @@ async function runSteps(root, label) {
           ),
         }))
         .catch(() => null);
-      const [lo, hi] = (key?.labels ?? []).map((t) => parseFloat(t));
+      const labels = key?.labels ?? [];
+      const num = (t) => parseFloat(String(t ?? '').replace(/^[≤≥]/, ''));
+      const lo = num(labels[0]);
+      const hi = num(labels[labels.length - 1]);
       check(
         `collective map: ${src}`,
         key?.title === want &&
