@@ -1749,9 +1749,8 @@ static void test_watchdog_armed_after_create(void) {
     fp.rx_pos = 0;
     gps_uart_handle_rx(g);
     assert(gps_uart_get_reinit_count(g) == 1);
-    // If no valid NMEA arrives after the first reinit, allow one retry 5 s
-    // later, then disarm so a faulty GPS line cannot stall recording forever.
-    // Not sooner: the module needs that long to start.
+    // If no valid NMEA arrives after the first reinit, it tries again 5 s
+    // later. Not sooner: the module needs that long to start.
     fp.now_ms += 4000;
     fp.rx_pos = 0;
     gps_uart_handle_rx(g);
@@ -1761,27 +1760,35 @@ static void test_watchdog_armed_after_create(void) {
     gps_uart_handle_rx(g);
     assert(gps_uart_get_reinit_count(g) == 2);
 
-    // Third >5 s wait with still no valid NMEA: watchdog must stay disarmed.
-    fp.now_ms += 5001;
-    fp.rx_pos = 0;
-    gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 2);
+    // Still no valid NMEA: from now on once a minute, so that a bad GPS line
+    // holds up the recording as little as possible but the GPS is never given
+    // up on (the plug may make contact again at any time).
+    for(uint32_t restarts = 2; restarts < 5; restarts++) {
+        fp.now_ms += 59000;
+        fp.rx_pos = 0;
+        gps_uart_handle_rx(g);
+        assert(gps_uart_get_reinit_count(g) == restarts);
+        fp.now_ms += 1001;
+        fp.rx_pos = 0;
+        gps_uart_handle_rx(g);
+        assert(gps_uart_get_reinit_count(g) == restarts + 1);
+    }
 
-    // Once a valid NMEA sentence arrives, the watchdog re-arms and fires again
-    // if valid NMEA stops for >5 s. Prefix with "\r\n" to terminate `partial`.
+    // After a valid NMEA sentence it is back to 5 s. Prefix with "\r\n" to
+    // terminate `partial`.
     char valid_after_partial[256];
     snprintf(valid_after_partial, sizeof(valid_after_partial), "\r\n%s", GGA_LINE);
     fp.rx_bytes = valid_after_partial;
     fp.rx_len = strlen(valid_after_partial);
     fp.rx_pos = 0;
     gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 2);
+    assert(gps_uart_get_reinit_count(g) == 5);
     fp.rx_bytes = partial;
     fp.rx_len = strlen(partial);
     fp.rx_pos = 0;
     fp.now_ms += 5001;
     gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 3);
+    assert(gps_uart_get_reinit_count(g) == 6);
     gps_uart_destroy(g);
     printf("  -> Pass\n");
 }

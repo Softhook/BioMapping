@@ -154,7 +154,8 @@ void* gps_uart_platform_ctx(const GpsUart* gps);
 
 // Takes the bytes received so far and parses every complete NMEA line, up
 // to a fixed amount of work per call (it calls rx_again() when it stops
-// early). Also runs the 5 s NMEA watchdog, which reconfigures the module.
+// early). Also runs the 5 s NMEA watchdog, which reconfigures the module: twice
+// at first, then once a minute for as long as the line stays bad.
 // The device's main loop calls it whenever bytes have arrived.
 void gps_uart_handle_rx(GpsUart* gps);
 
