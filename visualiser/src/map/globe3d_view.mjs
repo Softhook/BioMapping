@@ -923,6 +923,8 @@ export const GSRGlobe3DView = {
   applyColorMetric(metric) {
     const mgr = GSRGlobe3DView.manager;
     if (!GSRGlobe3DView.isActive || !mgr) return;
+    clearTimeout(GSRGlobe3DView._pushTimer);
+    GSRGlobe3DView._pushTimer = null;
     mgr.setColoringMetric(
       metric,
       GSRGlobe3DView._mapColorRange(AppState.mapManager),
