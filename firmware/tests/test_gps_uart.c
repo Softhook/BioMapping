@@ -1823,6 +1823,37 @@ static void test_watchdog_armed_after_create(void) {
     printf("  -> Pass\n");
 }
 
+static void feed_after(GpsUart* g, FakeGpsPlat* fp, uint32_t wait_ms, const char* bytes) {
+    fp->now_ms += wait_ms;
+    fp->rx_bytes = bytes;
+    fp->rx_len = strlen(bytes);
+    fp->rx_pos = 0;
+    gps_uart_handle_rx(g);
+}
+
+// A working GPS is never restarted: any one kind of sentence is enough. When
+// the line then goes bad, both quick restarts are there to be used.
+static void test_a_working_gps_is_left_alone(void) {
+    printf("Running test_a_working_gps_is_left_alone...\n");
+    const char* sentences[] = {RMC_LINE, GGA_LINE, GSA_LINE, PUBX_18_SATS_LINE};
+    for(size_t i = 0; i < sizeof(sentences) / sizeof(sentences[0]); i++) {
+        FakeGpsPlat fp = {.now_ms = 1000};
+        GpsPlatform plat = fake_gps_platform(&fp);
+        GpsUart* g = gps_uart_create(&plat, true, true, GpsNavModelPedestrian, true);
+        // Once with both quick restarts used up before it.
+        for(uint32_t before = 0; before <= 2; before += 2) {
+            for(int n = 0; n < 15; n++) feed_after(g, &fp, 4000, sentences[i]);
+            assert(gps_uart_get_reinit_count(g) == before);
+            feed_after(g, &fp, 5001, "x");
+            feed_after(g, &fp, 5001, "x");
+            assert(gps_uart_get_reinit_count(g) == before + 2);
+            feed_after(g, &fp, 0, "\n");  // ends the line of "x"s
+        }
+        gps_uart_destroy(g);
+    }
+    printf("  -> Pass\n");
+}
+
 static void test_rx_overflow_reinit_is_bounded(void) {
     printf("Running test_rx_overflow_reinit_is_bounded...\n");
     FakeGpsPlat fp = {0};
@@ -1992,6 +2023,7 @@ int main(void) {
     test_scheduler_mock_with_real_uart_drain_feedback();
     test_rate_4hz_and_fix_seq();
     test_watchdog_armed_after_create();
+    test_a_working_gps_is_left_alone();
     test_rx_overflow_reinit_is_bounded();
     test_restart_on_a_noisy_line_is_short();
     test_slow_to_answer_module_gets_every_setting();

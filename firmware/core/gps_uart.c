@@ -139,6 +139,12 @@ static void note_fix_epoch(GpsUart* g, const struct minmea_time* t) {
     }
 }
 
+// A valid sentence came in: the line and the module's settings are fine.
+static void gps_uart_sentence_ok(GpsUart* g) {
+    g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
+    g->quick_restarts = 0;
+}
+
 // NMEA sentence dispatcher. Called with the lock held.
 static void gps_uart_parse_line(GpsUart* g, const char* line) {
     // $PUBX,00 (u-blox M10 SPG 5.10 Interface Description §2.8.2): field 9 is
@@ -163,8 +169,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
         if(num_svs_field && *num_svs_field >= '0' && *num_svs_field <= '9') {
             g->status.satellites_tracked = atoi(num_svs_field);
         }
-        g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
-        g->quick_restarts = 0;
+        gps_uart_sentence_ok(g);
         return;
     }
 
@@ -210,8 +215,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             }
             g->status.time = frame.time;
             g->status.date = frame.date;
-            g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
-            g->quick_restarts = 0;
+            gps_uart_sentence_ok(g);
 
             // Roll the SBAS window over on each whole second. Sub-second
             // differences are ignored so that all of one second's
@@ -250,8 +254,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             float gga_hdop = minmea_tofloat(&frame.hdop);
             if(!isnan(gga_hdop)) g->status.hdop = gga_hdop;
             g->status.time               = frame.time;
-            g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
-            g->quick_restarts = 0;
+            gps_uart_sentence_ok(g);
         }
     } break;
 
@@ -277,8 +280,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             g->status.fix_type = frame.fix_type;
             float gsa_hdop = minmea_tofloat(&frame.hdop);
             if(!isnan(gsa_hdop)) g->status.hdop = gsa_hdop;
-            g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
-            g->quick_restarts = 0;
+            gps_uart_sentence_ok(g);
 
             // Stays set until a whole second passes without an SBAS
             // satellite in use (cleared in the RMC epoch reset): the M10Q
