@@ -44,6 +44,9 @@ export const HEIGHT_CAPABLE_METRICS = new Set([
 // Override per instance with options.wallMaxSegments (Infinity disables thinning).
 export const WALL_MAX_SEGMENTS = 2500;
 
+// The colour bucket of a stretch with no reading (MapColors.NO_READING).
+const GAP = -2;
+
 export class GlobeTrackWall {
   constructor(globe) {
     this.globe = globe;
@@ -265,6 +268,24 @@ export class GlobeTrackWall {
       colorSeries = rawSeries;
     }
 
+    // Gaps are NaN from here on, and get a colour of their own.
+    if (MapColors.marksNoReading(metric)) {
+      const readingBucketOf = bucketOf;
+      const readingColorOf = colorOf;
+      let grey;
+      colorSeries = colorSeries.map((v, i) =>
+        MapColors.isNoDataValue(metric, rawSeries[i]) ? NaN : v,
+      );
+      bucketOf = (v) => (Number.isNaN(v) ? GAP : readingBucketOf(v));
+      colorOf = (k) => {
+        if (k !== GAP) return readingColorOf(k);
+        grey ??= Cesium.Color.fromCssColorString(
+          MapColors.NO_READING,
+        ).withAlpha(0.85);
+        return grey;
+      };
+    }
+
     // Thin the path for the wall only (currentDrawPoints stays full-resolution
     // for hover / camera / scrub). Keeps corners, colour-bucket changes and
     // >1.5 m height steps; drops straight, flat, same-colour runs.
@@ -352,7 +373,12 @@ export class GlobeTrackWall {
       // Discrete metrics carry an integer category index — bucket by the
       // leading point's category (each wall segment already sits within one
       // category because decimate() keeps every category change).
-      const bucket = discrete ? v1 : bucketOf((v1 + v2) / 2);
+      // A segment into a gap belongs to the gap, one out of it to the reading
+      // it leads to, as on the 2D path.
+      let bucket;
+      if (Number.isNaN(v2)) bucket = GAP;
+      else if (Number.isNaN(v1)) bucket = bucketOf(v2);
+      else bucket = discrete ? v1 : bucketOf((v1 + v2) / 2);
       const h1 = heightAt(p1.origIdx);
       const h2 = heightAt(p2.origIdx);
 

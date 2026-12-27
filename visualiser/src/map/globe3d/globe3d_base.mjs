@@ -1092,7 +1092,8 @@ export class GSRGlobeBase {
   /**
    * Retrieve the colouring-metric series from the analyzer as plain floats.
    * Derived metrics (SERIES_FIELD) come from per-sample analyzer arrays; anything
-   * else falls back to the raw GSR series.
+   * else falls back to the raw GSR series. null where there is no reading, such
+   * as body readings taken with the cuffs off: grey and flat on the wall.
    *
    * Memoised per render: `_renderPeakSpires` / `_renderHotspots` ask for the
    * height series once per peak, and each miss was a full `.map()` over the
@@ -1160,6 +1161,8 @@ export class GSRGlobeBase {
     } else {
       out = [];
     }
+    const worn = isBody ? analyzer.gsrConnectedMask : null;
+    if (worn) out = out.map((v, i) => (worn[i] ? v : null));
     if (delay) out = ResponseDelay.byPlace(analyzer, out);
     cache.set(key, { src, out });
     return out;

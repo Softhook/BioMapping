@@ -33,12 +33,6 @@ import { GSRMapRfFluid } from './rf_fluid.mjs';
 // MapColors.BODY_METRICS (shared with the 3D globe and 3D exporters).
 const BODY_METRICS = MapColors.BODY_METRICS;
 
-// Where a place has no reading (the last Response-delay seconds of the
-// route, when the recording ended before its response could arrive, or a
-// reading taken with the cuffs off), the path is drawn in this neutral grey
-// rather than a colour from the scale.
-const NO_READING_COLOUR = '#9ca3af';
-
 // How long after a zoom settles the overlap recolour waits (see
 // _schedulePathRefreshOnZoom).
 const PATH_REFRESH_DELAY_MS = 250;
@@ -402,11 +396,7 @@ export class GSRMapPath extends GSRMapRfFluid {
     // or recording ended before response delay, and non-body derived series
     // such as motionEffort / emFog where sensor readings were dropped or absent);
     // the point where one ends starts the next, so the line stays joined.
-    const splitMissing =
-      isBody ||
-      metric === 'motionEffort' ||
-      metric === 'em_fog' ||
-      metric === 'hdopQuality';
+    const splitMissing = MapColors.marksNoReading(metric);
     const isMissingVal = (v) =>
       v == null || (typeof v === 'number' && Number.isNaN(v));
     if (splitMissing) {
@@ -440,7 +430,7 @@ export class GSRMapPath extends GSRMapRfFluid {
 
       if (splitMissing && isMissingVal(vals[segLast])) {
         const poly = L.polyline(latlngsOf(segFirst, segLast), {
-          color: NO_READING_COLOUR,
+          color: MapColors.NO_READING,
           weight: trackWeight,
           opacity: 0.95,
         });

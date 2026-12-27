@@ -831,6 +831,110 @@ test('renderData colours the wall by inPark categories (binary OSM metric)', () 
   delete global.GSR_CONST;
 });
 
+/** The wall built for one point a second, as [colour, points, tallest] pieces. */
+function wallPieces(metric, analyzer, opts = {}) {
+  freshEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false, ...opts });
+  mgr.flyToTrack = () => {};
+  const { seg } = installWallCapture();
+  mgr.renderData(
+    withJoin({ peaks: [], ...analyzer }),
+    {},
+    {
+      drawPoints: analyzer.raw.map((_, i) => ({
+        lat: 0,
+        lon: i * 1e-5,
+        time: i,
+        origIdx: i,
+      })),
+      colorMetric: metric,
+      colorRange: { min: 0, max: 10 },
+    },
+  );
+  mgr.destroy();
+  return seg.map((s) => [s.color._css, s.nPos, Math.max(...s.maxHeights)]);
+}
+const GREY = REAL_MAP_COLORS.NO_READING;
+
+test('the wall is grey and flat where the cuffs were off, and only there', () => {
+  // Off for readings 3 to 6, which hold a spike that never happened.
+  const vals = [1, 1, 1, 9, 9, 9, 9, 1, 1, 1];
+  const analyzer = () => ({
+    raw: vals.map((_, i) => ({ time: i })),
+    phasic: vals.map((val) => ({ val })),
+    gsrConnectedMask: Uint8Array.from([1, 1, 1, 0, 0, 0, 0, 1, 1, 1]),
+  });
+  const first = REAL_MAP_COLORS.getColorLut('phasic', 0, 10)[3];
+  assert.deepStrictEqual(wallPieces('phasic', analyzer()), [
+    [first, 3, 10], // 2 m base + 1 µS at 8 m each
+    [GREY, 5, 10], // starts on the last real reading, flat from the next
+    [first, 4, 10],
+  ]);
+  // Another colouring keeps its own colours there; the height is still a body
+  // reading, so it is flat.
+  const env = analyzer();
+  env.raw = env.raw.map((d) => ({ ...d, hdop: 1 }));
+  const [piece, ...rest] = wallPieces('hdopQuality', env);
+  assert.deepStrictEqual(rest, []);
+  assert.notStrictEqual(piece[0], GREY);
+  assert.strictEqual(piece[2], 10, 'the 9 µS spike is not drawn');
+});
+
+test('the wall is grey where the GPS or motion sensor sent nothing, and keeps its height', () => {
+  const raw = [1, 1, 99.9, 100, 1, 1].map((hdop, i) => ({ time: i, hdop }));
+  const phasic = raw.map(() => ({ val: 2 }));
+  const colours = (pieces) => pieces.map((p) => p[0] === GREY);
+  const gps = wallPieces('hdopQuality', { raw, phasic });
+  assert.deepStrictEqual(colours(gps), [false, true, false]);
+  assert.strictEqual(gps[1][2], 18);
+
+  const noHdop = raw.map(({ time }) => ({ time, hdop: NaN }));
+  assert.deepStrictEqual(
+    colours(wallPieces('hdopQuality', { raw: noHdop, phasic })),
+    [true],
+    'a walk without the column is all grey, not all "best"',
+  );
+  const motionEffort = [5, 5, NaN, NaN, 5, 5].map((val) => ({ val }));
+  assert.deepStrictEqual(
+    colours(wallPieces('motionEffort', { raw, phasic, motionEffort })),
+    [false, true, false],
+  );
+});
+
+test('Rise Speed: resting stretches are left out of the wall, cuffs-off ones are grey', () => {
+  const raw = Array.from({ length: 6 }, (_, i) => ({ time: i }));
+  const pieces = wallPieces('responseDynamics', {
+    raw,
+    phasic: raw.map(() => ({ val: 1 })),
+    responseDynamics: raw.map(() => ({ val: 0 })),
+    gsrConnectedMask: Uint8Array.from([1, 1, 0, 0, 1, 1]),
+  });
+  assert.deepStrictEqual(
+    pieces.map((p) => p.slice(0, 2)),
+    [[GREY, 3]],
+  );
+});
+
+test('thinning a long wall keeps its grey stretches', () => {
+  const n = 1000;
+  const off = (i) => i >= 400 && i < 440;
+  const raw = Array.from({ length: n }, (_, i) => ({ time: i }));
+  const pieces = wallPieces(
+    'phasic',
+    {
+      raw,
+      phasic: raw.map(() => ({ val: 0 })),
+      gsrConnectedMask: Uint8Array.from(raw, (_, i) => (off(i) ? 0 : 1)),
+    },
+    { wallMaxSegments: 200 },
+  );
+  assert.deepStrictEqual(
+    pieces.map((p) => p[0] === GREY),
+    [false, true, false],
+  );
+});
+
 test('the wall colour LUT is bounded (≤30) and reused across a same-range redraw', () => {
   freshEnv();
   const { GSRGlobeManager } = loadFresh();

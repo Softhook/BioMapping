@@ -98,6 +98,23 @@ export const MapColors = {
   ]),
 
   /**
+   * The grey of a stretch with no reading: the cuffs were off, the recording
+   * ended before the response could arrive, or the GPS or motion sensor sent
+   * nothing. Never one of the scale's own colours (see gradients.mjs).
+   */
+  NO_READING: '#9ca3af',
+
+  /** Whether the path and the 3D wall draw this colouring's gaps in NO_READING. */
+  marksNoReading(metric) {
+    return (
+      MapColors.BODY_METRICS.has(metric) ||
+      metric === 'motionEffort' ||
+      metric === 'em_fog' ||
+      metric === 'hdopQuality'
+    );
+  },
+
+  /**
    * True when `metric` is categorical/discrete rather than a continuous range.
    */
   isDiscreteMetric(metric) {
