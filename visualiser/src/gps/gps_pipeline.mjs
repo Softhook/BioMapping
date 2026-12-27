@@ -88,6 +88,10 @@ const BURST_REACH_HACC_MULT = 3;
 // indoor stop.
 const IMU_BRIDGE_FALLBACK_DECAY_S = 2.0;
 
+// withDroppedPositions() results by the drawn route they were made from. The
+// map makes a new route array whenever the path or its simplification changes.
+const droppedBack = new WeakMap();
+
 export const GpsPipeline = {
   /**
    * Return (and cache on `analyzer`) the extracted IMU motion summary for
@@ -1223,5 +1227,46 @@ export const GpsPipeline = {
       }
     }
     return result;
+  },
+
+  /**
+   * Every position of the walk along the route applyRDP() simplified: those it
+   * dropped come back, each at the nearest spot on the straight line drawn in
+   * their place. For the 3D wall, whose height and colour change all along a
+   * line the flat map draws from its two ends, for the colour scale the two
+   * share, and for placing photos and voice notes.
+   *
+   * @param {Array<any>} points - the drawn route
+   * @param {GSRAnalyzer} analyzer - the walk it was drawn from
+   * @returns {Array<any>} `points` itself when nothing was dropped
+   */
+  withDroppedPositions(points, analyzer) {
+    const path = analyzer?.filteredGps;
+    if (!path?.length || !points?.length) return points;
+    const cached = droppedBack.get(points);
+    if (cached) return cached;
+
+    const all = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1];
+      const b = points[i];
+      for (let row = a.origIdx + 1; row < b.origIdx; row++) {
+        const p = path[row];
+        if (!p || Number.isNaN(p.lat) || Number.isNaN(p.lon)) continue;
+        const { lat, lon } = GeoUtils.projectPointToSegment(
+          p.lat,
+          p.lon,
+          a.lat,
+          a.lon,
+          b.lat,
+          b.lon,
+        );
+        all.push({ ...analyzer.raw[row], lat, lon, origIdx: row });
+      }
+      all.push(b);
+    }
+    const out = all.length === points.length ? points : all;
+    droppedBack.set(points, out);
+    return out;
   },
 };

@@ -2975,67 +2975,6 @@ test('the replay clock waits for the wall to finish compiling, and skips >15 s g
   mgr.destroy();
 });
 
-test('a simplified route keeps its whole wall and replays all the way: only a hole in the recording is a break', () => {
-  replayEnv();
-  const { GSRGlobeManager } = loadFresh();
-  // A position every second for three minutes, of which simplifying the route
-  // leaves only the start, the end of each minute and the end.
-  const load = (mgr, lost) => {
-    replayTrack(mgr, 181);
-    mgr.currentDrawPoints = mgr.currentDrawPoints.filter((_, i) => !(i % 60));
-    mgr.currentAnalyzer.raw = Array.from({ length: 181 }, (_, i) => ({
-      time: i,
-    }));
-    mgr.currentAnalyzer.filteredGps = Array.from({ length: 181 }, (_, i) => ({
-      lat: lost(i) ? NaN : 51.5 + i * 0.0005,
-      lon: lost(i) ? NaN : -0.1,
-    }));
-  };
-  const spans = (mgr) => mgr._replaySegs.map((s) => [s.t0, s.t1]);
-  const play = (mgr) => {
-    mgr.startReplayTour();
-    const drawn = spans(mgr);
-    const heads = [];
-    mgr.onReplayTourProgress((p) => p && heads.push(p));
-    mgr._replay.time = 65;
-    mgr._replayTick(0);
-    return { drawn, at65: heads[0] };
-  };
-
-  const whole = new GSRGlobeManager('c', { keyboardFlight: false });
-  load(whole, () => false);
-  const kept = play(whole);
-  assert.deepStrictEqual(kept.drawn, [
-    [0, 60],
-    [60, 120],
-    [120, 180],
-  ]);
-  whole._replayTick(100); // 0.1 s real -> 2 s walk
-  assert.ok(Math.abs(whole._replay.time - 67) < 1e-9, 'nothing skipped');
-  assert.ok(
-    Math.abs(kept.at65.lat - (51.5 + 65 * 0.0005)) < 1e-12,
-    'the walker is part of the way along the stretch',
-  );
-  whole.destroy();
-
-  // No position from 71 s to 89 s.
-  const holed = new GSRGlobeManager('c', { keyboardFlight: false });
-  load(holed, (i) => i > 70 && i < 90);
-  const skipped = play(holed);
-  assert.deepStrictEqual(skipped.drawn, [
-    [0, 60],
-    [120, 180],
-  ]);
-  assert.strictEqual(skipped.at65.time, 120, 'the replay skips that stretch');
-  holed.destroy();
-
-  // Ten seconds without one is not a break.
-  const brief = new GSRGlobeManager('c', { keyboardFlight: false });
-  load(brief, (i) => i > 70 && i < 80);
-  assert.strictEqual(play(brief).drawn.length, 3);
-  brief.destroy();
-});
-
 test('a paused replay puts the dot back on the wall tip after the pointer has moved or hidden it', () => {
   replayEnv();
   const { GSRGlobeManager } = loadFresh();

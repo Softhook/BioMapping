@@ -1821,6 +1821,53 @@ test('GSRGlobe3DView._pushFromMap and activate() are no-ops in collective mode',
   V.manager = null;
 });
 
+test('the 3D wall and the 3D files have every reading of a simplified route', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const { AppState, GSRGlobe3DView: V } = window;
+  const walk = Array.from({ length: 5 }, (_, i) => ({
+    lat: 51.5 + i * 0.001,
+    lon: -0.1,
+  }));
+  AppState.viewMode = 'single';
+  AppState.analyzer = {
+    raw: walk.map((_, i) => ({ time: i })),
+    filteredGps: walk,
+    phasic: [1, 2, 9, 4, 5].map((val) => ({ val })),
+    peaks: [],
+  };
+  // Simplified to its two ends.
+  AppState.mapManager._lastDrawPoints = [0, 4].map((i) => ({
+    ...walk[i],
+    time: i,
+    origIdx: i,
+  }));
+  AppState.mapManager.activeColoringMetric = 'phasic';
+
+  let drawn = null;
+  V.manager = {
+    renderData: (_a, _p, o) => {
+      drawn = o.drawPoints;
+    },
+  };
+  V._pushFromMap();
+  V.manager = null;
+  assert.deepStrictEqual(
+    drawn.map((p) => p.origIdx),
+    [0, 1, 2, 3, 4],
+  );
+
+  let czml = null;
+  window.GSRFileSaver.saveFile = (text) => {
+    czml = JSON.parse(text);
+    return Promise.resolve(true);
+  };
+  window.GSREvents.export3DTrack('czml');
+  const heights = czml[1].wall.maximumHeights;
+  assert.strictEqual(heights.length, 5);
+  assert.strictEqual(heights.indexOf(Math.max(...heights)), 2, 'peak is there');
+});
+
 test('GSRGlobe3DView.focusOnPeak flies camera and opens 3D popup', async () => {
   const { window } = await bootApp();
   window.setup();

@@ -30,6 +30,7 @@
 
 import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
+import { GpsPipeline } from '../gps/gps_pipeline.mjs';
 import { GSRGlobe3DMedia } from '../media/globe3d_media.mjs';
 import { OsmCache } from '../osm/osm_cache.mjs';
 import { OSMEnricher } from '../osm/osm_enrichment.mjs';
@@ -1347,8 +1348,11 @@ export const GSRGlobe3DView = {
     const colorRange = GSRGlobe3DView._mapColorRange(mm);
     const gpsParams = AppState.activeTrack?.gpsFilterParams;
 
-    // Single-track scope: reuse the 2D view's exact drawPoints.
-    const drawPoints = mm._lastDrawPoints || [];
+    // Single-track scope: the line the 2D view draws, with every reading on it.
+    const drawPoints = GpsPipeline.withDroppedPositions(
+      mm._lastDrawPoints || [],
+      AppState.analyzer,
+    );
 
     // Frame the track when the caller asked (surface first opened) OR when the
     // active track changed since the last push — picking a different track in

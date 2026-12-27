@@ -313,7 +313,13 @@ export class GSRMapPath extends GSRMapRfFluid {
         ? this.map.getZoom()
         : null;
 
-    // ── Single pass over drawPoints (already downsampled) for min/max ──
+    // The colour scale (and legend) covers every reading of the walk, also
+    // those RDP Simplification dropped: the 3D wall shows them all, and
+    // simplifying the line must not change its colours.
+    const everyPoint = GpsPipeline.withDroppedPositions(drawPoints, analyzer);
+    const scaleVals = everyPoint === drawPoints ? vals : everyPoint.map(getVal);
+
+    // ── Single pass for min/max ──
     // Uses the RAW value, not the pooled one, so the colour scale (and legend)
     // stay fixed to the real data range — pooling only recolours the
     // overlapping segments, it never rescales the whole path.
@@ -321,8 +327,7 @@ export class GSRMapPath extends GSRMapRfFluid {
       maxVal = -Infinity;
     const seen = needsUnique ? new Set() : null;
 
-    for (let i = 0; i < n; i++) {
-      const v = vals[i];
+    for (const v of scaleVals) {
       if (v === undefined || v === null) continue;
 
       if (!isCategorical && !MapColors.isNoDataValue(metric, v)) {
@@ -343,7 +348,7 @@ export class GSRMapPath extends GSRMapRfFluid {
 
     // How the readings share out the colours (null = equal steps, min to max).
     const scale = MapColors.CHOICE_METRICS.has(metric)
-      ? ColorSpreads.scaleFor(this.spread, vals)
+      ? ColorSpreads.scaleFor(this.spread, scaleVals)
       : null;
 
     // Store for legend

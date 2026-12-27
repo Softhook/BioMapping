@@ -12,6 +12,7 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRFileSaver } from '../core/file_saver.mjs';
 import { GSRFullscreen } from '../core/fullscreen.mjs';
 import { GSRNotices } from '../core/notices.mjs';
+import { GpsPipeline } from '../gps/gps_pipeline.mjs';
 import { GSRGlobe3DExport } from '../map/globe3d/exporters.mjs';
 import { GSRMapExporter } from '../map/map_exporter.mjs';
 import { GSRCollectiveProject } from '../spatial/collective_project.mjs';
@@ -86,7 +87,7 @@ export const FileExportEvents = {
   /**
    * Export the active single track as the 3D extruded arousal ribbon (CZML or
    * KML), driven from the main Export Options panel — no live 3D viewer needed.
-   * Uses the exact display points the 2D map drew (single-track scope only:
+   * Uses the same points as the 3D wall (single-track scope only:
    * collective's merged drawPoints carry cross-analyzer indices), the map's
    * active colour metric, and the 3D extrusion slider's value.
    * @param {'czml'|'kml'} kind
@@ -94,8 +95,10 @@ export const FileExportEvents = {
   export3DTrack(kind) {
     const analyzer = AppState.analyzer;
     const mm = AppState.mapManager;
-    const drawPoints =
-      AppState.viewMode !== 'collective' && mm ? mm._lastDrawPoints : null;
+    const drawPoints = GpsPipeline.withDroppedPositions(
+      AppState.viewMode !== 'collective' && mm ? mm._lastDrawPoints : null,
+      analyzer,
+    );
     if (!analyzer || !drawPoints || drawPoints.length < 2) {
       const msg =
         'Load a single track with GPS data before exporting the 3D track.';

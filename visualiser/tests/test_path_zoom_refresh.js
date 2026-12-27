@@ -4,6 +4,7 @@
  *   _schedulePathRefreshOnZoom — waits until zooming has stopped, once
  *   _refreshPathOnZoom         — hands its overlap pooling to the redraw
  *                                instead of computing it twice
+ * and for the colour scale of a simplified route (_renderPathSegments).
  *
  * Runs the real vendored Leaflet inside jsdom (fixed-size container, SVG
  * renderer — jsdom has no canvas).
@@ -200,4 +201,36 @@ test('zoom refresh reuses cached values instead of re-reading every point', () =
 
   mm.refreshPath();
   assert.deepStrictEqual(refreshed, picture(mm.map), 'identical result');
+});
+
+test('the colours cover every reading of the walk, however much the drawn line is simplified', () => {
+  const mm = makeManager();
+  const ROADS = ['footway', 'primary', 'residential'];
+  const walk = Array.from({ length: 60 }, (_, i) => ({
+    lat: LAT0 + (i * 2) / SC.degToMeterLat,
+    lon: LON0,
+    time: i,
+    val: i === 31 ? 9 : 2 + (i % 5) / 5,
+    osm_road_class: ROADS[Math.floor(i / 20)],
+    origIdx: i,
+  }));
+  const analyzer = {
+    raw: walk.map(({ origIdx, ...row }) => row),
+    filteredGps: walk.map(({ lat, lon }) => ({ lat, lon })),
+  };
+  const colours = (drawPoints, metric) => {
+    mm.activeColoringMetric = metric;
+    mm._renderPathSegments(drawPoints, 5, analyzer, null);
+    return {
+      min: mm._legendMinVal,
+      max: mm._legendMaxVal,
+      placeOf4: mm._legendScale?.ratio(4),
+      kinds: mm._legendUniqueVals && [...mm._legendUniqueVals].sort(),
+    };
+  };
+  const ends = [walk[0], walk[59]];
+  const whole = colours(walk, 'gsr');
+  assert.strictEqual(whole.max, 9);
+  assert.deepStrictEqual(colours(ends, 'gsr'), whole);
+  assert.deepStrictEqual(colours(ends, 'roadClass').kinds, ROADS);
 });
