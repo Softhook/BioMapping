@@ -12,8 +12,8 @@
  *   - the arousal wall is rebuilt with one hidden GeometryInstance per segment
  *     (see the `globe._replay` branch of GlobeTrackWall.render in
  *     ./track_wall.mjs, which also records `this._replaySegs`), and each
- *     segment's `show` attribute is switched on
- *     once the clock passes its end time;
+ *     segment is shown once the clock passes its end time, then fades away
+ *     with age (see trailOpacity);
  *   - the segment the clock is currently inside is drawn by a small dynamic
  *     "head" wall entity that grows smoothly from the segment start to the
  *     clock position;
@@ -66,6 +66,23 @@ const AIM_WINDOW_SAMPLES = 6;
 // Left/Right hotspot jumps land this many walk seconds before the hotspot so
 // its rise is seen being drawn.
 const HOTSPOT_LEAD_S = 4.0;
+// The track behind the walker fades away with age. It is whole for this share
+// of `trailSeconds` (the Replay Track Fade slider), then thins out to nothing.
+const TRAIL_WHOLE_SHARE = 0.4;
+// It thins out in this many steps: too small to see, and a piece of track is
+// redrawn only when it takes one.
+const TRAIL_STEPS = 64;
+
+/**
+ * Opacity, 0 to 1, of what the walker passed `ageS` walk seconds ago; 0 for
+ * what is still ahead (a negative age). `trailSeconds` Infinity = no fading.
+ */
+const trailOpacity = (ageS, trailSeconds) => {
+  if (ageS < 0) return 0;
+  if (ageS <= trailSeconds * TRAIL_WHOLE_SHARE) return 1;
+  const left = (trailSeconds - ageS) / (trailSeconds * (1 - TRAIL_WHOLE_SHARE));
+  return Math.max(0, Math.round(left * TRAIL_STEPS) / TRAIL_STEPS);
+};
 
 /** Exponential ease of `from` towards `to` at `ratePerSec` over `dtSec`. */
 const ease = (from, to, ratePerSec, dtSec) =>
@@ -115,9 +132,10 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       pitch: Cesium.Math.toRadians(CHASE_PITCH_DEG),
       heading: null,
       aimHeight: null,
-      // Segments [0, shown) of _replaySegs currently have show=true on
-      // `wallRef`; reset when a rebuild swaps the wall primitive.
-      shown: 0,
+      // Only segments [from, to) of _replaySegs are drawn on `wallRef`; reset
+      // when a rebuild swaps the wall primitive.
+      from: 0,
+      to: 0,
       wallRef: null,
       headSeg: null,
       headFrac: 0,
@@ -328,42 +346,59 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
   _applyReplayReveal() {
     const r = this._replay;
     if (!r) return;
-    this._revealReplaySegments(r);
+    this._drawReplayWall(r);
     this._locateReplayHeadSegment(r);
     this._applyReplayMarkers(r.time);
   }
 
-  /**
-   * Switch wall segments on/off so exactly those ending by the clock show.
-   * Walks `r.shown` forwards or backwards from where it was, so a normal
-   * frame touches only the segment(s) just passed, and a seek backwards hides
-   * what's now in the future. Waits (shows nothing) while the primitive is
-   * still compiling.
-   */
-  _revealReplaySegments(r) {
+  /** Index of the first wall segment that ends after walk time `time`. */
+  _firstSegmentAfter(time) {
     const segs = this._replaySegs || [];
+    let lo = 0;
+    let hi = segs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (segs[mid].t1 <= time) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /**
+   * Draw the walked wall segments, each at the opacity for its age. Looks only
+   * at those drawn last time or due now, so a jump either way, or a new
+   * `trailSeconds`, needs nothing extra. Waits (draws nothing) while the
+   * primitive is still compiling.
+   */
+  _drawReplayWall(r) {
     const prim = this.wallPrimitive;
     if (prim !== r.wallRef) {
       r.wallRef = prim;
-      r.shown = 0;
+      r.from = 0;
+      r.to = 0;
     }
     if (
       !prim?.ready ||
       typeof prim.getGeometryInstanceAttributes !== 'function'
     )
       return;
-    const setShow = (seg, v) => {
+    const from = this._firstSegmentAfter(r.time - this.trailSeconds);
+    const to = this._firstSegmentAfter(r.time);
+    const end = Math.max(to, r.to);
+    for (let i = Math.min(from, r.from); i < end; i++) {
+      const seg = this._replaySegs[i];
+      const opacity = trailOpacity(r.time - seg.t1, this.trailSeconds);
+      if (opacity === seg.opacity) continue;
+      seg.opacity = opacity;
       const attrs = prim.getGeometryInstanceAttributes(seg.id);
-      if (attrs) attrs.show = Cesium.ShowGeometryInstanceAttribute.toValue(v);
-    };
-    while (r.shown < segs.length && segs[r.shown].t1 <= r.time) {
-      setShow(segs[r.shown], true);
-      r.shown++;
+      if (!attrs) continue;
+      attrs.show = Cesium.ShowGeometryInstanceAttribute.toValue(opacity > 0);
+      attrs.color = Cesium.ColorGeometryInstanceAttribute.toValue(
+        seg.color.withAlpha(seg.color.alpha * opacity),
+      );
     }
-    while (r.shown > 0 && segs[r.shown - 1].t1 > r.time) {
-      r.shown--;
-      setShow(segs[r.shown], false);
-    }
+    r.from = from;
+    r.to = to;
   }
 
   /**
@@ -373,15 +408,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
    * wall's growing end, or null) for the head wall entity and scrub dot.
    */
   _locateReplayHeadSegment(r) {
-    const segs = this._replaySegs || [];
-    let lo = 0;
-    let hi = segs.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (segs[mid].t1 <= r.time) lo = mid + 1;
-      else hi = mid;
-    }
-    const seg = segs[lo];
+    const seg = this._replaySegs?.[this._firstSegmentAfter(r.time)];
     if (seg && seg.t0 <= r.time && seg.t1 > seg.t0) {
       const f = (r.time - seg.t0) / (seg.t1 - seg.t0);
       r.headSeg = seg;
@@ -400,9 +427,9 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
   /**
    * Show a peak circle / label / delay connector / hotspot star only once
-   * the replay reaches the place it is drawn at. Every marker carries its
-   * analyzer.peaks index — directly or in its pick `id` — see
-   * globe3d/peaks.mjs.
+   * the replay reaches the place it is drawn at, and fade it with the track
+   * under it. Every marker carries its analyzer.peaks index — directly or in
+   * its pick `id` — see globe3d/peaks.mjs.
    */
   _applyReplayMarkers(t) {
     const peaks = this.currentAnalyzer?.peaks || [];
@@ -414,8 +441,15 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       const idx = o._biomapPeakIndex ?? o.id?._biomapPeakIndex;
       const pk = peaks[idx];
       if (!pk || typeof pk.time !== 'number') return;
-      const v = pk.time - delay <= t;
-      if (o.show !== v) o.show = v;
+      const opacity = trailOpacity(t - (pk.time - delay), this.trailSeconds);
+      const show = opacity > 0;
+      // Also checked every time: focusing a peak switches its circle's `show`.
+      if (o.show !== show) o.show = show;
+      if (!show || o._biomapOpacity === opacity) return;
+      o._biomapOpacity = opacity;
+      // A circle has `color`, a label or star `fillColor`; both an outline.
+      for (const k of ['color', 'fillColor', 'outlineColor'])
+        if (o[k]?.withAlpha) o[k] = o[k].withAlpha(opacity);
     };
     (this.peakEntities || []).forEach(apply);
     (this.hotspotEntities || []).forEach(apply);

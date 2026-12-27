@@ -136,6 +136,8 @@ export class GSRGlobeBase {
    * @param {object} [options]
    * @param {string}  [options.metric='phasic']       initial colouring metric
    * @param {number}  [options.extrusionScale=8.0]    initial wall-height scale
+   * @param {number}  [options.trailSeconds=300]      how long the replay tour's
+   *   track lasts before it has faded away, in walk seconds; Infinity = no fading
    * @param {boolean} [options.keyboardFlight=true]   bind window WASD/arrow flight keys
    * @param {boolean} [options.doubleClickFly=true]   double-click canvas to fly to point
    * @param {boolean} [options.requestRenderMode=false]  render only on scene change /
@@ -222,6 +224,7 @@ export class GSRGlobeBase {
     // means "compute my own min/max over the drawn points".
     this.externalColorRange = null;
     this.extrusionScale = options.extrusionScale || 8.0; // Meters of height per metric unit
+    this.trailSeconds = options.trailSeconds ?? 300;
     this.baseHeight = 2.0; // Minimum base wall height in meters
     this.wallMaxSegments = options.wallMaxSegments || WALL_MAX_SEGMENTS; // wall thinning budget
     this.showPeaks = true;

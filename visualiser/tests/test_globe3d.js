@@ -2797,7 +2797,14 @@ function replayEnv() {
       out.push({ lon: flat[i], lat: flat[i + 1] });
     return out;
   };
-  global.Cesium.Color.TRANSPARENT = { _css: 'transparent' };
+  const colour = (_css, alpha = 1) => ({
+    _css,
+    alpha,
+    withAlpha: (a) => colour(_css, a),
+  });
+  global.Cesium.Color.fromCssColorString = (css) => colour(css);
+  global.Cesium.Color.TRANSPARENT = colour('transparent', 0);
+  global.Cesium.ColorGeometryInstanceAttribute.toValue = (c) => c;
   global.Cesium.ShowGeometryInstanceAttribute = function (v) {
     this.value = [v ? 1 : 0];
   };
@@ -2806,7 +2813,10 @@ function replayEnv() {
   global.Cesium.Primitive = function (opts) {
     const attrs = new Map();
     for (const inst of opts.geometryInstances) {
-      attrs.set(inst.id, { show: inst.attributes.show?.value ?? [1] });
+      attrs.set(inst.id, {
+        show: inst.attributes.show?.value ?? [1],
+        color: inst.attributes.color,
+      });
     }
     const prim = {
       ready: true,
@@ -2999,6 +3009,67 @@ test('peak markers and hotspot stars appear only once the replay reaches the pla
   mgr._replay.time = 28;
   mgr._applyReplayReveal();
   assert.deepStrictEqual([circle30.show, star30.show], [true, true]);
+  mgr.destroy();
+});
+
+test('the replay fades the track by age, and its markers with it; a jump back brings them back', () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  assert.strictEqual(mgr.trailSeconds, 300, 'gone after 5 minutes');
+  mgr.trailSeconds = 100;
+  const peaks = [
+    { index: 100, time: 100 },
+    { index: 290, time: 290 },
+  ];
+  replayTrack(mgr, 400, { peaks });
+  mgr.startReplayTour();
+  const red = () => global.Cesium.Color.fromCssColorString('#d10024');
+  const circle = { _biomapPeakIndex: 0, color: red(), outlineColor: red() };
+  const star = { _biomapPeakIndex: 1, fillColor: red(), outlineColor: red() };
+  mgr.peakEntities = [circle];
+  mgr.hotspotEntities = [star];
+
+  const prim = env.prims.at(-1);
+  // Opacity of the piece of track that ended at walk time t: 1 = as normal,
+  // 0 = not drawn at all.
+  const opacity = (t) => {
+    const seg = mgr._replaySegs[t - 1];
+    const { show, color } = prim.getGeometryInstanceAttributes(seg.id);
+    return show[0] ? Number((color.alpha / seg.color.alpha).toFixed(3)) : 0;
+  };
+  const at = (time) => {
+    mgr._replay.time = time;
+    mgr._applyReplayReveal();
+  };
+
+  // Whole for the first 40 s, then thinner and thinner until gone at 100 s.
+  at(300);
+  assert.deepStrictEqual(
+    [301, 300, 260, 230, 200, 1].map(opacity),
+    [0, 1, 1, 0.5, 0, 0],
+  );
+  assert.deepStrictEqual([circle.show, star.show], [false, true]);
+  assert.strictEqual(star.fillColor.alpha, 1);
+
+  at(170);
+  assert.deepStrictEqual(
+    [171, 170, 130, 100, 70].map(opacity),
+    [0, 1, 1, 0.5, 0],
+  );
+  assert.deepStrictEqual([circle.show, star.show], [true, false]);
+  const circleOpacity = () => [circle.color.alpha, circle.outlineColor.alpha];
+  assert.deepStrictEqual(circleOpacity(), [0.5, 0.5]);
+
+  // A longer fade, then none at all, chosen while the replay runs.
+  mgr.trailSeconds = 200;
+  at(170);
+  assert.deepStrictEqual([90, 50, 20].map(opacity), [1, 0.672, 0.422]);
+  mgr.trailSeconds = Infinity;
+  at(390);
+  assert.deepStrictEqual([390, 100, 1].map(opacity), [1, 1, 1]);
+  assert.deepStrictEqual([circle.show, star.show], [true, true]);
+  assert.deepStrictEqual(circleOpacity(), [1, 1]);
   mgr.destroy();
 });
 

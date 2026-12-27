@@ -1187,6 +1187,29 @@ test('a colour change leaves a waiting 3D update in place, so a slider change ju
   }
 });
 
+test('Replay Track Fade slider: 5 minutes to start with, no fading at the far right', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const V = window.GSRGlobe3DView;
+  const slider = window.document.getElementById('g3dTrail');
+  const shown = () => window.document.getElementById('g3dTrailVal').textContent;
+  assert.ok(slider.closest('#mapDisplay3DGroup'), 'with the other 3D settings');
+  // What a globe opened now would start with.
+  assert.strictEqual(V._trailSeconds(), 300);
+  assert.strictEqual(shown(), '5 min');
+
+  V.manager = {};
+  const slide = (value) => {
+    slider.value = value;
+    slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+    return [V.manager.trailSeconds, shown()];
+  };
+  assert.deepStrictEqual(slide('1.5'), [90, '1.5 min']);
+  assert.deepStrictEqual(slide('10'), [600, '10 min']);
+  assert.deepStrictEqual(slide(slider.max), [Infinity, 'No fading']);
+  assert.deepStrictEqual(slide(slider.min), [60, '1 min']);
+});
+
 test('Tour button in 3D camera controls toggles manager tour and updates UI', async () => {
   const { window } = await bootApp();
   window.setup();

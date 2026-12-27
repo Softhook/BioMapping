@@ -18,8 +18,8 @@
  *     here) is the 2D map's; events_map_panel.mjs dispatches it via applyToggle /
  *     applyRfMode / applyBuildings / zoom / fitTrack while 3D is mounted;
  *   - the 3D-only settings sub-section (#mapDisplay3DGroup: wall-height scale,
- *     basemap, building style, RF ceiling/opacity, camera) mutates only this
- *     controller's manager.
+ *     replay track fade, basemap, building style, RF ceiling/opacity, camera)
+ *     mutates only this controller's manager.
  *
  * One exception: clicking a peak spire opens the peak-label editor and calls
  * GSRUI.updatePeakLabel() — the same path the 2D map's peak popup uses.
@@ -84,6 +84,8 @@ export const GSRGlobe3DView = {
       // 3D-only settings sub-section widgets (#mapDisplay3DGroup)
       extrusion: $('g3dExtrusionScale'),
       extrusionVal: $('g3dExtrusionScaleVal'),
+      trail: $('g3dTrail'),
+      trailVal: $('g3dTrailVal'),
       basemap: $('g3dBasemap'),
       buildingStyle: $('g3dBuildingStyle'),
       rfRow: $('g3dRfControlsRow'),
@@ -562,6 +564,13 @@ export const GSRGlobe3DView = {
     if (typeof redraw === 'function') redraw();
   },
 
+  /** The Replay Track Fade slider in walk seconds; its far end is no fading. */
+  _trailSeconds() {
+    const { trail } = GSRGlobe3DView.els;
+    if (!trail) return undefined;
+    return trail.value === trail.max ? Infinity : parseFloat(trail.value) * 60;
+  },
+
   _bindCard(els) {
     const m = () => GSRGlobe3DView.manager;
 
@@ -573,6 +582,16 @@ export const GSRGlobe3DView = {
           m().setExtrusionScale(v);
           GSRGlobe3DMedia.render(m(), AppState.activeTrack);
         }
+      });
+    }
+    if (els.trail) {
+      els.trail.addEventListener('input', () => {
+        const seconds = GSRGlobe3DView._trailSeconds();
+        if (els.trailVal)
+          els.trailVal.textContent =
+            seconds === Infinity ? 'No fading' : `${seconds / 60} min`;
+        // A running replay reads this every frame.
+        if (m()) m().trailSeconds = seconds;
       });
     }
     if (els.basemap) {
@@ -1158,6 +1177,7 @@ export const GSRGlobe3DView = {
         extrusionScale: GSRGlobe3DView.els.extrusion
           ? parseFloat(GSRGlobe3DView.els.extrusion.value)
           : 8.0,
+        trailSeconds: GSRGlobe3DView._trailSeconds(),
       });
       GSRGlobe3DView.manager.onPeakClick((peakIdx, windowPos) => {
         if (

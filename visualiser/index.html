@@ -606,6 +606,16 @@
               </div>
 
               <div class="slider-group">
+                <div class="slider-label">
+                  <span>Replay Track Fade</span>
+                  <span class="slider-value" id="g3dTrailVal">5 min</span>
+                </div>
+                <!-- The far end is no fading (globe3d_view.mjs _trailSeconds). -->
+                <input type="range" id="g3dTrail" min="1" max="10.5" step="0.5" value="5">
+                <p class="help-text">In the Replay Tour, the track behind the walker fades away after this much walking time. Far right: no fading.</p>
+              </div>
+
+              <div class="slider-group">
                 <div class="slider-label"><span>Basemap Imagery</span></div>
                 <select id="g3dBasemap" class="select-control">
                   <option value="satellite">ArcGIS High-Res Satellite</option>
