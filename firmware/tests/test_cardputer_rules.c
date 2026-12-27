@@ -205,8 +205,8 @@ static Sim set_sim(void) {
     return s;
 }
 
-// The module goes quiet (cable loose): the GPS time stops while the fix
-// flag stays on. The clock must keep running, not be pulled back.
+// The module goes quiet: the GPS time stops while the fix flag stays on. The
+// clock must keep running, not be pulled back.
 static void test_stopped_gps_time_is_ignored(void) {
     Sim s = set_sim();
     int64_t before = s.clock;

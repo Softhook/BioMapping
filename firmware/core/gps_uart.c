@@ -20,10 +20,6 @@
 #define GPS_RX_MAX_DRAIN_BYTES_PER_CALL 768
 #define GPS_RX_MAX_LINES_PER_CALL       12
 #define GPS_WATCHDOG_TIMEOUT_MS         5000
-// Each restart holds up the main loop for seconds, so on a line that stays bad
-// only the first two come quickly, and then one a minute.
-#define GPS_QUICK_RESTARTS              2
-#define GPS_SLOW_RESTART_MS             60000
 
 #define GPS_COUNT_OF(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -35,9 +31,7 @@ struct GpsUart {
     uint8_t              rx_buf[RX_LINE_BUF];
     size_t               rx_offset;
     bool                 ready;
-    uint8_t              quick_restarts;      // since the last valid sentence; stops at GPS_QUICK_RESTARTS
-    uint32_t             last_valid_nmea_ms;  // watchdog: last successful $Gx parse or restart
-    uint32_t             configure_started_ms; // for GPS_CONFIGURE_REPLIES_MS
+    uint32_t             last_valid_nmea_ms;  // watchdog: last successful $Gx parse; 0 = disarmed
     struct minmea_time   last_epoch_time;
     struct minmea_time   last_fix_time;       // epoch of the last valid fix (dedupes RMC + GGA)
     bool                 sbas_seen_this_second; // an SBAS satellite was in use since the last whole-second reset
@@ -139,12 +133,6 @@ static void note_fix_epoch(GpsUart* g, const struct minmea_time* t) {
     }
 }
 
-// A valid sentence came in: the line and the module's settings are fine.
-static void gps_uart_sentence_ok(GpsUart* g) {
-    g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
-    g->quick_restarts = 0;
-}
-
 // NMEA sentence dispatcher. Called with the lock held.
 static void gps_uart_parse_line(GpsUart* g, const char* line) {
     // $PUBX,00 (u-blox M10 SPG 5.10 Interface Description §2.8.2): field 9 is
@@ -169,7 +157,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
         if(num_svs_field && *num_svs_field >= '0' && *num_svs_field <= '9') {
             g->status.satellites_tracked = atoi(num_svs_field);
         }
-        gps_uart_sentence_ok(g);
+        g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
         return;
     }
 
@@ -215,7 +203,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             }
             g->status.time = frame.time;
             g->status.date = frame.date;
-            gps_uart_sentence_ok(g);
+            g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
 
             // Roll the SBAS window over on each whole second. Sub-second
             // differences are ignored so that all of one second's
@@ -254,7 +242,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             float gga_hdop = minmea_tofloat(&frame.hdop);
             if(!isnan(gga_hdop)) g->status.hdop = gga_hdop;
             g->status.time               = frame.time;
-            gps_uart_sentence_ok(g);
+            g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
         }
     } break;
 
@@ -280,7 +268,7 @@ static void gps_uart_parse_line(GpsUart* g, const char* line) {
             g->status.fix_type = frame.fix_type;
             float gsa_hdop = minmea_tofloat(&frame.hdop);
             if(!isnan(gsa_hdop)) g->status.hdop = gsa_hdop;
-            gps_uart_sentence_ok(g);
+            g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
 
             // Stays set until a whole second passes without an SBAS
             // satellite in use (cleared in the RMC epoch reset): the M10Q
@@ -444,19 +432,6 @@ static void ubx_calc_checksum(const uint8_t* buf, size_t len, uint8_t* ck_a, uin
 // happy-path latency.
 #define UBX_ACK_MAX_SYNC_BYTES  8192
 
-// The bytes alone don't limit the time: on a line that crackles slowly but
-// steadily, 8192 of them can take many minutes. So there are two time limits
-// as well.
-//
-// For one reply. A healthy module can take about 2.2 s over the first packet
-// after a speed change (see ubx_send_and_confirm()).
-#define UBX_REPLY_MAX_MS          2500
-// For all the replies of one gps_uart_configure(), which can run in the middle
-// of a recording. The recording catches up after a stall of 64 ticks, 6.4 s
-// (EVENT_QUEUE_DEPTH); after a longer one rows are lost, and every later row
-// is timed too early. This leaves room for the speed change and a card write.
-#define GPS_CONFIGURE_REPLIES_MS  5000
-
 // Bounded by iteration count, not the clock: the host test harness
 // (tests/shims/furi.h) makes the clock a caller-controlled fake that never
 // advances on its own, so a wall-clock deadline would spin forever there.
@@ -478,13 +453,11 @@ static bool ubx_read_byte(const GpsPlatform* p, uint8_t* out) {
 // within one second of the triggering message (spec §3.9.1), so a real
 // gap between the buffered noise draining and the ACK's own bytes
 // actually arriving over the wire is normal and must not be mistaken for
-// a dead link. Gives up after max_ms, however the bytes are spaced.
-static bool ubx_find_sync(const GpsPlatform* p, uint32_t max_ms) {
-    uint32_t start_ms = p->now_ms(p->ctx);
+// a dead link.
+static bool ubx_find_sync(const GpsPlatform* p) {
     bool have_first = false;
     for(int i = 0; i < UBX_ACK_MAX_SYNC_BYTES; i++) {
         uint8_t b;
-        if(p->now_ms(p->ctx) - start_ms >= max_ms) return false;
         if(!ubx_read_byte(p, &b)) return false;
         if(have_first && b == 0x62) return true;
         have_first = (b == 0xB5);
@@ -503,9 +476,8 @@ typedef enum {
 // stores `hdr[1]` into `*io_id`), checks `len == want_len` before reading
 // payload bytes, reads `payload`, and verifies the Fletcher-8 checksum.
 static bool ubx_read_frame(const GpsPlatform* p, uint8_t want_cls, uint8_t* io_id,
-                           bool match_id, uint8_t* payload, uint16_t want_len,
-                           uint32_t max_ms) {
-    if(!ubx_find_sync(p, max_ms)) return false;
+                           bool match_id, uint8_t* payload, uint16_t want_len) {
+    if(!ubx_find_sync(p)) return false;
 
     uint8_t hdr[4]; // class, id, len_lo, len_hi
     for(int i = 0; i < 4; i++) {
@@ -530,15 +502,6 @@ static bool ubx_read_frame(const GpsPlatform* p, uint8_t want_cls, uint8_t* io_i
     return true;
 }
 
-// How long the next reply may take: 0 once this gps_uart_configure() has used
-// up its time.
-static uint32_t gps_uart_reply_ms_left(const GpsUart* g) {
-    uint32_t used_ms = g->platform.now_ms(g->platform.ctx) - g->configure_started_ms;
-    if(used_ms >= GPS_CONFIGURE_REPLIES_MS) return 0;
-    uint32_t left_ms = GPS_CONFIGURE_REPLIES_MS - used_ms;
-    return left_ms < UBX_REPLY_MAX_MS ? left_ms : UBX_REPLY_MAX_MS;
-}
-
 // Reads one UBX frame after locating sync and checks it's an ACK/NAK for
 // (want_cls, want_id) — the packet gps_uart_configure() just sent. Anything
 // else (wrong class/length, bad checksum, ACK/NAK for a different message)
@@ -548,8 +511,7 @@ static uint32_t gps_uart_reply_ms_left(const GpsUart* g) {
 static UbxAckOutcome ubx_wait_ack(const GpsUart* g, uint8_t want_cls, uint8_t want_id) {
     uint8_t frame_id = 0;
     uint8_t payload[2];
-    if(!ubx_read_frame(&g->platform, 0x05, &frame_id, false, payload, sizeof(payload),
-                       gps_uart_reply_ms_left(g))) {
+    if(!ubx_read_frame(&g->platform, 0x05, &frame_id, false, payload, sizeof(payload))) {
         return UbxAckTimeout;
     }
     if(payload[0] != want_cls || payload[1] != want_id) return UbxAckTimeout;
@@ -585,9 +547,6 @@ static UbxAckOutcome ubx_wait_ack(const GpsUart* g, uint8_t want_cls, uint8_t wa
 // figure, so it isn't a "didn't wait long enough before sending" issue.
 // A resend right after the first wait naturally times out lands after
 // that same settling period has already elapsed, same as packets 2+ do.
-//
-// Once gps_uart_configure() has used up its time for replies, the packet is
-// still sent (twice, as above) but nothing is waited for.
 static void ubx_send_and_confirm(const GpsUart* g, const uint8_t* data, size_t len, const char* label) {
     for(int attempt = 0; attempt < 2; attempt++) {
         g->platform.rx_clear(g->platform.ctx);
@@ -608,12 +567,12 @@ static void ubx_send_and_confirm(const GpsUart* g, const uint8_t* data, size_t l
 // one frame, accepting it only if class, id, payload length and checksum all
 // match. Anything else (wrong frame, bad checksum, timeout) returns false.
 static bool ubx_poll_frame(const GpsPlatform* p, const uint8_t* poll, size_t poll_len,
-                           uint8_t* payload, uint16_t want_len, uint32_t max_ms) {
+                           uint8_t* payload, uint16_t want_len) {
     CORE_CHECK(poll && poll_len >= 4 && (payload || want_len == 0), "GpsUart: invalid UBX poll");
     p->rx_clear(p->ctx); // drop stale bytes first — see ubx_send_and_confirm()'s doc comment
     p->tx(p->ctx, poll, poll_len);
     uint8_t frame_id = poll[3];
-    return ubx_read_frame(p, poll[2], &frame_id, true, payload, want_len, max_ms);
+    return ubx_read_frame(p, poll[2], &frame_id, true, payload, want_len);
 }
 
 // ── UBX-SEC-UNIQID (class 0x27, id 0x03) — unique chip ID poll ──────────
@@ -627,7 +586,7 @@ static const uint8_t ubx_poll_uniqid[] = {0xB5, 0x62, 0x27, 0x03, 0x00, 0x00, 0x
 static bool ubx_poll_chip_id_once(const GpsUart* g) {
     uint8_t payload[10];
     if(!ubx_poll_frame(&g->platform, ubx_poll_uniqid, sizeof(ubx_poll_uniqid),
-                       payload, sizeof(payload), gps_uart_reply_ms_left(g))) {
+                       payload, sizeof(payload))) {
         return false;
     }
 
@@ -879,7 +838,7 @@ static UbxTimeOutcome ubx_poll_timeutc_once(const GpsPlatform* p, GpsUtcTime* ou
                                             uint32_t* t_acc_ns_out) {
     uint8_t payload[20];
     if(!ubx_poll_frame(p, ubx_poll_timeutc, sizeof(ubx_poll_timeutc),
-                       payload, sizeof(payload), UBX_REPLY_MAX_MS)) {
+                       payload, sizeof(payload))) {
         return UbxTimeNoReply;
     }
 
@@ -997,9 +956,8 @@ static void gps_uart_reinit(GpsUart* g, uint32_t baud) {
     gps_uart_switch_baud(g, baud);
     g->platform.delay_ms(g->platform.ctx, 100);
     gps_uart_configure(g, true);
+    g->last_valid_nmea_ms = 0;
     g->reinit_count++;
-    if(g->quick_restarts < GPS_QUICK_RESTARTS) g->quick_restarts++;
-    g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
 }
 
 GpsUart* gps_uart_create(const GpsPlatform* platform, bool have_port, bool already_awake,
@@ -1047,10 +1005,11 @@ GpsUart* gps_uart_create(const GpsPlatform* platform, bool have_port, bool alrea
             g->ready = true;
             gps_uart_configure(g, true);
         }
-        // Arm watchdog after wake/configure so a >5 s boot/init sequence never
-        // triggers a spurious reconfigure on the first partial NMEA chunk.
-        g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
     }
+
+    // Arm watchdog after wake/configure so a >5 s boot/init sequence never
+    // triggers a spurious reconfigure on the first partial NMEA chunk.
+    g->last_valid_nmea_ms = g->platform.now_ms(g->platform.ctx);
 
     return g;
 }
@@ -1124,18 +1083,12 @@ void gps_uart_handle_rx(GpsUart* g) {
     bool has_more_complete_lines = false;
     do {
         if(sizeof(g->rx_buf) - 1 - g->rx_offset == 0) {
-            if(g->quick_restarts < GPS_QUICK_RESTARTS) {
-                gps_log(p, true, "RX buffer full — reconfiguring");
-                // Full reconfiguration (same as watchdog): switch host back to
-                // 9600, then re-run the module init sequence.  A plain hot-start
-                // would leave the module at default baud while the host is at
-                // 115200.
-                gps_uart_reinit(g, GPS_BAUD_RATE);
-            } else {
-                // The watchdog below tries again once a minute.
-                gps_log(p, true, "RX buffer full — thrown away");
-                g->rx_offset = 0;
-            }
+            gps_log(p, true, "RX buffer full — reconfiguring");
+            // Full reconfiguration (same as watchdog): switch host back to
+            // 9600, then re-run the module init sequence.  A plain hot-start
+            // would leave the module at default baud while the host is at
+            // 115200.
+            gps_uart_reinit(g, GPS_BAUD_RATE);
         }
 
         size_t remaining_budget = GPS_RX_MAX_DRAIN_BYTES_PER_CALL - drained_bytes;
@@ -1211,18 +1164,15 @@ void gps_uart_handle_rx(GpsUart* g) {
     // sequence to restore 115200 + settings.
     //
     // Only evaluated here, i.e. when bytes arrive: a module that has gone
-    // completely silent (unplugged) never triggers it. Deliberate — a
+    // completely silent (no board fitted) never triggers it. Deliberate — a
     // reconfigure can't revive a missing module, and each attempt blocks
     // the main thread for seconds waiting on ACKs that never come.
-    //
-    // It never stops trying: a loose plug can crackle through the quick
-    // restarts and only then make contact, with the module back at 9600.
-    uint32_t wait_ms =
-        g->quick_restarts < GPS_QUICK_RESTARTS ? GPS_WATCHDOG_TIMEOUT_MS : GPS_SLOW_RESTART_MS;
-    if(p->now_ms(p->ctx) - g->last_valid_nmea_ms > wait_ms) {
-        gps_log(p, true, "NMEA watchdog: no valid sentence in %u s — reconfiguring",
-                (unsigned)(wait_ms / 1000));
-        gps_uart_reinit(g, GPS_BAUD_RATE);
+    if(g->last_valid_nmea_ms > 0) {
+        uint32_t elapsed = p->now_ms(p->ctx) - g->last_valid_nmea_ms;
+        if(elapsed > GPS_WATCHDOG_TIMEOUT_MS) {
+            gps_log(p, true, "NMEA watchdog: no valid sentence in 5 s — reconfiguring");
+            gps_uart_reinit(g, GPS_BAUD_RATE);
+        }
     }
 }
 
@@ -1240,7 +1190,6 @@ static void gps_uart_configure(GpsUart* g, bool switch_baud) {
     // than fired blind behind a fixed delay — ACK typically arrives within
     // a few ms at 115200 baud, and a rejected packet is caught.
     gps_log(p, false, "Configuring u-blox SAM-M10Q");
-    g->configure_started_ms = p->now_ms(p->ctx);
 
     if(switch_baud) {
         gps_log(p, false, "Switching GPS to 115200 baud");

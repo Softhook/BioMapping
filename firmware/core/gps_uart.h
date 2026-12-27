@@ -15,8 +15,7 @@
 // which shares the device's lock with the parser, and gps_uart_is_ready(),
 // which is set once inside create() and never changes after.
 // Do NOT hold the app's own main lock when calling gps_uart_handle_rx():
-// a reconfigure inside it waits for seconds (about 5 at most, see
-// GPS_CONFIGURE_REPLIES_MS).
+// a reconfigure inside it waits for seconds.
 //
 // The waits: waking the module, the baud switch and each set-up packet's
 // reply are timed sequences confirmed on real hardware, so they are kept as
@@ -155,8 +154,7 @@ void* gps_uart_platform_ctx(const GpsUart* gps);
 
 // Takes the bytes received so far and parses every complete NMEA line, up
 // to a fixed amount of work per call (it calls rx_again() when it stops
-// early). Also runs the 5 s NMEA watchdog, which reconfigures the module: twice
-// at first, then once a minute for as long as the line stays bad.
+// early). Also runs the 5 s NMEA watchdog, which reconfigures the module.
 // The device's main loop calls it whenever bytes have arrived.
 void gps_uart_handle_rx(GpsUart* gps);
 

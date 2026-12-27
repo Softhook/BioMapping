@@ -6,7 +6,7 @@
 //
 // The GPS time read from the shared code is the time of the last sentence
 // parsed, which can be old:
-//   - the module has gone quiet (cable loose, or before a reconfigure):
+//   - the module has gone quiet (just before a reconfigure):
 //     the time stops moving, but the fix flag stays on;
 //   - after a pause of the main loop, the waiting sentences are parsed a
 //     few at a time, so the first look sees a time from seconds ago;

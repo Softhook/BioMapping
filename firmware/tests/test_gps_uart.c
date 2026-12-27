@@ -19,7 +19,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "core/biomap_types.h"
 #include "flipper/gps_uart_flipper.h"
 #include "furi_hal.h"
 
@@ -1687,27 +1686,12 @@ typedef struct {
     const char* rx_bytes;
     size_t      rx_pos;
     size_t      rx_len;
-    uint32_t    noise_gap_ms;  // a stray byte this often, 0 for none
-    uint32_t    next_noise_ms;
-    uint32_t    settled_ms;    // answers settings from then on, 0 for never
-    int         settings_sent;
-    int         settings_answered;
-    uint8_t     ack[10];
-    size_t      ack_left;
 } FakeGpsPlat;
 
 static void fake_gps_set_baud(void* ctx, uint32_t baud) { (void)ctx; (void)baud; }
 static void fake_gps_tx(void* ctx, const uint8_t* data, size_t len) {
+    (void)data; (void)len;
     FakeGpsPlat* p = ctx;
-    if(len >= 4 && data[0] == 0xB5 && data[2] == 0x06 && data[3] == 0x8A) {
-        p->settings_sent++;
-        if(p->settled_ms && p->now_ms >= p->settled_ms) {
-            static const uint8_t ack[] = {0xB5, 0x62, 0x05, 0x01, 0x02, 0x00, 0x06, 0x8A, 0x98, 0xC1};
-            memcpy(p->ack, ack, sizeof(ack));
-            p->ack_left = sizeof(ack);
-            p->settings_answered++;
-        }
-    }
     if(p->slow_configure && !p->did_stall) {
         p->did_stall = true;
         p->now_ms += 6000;  // simulate > 5 s wake/configure sequence
@@ -1717,16 +1701,6 @@ static void fake_gps_rx_start(void* ctx, GpsRxMode mode) { (void)ctx; (void)mode
 static void fake_gps_rx_stop(void* ctx) { (void)ctx; }
 static size_t fake_gps_rx_read(void* ctx, uint8_t* buf, size_t len) {
     FakeGpsPlat* p = ctx;
-    if(p->ack_left) {
-        *buf = p->ack[sizeof(p->ack) - p->ack_left--];
-        return 1;
-    }
-    if(p->noise_gap_ms) {
-        if(p->now_ms < p->next_noise_ms) return 0;
-        p->next_noise_ms = p->now_ms + p->noise_gap_ms;
-        *buf = 'A';
-        return 1;
-    }
     size_t left = p->rx_len - p->rx_pos;
     if(left == 0) return 0;
     size_t n = left < len ? left : len;
@@ -1779,46 +1753,6 @@ static void test_watchdog_armed_after_create(void) {
     fp.rx_pos = 0;
     gps_uart_handle_rx(g);
     assert(gps_uart_get_reinit_count(g) == 1);
-    // If no valid NMEA arrives after the first reinit, it tries again 5 s
-    // later. Not sooner: the module needs that long to start.
-    fp.now_ms += 4000;
-    fp.rx_pos = 0;
-    gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 1);
-    fp.now_ms += 1001;
-    fp.rx_pos = 0;
-    gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 2);
-
-    // Still no valid NMEA: from now on once a minute, so that a bad GPS line
-    // holds up the recording as little as possible but the GPS is never given
-    // up on (the plug may make contact again at any time).
-    for(uint32_t restarts = 2; restarts < 5; restarts++) {
-        fp.now_ms += 59000;
-        fp.rx_pos = 0;
-        gps_uart_handle_rx(g);
-        assert(gps_uart_get_reinit_count(g) == restarts);
-        fp.now_ms += 1001;
-        fp.rx_pos = 0;
-        gps_uart_handle_rx(g);
-        assert(gps_uart_get_reinit_count(g) == restarts + 1);
-    }
-
-    // After a valid NMEA sentence it is back to 5 s. Prefix with "\r\n" to
-    // terminate `partial`.
-    char valid_after_partial[256];
-    snprintf(valid_after_partial, sizeof(valid_after_partial), "\r\n%s", GGA_LINE);
-    fp.rx_bytes = valid_after_partial;
-    fp.rx_len = strlen(valid_after_partial);
-    fp.rx_pos = 0;
-    gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 5);
-    fp.rx_bytes = partial;
-    fp.rx_len = strlen(partial);
-    fp.rx_pos = 0;
-    fp.now_ms += 5001;
-    gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 6);
     gps_uart_destroy(g);
     printf("  -> Pass\n");
 }
@@ -1831,8 +1765,8 @@ static void feed_after(GpsUart* g, FakeGpsPlat* fp, uint32_t wait_ms, const char
     gps_uart_handle_rx(g);
 }
 
-// A working GPS is never restarted: any one kind of sentence is enough. When
-// the line then goes bad, both quick restarts are there to be used.
+// A working GPS is never restarted: any one kind of sentence is enough. If
+// the sentences then stop making sense it is restarted, also the next time.
 static void test_a_working_gps_is_left_alone(void) {
     printf("Running test_a_working_gps_is_left_alone...\n");
     const char* sentences[] = {RMC_LINE, GGA_LINE, GSA_LINE, PUBX_18_SATS_LINE};
@@ -1840,98 +1774,15 @@ static void test_a_working_gps_is_left_alone(void) {
         FakeGpsPlat fp = {.now_ms = 1000};
         GpsPlatform plat = fake_gps_platform(&fp);
         GpsUart* g = gps_uart_create(&plat, true, true, GpsNavModelPedestrian, true);
-        // Once with both quick restarts used up before it.
-        for(uint32_t before = 0; before <= 2; before += 2) {
+        for(uint32_t before = 0; before < 2; before++) {
             for(int n = 0; n < 15; n++) feed_after(g, &fp, 4000, sentences[i]);
             assert(gps_uart_get_reinit_count(g) == before);
             feed_after(g, &fp, 5001, "x");
-            feed_after(g, &fp, 5001, "x");
-            assert(gps_uart_get_reinit_count(g) == before + 2);
-            feed_after(g, &fp, 0, "\n");  // ends the line of "x"s
+            assert(gps_uart_get_reinit_count(g) == before + 1);
+            feed_after(g, &fp, 0, "\n");  // ends the line of "x"
         }
         gps_uart_destroy(g);
     }
-    printf("  -> Pass\n");
-}
-
-static void test_rx_overflow_reinit_is_bounded(void) {
-    printf("Running test_rx_overflow_reinit_is_bounded...\n");
-    FakeGpsPlat fp = {0};
-    fp.now_ms = 1000;
-    GpsPlatform plat = fake_gps_platform(&fp);
-    GpsUart* g = gps_uart_create(&plat, true, true, GpsNavModelPedestrian, true);
-    char garbage[1024];
-    memset(garbage, 'A', sizeof(garbage));
-
-    // Feed 5 consecutive full-buffer garbage bursts without newlines.
-    for(int burst = 0; burst < 5; burst++) {
-        fp.rx_bytes = garbage;
-        fp.rx_len = sizeof(garbage);
-        fp.rx_pos = 0;
-        for(int i = 0; i < 8; i++) gps_uart_handle_rx(g);
-    }
-    assert(gps_uart_get_reinit_count(g) == 2);
-
-    // A valid NMEA sentence resets recovery so a later overflow can reinit again.
-    char valid_line[256];
-    snprintf(valid_line, sizeof(valid_line), "\r\n%s", GGA_LINE);
-    fp.rx_bytes = valid_line;
-    fp.rx_len = strlen(valid_line);
-    fp.rx_pos = 0;
-    gps_uart_handle_rx(g);
-
-    fp.rx_bytes = garbage;
-    fp.rx_len = sizeof(garbage);
-    fp.rx_pos = 0;
-    for(int i = 0; i < 8; i++) gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 3);
-    gps_uart_destroy(g);
-    printf("  -> Pass\n");
-}
-
-// A restart in the middle of a recording, on a line that crackles steadily:
-// over before the recording starts to lose rows, whatever the crackle's speed.
-static void test_restart_on_a_noisy_line_is_short(void) {
-    printf("Running test_restart_on_a_noisy_line_is_short...\n");
-    const uint32_t catches_up_ms = EVENT_QUEUE_DEPTH * 1000u / TICK_HZ;
-    const uint32_t gaps_ms[] = {1, 5, 50, 240, 1000};
-    for(size_t i = 0; i < sizeof(gaps_ms) / sizeof(gaps_ms[0]); i++) {
-        FakeGpsPlat fp = {.now_ms = 1000};
-        GpsPlatform plat = fake_gps_platform(&fp);
-        GpsUart* g = gps_uart_create(&plat, true, true, GpsNavModelPedestrian, true);
-        fp.noise_gap_ms = gaps_ms[i];
-        fp.settings_sent = 0;
-        fp.now_ms += 5001;
-        uint32_t before_ms = fp.now_ms;
-        gps_uart_handle_rx(g);
-        uint32_t took_ms = fp.now_ms - before_ms;
-        assert(gps_uart_get_reinit_count(g) == 1);
-        printf("  a stray byte every %u ms: %u ms\n", (unsigned)gaps_ms[i], (unsigned)took_ms);
-        assert(took_ms < catches_up_ms - 900);  // 900: a slow card write as well
-        // Every setting is still sent, and once more as nothing answered.
-        assert(fp.settings_sent == 12);
-        gps_uart_destroy(g);
-    }
-    printf("  -> Pass\n");
-}
-
-// A healthy module can ignore the first 2.2 s of settings after a speed
-// change, while its sentences keep coming. It must still get all of them.
-static void test_slow_to_answer_module_gets_every_setting(void) {
-    printf("Running test_slow_to_answer_module_gets_every_setting...\n");
-    FakeGpsPlat fp = {.now_ms = 1000};
-    GpsPlatform plat = fake_gps_platform(&fp);
-    GpsUart* g = gps_uart_create(&plat, true, true, GpsNavModelPedestrian, true);
-    fp.noise_gap_ms = 1;
-    fp.settings_sent = 0;
-    fp.now_ms += 5001;
-    fp.settled_ms = fp.now_ms + 350 + 2200;  // 350: the speed change itself
-    gps_uart_handle_rx(g);
-    assert(gps_uart_get_reinit_count(g) == 1);
-    // Six settings, all answered, and only the first one sent twice.
-    assert(fp.settings_answered == 6);
-    assert(fp.settings_sent == 7);
-    gps_uart_destroy(g);
     printf("  -> Pass\n");
 }
 
@@ -2024,9 +1875,6 @@ int main(void) {
     test_rate_4hz_and_fix_seq();
     test_watchdog_armed_after_create();
     test_a_working_gps_is_left_alone();
-    test_rx_overflow_reinit_is_bounded();
-    test_restart_on_a_noisy_line_is_short();
-    test_slow_to_answer_module_gets_every_setting();
     test_wake_watch_ignores_frame_error_bytes();
 
     gps_uart_port_close();

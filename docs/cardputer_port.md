@@ -323,7 +323,7 @@ These changes haven't been recorded as checked on the device:
 1. A full `hw_test.py` run since the GPS changes of 24 November, including the start-up backup-clock read (`[Clock] set from GPS backup RTC`) and a second GPS session waking the GPS from its sleep on the menu.
 2. The calibration wizard on the Cardputer, then the 47 kΩ recording and the full resistor sweep, to compare accuracy with the Flipper.
 3. One minute of typing during a recording: the GSR shouldn't move.
-4. The clock set before the fix. Enter before the fix: the strip and beep, then the fanfare and the recording starting by itself, face down; Enter again cancelling. Unplugging the GPS mid-session doesn't print `[Clock] reset from GPS`.
+4. The clock set before the fix. Enter before the fix: the strip and beep, then the fanfare and the recording starting by itself, face down; Enter again cancelling.
 5. Recording start, with Debug Fields on: row 0 has `tick_dt_ms` 0 and later rows about 100 ms; the first card write takes well under 100 ms.
 6. Outdoors: a cold start (time to first fix), and a long recording, watching `gps_rx_drops` and the slowest card writes.
 7. `Live Stream` with the visualiser's Live tab, over several visits.
