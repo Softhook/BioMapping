@@ -2926,7 +2926,10 @@ test('_replayTick advances the clock at 20x real time, reveals passed segments a
   assert.ok(Math.abs(mgr._replay.time - 4.5) < 1e-9);
   assert.strictEqual(prim.shownIds(), 4, 'segments ending at 1..4 s shown');
   assert.strictEqual(mgr._replay.headSeg, mgr._replaySegs[4]);
-  assert.ok(Math.abs(mgr._replay.headFrac - 0.5) < 1e-9);
+  assert.ok(
+    Math.abs(mgr._replay.tip.lat - (51.5 + 4.5 * 0.0005)) < 1e-12,
+    'the tip is half way along it',
+  );
 
   const head = progress.at(-1);
   assert.strictEqual(head.origIdx, 4);
@@ -3213,6 +3216,160 @@ test('chase camera looks along the walk from one side and keeps the user zoom', 
   // scrubEnv's Cartesian3.distance stub reports 500 m — read back as the
   // user's zoom.
   assert.strictEqual(looks[1].r, 500);
+  mgr.destroy();
+});
+
+/** Run the replay in 25 ms frames, collecting each look-at's angles. */
+function recordChase(env, mgr, frames) {
+  const looks = [];
+  env.viewer.camera.lookAt = (_target, hpr) => looks.push(hpr);
+  mgr.startReplayTour();
+  for (let k = 0; k < frames && mgr._replay; k++) mgr._replayTick(k * 25);
+  return looks;
+}
+const degrees = (rad) => (rad * 180) / Math.PI;
+
+test('chase camera holds still while the walker stands still and the GPS wanders', () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  replayTrack(mgr, 300);
+  // North at 1.4 m/s, a stop from 100 s to 200 s, then north again. During the
+  // stop the GPS wanders round the walker, up to 6 m off.
+  mgr.currentDrawPoints.forEach((p, i) => {
+    const stopped = i >= 100 && i < 200;
+    const north = 1.4 * (i < 100 ? i : Math.max(100, i - 100));
+    p.lat = 51.5 + (north + (stopped ? 6 * Math.cos(i * 0.4) : 0)) / 111320;
+    p.lon = -0.1 + (stopped ? 6 * Math.sin(i * 0.4) : 0) / 69300;
+  });
+  const headings = recordChase(env, mgr, 590).map((l) => degrees(l.h));
+  assert.ok(headings.length > 580);
+  const swing = Math.max(...headings) - Math.min(...headings);
+  assert.ok(
+    swing < 10,
+    `camera turned ${swing.toFixed(1)}° on a straight walk`,
+  );
+  mgr.destroy();
+});
+
+test('chase camera makes one smooth turn when the walk doubles back on itself', () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  replayTrack(mgr, 300);
+  // North for 150 s, then back down the same street.
+  mgr.currentDrawPoints.forEach((p, i) => {
+    p.lat = 51.5 + (1.4 * (i < 150 ? i : 300 - i)) / 111320;
+    p.lon = -0.1 + (0.5 * Math.sin(i)) / 69300;
+  });
+  const headings = recordChase(env, mgr, 590).map((l) => degrees(l.h));
+  const steps = headings.slice(1).map((h, i) => h - headings[i]);
+  const total = headings.at(-1) - headings[0];
+  assert.ok(Math.abs(Math.abs(total) - 180) < 10, `turned ${total}° in all`);
+  // One way only, bar the small wiggle in the line.
+  const travelled = steps.reduce((sum, d) => sum + Math.abs(d), 0);
+  assert.ok(travelled < 200, `${travelled}° of turning for a half turn`);
+  // It gathers speed and slows down rather than starting with a jolt.
+  const jolt = Math.max(
+    ...steps.slice(1).map((d, i) => Math.abs(d - steps[i])),
+  );
+  assert.ok(jolt < 0.2, `turning speed jumped by ${jolt}° a frame`);
+  mgr.destroy();
+});
+
+test('chase camera keeps its tilt for the whole replay, and takes on a tilt or drag by the user', () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  replayTrack(mgr, 400);
+  const camera = env.viewer.camera;
+  const looks = [];
+  // Like Cesium: the angles read back are a hair off the ones asked for.
+  camera.lookAt = (_target, hpr) => {
+    looks.push(hpr);
+    camera.heading = hpr.h + 0.00004;
+    camera.pitch = hpr.p - 0.00004;
+  };
+  mgr.startReplayTour();
+  let now = 0;
+  const run = (frames) => {
+    for (let k = 0; k < frames; k++) {
+      now += 25;
+      mgr._replayTick(now);
+    }
+  };
+  run(600);
+  assert.ok(Math.abs(degrees(looks.at(-1).p) + 28) < 1e-6, 'tilt unchanged');
+
+  camera.pitch -= 0.3;
+  camera.heading += 0.5;
+  const before = looks.at(-1);
+  run(1);
+  assert.ok(Math.abs(looks.at(-1).p - (before.p - 0.3)) < 1e-9, 'tilt sticks');
+  assert.ok(looks.at(-1).h - before.h > 0.45, 'drag shows straight away');
+  run(100);
+  assert.ok(Math.abs(looks.at(-1).p - (before.p - 0.3)) < 1e-9);
+  assert.ok(looks.at(-1).h - before.h < 0.2, 'drag is steered back');
+  mgr.destroy();
+});
+
+test('starting the replay stops a flight that is still landing', () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  replayTrack(mgr, 60);
+  let flying = true;
+  env.viewer.camera.cancelFlight = () => {
+    flying = false;
+  };
+  mgr.startReplayTour();
+  assert.strictEqual(flying, false);
+  assert.strictEqual(mgr._tourMode, 'replay');
+  mgr.destroy();
+});
+
+test("the wall's growing tip is never without a shape, so Cesium keeps its shader programs", () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  // A gap in the recording at 10 s, so for a while there is no piece to grow.
+  const times = Array.from({ length: 60 }, (_, i) => (i < 10 ? i : i + 60));
+  replayTrack(mgr, 60, { times });
+  mgr.startReplayTour();
+  const { wall } = env.entities.find((e) => e.name === 'Biomap Replay Head');
+  const look = (time) => {
+    mgr._replay.time = time;
+    mgr._applyReplayReveal();
+    return {
+      shape: wall.positions.getValue(),
+      heights: wall.maximumHeights.getValue(),
+      alpha: wall.material.color.getValue().alpha,
+    };
+  };
+  // Just begun, a hair into a new piece, and in the gap: there, but unseen.
+  for (const time of [0, 4.001, 40]) {
+    const { shape, heights, alpha } = look(time);
+    assert.strictEqual(shape.length, 2, `a shape at ${time} s`);
+    assert.notDeepStrictEqual(shape[0], shape[1]);
+    assert.ok(heights.every((h) => h > 0));
+    assert.strictEqual(alpha, 0, `not seen at ${time} s`);
+  }
+  assert.ok(look(4.5).alpha > 0, 'seen once there is a tip to draw');
+  mgr.destroy();
+});
+
+test('the dot and the wall tip are placed in the same frame as the camera', () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  replayTrack(mgr, 60);
+  mgr.startReplayTour();
+  const order = [];
+  env.viewer.camera.lookAt = () => order.push('camera');
+  mgr.setScrubPosition = () => order.push('dot');
+  env.viewer.dataSourceDisplay = { update: () => order.push('placed') };
+  mgr._replayTick(0);
+  assert.deepStrictEqual(order, ['camera', 'dot', 'placed']);
   mgr.destroy();
 });
 

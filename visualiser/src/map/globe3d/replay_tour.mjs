@@ -43,12 +43,15 @@ const MAX_FRAME_S = 0.25;
 const CHASE_SIDE_DEG = -58.0;
 const CHASE_RANGE_M = 260.0;
 const CHASE_PITCH_DEG = -28.0;
-// Travel bearing is taken over ± this many walk seconds, so GPS wobble doesn't
-// swing the camera.
-const BEARING_SPAN_S = 12.0;
+// The direction of travel runs from where the route was last this far from the
+// walker to where it next will be. A distance, not a time: GPS wander while
+// the walker stands still, and small wiggles in the line, then don't swing the
+// camera round.
+const BEARING_REACH_M = 40.0;
 // Exponential ease rate (1/s, real time) of the camera heading towards the
-// direction of travel — ~1 s to cover most of a turn.
-const HEADING_EASE_PER_S = 1.5;
+// direction of travel, applied twice so a turn starts and ends gently — ~2 s
+// to cover most of it.
+const HEADING_EASE_PER_S = 1.0;
 // Same kind of ease (1/s, real time) for the camera's aim height. The wall's
 // height follows the GSR signal sample-to-sample, so aiming straight at it
 // bobs the camera up and down; this lags it by ~1.5 s instead.
@@ -60,7 +63,7 @@ const AIM_HEIGHT_EASE_PER_S = 0.7;
 // ahead is already recorded, so a centred window smooths without any lag. The
 // half-width is AIM_WINDOW_REAL_S of real time at the current replay speed,
 // but never under AIM_WINDOW_MIN_S of walk time.
-const AIM_WINDOW_REAL_S = 0.5;
+const AIM_WINDOW_REAL_S = 1.0;
 const AIM_WINDOW_MIN_S = 4.0;
 const AIM_WINDOW_SAMPLES = 6;
 // Left/Right hotspot jumps land this many walk seconds before the hotspot so
@@ -118,6 +121,9 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     if (this._isTouring) this.stopTour();
     if (this._isOrbiting) this.stopOrbit();
     this.releaseFollowScrub();
+    // A flight still landing, such as the one that opens the 3D view, would
+    // fight the chase camera for the view.
+    this._cancelTourFlight();
 
     this._isTouring = true;
     this._isPaused = false;
@@ -126,11 +132,19 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       time: pts[0].time,
       lastTickMs: null,
       // Chase camera. `target` is the last look-at point, so the user's zoom
-      // can be read back as the camera's distance to it.
+      // can be read back as the camera's distance to it; `setHeading` and
+      // `setPitch` are the camera's angles just after that look, so a drag or
+      // tilt shows as a change from them.
       target: null,
+      setHeading: null,
+      setPitch: null,
       range: CHASE_RANGE_M,
       pitch: Cesium.Math.toRadians(CHASE_PITCH_DEG),
       heading: null,
+      // `heading` eases towards `turnTo`, which eases towards `chaseHeading`,
+      // the last clear direction of travel.
+      turnTo: null,
+      chaseHeading: null,
       aimHeight: null,
       // Only segments [from, to) of _replaySegs are drawn on `wallRef`; reset
       // when a rebuild swaps the wall primitive.
@@ -138,7 +152,6 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       to: 0,
       wallRef: null,
       headSeg: null,
-      headFrac: 0,
     };
 
     // Rebuild in replay mode: per-segment hidden wall, no ground path, and
@@ -274,6 +287,10 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     const tip = r.tip;
     if (tip) this.setScrubPosition(tip.lat, tip.lon, tip.height);
     else this.setScrubPosition(head.lat, head.lon);
+    // Cesium has already placed this frame's entities (the dot and the wall's
+    // tip) by the time this tick runs. Place them again, or they are drawn a
+    // frame behind the camera and jerk back whenever a frame is slow.
+    this.viewer.dataSourceDisplay?.update(this.viewer.clock.currentTime);
     if (this._replayCallback) {
       const jumped = Boolean(r.jumped);
       r.jumped = false;
@@ -404,7 +421,7 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
   /**
    * The head segment: the first one not yet fully passed, if the clock has
    * actually entered it (it may be sitting in a gap before it). Sets
-   * `r.headSeg` / `r.headFrac`, and `r.tip` ({lat, lon, height} of the
+   * `r.headSeg`, and `r.tip` ({lat, lon, height} of the
    * wall's growing end, or null) for the head wall entity and scrub dot.
    */
   _locateReplayHeadSegment(r) {
@@ -412,7 +429,6 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
     if (seg && seg.t0 <= r.time && seg.t1 > seg.t0) {
       const f = (r.time - seg.t0) / (seg.t1 - seg.t0);
       r.headSeg = seg;
-      r.headFrac = f;
       r.tip = {
         lat: seg.a.lat + (seg.b.lat - seg.a.lat) * f,
         lon: seg.a.lon + (seg.b.lon - seg.a.lon) * f,
@@ -420,7 +436,6 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       };
     } else {
       r.headSeg = null;
-      r.headFrac = 0;
       r.tip = null;
     }
   }
@@ -464,17 +479,34 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
    * the current head segment from its start to the clock position, in that
    * segment's colour. Kept outside trackEntities so a mid-replay rebuild
    * doesn't remove it.
+   *
+   * With no tip to draw it is an unseen metre of wall at the start of the walk,
+   * never nothing at all: every two seconds Cesium throws away the shader
+   * programs nothing is using, and building this wall's again stalls the replay.
    */
   _addReplayHead() {
     if (!this.viewer?.entities) return;
+    const start = this.currentDrawPoints[0];
+    const unseen = Cesium.Cartesian3.fromDegreesArray([
+      start.lon,
+      start.lat,
+      start.lon,
+      start.lat + 0.00001,
+    ]);
+    // The head segment, once enough of it is walked to form a wall
+    // (WallGeometry drops coincident points).
+    const walkedSegment = () => {
+      const { headSeg, tip } = this._replay ?? {};
+      if (!headSeg || !tip) return null;
+      const { a } = headSeg;
+      return GeoUtils.haversineMeters(a.lat, a.lon, tip.lat, tip.lon) < 0.3
+        ? null
+        : headSeg;
+    };
     const positions = () => {
-      const r = this._replay;
-      const s = r?.headSeg;
-      const tip = r?.tip;
-      if (!s || !tip || r.headFrac <= 0) return undefined;
-      // Too short to form a wall — WallGeometry drops coincident points.
-      if (GeoUtils.haversineMeters(s.a.lat, s.a.lon, tip.lat, tip.lon) < 0.3)
-        return undefined;
+      const s = walkedSegment();
+      if (!s) return unseen;
+      const { tip } = this._replay;
       return Cesium.Cartesian3.fromDegreesArray([
         s.a.lon,
         s.a.lat,
@@ -483,13 +515,10 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       ]);
     };
     const heights = () => {
-      const r = this._replay;
-      const s = r?.headSeg;
-      if (!s || !r.tip) return [0, 0];
-      return [s.h1, r.tip.height];
+      const s = walkedSegment();
+      return s ? [s.h1, this._replay.tip.height] : [1, 1];
     };
-    const color = () =>
-      this._replay?.headSeg?.color || Cesium.Color.TRANSPARENT;
+    const color = () => walkedSegment()?.color ?? Cesium.Color.TRANSPARENT;
     this._replayHeadEntity = this.viewer.entities.add({
       name: 'Biomap Replay Head',
       wall: {
@@ -507,9 +536,9 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
 
   /**
    * Chase camera: look at the (smoothed) replay head from behind and to one
-   * side (CHASE_SIDE_DEG), heading eased round as the walk turns. The range
-   * and pitch are read back from the camera each frame, so a wheel-zoom or
-   * tilt by the user sticks; a heading drag is gently steered back.
+   * side (CHASE_SIDE_DEG), heading eased round as the walk turns. What the
+   * user does to the camera is read back each frame, so a wheel-zoom or tilt
+   * sticks; a heading drag is gently steered back.
    */
   _updateReplayCamera(head, dtSec) {
     const r = this._replay;
@@ -524,12 +553,19 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
         ? aimHeight
         : ease(r.aimHeight, aimHeight, AIM_HEIGHT_EASE_PER_S, dtSec);
 
-    const want = this._chaseHeadingAt(head.time);
+    r.chaseHeading = this._chaseHeadingAt(head.time) ?? r.chaseHeading;
     if (r.heading == null) {
-      r.heading = want ?? 0;
-    } else if (want != null) {
-      const target = this._shortestHeadingTo(want, r.heading);
-      r.heading = ease(r.heading, target, HEADING_EASE_PER_S, dtSec);
+      r.heading = r.turnTo = r.chaseHeading ?? 0;
+    } else if (r.chaseHeading != null) {
+      const turn = (from, to) =>
+        ease(
+          from,
+          this._shortestHeadingTo(to, from),
+          HEADING_EASE_PER_S,
+          dtSec,
+        );
+      r.turnTo = turn(r.turnTo, r.chaseHeading);
+      r.heading = turn(r.heading, r.turnTo);
     }
 
     const ground = this._replayAimPoint(head.time);
@@ -542,38 +578,59 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       r.target,
       new Cesium.HeadingPitchRange(r.heading, r.pitch, r.range),
     );
+    r.setHeading = camera.heading;
+    r.setPitch = camera.pitch;
   }
 
   /**
    * Adopt whatever the user did to the camera since the last frame: its
-   * distance to the last target (wheel-zoom), its pitch (tilt, clamped to
-   * [-89°, -10°]) and its heading (drag). No-op on the first frame.
+   * distance to the last target (wheel-zoom), and the change in its pitch
+   * (tilt, clamped to [-89°, -10°]) and heading (drag). No-op on the first
+   * frame. Only the change is taken: Cesium reports both angles for the
+   * camera's own spot on the curved Earth, a hair off the ones asked for at the
+   * target, and copying them back every frame would slowly tip the view over.
    */
   _readBackUserCamera(r, camera) {
     if (!r.target) return;
     const d = Cesium.Cartesian3.distance(camera.positionWC, r.target);
     if (typeof d === 'number' && isFinite(d) && d > 20) r.range = d;
-    if (typeof camera.pitch === 'number' && isFinite(camera.pitch)) {
+    const tilted = camera.pitch - r.setPitch;
+    if (isFinite(tilted)) {
       r.pitch = Math.min(
         Cesium.Math.toRadians(-10),
-        Math.max(Cesium.Math.toRadians(-89), camera.pitch),
+        Math.max(Cesium.Math.toRadians(-89), r.pitch + tilted),
       );
     }
-    if (typeof camera.heading === 'number' && isFinite(camera.heading))
-      r.heading = camera.heading;
+    const turned = camera.heading - r.setHeading;
+    if (isFinite(turned)) r.heading += turned;
   }
 
   /**
    * The chase heading (radians) at replay `time`: the direction of travel over
-   * ±BEARING_SPAN_S, turned CHASE_SIDE_DEG. Null when the walker is standing
-   * still over that span.
+   * BEARING_REACH_M of route each way, turned CHASE_SIDE_DEG. Null when that
+   * gives no clear direction: a turn-round, where both ends are the same way,
+   * or a walk that goes nowhere.
    */
   _chaseHeadingAt(time) {
     const pts = this.currentDrawPoints;
-    const back = pts[this._drawIndexAtTime(time - BEARING_SPAN_S)];
-    const ahead = pts[this._drawIndexAtTime(time + BEARING_SPAN_S)];
-    if (!back || !ahead || (back.lat === ahead.lat && back.lon === ahead.lon))
-      return null;
+    const head = this._replayHeadPoint(time);
+    // Plain sums: a long stop has thousands of points to look past each frame.
+    const { degToMeterLat, degToMeterLon } = GeoUtils.getGeodesicScale(
+      head.lat,
+    );
+    const distSq = (p, q) => {
+      const dy = (p.lat - q.lat) * degToMeterLat;
+      const dx = (p.lon - q.lon) * degToMeterLon;
+      return dx * dx + dy * dy;
+    };
+    const reachSq = BEARING_REACH_M * BEARING_REACH_M;
+    let i = head.drawIdx;
+    while (i > 0 && distSq(pts[i], head) < reachSq) i--;
+    let j = Math.min(head.drawIdx + 1, pts.length - 1);
+    while (j < pts.length - 1 && distSq(pts[j], head) < reachSq) j++;
+    const back = pts[i];
+    const ahead = pts[j];
+    if (distSq(back, ahead) < reachSq / 4) return null;
     const bearing = GeoUtils.bearingDeg(
       back.lat,
       back.lon,
