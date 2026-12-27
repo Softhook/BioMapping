@@ -245,6 +245,13 @@ export class GSRMapPath extends GSRMapRfFluid {
         if (r < 0 || (connected && !connected[r])) return null;
         return series[r] ? series[r].val : 0;
       };
+    } else if (metric === 'hdopQuality') {
+      // Lost-fix sentinels (HDOP 99.9 / 100) are no reading: draw them grey
+      // and keep them out of overlap averaging and the colour scale.
+      getVal = (p) => {
+        const v = p[key];
+        return MapColors.isNoDataValue(metric, v) ? null : v;
+      };
     }
 
     // Every point's value, looked up once: the passes below all read it.
@@ -396,7 +403,10 @@ export class GSRMapPath extends GSRMapRfFluid {
     // such as motionEffort / emFog where sensor readings were dropped or absent);
     // the point where one ends starts the next, so the line stays joined.
     const splitMissing =
-      isBody || metric === 'motionEffort' || metric === 'em_fog';
+      isBody ||
+      metric === 'motionEffort' ||
+      metric === 'em_fog' ||
+      metric === 'hdopQuality';
     const isMissingVal = (v) =>
       v == null || (typeof v === 'number' && Number.isNaN(v));
     if (splitMissing) {

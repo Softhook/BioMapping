@@ -523,3 +523,69 @@ test('legend decimal precision follows the visible trimmed scale, not an untrimm
     );
   }
 });
+
+test('hdopQuality draws lost-fix sentinels grey and keeps them out of the scale and overlap mean', async () => {
+  const { GSR_CONST } = require('../src/core/constants.mjs');
+  const { GSRMapPath } = await import('../src/map/manager/path.mjs');
+  const prevGsrConst = global.GSR_CONST;
+  const prevL = global.L;
+  global.GSR_CONST = GSR_CONST;
+  const drawn = [];
+  global.L = {
+    polyline: (latlngs, options) => ({ latlngs, options }),
+  };
+  try {
+    const mm = Object.create(GSRMapPath.prototype);
+    mm.activeColoringMetric = 'hdopQuality';
+    mm.spread = 'balanced';
+    mm.map = null;
+    mm._overlapRadiusMetres = () => 20;
+    mm._attachTrackLayer = (_track, layer) => drawn.push(layer);
+    mm.updateLegend = () => {};
+
+    // First visit has a lost-fix sentinel (99.9 / 100) right at the same spot
+    // revisited 60 s later with a good fix (1.2).
+    const drawPoints = [
+      { lat: 51.5, lon: -0.1, time: 0, origIdx: 0, hdop: 1.0 },
+      { lat: 51.50002, lon: -0.1, time: 1, origIdx: 1, hdop: 99.9 },
+      { lat: 51.50004, lon: -0.1, time: 2, origIdx: 2, hdop: 100 },
+      { lat: 51.50006, lon: -0.1, time: 3, origIdx: 3, hdop: 4.0 },
+      { lat: 51.50002, lon: -0.1, time: 65, origIdx: 4, hdop: 1.2 },
+      { lat: 51.5, lon: -0.1, time: 66, origIdx: 5, hdop: 1.0 },
+    ];
+    mm._renderPathSegments(drawPoints, 5, { raw: [] }, null);
+
+    assert.strictEqual(mm._legendMinVal, 1.0);
+    assert.strictEqual(mm._legendMaxVal, 4.0);
+
+    const grey = drawn.filter((l) => l.options.color === '#9ca3af');
+    assert.ok(grey.length >= 1, 'lost-fix stretch is drawn grey');
+
+    // The revisit over (51.50002, -0.1) has hdop 1.2 (and 99.9 excluded), so it
+    // must stay green, not be pulled red by averaging 99.9.
+    const revisit = drawn.find(
+      (l) =>
+        l.latlngs.some((ll) => ll[0] === 51.50002) &&
+        l.options.color !== '#9ca3af' &&
+        l.latlngs.some((ll) => ll[0] === 51.5 && ll !== l.latlngs[0]),
+    );
+    const revisitSeg =
+      revisit ||
+      drawn.find(
+        (l) =>
+          l.options.color !== '#9ca3af' &&
+          l.latlngs[l.latlngs.length - 1][0] === 51.5 &&
+          l.latlngs.length >= 2,
+      );
+    assert.ok(revisitSeg, 'found valid revisit segment');
+    const hueMatch = revisitSeg.options.color.match(/^hsl\(([\d.]+)/);
+    assert.ok(hueMatch, `expected HSL colour, got ${revisitSeg.options.color}`);
+    assert.ok(
+      Number(hueMatch[1]) > 80,
+      `revisit should remain green, got ${revisitSeg.options.color}`,
+    );
+  } finally {
+    global.L = prevL;
+    global.GSR_CONST = prevGsrConst;
+  }
+});
