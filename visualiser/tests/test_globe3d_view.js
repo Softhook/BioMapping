@@ -905,17 +905,68 @@ test('a replay redraws the graph only when it would look different', async () =>
   AppState.viewDuration = 100;
   assert.strictEqual(play(), 100, 'zoomed in, the graph scrolls every frame');
 
-  // Behind a 3D view that fills the screen: not drawn, then drawn on return,
-  // even if the replay is paused by then.
+  // Behind a 3D view that fills the screen: not drawn, then drawn and scrolled
+  // on return, even if the replay is paused by then.
   visible = false;
   assert.strictEqual(play(), 0);
+  visible = true;
   V.onPanelFullscreenChange(false);
   assert.strictEqual(draws, 1);
+  assert.ok(
+    Math.abs(
+      AppState.viewStartTime -
+        AppState.clampViewStart(now - AppState.viewDuration * 0.75),
+    ) < 1e-9,
+  );
 
   V._onReplayTourProgress(null);
   draws = 0;
   V.onPanelFullscreenChange(false);
   assert.strictEqual(draws, 0, 'no replay, nothing to catch up on');
+});
+
+test('replay graph catches up when leaving fullscreen after starting hidden or expanding #gsrPanel', async () => {
+  const { window } = await bootApp();
+  window.setup();
+  const V = window.GSRGlobe3DView;
+  const AppState = window.AppState;
+  AppState.analyzer.raw = Array.from({ length: 1001 }, (_, i) => ({ time: i }));
+  AppState.totalDuration = 1000;
+  AppState.viewDuration = 100;
+  AppState.viewStartTime = 0;
+  AppState.myCanvas = { width: 1000, elt: {} };
+  window.devicePixelRatio = 1;
+
+  let draws = 0;
+  window.redraw = () => draws++;
+  const gsrPanel = window.document.getElementById('gsrPanel');
+  const btnCollapse = window.document.getElementById('btnGsrCollapse');
+
+  // Start hidden in fullscreen so _replayOnGraph is never populated.
+  let visible = false;
+  V._graphVisible = () => visible;
+  V._onReplayTourProgress({ time: 300, lat: 51.5, lon: -0.1, origIdx: 300 });
+  assert.strictEqual(V._replayOnGraph, null);
+  assert.strictEqual(draws, 0);
+  assert.strictEqual(AppState.viewStartTime, 0);
+
+  // Exiting fullscreen catches up the graph and scrolls to the playhead.
+  visible = true;
+  V.onPanelFullscreenChange(false);
+  assert.strictEqual(draws, 1);
+  assert.strictEqual(AppState.viewStartTime, 225);
+
+  // Collapsing and uncollapsing #gsrPanel catches up as well.
+  V._graphVisible = () => !gsrPanel.classList.contains('collapsed');
+  btnCollapse.click();
+  draws = 0;
+  V._onReplayTourProgress({ time: 500, lat: 51.5, lon: -0.1, origIdx: 500 });
+  assert.strictEqual(draws, 0);
+  assert.strictEqual(AppState.viewStartTime, 225);
+
+  btnCollapse.click();
+  assert.strictEqual(draws, 1);
+  assert.strictEqual(AppState.viewStartTime, 425);
 });
 
 test('_onHotspotTourStep flags a running tour and sets the playhead, and clears both when the tour stops', async () => {
@@ -1057,6 +1108,17 @@ test('onPanelFullscreenChange(true) drops a globe-owned scrub and hands the grap
   assert.strictEqual(AppState.scrubSource, null, 'graph ownership handed back');
   assert.strictEqual(V._lastScrubKey, null);
   assert.ok(scrubEvt && scrubEvt.clear === true && scrubEvt.source === 'globe');
+
+  // Entering fullscreen while a replay is running (even paused) keeps the replay dot.
+  mgr.calls.length = 0;
+  mgr._replay = {};
+  V._lastScrubKey = 'replay';
+  V.onPanelFullscreenChange(true);
+  assert.ok(
+    !mgr.calls.some((c) => c[0] === 'set' && Number.isNaN(c[1])),
+    'replay dot is not cleared on fullscreen enter',
+  );
+  assert.strictEqual(V._lastScrubKey, 'replay');
 
   V.manager = null;
   V.isActive = false;

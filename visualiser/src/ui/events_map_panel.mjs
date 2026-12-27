@@ -190,6 +190,7 @@ export const MapPanelEvents = {
     // hit-test is what actually keeps the scrubber from reactivating.)
     this.bindCollapseButton('btnGsrCollapse', 'gsrPanel', (collapsed) => {
       if (collapsed) this._clearGraphScrub('graph');
+      else GSRGlobe3DView.syncReplayGraph();
     });
     // Shut or opened by hand: a walk with GPS won't reopen a map shut this
     // way (GSRUI.syncMapPanelForSpatialData).

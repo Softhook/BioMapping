@@ -519,7 +519,8 @@ export const GSRGlobe3DView = {
     const drawn = GSRGlobe3DView._replayOnGraph;
     // Not a number if the canvas isn't there yet, and then it always draws.
     const pixelsPerS =
-      ((AppState.myCanvas?.width ?? NaN) * window.devicePixelRatio) / dur;
+      ((AppState.myCanvas?.width ?? NaN) * (window.devicePixelRatio || 1)) /
+      dur;
     if (
       drawn?.start === start &&
       Math.abs(time - drawn.time) * pixelsPerS < 0.5
@@ -527,6 +528,13 @@ export const GSRGlobe3DView = {
       return;
     GSRGlobe3DView._replayOnGraph = { start, time };
     if (typeof redraw === 'function') redraw();
+  },
+
+  /** Re-sync and redraw the graph at the latest replay time (e.g. after it becomes visible again). */
+  syncReplayGraph() {
+    if (GSRGlobe3DView._lastReplayTime == null) return;
+    GSRGlobe3DView._replayOnGraph = null;
+    GSRGlobe3DView._followReplayOnGraph(GSRGlobe3DView._lastReplayTime);
   },
 
   /**
@@ -556,12 +564,14 @@ export const GSRGlobe3DView = {
    */
   onPanelFullscreenChange(on) {
     if (!on) {
-      if (GSRGlobe3DView._replayOnGraph && typeof redraw === 'function')
-        redraw();
+      GSRGlobe3DView.syncReplayGraph();
       return;
     }
-    GSRGlobe3DView._setGlobeScrub(NaN, NaN);
-    GSRGlobe3DView._lastScrubKey = null;
+    GSRGlobe3DView._replayOnGraph = null;
+    if (!GSRGlobe3DView.manager?._replay) {
+      GSRGlobe3DView._setGlobeScrub(NaN, NaN);
+      GSRGlobe3DView._lastScrubKey = null;
+    }
     GSRGlobe3DView._releaseScrubSource('globe', true);
   },
 
