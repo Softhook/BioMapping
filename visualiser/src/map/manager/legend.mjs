@@ -93,7 +93,12 @@ function withUnit(text, unit) {
  * @param {number} [decimals]
  */
 function scaleLabels(scale, minV, maxV, unit, decimals) {
-  const fmt = rangeFormatter(minV, maxV, decimals, !!scale);
+  const fmt = rangeFormatter(
+    scale ? scale.low : minV,
+    scale ? scale.high : maxV,
+    decimals,
+    !!scale,
+  );
   if (!scale) return [fmt(minV), withUnit(fmt(maxV), unit)];
   return [
     (scale.cutLow ? '≤' : '') + fmt(scale.low),

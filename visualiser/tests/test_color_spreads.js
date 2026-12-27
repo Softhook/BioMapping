@@ -503,3 +503,23 @@ test('a new entry in either list needs nothing else: panel, maps and key pick it
     'rgb(255, 255, 255)',
   ]);
 });
+
+test('legend decimal precision follows the visible trimmed scale, not an untrimmed spike', async () => {
+  const { key, mapManager } = await openWalk('phasic');
+  const values = [
+    ...Array.from({ length: 99 }, (_, i) => 0.1 + (4.4 * i) / 98),
+    200,
+  ];
+  mapManager._legendMinVal = 0.1;
+  mapManager._legendMaxVal = 200;
+  mapManager._legendScale = ColorSpreads.scaleFor('trimmed', values);
+  const labels = key();
+  assert.strictEqual(labels.length, 3);
+  for (const label of labels) {
+    assert.match(
+      label,
+      /^[≤]?\d+\.\d{2}\+?( μS)?$/,
+      `expected 2 decimals instead of integer collapse: ${label}`,
+    );
+  }
+});
