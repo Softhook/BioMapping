@@ -202,8 +202,10 @@ Verification on import:
   The visualiser then reads only up to the first line that isn't a row of
   this recording: the wrong number of columns, a time that goes back, or one
   that jumps ahead by more than 1 s. It also drops the row before, which can
-  be half old, unless zeros follow it. The Python scripts in `scripts/`
-  don't do this.
+  be half old, unless zeros follow it. This can't catch old rows whose times
+  happen to carry straight on. That can happen when both recordings are
+  `GSR Only`, because their rows are nearly the same length, and it is rare
+  with GPS. The Python scripts in `scripts/` don't check for old rows at all.
 - **Trailer present, `crc32` / `rows` / `bytes` disagree with the data** —
   the file was truncated or altered after the Flipper wrote it.
 - **Trailer present and everything matches** — complete and unmodified since
