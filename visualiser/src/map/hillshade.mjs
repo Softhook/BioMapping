@@ -104,48 +104,20 @@ export const Hillshade = {
   },
 
   /**
-   * Canonical single-cell "raw value -> [0,1] display ratio" formula:
-   * percentile rank when a sorted reference distribution is available,
-   * linear min/max otherwise. This is the SAME ratio a caller's color fill
-   * uses (see renderContours()'s comment in map/manager/collective.mjs on
-   * why percentile rank, not linear value, is the right basis for both colour
-   * AND the hillshade "height" field: shading a different function of the
-   * data than the one being coloured/contoured means the relief doesn't track
-   * what's drawn). The live map and the SVG exporter both use this one copy.
-   *
-   * @param {number} v
-   * @param {number} minVal
-   * @param {number} maxVal
-   * @param {number[]} [sortedVals]  ascending; enables percentile ranking when length > 1
-   * @param {(v:number, sorted:number[]) => number} [rankFn]  e.g. StatsMath.percentileRank
-   * @returns {number} ratio in [0, 1]
-   */
-  valueRatio(v, minVal, maxVal, sortedVals, rankFn) {
-    if (sortedVals && sortedVals.length > 1 && typeof rankFn === 'function') {
-      return rankFn(v, sortedVals);
-    }
-    const valRange = maxVal - minVal;
-    return valRange > 1e-9 ? (v - minVal) / valRange : 0.5;
-  },
-
-  /**
-   * valueRatio() applied over an entire grid, preserving null/NaN cells as
-   * null (masked/no-data — same convention the source grid uses).
+   * Each cell's place on the colours, 0 to 1, with null/NaN cells kept as null
+   * (masked/no data, as in the source grid). The same ratio colours a cell and
+   * is the "height" its relief is shaded from: shading a different function of
+   * the data than the one being coloured would give a relief that doesn't
+   * follow what's drawn.
    *
    * @param {Array<Array<number|null>>} grid
-   * @param {number} _rows
-   * @param {number} _cols
-   * @param {{minVal:number, maxVal:number, sortedVals?:number[],
-   *   rankFn?: (v: number, sorted: number[]) => number}} config
+   * @param {(v: number) => number} ratioOf - see ColorSpreads.ratioOf
    * @returns {(number|null)[][]}
    */
-  buildRatioGrid(grid, _rows, _cols, config) {
-    const { minVal, maxVal, sortedVals, rankFn } = config;
+  buildRatioGrid(grid, ratioOf) {
     return grid.map((row) =>
       row.map((v) =>
-        v === null || v === undefined || isNaN(v)
-          ? null
-          : Hillshade.valueRatio(v, minVal, maxVal, sortedVals, rankFn),
+        v === null || v === undefined || isNaN(v) ? null : ratioOf(v),
       ),
     );
   },
@@ -172,27 +144,13 @@ export const Hillshade = {
    * @param {Array<Array<number|null>>} grid
    * @param {number} rows
    * @param {number} cols
-   * @param {{minVal:number, maxVal:number, sortedVals?:number[],
-   *   rankFn?: (v: number, sorted: number[]) => number,
-   *          exaggeration:number, azimuthDeg:number, altitudeDeg:number}} config
+   * @param {{ratioOf: (v: number) => number, exaggeration: number,
+   *          azimuthDeg: number, altitudeDeg: number}} config
    * @returns {{ratioGrid: (number|null)[][], shade: Float32Array}}
    */
   shadeValueGrid(grid, rows, cols, config) {
-    const {
-      minVal,
-      maxVal,
-      sortedVals,
-      rankFn,
-      exaggeration,
-      azimuthDeg,
-      altitudeDeg,
-    } = config;
-    const ratioGrid = Hillshade.buildRatioGrid(grid, rows, cols, {
-      minVal,
-      maxVal,
-      sortedVals,
-      rankFn,
-    });
+    const { ratioOf, exaggeration, azimuthDeg, altitudeDeg } = config;
+    const ratioGrid = Hillshade.buildRatioGrid(grid, ratioOf);
     const shade = Hillshade.compute(ratioGrid, rows, cols, 1, 1, {
       azimuthDeg,
       altitudeDeg,

@@ -59,7 +59,6 @@ const sortedVals = [0.8, 1.0, 1.1, 1.2, 1.5, 1.8, 2.0, 2.5, 3.0];
 const contours = [
   {
     level: 1.5,
-    ratio: 0.5,
     segments: [
       [
         { lat: 49.95, lon: 0.02 },
@@ -126,7 +125,6 @@ const greenSurfaceLayers = GSRMapExporter._surface({
       contours: [
         {
           level: 0.9,
-          ratio: 0.05,
           segments: [
             [
               { lat: 49.95, lon: 0.02 },

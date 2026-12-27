@@ -4,6 +4,8 @@
 
 import { RFFluidRenderer } from '../render/rf_fluid_renderer.mjs';
 import { GSRBasemap } from './basemap.mjs';
+import { DEFAULT_SPREAD } from './color_spreads.mjs';
+import { DEFAULT_GRADIENT } from './gradients.mjs';
 import { MapColors } from './map_colors.mjs';
 import { GSRMapMarkers } from './map_markers.mjs';
 import {
@@ -44,9 +46,13 @@ export class GSRMapBase {
     this.hasRfData = false;
     this.clusterLayers = [];
     this.activeColoringMetric = 'gsr';
+    this.gradient = DEFAULT_GRADIENT;
+    this.spread = DEFAULT_SPREAD;
     this._legendControl = null;
     this._legendMinVal = 0;
     this._legendMaxVal = 0;
+    /** @type {import('./color_spreads.mjs').ColorScale|null} */
+    this._legendScale = null;
     this._legendUniqueVals = null;
 
     // ── Render caches ──────────────────────────────────────────────────

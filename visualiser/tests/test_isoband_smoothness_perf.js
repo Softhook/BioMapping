@@ -74,7 +74,7 @@ for (let k = 1; k <= contourCount; k++) {
     bounds,
     level,
   );
-  if (segments.length) contours.push({ level, ratio: pct, segments });
+  if (segments.length) contours.push({ level, segments });
 }
 assert(
   contours.length > 0,

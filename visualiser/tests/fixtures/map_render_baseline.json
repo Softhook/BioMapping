@@ -1,5 +1,5 @@
 {
-  "savedFrom": "6eb1e31",
+  "savedFrom": "b19a176",
   "parts": {
     "line_0s_w5_gsr": {
       "count": 1,
@@ -204,6 +204,22 @@
     "collective_5.3s": {
       "count": 1,
       "hash": "04efd8ec51cf6360"
+    },
+    "spread_trimmed_phasic": {
+      "count": 1777,
+      "hash": "5b8bb51a6fefb9f4"
+    },
+    "spread_balanced_phasic": {
+      "count": 2356,
+      "hash": "2de65e86fad0708c"
+    },
+    "spread_ranked_phasic": {
+      "count": 4551,
+      "hash": "641ae28e9f2a5206"
+    },
+    "spread_usual_phasic": {
+      "count": 3774,
+      "hash": "e1eda303ff68beb8"
     }
   }
 }

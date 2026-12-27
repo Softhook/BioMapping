@@ -110,6 +110,14 @@ test('getColorForMetric: arousal-family metrics (gsr, phasic, tonic, peakDensity
   }
 });
 
+test('isNoDataValue: a lost-fix HDOP (99.9 or 100) is no reading, a poor one is', () => {
+  assert.strictEqual(MapColors.isNoDataValue('hdopQuality', 100), true);
+  assert.strictEqual(MapColors.isNoDataValue('hdopQuality', 99.9), true);
+  assert.strictEqual(MapColors.isNoDataValue('hdopQuality', 23.4), false);
+  // 100 is an ordinary value for other colourings.
+  assert.strictEqual(MapColors.isNoDataValue('greenPct', 100), false);
+});
+
 test('getColorForMetric: arousal-family metric with minVal===maxVal returns default green regardless of val', () => {
   assert.strictEqual(
     MapColors.getColorForMetric('phasicAUC', 123, 7, 7),
@@ -371,17 +379,4 @@ test('hslStringToHex: parses and converts hsl() strings to hex', () => {
   assert.strictEqual(MapColors.hslStringToHex('#123456'), '#123456');
   assert.strictEqual(MapColors.hslStringToHex(''), '');
   assert.strictEqual(MapColors.hslStringToHex(null), null);
-});
-
-// ---------------------------------------------------------------------------
-// ratioToHex
-// ---------------------------------------------------------------------------
-
-test('ratioToHex: maps normalized ratios to green-to-red hex strings', () => {
-  assert.strictEqual(MapColors.ratioToHex(0), '#00ff00');
-  assert.strictEqual(MapColors.ratioToHex(0.5), '#ffff00');
-  assert.strictEqual(MapColors.ratioToHex(1.0), '#ff0000');
-  // Clamping
-  assert.strictEqual(MapColors.ratioToHex(-0.5), '#00ff00');
-  assert.strictEqual(MapColors.ratioToHex(1.5), '#ff0000');
 });

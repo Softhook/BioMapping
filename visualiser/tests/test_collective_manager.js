@@ -303,7 +303,6 @@ test('generateContourSurface: returns the expected shape { contours, grid, minVa
   assert.ok(Array.isArray(result.sortedVals));
   for (const c of result.contours) {
     assert.strictEqual(typeof c.level, 'number');
-    assert.strictEqual(typeof c.ratio, 'number');
     assert.ok(Array.isArray(c.segments));
   }
 });
@@ -750,10 +749,9 @@ test('§C generateContourSurface: contour count and segment structure unchanged 
   const result = mgr.generateContourSurface(params);
 
   assert.ok(Array.isArray(result.contours));
-  // Each contour must have level, ratio, segments
+  // Each contour must have level, segments
   for (const c of result.contours) {
     assert.ok(typeof c.level === 'number', 'level must be number');
-    assert.ok(typeof c.ratio === 'number', 'ratio must be number');
     assert.ok(
       Array.isArray(c.segments) && c.segments.length > 0,
       'segments must be non-empty',

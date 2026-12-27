@@ -1129,11 +1129,16 @@ test('applyColorMetric forwards metric to manager and updates the 3D legend', as
   mm.activeColoringMetric = 'phasic';
   mm._legendMinVal = 0;
   mm._legendMaxVal = 5;
+  const scale = { ratio: () => 0.5, low: 0, mid: 1, high: 5 };
+  mm._legendScale = scale;
+  mm.gradient = 'blueRed';
 
   let metricSet = null;
+  let rangeSet = null;
   V.manager = {
-    setColoringMetric: (m) => {
+    setColoringMetric: (m, range) => {
       metricSet = m;
+      rangeSet = range;
     },
   };
   V.isActive = true;
@@ -1145,6 +1150,9 @@ test('applyColorMetric forwards metric to manager and updates the 3D legend', as
     'phasic',
     'setColoringMetric called on manager',
   );
+  assert.deepStrictEqual([rangeSet.min, rangeSet.max], [0, 5]);
+  assert.strictEqual(rangeSet.scale, scale, "the 2D map's colour scale");
+  assert.strictEqual(rangeSet.gradient, 'blueRed', "the 2D map's gradient");
   const g3d = doc.getElementById('g3dLegend').innerHTML;
   assert.ok(g3d.includes('Phasic (SCR)'), 'legend updated with phasic title');
 

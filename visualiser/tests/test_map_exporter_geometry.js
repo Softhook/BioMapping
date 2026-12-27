@@ -16,7 +16,7 @@
  * approach, with zero call sites anywhere once the ring+closure approach in
  * _buildVectorIsobands became the real implementation.
  *
- * This file covers what's left on GSRMapExporter: _ratioToHex,
+ * This file covers what's left on GSRMapExporter: _surfaceColour,
  * _esc, _img.
  *
  * NOT covered here (left for a Tier-D-style DOM/async pass, if/when that's
@@ -32,21 +32,14 @@ const test = require('node:test');
 
 const { GSRMapExporter } = require('../src/map/map_exporter.mjs');
 
-// ── _ratioToHex ─────────────────────────────────────────────────────────
-test('_ratioToHex: 0 maps to green (hue 120), 1 maps to red (hue 0)', () => {
-  assert.strictEqual(GSRMapExporter._ratioToHex(0), '#00ff00');
-  assert.strictEqual(GSRMapExporter._ratioToHex(1), '#ff0000');
-});
-
-test('_ratioToHex: clamps out-of-range ratios into [0, 1] instead of extrapolating hue', () => {
-  assert.strictEqual(
-    GSRMapExporter._ratioToHex(-5),
-    GSRMapExporter._ratioToHex(0),
-  );
-  assert.strictEqual(
-    GSRMapExporter._ratioToHex(99),
-    GSRMapExporter._ratioToHex(1),
-  );
+// ── _surfaceColour ──────────────────────────────────────────────────────
+test("_surfaceColour: the Collective surface is exported in the map's own gradient", () => {
+  const colour = (gradient, ratio) =>
+    GSRMapExporter._surfaceColour({ mgr: { gradient } }, ratio);
+  assert.strictEqual(colour('greenRed', 0), '#00ff00');
+  assert.strictEqual(colour('greenRed', 1), '#ff0000');
+  assert.strictEqual(colour('blueRed', 0), '#2166ac');
+  assert.strictEqual(colour('blueRed', 1), '#c81428');
 });
 
 // ── _esc / _img ──────────────────────────────────────────────────────────

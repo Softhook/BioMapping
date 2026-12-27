@@ -15,6 +15,7 @@ import { AppState } from '../../core/app_state.mjs';
 import { GSR_CONST } from '../../core/constants.mjs';
 import { RoadTypes } from '../../osm/road_types.mjs';
 import { ResponseDynamics } from '../../signal/response_dynamics.mjs';
+import { DEFAULT_GRADIENT, Gradients } from '../gradients.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { GSRMapViewport } from './viewport.mjs';
 
@@ -33,12 +34,16 @@ const TWO_STOP_METRICS = new Set([
  */
 
 /**
- * Formatter for a legend's two end values: one precision for both ends,
- * picked from the larger magnitude, so a scale never reads "0.000 … 4.8".
+ * Formatter for a legend's end values: one precision for both ends, picked
+ * from the larger magnitude, so a scale never reads "0.000 … 4.8". `finer`
+ * gives small numbers a second decimal, for a middle value that would
+ * otherwise round to the same as an end.
  */
-function rangeFormatter(minV, maxV, fixedDecimals) {
+function rangeFormatter(minV, maxV, fixedDecimals, finer = false) {
   const mag = Math.max(Math.abs(minV), Math.abs(maxV));
-  const decimals = fixedDecimals ?? (mag >= 100 ? 0 : mag >= 1 ? 1 : 3);
+  const decimals =
+    fixedDecimals ??
+    (mag >= 100 ? 0 : mag >= 1 ? (finer && mag < 10 ? 2 : 1) : 3);
   return (v) => v.toFixed(decimals);
 }
 
@@ -75,6 +80,36 @@ export function topographyUnit(source, normalised) {
 function withUnit(text, unit) {
   if (!unit) return text;
   return unit === '%' ? text + unit : `${text} ${unit}`;
+}
+
+/**
+ * The values under a gradient bar: its two ends, and between them the reading
+ * at the middle colour when the steps aren't equal. "≤" and "+" mark an end
+ * that readings beyond it share.
+ * @param {import('../color_spreads.mjs').ColorScale|null} scale
+ * @param {number} minV
+ * @param {number} maxV
+ * @param {string} unit
+ * @param {number} [decimals]
+ */
+function scaleLabels(scale, minV, maxV, unit, decimals) {
+  const fmt = rangeFormatter(minV, maxV, decimals, !!scale);
+  if (!scale) return [fmt(minV), withUnit(fmt(maxV), unit)];
+  return [
+    (scale.cutLow ? '≤' : '') + fmt(scale.low),
+    fmt(scale.mid),
+    withUnit(fmt(scale.high) + (scale.cutHigh ? '+' : ''), unit),
+  ];
+}
+
+function barHtml(title, gradient, labels) {
+  const middle = labels.length === 3 ? ' with-middle' : '';
+  return `
+        <div class="legend-title">${title}</div>
+        <div class="legend-scale">
+          <div class="legend-gradient" style="background:${gradient}"></div>
+          <div class="legend-labels${middle}">${labels.map((l) => `<span>${l}</span>`).join('')}</div>
+        </div>`;
 }
 
 export class GSRMapLegend extends GSRMapViewport {
@@ -133,23 +168,16 @@ export class GSRMapLegend extends GSRMapViewport {
         GSR_CONST.TOPOGRAPHY_SOURCES[topoSource]?.label || 'Topography';
       const unit = topographyUnit(topoSource, _collectiveNormalised);
 
-      const minV = this._legendMinVal;
-      const maxV = this._legendMaxVal;
-
-      const gradient =
-        'linear-gradient(90deg, hsl(120,90%,50%), hsl(60,90%,50%), hsl(0,90%,50%))';
-
-      const fmt = rangeFormatter(minV, maxV);
-
-      const leftLabel = fmt(minV);
-      const rightLabel = withUnit(fmt(maxV), unit);
-
-      html = `
-        <div class="legend-title">${title}</div>
-        <div class="legend-scale">
-          <div class="legend-gradient" style="background:${gradient}"></div>
-          <div class="legend-labels"><span>${leftLabel}</span><span>${rightLabel}</span></div>
-        </div>`;
+      html = barHtml(
+        title,
+        Gradients.css(this.gradient),
+        scaleLabels(
+          this._legendScale,
+          this._legendMinVal,
+          this._legendMaxVal,
+          unit,
+        ),
+      );
     } else {
       const metric = this.activeColoringMetric || 'gsr';
 
@@ -223,15 +251,12 @@ export class GSRMapLegend extends GSRMapViewport {
         html += '</div>';
       } else {
         // Continuous metrics — build gradient bar
-        const minV = this._legendMinVal;
-        const maxV = this._legendMaxVal;
-
         const sampleMetric =
           MapColors.getColorForMetric(metric, 0, 0, 1) === '#666666'
             ? 'gsr'
             : metric;
         const stops = TWO_STOP_METRICS.has(sampleMetric) ? [0, 1] : [0, 0.5, 1];
-        const gradient = `linear-gradient(90deg, ${stops
+        const ownColours = `linear-gradient(90deg, ${stops
           .map((t) =>
             MapColors.getColorForMetric(sampleMetric, t, 0, 1).replace(
               /\s+/g,
@@ -239,30 +264,30 @@ export class GSRMapLegend extends GSRMapViewport {
             ),
           )
           .join(', ')})`;
+        const chosen =
+          MapColors.CHOICE_METRICS.has(metric) &&
+          this.gradient !== DEFAULT_GRADIENT;
 
         // EDASymp is µS² (band power ~0.001–0.08), so it needs more decimals
         // than the 3-decimal fallback to not round the whole range to a
         // couple of coarse steps.
-        const fmt = rangeFormatter(
-          minV,
-          maxV,
+        const labels = scaleLabels(
+          this._legendScale,
+          this._legendMinVal,
+          this._legendMaxVal,
+          metricUnit(metric),
           metric === 'edasymp' ? 4 : undefined,
         );
-
         // The title already says HDOP, so the ends only need best/worst.
-        const leftLabel =
-          metric === 'hdopQuality' ? `${fmt(minV)} (best)` : fmt(minV);
-        const rightLabel =
-          metric === 'hdopQuality'
-            ? `${fmt(maxV)} (worst)`
-            : withUnit(fmt(maxV), metricUnit(metric));
-
-        html = `
-          <div class="legend-title">${title}</div>
-          <div class="legend-scale">
-            <div class="legend-gradient" style="background:${gradient}"></div>
-            <div class="legend-labels"><span>${leftLabel}</span><span>${rightLabel}</span></div>
-          </div>`;
+        if (metric === 'hdopQuality') {
+          labels[0] += ' (best)';
+          labels[1] += ' (worst)';
+        }
+        html = barHtml(
+          title,
+          chosen ? Gradients.css(this.gradient) : ownColours,
+          labels,
+        );
       }
     }
 

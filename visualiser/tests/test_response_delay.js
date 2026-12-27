@@ -311,6 +311,7 @@ test('path colour: body data colours the place it came from; place data stays pu
     new Set(),
   );
   const mm = Object.create(GSRMapPath.prototype);
+  mm.spread = 'balanced';
   mm.map = null;
   mm._unownedLayers = []; // the drawn path pieces land here (no track)
   const savedL = global.L;

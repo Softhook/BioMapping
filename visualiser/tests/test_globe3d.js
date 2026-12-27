@@ -659,11 +659,54 @@ test('renderData({ colorMetric, colorRange }) drives colour from the host, not a
   // colour LUT keyed by the HOST range (0..100), not the drawn points (10..90)
   assert.strictEqual(
     mgr._trackWall._cesiumColorLutKey,
-    'em_fog|0.0000|100.0000',
+    'em_fog|0.0000|100.0000|undefined',
   );
   assert.ok(
     cssParses.length > 0 && cssParses.length <= 30,
     `bounded colour LUT (${cssParses.length})`,
+  );
+  mgr.destroy();
+});
+
+test("the wall is coloured on the host's colour scale, and setColoringMetric swaps it", () => {
+  freshEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  mgr.flyToTrack = () => {};
+  const analyzer = withJoin({
+    raw: [{}, {}],
+    peaks: [],
+    phasic: [{ val: 1 }, { val: 1 }],
+  });
+  const drawPoints = [
+    { lat: 0, lon: 0, time: 0, origIdx: 0 },
+    { lat: 0.001, lon: 0.001, time: 1, origIdx: 1 },
+  ];
+  const bucketsAsked = [];
+  const wall = mgr._trackWall;
+  const decimate = wall.decimate.bind(wall);
+  wall.decimate = (pts, series, heightAt, bucketOf, minVal) => {
+    bucketsAsked.push(bucketOf(1));
+    return decimate(pts, series, heightAt, bucketOf, minVal);
+  };
+  const range = (scale) => ({ min: 0, max: 10, scale });
+
+  mgr.renderData(
+    analyzer,
+    {},
+    { drawPoints, colorMetric: 'phasic', colorRange: range(null) },
+  );
+  mgr.setColoringMetric('phasic', range({ ratio: () => 0.5 }));
+  mgr.setColoringMetric('phasic', range({ ratio: () => 1 }));
+  // 1 on an even 0-10 scale is colour 3 of 30; then half way; then the last.
+  assert.deepStrictEqual(bucketsAsked, [3, 15, 29]);
+
+  const { cssParses } = installWallCapture();
+  mgr.setColoringMetric('phasic', { ...range(null), gradient: 'blueRed' });
+  assert.deepStrictEqual(
+    cssParses,
+    REAL_MAP_COLORS.getColorLut('phasic', 0, 10, 'blueRed'),
+    'the wall takes the gradient too',
   );
   mgr.destroy();
 });
@@ -730,7 +773,7 @@ test('renderData colours the wall by an OSM environmental metric, not raw GSR', 
 
   assert.strictEqual(
     mgr._trackWall._cesiumColorLutKey,
-    'greenPct|0.0000|100.0000',
+    'greenPct|0.0000|100.0000|undefined',
     'LUT keyed to greenPct + host range',
   );
   assert.ok(

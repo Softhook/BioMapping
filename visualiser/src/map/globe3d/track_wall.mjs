@@ -11,6 +11,7 @@
  */
 
 import { ResponseDynamics } from '../../signal/response_dynamics.mjs';
+import { ColorSpreads } from '../color_spreads.mjs';
 import { MapColors } from '../map_colors.mjs';
 
 /**
@@ -53,14 +54,14 @@ export class GlobeTrackWall {
   /**
    * A Cesium.Color[] mirror of MapColors.getColorLut(metric, min, max) — the
    * same 30 bucket-midpoint colours the 2D map uses, parsed to Cesium.Color
-   * once and cached by (metric, range) so a wall rebuild parses ≤ 30 CSS
+   * once and cached by (metric, range, gradient) so a wall rebuild parses ≤ 30 CSS
    * strings instead of one per segment.
    */
-  getCesiumColorLut(metric, minVal, maxVal) {
-    const key = `${metric}|${minVal.toFixed(4)}|${maxVal.toFixed(4)}`;
+  getCesiumColorLut(metric, minVal, maxVal, gradient) {
+    const key = `${metric}|${minVal.toFixed(4)}|${maxVal.toFixed(4)}|${gradient}`;
     if (this._cesiumColorLutKey === key && this._cesiumColorLut)
       return this._cesiumColorLut;
-    const hexLut = MapColors.getColorLut(metric, minVal, maxVal);
+    const hexLut = MapColors.getColorLut(metric, minVal, maxVal, gradient);
     this._cesiumColorLut = hexLut.map((hex) =>
       Cesium.Color.fromCssColorString(hex).withAlpha(0.85),
     );
@@ -253,13 +254,12 @@ export class GlobeTrackWall {
 
       const NB = 30; // colour-bucket count — matches MapColors.getColorLut()
       const range = maxVal - minVal;
-      const colorLut = this.getCesiumColorLut(metric, minVal, maxVal);
+      const { scale, gradient } = globe.externalColorRange ?? {};
+      const ratioOf = ColorSpreads.ratioOf(scale, minVal, maxVal);
+      const colorLut = this.getCesiumColorLut(metric, minVal, maxVal, gradient);
       bucketOf = (v) =>
         range > 1e-9
-          ? Math.max(
-              0,
-              Math.min(NB - 1, Math.floor(((v - minVal) / range) * NB)),
-            )
+          ? Math.max(0, Math.min(NB - 1, Math.floor(ratioOf(v) * NB)))
           : NB >> 1;
       colorOf = (k) => colorLut[k] || colorLut[0];
       colorSeries = rawSeries;

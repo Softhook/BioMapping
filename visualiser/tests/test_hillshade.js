@@ -291,9 +291,8 @@ console.log('── Running Hillshade Algorithm Test ──');
 }
 
 // ── Test 7: shadeValueGrid() — the shared helper the live map and map_exporter.mjs
-// both call — hillshades the RATIO field (percentile rank or linear), not
-// the raw value, and its ratioGrid matches what a caller's color fill would
-// independently compute from the same inputs. ──────────────────────────────
+// both call — hillshades the RATIO field, not the raw value, and its ratioGrid
+// is what a caller's color fill uses. ────────────────────────────────────────
 {
   const rows = 6,
     cols = 6;
@@ -304,20 +303,11 @@ console.log('── Running Hillshade Algorithm Test ──');
   );
   const flatVals = grid.flat().filter((v) => v !== null);
   const sortedVals = [...flatVals].sort((a, b) => a - b);
-  const minVal = Math.min(...flatVals),
-    maxVal = Math.max(...flatVals);
-
-  const rankFn = (v, sorted) => {
-    // Minimal percentile-rank stand-in (same contract as StatsMath.percentileRank).
-    const idx = sorted.indexOf(v);
-    return idx / (sorted.length - 1);
-  };
+  // Any function of the reading will do; this one is its rank.
+  const ratioOf = (v) => sortedVals.indexOf(v) / (sortedVals.length - 1);
 
   const { ratioGrid, shade } = Hillshade.shadeValueGrid(grid, rows, cols, {
-    minVal,
-    maxVal,
-    sortedVals,
-    rankFn,
+    ratioOf,
     exaggeration: 2.5,
     azimuthDeg: 315,
     altitudeDeg: 45,
@@ -331,7 +321,7 @@ console.log('── Running Hillshade Algorithm Test ──');
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       if (r === 0 && c === 0) continue;
-      const expectedRatio = rankFn(grid[r][c], sortedVals);
+      const expectedRatio = ratioOf(grid[r][c]);
       assert(
         Math.abs(ratioGrid[r][c] - expectedRatio) < 1e-9,
         `ratioGrid[${r}][${c}] matches the rank function's own output`,
@@ -348,42 +338,7 @@ console.log('── Running Hillshade Algorithm Test ──');
   );
 }
 
-// ── Test 8: valueRatio() — the single canonical formula used by the live map,
-// map_exporter.mjs, and buildRatioGrid instead of four independent copies. ──
-{
-  const sorted = [10, 20, 30, 40, 50];
-  assert.strictEqual(
-    Hillshade.valueRatio(
-      30,
-      10,
-      50,
-      sorted,
-      (v, s) => s.indexOf(v) / (s.length - 1),
-    ),
-    0.5,
-    'Uses rankFn when a real sorted-values distribution is given',
-  );
-  assert.strictEqual(
-    Hillshade.valueRatio(30, 10, 50, undefined, undefined),
-    0.5,
-    'Falls back to linear min/max ratio when no rankFn/sortedVals is given (30 is halfway between 10 and 50)',
-  );
-  assert.strictEqual(
-    Hillshade.valueRatio(5, 10, 10, undefined, undefined),
-    0.5,
-    'Degenerate minVal===maxVal falls back to the neutral 0.5 ratio, not division by zero/NaN',
-  );
-  assert.strictEqual(
-    Hillshade.valueRatio(30, 10, 50, [42], (_v, _s) => 0.9),
-    0.5,
-    'A single-element sortedVals (rank undefined) is treated as "no real distribution" and falls back to linear, ignoring rankFn',
-  );
-  console.log(
-    '✓ valueRatio() is the single ratio formula: percentile rank when available, linear min/max fallback otherwise',
-  );
-}
-
-// ── Test 9: buildRatioGrid() — valueRatio() applied per-cell, preserving the
+// ── Test 9: buildRatioGrid() — ratioOf() applied per-cell, preserving the
 // source grid's null mask. ──────────────────────────────────────────────────
 {
   const rows = 4,
@@ -393,15 +348,12 @@ console.log('── Running Hillshade Algorithm Test ──');
       r === 2 && c === 2 ? null : r * 4 + c,
     ),
   );
-  const ratioGrid = Hillshade.buildRatioGrid(grid, rows, cols, {
-    minVal: 0,
-    maxVal: 15,
-  });
+  const ratioGrid = Hillshade.buildRatioGrid(grid, (v) => v / 15);
   assert.strictEqual(ratioGrid[2][2], null, 'Masked source cell stays null');
   assert.strictEqual(ratioGrid[0][0], 0, 'Min-value cell ratio is 0');
   assert.strictEqual(ratioGrid[3][3], 1, 'Max-value cell ratio is 1');
   console.log(
-    '✓ buildRatioGrid() applies valueRatio() per-cell and preserves the null mask',
+    '✓ buildRatioGrid() applies ratioOf() per-cell and preserves the null mask',
   );
 }
 
@@ -461,15 +413,13 @@ console.log(
       (_, c) => Math.sin(r * 0.4) + Math.cos(c * 0.3),
     ),
   );
-  const minVal = -2,
-    maxVal = 2,
-    exaggeration = 3.7,
+  const ratioOf = (v) => (v + 2) / 4;
+  const exaggeration = 3.7,
     azimuthDeg = 200,
     altitudeDeg = 50;
 
   const { shade: actual } = Hillshade.shadeValueGrid(grid, rows, cols, {
-    minVal,
-    maxVal,
+    ratioOf,
     exaggeration,
     azimuthDeg,
     altitudeDeg,
@@ -477,10 +427,7 @@ console.log(
 
   // Old approach: build ratioGrid, pre-multiply into a separate heightGrid,
   // shade with the default zFactor=1.
-  const ratioGrid = Hillshade.buildRatioGrid(grid, rows, cols, {
-    minVal,
-    maxVal,
-  });
+  const ratioGrid = Hillshade.buildRatioGrid(grid, ratioOf);
   const heightGrid = ratioGrid.map((row) =>
     row.map((v) => (v === null ? null : v * exaggeration)),
   );

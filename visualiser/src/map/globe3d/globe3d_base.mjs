@@ -961,9 +961,10 @@ export class GSRGlobeBase {
    *                                      the manager's own activeColoringMetric — the
    *                                      embedded host passes the 2D view's active metric
    *                                      so both surfaces match.
-   * @param {{min:number,max:number}} [opts.colorRange]  Host-owned colour normalisation
-   *                                      range (the 2D legend's min/max). When given, the
-   *                                      wall isn't re-normalised over its own points.
+   * @param {{min:number,max:number,scale?:import('../color_spreads.mjs').ColorScale|null,gradient?:string}} [opts.colorRange]
+   *                                      Host-owned colour normalisation range (the 2D
+   *                                      legend's min/max, colour scale and gradient). When given,
+   *                                      the wall isn't re-normalised over its own points.
    * @param {Array}   [opts.drawPoints]  Display points from the host (the exact
    *                                     array the 2D map drew). Required — at least
    *                                     2 points, or nothing renders.
@@ -993,10 +994,7 @@ export class GSRGlobeBase {
     } = opts;
 
     if (colorMetric) this.activeColoringMetric = colorMetric;
-    this.externalColorRange =
-      colorRange && isFinite(colorRange.min) && isFinite(colorRange.max)
-        ? colorRange
-        : null;
+    this._setColorRange(colorRange);
 
     // The open walk's line width, the same as on the 2D map.
     if (gpsParams) {
@@ -1277,9 +1275,17 @@ export class GSRGlobeBase {
     this._rebuildLayers();
   }
 
-  /** Set active colouring metric and refresh. */
-  setColoringMetric(metric) {
+  _setColorRange(colorRange) {
+    this.externalColorRange =
+      colorRange && isFinite(colorRange.min) && isFinite(colorRange.max)
+        ? colorRange
+        : null;
+  }
+
+  /** Set active colouring metric and the host's colour range for it, and refresh. */
+  setColoringMetric(metric, colorRange) {
     this.activeColoringMetric = metric;
+    this._setColorRange(colorRange);
     this._refreshTrack();
   }
 

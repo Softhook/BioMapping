@@ -96,7 +96,7 @@ console.log(
   '✓ Confirmed the underlying isoline for an edge-pinned region is open (not self-closing)',
 );
 
-const contours = [{ level, ratio: 0.8, segments }];
+const contours = [{ level, segments }];
 const ctx = {
   map: mockMap,
   el: mockEl,

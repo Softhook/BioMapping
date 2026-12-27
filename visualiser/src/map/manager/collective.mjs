@@ -15,10 +15,10 @@ import { GSR_CONST } from '../../core/constants.mjs';
 import { GeoUtils } from '../../gps/geo_utils.mjs';
 import { resyncCollectiveMedia } from '../../media/collective_media_layer.mjs';
 import { GSRLabelManager } from '../../render/label_placement.mjs';
-import { StatsMath } from '../../signal/stats_math.mjs';
 import { GSRSpatialClustering } from '../../spatial/spatial_clustering.mjs';
+import { ColorSpreads } from '../color_spreads.mjs';
+import { Gradients } from '../gradients.mjs';
 import { Hillshade } from '../hillshade.mjs';
-import { MapColors } from '../map_colors.mjs';
 import { GSRMapArousalPlaces } from './arousal_places.mjs';
 import { topographyUnit } from './legend.mjs';
 
@@ -310,6 +310,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       this._collectiveTopographySource = null;
       this._legendMinVal = 0;
       this._legendMaxVal = 0;
+      this._legendScale = null;
       return;
     }
     this.surfaceData = surfaceData;
@@ -328,6 +329,11 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     this._collectiveNormalised = contourParams.normalizeZScore !== false;
     this._legendMinVal = minVal;
     this._legendMaxVal = maxVal;
+    // Kept on the surface too, for the SVG export's own copy of it.
+    const scale = ColorSpreads.scaleFor(this.spread, sortedVals);
+    this._legendScale = scale;
+    surfaceData.scale = scale;
+    const ratioOf = ColorSpreads.ratioOf(scale, minVal, maxVal);
     const { surfaceOpacity = 0.4 } = contourParams;
     const hillshadeStrength =
       contourParams.hillshadeStrength !== undefined
@@ -373,20 +379,15 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       const pixels = imgData ? imgData.data : null;
 
       const drawCell = (r, c, ratio, lightness) => {
+        const [cr, cg, cb] = Gradients.rgb(this.gradient, ratio, lightness);
         if (pixels) {
-          const rClamped = Math.max(0, Math.min(1, Number(ratio) || 0));
-          const [cr, cg, cb] = MapColors.hslToRgb(
-            (1.0 - rClamped) * 120,
-            100,
-            lightness,
-          );
           const pIdx = ((rows - 1 - r) * cols + c) * 4;
           pixels[pIdx] = cr;
           pixels[pIdx + 1] = cg;
           pixels[pIdx + 2] = cb;
           pixels[pIdx + 3] = 255;
         } else {
-          ctx.fillStyle = MapColors.getHslColor(ratio, 100, lightness);
+          ctx.fillStyle = `rgb(${cr}, ${cg}, ${cb})`;
           ctx.fillRect(c, rows - 1 - r, 1, 1);
         }
       };
@@ -394,46 +395,24 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
       if (hillshadeStrength <= 0) {
         // True zero-overhead path at 0% strength: no ratio grid, no
         // Hillshade.compute() slope/aspect pass, no per-cell shade blend —
-        // just Hillshade.valueRatio() (an O(1), allocation-free lookup) per
-        // cell at a fixed 50% lightness, the same cost class as the
-        // pre-hillshade single-pass loop this replaced.
+        // just one ratioOf() lookup per cell at a fixed 50% lightness.
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
             const val = activeGrid[r][c];
             if (val === null || isNaN(val)) continue;
-            drawCell(
-              r,
-              c,
-              Hillshade.valueRatio(
-                val,
-                minVal,
-                maxVal,
-                sortedVals,
-                StatsMath.percentileRank,
-              ),
-              50,
-            );
+            drawCell(r, c, ratioOf(val), 50);
           }
         }
       } else {
-        // ratioGrid is the SAME field that drives both the fill hue below
-        // and, in generateContourSurface(), where the isoline levels
-        // themselves land (both percentile-based, not linear-value-based —
-        // see that method's comment on why: it keeps bands/lines spread
-        // across where the distribution actually varies instead of bunching
-        // on a flat majority). shadeValueGrid() hillshades that SAME ratio
-        // field, not the raw value, so the relief is the literal same
-        // surface the isolines and colors are drawn from.
+        // shadeValueGrid() shades the SAME ratio field that colours the cells
+        // below, not the raw value, so the relief follows the colours.
         const hc = GSR_CONST.HILLSHADE;
         const { ratioGrid, shade } = Hillshade.shadeValueGrid(
           activeGrid,
           rows,
           cols,
           {
-            minVal,
-            maxVal,
-            sortedVals,
-            rankFn: StatsMath.percentileRank,
+            ratioOf,
             exaggeration: hc.exaggeration,
             azimuthDeg: hc.azimuthDeg,
             altitudeDeg: hc.altitudeDeg,
@@ -445,7 +424,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
             const ratio = ratioGrid[r][c];
             if (ratio === null) continue;
             // Lightness carries the hillshade relief (dark = shadowed, bright =
-            // sun-facing); hue/saturation still carry the data value via `ratio`.
+            // sun-facing); the gradient still carries the data value via `ratio`.
             const lightness = Hillshade.blendLightness(
               shade[r * cols + c],
               hillshadeStrength,
@@ -566,7 +545,7 @@ export class GSRMapCollective extends GSRMapArousalPlaces {
     // to be hundreds of separate thick, disconnected strokes per level into a handful of
     // thin, continuous lines.
     contours.forEach((c) => {
-      const color = MapColors.getHslColor(c.ratio, 100, 55);
+      const color = Gradients.hex(this.gradient, ratioOf(c.level), 55);
       const formattedVal = c.level.toFixed(3);
       const unit = topographyUnit(
         contourParams.topographySource,

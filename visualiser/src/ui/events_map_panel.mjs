@@ -12,6 +12,7 @@ import { Controllers } from '../core/controllers.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
 import { JunctionDebug } from '../map/junction_debug.mjs';
 import { CONTOUR_SLIDER_DEFS } from './events_slider_defs.mjs';
+import { MapColoursPanel } from './map_colours_panel.mjs';
 import { fitToText } from './ui_peaks_table.mjs';
 
 export const MapPanelEvents = {
@@ -132,37 +133,40 @@ export const MapPanelEvents = {
       onAfter: () => Controllers.mediaUi?.sync(),
     });
 
+    const recolour = () => {
+      const mapManager = AppState.mapManager;
+      if (!mapManager) return;
+      // Only the colours change, so Single view refreshes just the path: a full rerenderMap() would also rebuild the peak and hotspot
+      // markers for nothing. Other views do the full rebuild
+      // (renderCollectiveData() has no path-only refresh).
+      if (
+        AppState.viewMode === 'single' &&
+        AppState.analyzer &&
+        AppState.analyzer.raw.length > 0
+      ) {
+        mapManager.refreshPath(
+          AppState.analyzer,
+          AppState.activeTrack?.gpsFilterParams,
+        );
+      } else {
+        Controllers.ui?.rerenderMap();
+      }
+      // Forward the change to the 3D globe immediately when it is the active
+      // surface. Without this the globe only updates after the map emits
+      // 'map:rendered' → 250ms debounce → full renderData rebuild. The
+      // setColoringMetric() fast path avoids that wall-primitive teardown.
+      GSRGlobe3DView.applyColorMetric(mapManager.activeColoringMetric);
+    };
     document
       .getElementById('mapColoringMetric')
       .addEventListener('change', (e) => {
-        if (AppState.mapManager) {
-          AppState.mapManager.activeColoringMetric =
-            /** @type {HTMLSelectElement} */ (e.target).value;
-          // Only the path's colour changes, so Single view refreshes just the
-          // path: a full rerenderMap() would also rebuild the peak and hotspot
-          // markers for nothing. Other views do the full rebuild
-          // (renderCollectiveData() has no path-only refresh).
-          if (
-            AppState.viewMode === 'single' &&
-            AppState.analyzer &&
-            AppState.analyzer.raw.length > 0
-          ) {
-            AppState.mapManager.refreshPath(
-              AppState.analyzer,
-              AppState.activeTrack?.gpsFilterParams,
-            );
-          } else {
-            Controllers.ui?.rerenderMap();
-          }
-        }
-        // Forward the metric change to the 3D globe immediately when it is the
-        // active surface. Without this the globe only updates after the map emits
-        // 'map:rendered' → 250ms debounce → full renderData rebuild. The
-        // setColoringMetric() fast path avoids that wall-primitive teardown.
-        GSRGlobe3DView.applyColorMetric(
-          /** @type {HTMLSelectElement} */ (e.target).value,
-        );
+        if (!AppState.mapManager) return;
+        AppState.mapManager.activeColoringMetric =
+          /** @type {HTMLSelectElement} */ (e.target).value;
+        recolour();
+        MapColoursPanel.sync();
       });
+    MapColoursPanel.init(recolour);
 
     // ── Panel Collapse Toggles ───────────────────────────────────────────────
     // Shutting a panel resizes its neighbours (with the graph shut the map

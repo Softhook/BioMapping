@@ -294,6 +294,7 @@ test('map path: cuffs-off readings are grey and stay out of the colour scale', (
   mm.map = null;
   mm._unownedLayers = []; // the drawn path pieces land here (no track)
   mm.activeColoringMetric = 'arousalIndex';
+  mm.spread = 'balanced';
   const savedL = global.L;
   global.L = superMock();
   try {

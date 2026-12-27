@@ -548,6 +548,17 @@
               <p class="help-text">Moves the skin data back along the route by this many seconds, to help find what caused a response. One value for the whole project.</p>
             </div>
 
+            <!-- The choices are filled in by src/ui/map_colours_panel.mjs. -->
+            <div id="mapColoursGroup">
+            <div class="control-subgroup-title">Colours</div>
+            <p class="help-text" id="mapColoursNote" hidden>The colouring now on the map has its own fixed colours, so these have no effect on it.</p>
+            <fieldset class="detector-radio-group" id="gradientChoices" aria-label="Colours"></fieldset>
+
+            <div class="control-subgroup-title">Colour Spread</div>
+            <p class="help-text">Most readings are low, with a few tall spikes. This sets how the colours are shared out between them. It never changes the readings.</p>
+            <fieldset class="detector-radio-group" id="spreadChoices" aria-label="Colour Spread"></fieldset>
+            </div>
+
             <div id="arousalPlacesGroup">
             <div class="control-subgroup-title" id="arousalPlacesTitle">Arousal Places</div>
 

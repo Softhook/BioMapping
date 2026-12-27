@@ -210,7 +210,7 @@ test('Collective contour lines give their level in the same unit as the key', as
   ];
   const manager = {
     generateContourSurface: () => ({
-      contours: [{ level: 0.25, ratio: 0.5, segments }],
+      contours: [{ level: 0.25, segments }],
       grid: [], // no shading: the test page can't paint
       minVal: -0.5,
       maxVal: 0.7,

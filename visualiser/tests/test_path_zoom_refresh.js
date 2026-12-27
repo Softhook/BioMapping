@@ -74,6 +74,7 @@ function makeManager() {
   const mm = Object.create(GSRMapManager.prototype);
   mm.map = map;
   mm.activeColoringMetric = 'gsr';
+  mm.spread = 'balanced';
   mm.updateLegend = () => {};
   mm._registerTrackLayer = () => {};
   mm._lastDrawPoints = thereAndBack();

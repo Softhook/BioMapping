@@ -3,6 +3,7 @@
  */
 import { GSR_CONST } from '../core/constants.mjs';
 import { ResponseDynamics } from '../signal/response_dynamics.mjs';
+import { DEFAULT_GRADIENT, Gradients } from './gradients.mjs';
 
 function normalize(val, minVal, maxVal) {
   if (maxVal === minVal) return 0;
@@ -67,6 +68,24 @@ export const MapColors = {
   ]),
 
   /**
+   * Colourings that follow the Colours and Colour Spread choices: the body and
+   * movement readings, where the question is which places stand out. The others
+   * keep their own colours in equal steps, because those stand for real
+   * distances, shares or accuracy.
+   */
+  CHOICE_METRICS: new Set([
+    'gsr',
+    'tonic',
+    'phasic',
+    'peakDensity',
+    'phasicAUC',
+    'arousalIndex',
+    'triIndex',
+    'edasymp',
+    'motionEffort',
+  ]),
+
+  /**
    * Colourings whose values change when the detected peaks change. A
    * peak-slider drag redraws the path for these; for any other colouring it
    * redraws only the peak markers (GSRMapRender.canRefreshPeaksWithoutPath).
@@ -90,7 +109,8 @@ export const MapColors = {
   },
 
   /**
-   * True when `v` is missing, NaN, or the 999 m "none within radius" distance sentinel.
+   * True when `v` is missing, NaN, the 999 m "none within radius" distance
+   * sentinel, or the HDOP the GPS sends while it has no fix (99.9 or 100).
    */
   isNoDataValue(metric, v) {
     if (v === undefined || v === null || (typeof v === 'number' && isNaN(v))) {
@@ -103,6 +123,7 @@ export const MapColors = {
     ) {
       return v >= 999;
     }
+    if (metric === 'hdopQuality') return v >= 50;
     return false;
   },
 
@@ -213,19 +234,6 @@ export const MapColors = {
   },
 
   /**
-   * Convert a normalised [0, 1] ratio to a green-to-red hex (#rrggbb) string.
-   *
-   * @param {number} ratio - Normalised ratio [0, 1].
-   * @param {number} [lightness=50] - Lightness percentage.
-   * @returns {string} Hex string.
-   */
-  ratioToHex(ratio, lightness = 50) {
-    const r = Math.max(0, Math.min(1, parseFloat(ratio) || 0));
-    const hue = (1.0 - r) * 120;
-    return MapColors.hslToHex(hue, 100, lightness);
-  },
-
-  /**
    * Map value to HSL color (Green = 120 -> Yellow -> Red = 0)
    */
   getColorForValue(val, minVal, maxVal) {
@@ -234,7 +242,20 @@ export const MapColors = {
     return MapColors.getHslColor(ratio, 90, 50);
   },
 
-  getColorForMetric(metric, val, minVal, maxVal) {
+  /**
+   * @param {string} metric
+   * @param {any} val
+   * @param {number} minVal
+   * @param {number} maxVal
+   * @param {string} [gradient] - a GRADIENTS key, for a CHOICE_METRICS
+   *   colouring. The default one leaves each colouring its own colours: green
+   *   to red, or teal to orange-red for Physical Effort.
+   */
+  getColorForMetric(metric, val, minVal, maxVal, gradient = DEFAULT_GRADIENT) {
+    if (gradient !== DEFAULT_GRADIENT && MapColors.CHOICE_METRICS.has(metric)) {
+      return Gradients.hex(gradient, normalize(val, minVal, maxVal));
+    }
+
     // Raw GSR and the four derived arousal metrics (Phasic, Tonic, Peak
     // Density, Phasic AUC, Combined Arousal Index) all share the same
     // low=green / high=red gradient — they're all "how aroused" on
@@ -350,8 +371,8 @@ export const MapColors = {
     return '#666666';
   },
 
-  getColorLut(metric, minVal, maxVal) {
-    const cacheKey = `${metric}|${minVal.toFixed(4)}|${maxVal.toFixed(4)}`;
+  getColorLut(metric, minVal, maxVal, gradient = DEFAULT_GRADIENT) {
+    const cacheKey = `${metric}|${minVal.toFixed(4)}|${maxVal.toFixed(4)}|${gradient}`;
     let lut = MapColors._colorLutCache.get(cacheKey);
     if (lut) return lut;
 
@@ -364,6 +385,7 @@ export const MapColors = {
         minVal + ratio * range,
         minVal,
         maxVal,
+        gradient,
       );
     }
     MapColors._colorLutCache.set(cacheKey, lut);

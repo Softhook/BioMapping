@@ -522,7 +522,8 @@ function installRecordingLeaflet(window) {
  * faster than they are (measured). Booting is ~150ms; the per-track analyze()
  * is the real cost and is unavoidable either way.
  */
-async function boot() {
+/** @param {{beforeSetup?: () => Promise<void>}} [opts] - run once the app's files are loaded */
+async function boot({ beforeSetup } = {}) {
   const { window } = await bootApp();
 
   if (window.RFFluidRenderer?.prototype) {
@@ -633,6 +634,7 @@ async function boot() {
     'data:image/png;base64,AA==';
 
   installRecordingLeaflet(window);
+  await beforeSetup?.();
   window.setup();
 
   return {

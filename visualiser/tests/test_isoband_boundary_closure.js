@@ -412,7 +412,7 @@ function samplesFromPathD(d) {
       bounds,
       level,
     );
-    if (segments.length) contours.push({ level, ratio: pct, segments });
+    if (segments.length) contours.push({ level, segments });
   }
 
   const project = (ll) => {
@@ -519,7 +519,7 @@ function samplesFromPathD(d) {
       bounds,
       level,
     );
-    if (segments.length) contours.push({ level, ratio: pct, segments });
+    if (segments.length) contours.push({ level, segments });
   }
   const project = (ll) => {
     const lat = ll.lat !== undefined ? ll.lat : ll[0];

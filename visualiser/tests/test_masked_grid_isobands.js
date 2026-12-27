@@ -222,7 +222,7 @@ function openClosedSplit(stitched) {
       bounds,
       level,
     );
-    if (segments.length) contours.push({ level, ratio: pct, segments });
+    if (segments.length) contours.push({ level, segments });
   }
   assert(contours.length >= 6, 'Sanity: most levels have real crossings');
 

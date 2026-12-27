@@ -696,12 +696,12 @@ export const ContourRingGeometry = {
    * already-closed vs. edge-cut-off (open) paths, close the open ones against
    * the grid/mask boundary loops, and detect interior holes.
    *
-   * @param {Array<{level:number, ratio:number, segments:Array}>} contours
+   * @param {Array<{level:number, segments:Array}>} contours
    * @param {number[][]} grid - the (possibly upsampled) value grid contours were traced on
    * @param {number} rows
    * @param {number} cols
    * @param {{minLat,minLon,maxLat,maxLon}} bounds
-   * @returns {Array<{ratio:number, rings:Array, holesByRingIndex:Array<Array>}>}
+   * @returns {Array<{level:number, rings:Array, holesByRingIndex:Array<Array>}>}
    */
   buildIsobandRings(contours, grid, rows, cols, bounds) {
     const loops = ContourRingGeometry.buildBoundaryLoops(
@@ -736,7 +736,7 @@ export const ContourRingGeometry = {
         loops,
       );
 
-      return { ratio: c.ratio, rings, holesByRingIndex };
+      return { level: c.level, rings, holesByRingIndex };
     });
   },
 };

@@ -14,6 +14,7 @@ import { GSR_CONST } from '../../core/constants.mjs';
 import { GeoUtils } from '../../gps/geo_utils.mjs';
 import { GpsPipeline } from '../../gps/gps_pipeline.mjs';
 import { ResponseDelay } from '../../signal/response_delay.mjs';
+import { ColorSpreads } from '../color_spreads.mjs';
 import { MapColors } from '../map_colors.mjs';
 import { PathOverlap } from '../path_overlap.mjs';
 import {
@@ -339,9 +340,15 @@ export class GSRMapPath extends GSRMapRfFluid {
       if (maxVal === minVal) maxVal = minVal + 1;
     }
 
+    // How the readings share out the colours (null = equal steps, min to max).
+    const scale = MapColors.CHOICE_METRICS.has(metric)
+      ? ColorSpreads.scaleFor(this.spread, vals)
+      : null;
+
     // Store for legend
     this._legendMinVal = minVal;
     this._legendMaxVal = maxVal;
+    this._legendScale = scale;
     this._legendUniqueVals = needsUnique ? seen : null;
 
     // Pre-compute color LUT for continuous metrics
@@ -349,7 +356,7 @@ export class GSRMapPath extends GSRMapRfFluid {
     const COLOR_BUCKETS = 30;
     const colorLut = isCategorical
       ? null
-      : MapColors.getColorLut(metric, minVal, maxVal);
+      : MapColors.getColorLut(metric, minVal, maxVal, this.gradient);
     // Colour bucket of the stretch from point i to point i + 1.
     // When a valid segment begins on a boundary point whose own value is
     // missing (null/NaN, joined from a grey no-reading stretch), use the
@@ -361,7 +368,9 @@ export class GSRMapPath extends GSRMapRfFluid {
       const bMissing =
         bVal == null || (typeof bVal === 'number' && Number.isNaN(bVal));
       const mid = aMissing ? bVal : bMissing ? a : (a + bVal) / 2;
-      const b = (mid - minVal) * (COLOR_BUCKETS / range);
+      const b = scale
+        ? scale.ratio(mid) * COLOR_BUCKETS
+        : (mid - minVal) * (COLOR_BUCKETS / range);
       return b < 0 ? 0 : b >= COLOR_BUCKETS ? COLOR_BUCKETS - 1 : b | 0;
     };
 

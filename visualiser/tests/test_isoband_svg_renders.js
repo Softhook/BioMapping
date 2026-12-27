@@ -89,7 +89,7 @@ test('Isoband SVG real-render: exported isobands rasterize to visible content', 
       bounds,
       level,
     );
-    if (segments.length) contours.push({ level, ratio: pct, segments });
+    if (segments.length) contours.push({ level, segments });
   }
 
   const project = (ll) => {

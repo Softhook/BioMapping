@@ -923,8 +923,22 @@ export const GSRGlobe3DView = {
   applyColorMetric(metric) {
     const mgr = GSRGlobe3DView.manager;
     if (!GSRGlobe3DView.isActive || !mgr) return;
-    mgr.setColoringMetric(metric);
+    mgr.setColoringMetric(
+      metric,
+      GSRGlobe3DView._mapColorRange(AppState.mapManager),
+    );
     GSRGlobe3DView._updateLegend();
+  },
+
+  /** How the 2D map colours its path, so the wall is coloured the same. */
+  _mapColorRange(mm) {
+    if (!mm) return null;
+    return {
+      min: mm._legendMinVal,
+      max: mm._legendMaxVal,
+      scale: mm._legendScale,
+      gradient: mm.gradient,
+    };
   },
 
   /**
@@ -1266,7 +1280,7 @@ export const GSRGlobe3DView = {
     if (!AppState.analyzer) return;
 
     const metric = mm.activeColoringMetric || 'gsr';
-    const colorRange = { min: mm._legendMinVal, max: mm._legendMaxVal };
+    const colorRange = GSRGlobe3DView._mapColorRange(mm);
     const gpsParams = AppState.activeTrack?.gpsFilterParams;
 
     // Single-track scope: reuse the 2D view's exact drawPoints.

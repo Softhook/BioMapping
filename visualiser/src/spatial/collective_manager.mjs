@@ -1140,7 +1140,7 @@ export class GSRCollectiveManager {
     // MarchingSquares.getContourLinesMulti() once (single O(R×C) grid pass)
     // instead of K separate getContourLines() calls (K × O(R×C)). The dedup +
     // fallback logic below is identical to the previous loop.
-    const levelEntries = []; // [{ level, ratio }]
+    const levels = [];
     for (let k = 1; k <= contourCount; k++) {
       const percentile = k / (contourCount + 1);
       const idx = Math.min(
@@ -1148,25 +1148,21 @@ export class GSRCollectiveManager {
         Math.max(0, Math.round(percentile * (sortedVals.length - 1))),
       );
       let level = sortedVals.length > 0 ? sortedVals[idx] : minVal;
-      let ratio = percentile;
 
       let levelKey = level.toFixed(6);
       if (seenLevels.has(levelKey) && valRange > 1e-9) {
         // Fall back to a linear step across the value range if percentile rank hit a flat baseline plateau
         level = minVal + (k / (contourCount + 1)) * valRange;
         levelKey = level.toFixed(6);
-        if (sortedVals.length > 1) {
-          ratio = StatsMath.percentileRank(level, sortedVals);
-        }
       }
 
       if (seenLevels.has(levelKey)) continue;
       seenLevels.add(levelKey);
-      levelEntries.push({ level, ratio });
+      levels.push(level);
     }
 
     // Single grid traversal for all levels on the upsampled high-resolution grid.
-    const sortedLevels = levelEntries.map((e) => e.level).sort((a, b) => a - b);
+    const sortedLevels = [...levels].sort((a, b) => a - b);
     const multiResult = MarchingSquares.getContourLinesMulti(
       upsampledGrid,
       upsampledRows,
@@ -1175,10 +1171,10 @@ export class GSRCollectiveManager {
       sortedLevels,
     );
 
-    for (const { level, ratio } of levelEntries) {
+    for (const level of levels) {
       const segments = multiResult.get(level) || [];
       if (segments.length > 0) {
-        contours.push({ level, ratio, segments });
+        contours.push({ level, segments });
       }
     }
 

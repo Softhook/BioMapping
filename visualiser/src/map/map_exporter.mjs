@@ -12,7 +12,8 @@ import { GSRNotices } from '../core/notices.mjs';
 import { GeoUtils } from '../gps/geo_utils.mjs';
 import { BezierSpline } from '../render/bezier_spline.mjs';
 import { ContourRingGeometry } from '../render/contour_ring_geometry.mjs';
-import { StatsMath } from '../signal/stats_math.mjs';
+import { ColorSpreads } from './color_spreads.mjs';
+import { DEFAULT_GRADIENT, Gradients } from './gradients.mjs';
 import { Hillshade } from './hillshade.mjs';
 import { MapColors } from './map_colors.mjs';
 import {
@@ -719,8 +720,8 @@ export const GSRMapExporter = {
   },
 
   /**
-   * Generates cell-by-cell vector mesh polygons, each coloured by its exact
-   * percentile rank and — matching the live raster surface
+   * Generates cell-by-cell vector mesh polygons, each in the map's own Colours
+   * and Colour Spread and — matching the live raster surface
    * (renderContours(), map/manager/collective.mjs) — relief-shaded via the shared Hillshade primitives, at
    * whatever hillshadeStrength was last set on the map (so the export
    * matches what's currently on screen).
@@ -732,7 +733,7 @@ export const GSRMapExporter = {
    */
   _buildVectorMesh(ctx, surfaceData) {
     const grid = surfaceData.upsampledGrid || surfaceData.grid;
-    const { minVal, maxVal, bounds, sortedVals } = surfaceData;
+    const { minVal, maxVal, bounds, scale } = surfaceData;
     const rows = grid.length;
     const cols = grid[0].length;
     const project = ctx.project || ((ll) => ctx.map.latLngToContainerPoint(ll));
@@ -746,12 +747,10 @@ export const GSRMapExporter = {
 
     // Cache the ratioGrid and shade array on surfaceData to avoid recomputing them
     if (!surfaceData.cachedRatioGrid) {
-      surfaceData.cachedRatioGrid = Hillshade.buildRatioGrid(grid, rows, cols, {
-        minVal,
-        maxVal,
-        sortedVals,
-        rankFn: StatsMath.percentileRank,
-      });
+      surfaceData.cachedRatioGrid = Hillshade.buildRatioGrid(
+        grid,
+        ColorSpreads.ratioOf(scale, minVal, maxVal),
+      );
     }
     const ratioGrid = surfaceData.cachedRatioGrid;
 
@@ -797,7 +796,7 @@ export const GSRMapExporter = {
               hc.maxLightness,
             )
           : 50;
-        const fillColor = GSRMapExporter._ratioToHex(ratio, lightness);
+        const fillColor = GSRMapExporter._surfaceColour(ctx, ratio, lightness);
         const gridLon =
           cols > 1
             ? bounds.minLon +
@@ -833,7 +832,8 @@ export const GSRMapExporter = {
    */
   _buildVectorIsobands(ctx, surfaceData) {
     const grid = surfaceData.upsampledGrid || surfaceData.grid;
-    const { bounds, contours } = surfaceData;
+    const { bounds, contours, scale, minVal, maxVal } = surfaceData;
+    const ratioOf = ColorSpreads.ratioOf(scale, minVal, maxVal);
     if (!contours || !Array.isArray(contours) || !grid) return [];
 
     const rows = grid.length;
@@ -853,7 +853,7 @@ export const GSRMapExporter = {
 
     // Project and build SVG paths using the current ctx.project
     surfaceData.cachedIsobandRings.forEach((item) => {
-      const fillColor = GSRMapExporter._ratioToHex(item.ratio);
+      const fillColor = GSRMapExporter._surfaceColour(ctx, ratioOf(item.level));
 
       const smoothRing = (ring) => GeoUtils.chaikinSmooth(ring, 3, true);
 
@@ -1227,8 +1227,10 @@ export const GSRMapExporter = {
   //  Color, String & Download Utilities
   // ═══════════════════════════════════════════════════════════════════
 
-  _ratioToHex(ratio, lightness = 50) {
-    return MapColors.ratioToHex(ratio, lightness);
+  /** The Collective surface's colour, in the gradient the map is using. */
+  _surfaceColour(ctx, ratio, lightness) {
+    const gradient = ctx.mgr?.gradient ?? DEFAULT_GRADIENT;
+    return Gradients.hex(gradient, ratio, lightness);
   },
 
   /**

@@ -3,7 +3,8 @@
  * every track-line piece (its points, colour and width), every peak dot,
  * connector and hotspot, the legend range, the overlap-colour outcome, and
  * the Collective view's Arousal Places — at several Response delays, line
- * widths and colour metrics.
+ * widths and colour metrics (on the Even colour spread), and Phasic on each of
+ * the other spreads.
  *
  * Each part is reduced to a count and a hash (see response_delay_baseline.js
  * `part`), so the saved record stays small. The app is booted with the
@@ -31,10 +32,11 @@ const METRICS = [
   'responseDynamics',
   'roadClass',
 ];
+const SPREADS = ['trimmed', 'balanced', 'ranked', 'usual'];
 
 /** Boot the app and load the fixture walk as its one track. */
-async function bootWithFixture() {
-  const ctx = await harness.boot();
+async function bootWithFixture(opts) {
+  const ctx = await harness.boot(opts);
   const { window } = ctx;
   const analyzer = new window.GSRAnalyzer();
   analyzer.parseCSV(fs.readFileSync(FIXTURE, 'utf8'));
@@ -68,6 +70,7 @@ async function mapRenderRecord() {
   const AS = window.AppState;
   const rec = {};
 
+  mapManager.spread = 'even';
   for (const delay of DELAYS) {
     AS.setResponseDelay(delay);
     analyzer.setResponseDelay(delay);
@@ -110,6 +113,18 @@ async function mapRenderRecord() {
       ),
       places: (mapManager.clusterLayers || []).map(layer),
     });
+  }
+
+  AS.setResponseDelay(DELAYS[1]);
+  analyzer.setResponseDelay(DELAYS[1]);
+  showSingle(window, analyzer, track);
+  mapManager.activeColoringMetric = 'phasic';
+  for (const spread of SPREADS) {
+    mapManager.spread = spread;
+    mapManager.renderData(analyzer, structuredClone(GSR_CONST.GPS_DEFAULT));
+    rec[`spread_${spread}_phasic`] = part(
+      mapManager.getRenderLayers().paths.map(layer),
+    );
   }
   return rec;
 }

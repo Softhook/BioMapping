@@ -259,6 +259,7 @@ export class GSRMapLayers extends GSRMapBase {
     // Reset legend
     this._legendMinVal = 0;
     this._legendMaxVal = 0;
+    this._legendScale = null;
     this._legendUniqueVals = null;
     this.hasRfData = false;
     /** @type {GSRMapManager} */ (
