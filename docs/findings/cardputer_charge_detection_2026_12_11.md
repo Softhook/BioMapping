@@ -25,7 +25,8 @@ show that on the screen, then turn the screen off for the night?
     and watch the battery reading. On battery it dips by 13–21 mV
     (thousandths of a volt). On USB power, from a computer or a wall plug, it
     usually moves only 1–7 mV, because USB is feeding the load, not the
-    battery.
+    battery. The dip also changes with the voltage: see
+    [The dip follows the voltage](#the-dip-follows-the-voltage-27-december).
   - **The direction.** Charging makes the reading rise; on battery it is
     flat or falls. This settles the dips that land in between.
 - **Together they give a clear answer** in almost every case: on battery,
@@ -1357,6 +1358,39 @@ fast for reasons other than charge. One battery, one charge.
 2. The one direct check of the bottom is still a menu run from full to
    empty with Battery Log on (about 35 hours).
 3. Another Cardputer's battery, to see how much batteries differ.
+
+### The dip follows the voltage (27 December)
+
+After a 45-minute walk on affix-kitty the dip had gone from 9 mV to
+14.5 mV. That looks like a change in the battery, but it isn't. The dip
+depends on the voltage at that moment, and it goes up and down as the
+battery drains:
+
+| Reading | Dip in an earlier log (`battery_0019`) | Dip on 27 December |
+|---|---|---|
+| 4.136 V | 15.1 mV | 15.4 mV |
+| 4.128 V | 10.8 mV | 11.4 mV |
+| 4.122 V | 8.0 mV | 9.0–9.2 mV |
+| 4.120 V | 10.4 mV | 11.3 mV |
+
+- **It repeats.** Two long runs on different firmware (`battery_0037` and
+  `battery_0059`) give nearly the same ups and downs from 3.85 to 4.06 V
+  (a match of 0.96 out of 1). Over the 12-hour run in `battery_0059` the
+  dip mostly moved between 10 and 19 mV.
+- **The likely cause is the Cardputer's own voltage readings,** which seem
+  to have slightly uneven steps, like a ruler with some marks too close
+  together. If so, the reading should also fall faster wherever the dip is
+  bigger, and it does: a match of 0.83 in `battery_0059` (chance alone gives
+  up to 0.65), 0.72 in `battery_0037` and 0.93 in the short stretch of
+  `battery_0019`. It hasn't been checked against a meter.
+- **Near 4.12 V the dip comes close to the 7 mV USB line.** The lowest on
+  battery was 7.4 mV. No wrong answer has been seen there. If one came, a
+  nearly full battery would show as on USB power until the reading moved on.
+  A Cardputer whose dips are smaller, such as BioMapping-2C6C (9–10 mV with
+  the screen on), could cross the line at such a spot. That hasn't been
+  checked.
+- **So compare dips only at the same voltage,** and look at the dip against
+  the voltage before moving the 7 or 12 mV lines.
 
 ### What the parts do near empty (from the schematic)
 
