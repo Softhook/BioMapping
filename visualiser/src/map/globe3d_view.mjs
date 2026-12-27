@@ -918,13 +918,13 @@ export const GSRGlobe3DView = {
 
   /**
    * The active colouring metric changed in the map panel header.
-   * Forward to the globe manager and refresh legend.
+   * Forward to the globe manager and refresh legend. This only recolours what
+   * the globe already holds, so it must leave a waiting _pushFromMap alone:
+   * that one may carry a slider change the globe hasn't got yet.
    */
   applyColorMetric(metric) {
     const mgr = GSRGlobe3DView.manager;
     if (!GSRGlobe3DView.isActive || !mgr) return;
-    clearTimeout(GSRGlobe3DView._pushTimer);
-    GSRGlobe3DView._pushTimer = null;
     mgr.setColoringMetric(
       metric,
       GSRGlobe3DView._mapColorRange(AppState.mapManager),

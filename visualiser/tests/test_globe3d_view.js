@@ -1160,42 +1160,27 @@ test('applyColorMetric forwards metric to manager and updates the 3D legend', as
   V.isActive = false;
 });
 
-test('applyColorMetric cancels pending debounced map:rendered push', async () => {
+test('a colour change leaves a waiting 3D update in place, so a slider change just before it is not lost', async () => {
   const { window } = await bootApp();
   window.setup();
   const V = window.GSRGlobe3DView;
-  const mm = window.AppState.mapManager;
-
   window.AppState.viewMode = 'single';
-  mm.activeColoringMetric = 'phasic';
-  mm._legendMinVal = 0;
-  mm._legendMaxVal = 5;
 
   let pushes = 0;
   const origPush = V._pushFromMap;
   V._pushFromMap = () => {
     pushes++;
   };
-  let metricCalls = 0;
-  V.manager = {
-    setColoringMetric: () => {
-      metricCalls++;
-    },
-  };
+  V.manager = { setColoringMetric: () => {} };
   V.isActive = true;
-  window.AppState.surfaceView = 'globe';
 
   try {
     window.AppState.emit('map:rendered');
-    assert.ok(V._pushTimer != null, 'map:rendered scheduled _pushTimer');
     V.applyColorMetric('phasic');
-    assert.strictEqual(metricCalls, 1, 'fast path ran synchronously');
-    assert.strictEqual(V._pushTimer, null, '_pushTimer cleared');
     await new Promise((r) => setTimeout(r, 320));
-    assert.strictEqual(pushes, 0, 'debounced _pushFromMap did not fire');
+    assert.strictEqual(pushes, 1, 'the full update still reached the globe');
   } finally {
     clearTimeout(V._pushTimer);
-    V._pushTimer = null;
     V._pushFromMap = origPush;
     V.manager = null;
     V.isActive = false;
