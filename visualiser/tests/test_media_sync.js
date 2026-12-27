@@ -1032,7 +1032,11 @@ describe('In the app', () => {
 
   it('media viewer steps between sibling items with buttons and arrow keys without firing whenClosed', async () => {
     const { window, track, $, ui } = await bootWithWalk();
-    await ui.addFiles(two());
+    // Three, so that a step left and a step right land on different photos.
+    await ui.addFiles([
+      ...two(),
+      photoFile('three.jpg', '2026:12:14 10:01:40', '+00:00', 3),
+    ]);
     const dialog = $('mediaViewer');
     const body = $('mediaViewerBody');
     const prevBtn = $('btnMediaViewerPrev');
@@ -1061,23 +1065,23 @@ describe('In the app', () => {
     assert.equal(prevBtn.hidden, false);
     assert.equal(nextBtn.hidden, false);
     assert.equal(counter.hidden, false);
-    assert.equal(counter.textContent, '1 / 2');
+    assert.equal(counter.textContent, '1 / 3');
     assert.equal(body.querySelector('img')?.alt, 'one');
 
     nextBtn.click();
-    assert.equal(counter.textContent, '2 / 2');
+    assert.equal(counter.textContent, '2 / 3');
     assert.equal(body.querySelector('img')?.alt, 'two');
     assert.equal(closed, 0, 'stepping does not close the viewer');
 
     arrow('ArrowLeft');
-    assert.equal(counter.textContent, '1 / 2');
+    assert.equal(counter.textContent, '1 / 3');
     assert.equal(body.querySelector('img')?.alt, 'one');
     assert.equal(closed, 0);
 
     // Do not step while renaming inside .name-box.
     $('mediaViewerCaption').querySelector('.media-name').click();
     arrow('ArrowRight');
-    assert.equal(counter.textContent, '1 / 2');
+    assert.equal(counter.textContent, '1 / 3');
     assert.equal(body.querySelector('img')?.alt, 'one');
 
     // Stepping on after a rename replaces the name that had the keyboard: it
@@ -1089,7 +1093,7 @@ describe('In the app', () => {
       );
     assert.ok(window.document.activeElement.matches('.media-name'));
     arrow('ArrowRight');
-    assert.equal(counter.textContent, '2 / 2');
+    assert.equal(counter.textContent, '2 / 3');
     assert.ok(dialog.contains(window.document.activeElement));
 
     // Deleting a sibling while open prunes navState and hides the arrows.

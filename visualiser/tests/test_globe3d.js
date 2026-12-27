@@ -443,6 +443,11 @@ test('360° orbit lowers render resolution for its duration, restores the normal
     { lon: 0, lat: 0, time: 0, origIdx: 0 },
     { lon: 0.01, lat: 0.01, time: 1, origIdx: 1 },
   ];
+  global.Cesium.Matrix4 = { IDENTITY: 'free' };
+  let camera = 'held on the walk';
+  viewer.camera.lookAtTransform = (m) => {
+    camera = m;
+  };
   assert.strictEqual(viewer.resolutionScale, 1.2);
 
   mgr.startOrbit();
@@ -460,6 +465,7 @@ test('360° orbit lowers render resolution for its duration, restores the normal
     1.2,
     'normal scale restored on stop',
   );
+  assert.strictEqual(camera, 'free', 'the camera can be moved by hand again');
   mgr.destroy();
 });
 

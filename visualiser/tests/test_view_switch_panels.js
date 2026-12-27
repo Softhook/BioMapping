@@ -912,6 +912,7 @@ test('btnToggleJunctionDebug disables without enriched OSM ways and auto-turns o
   window.AppState.analyzer = baseAnalyzer;
   window.GSRUI.refreshOsmControls();
   assert.strictEqual(btn.disabled, true, 'stays disabled without enrichment');
+  assert.match(btn.title, /retrieve Spatial Data first/);
 
   window.AppState.analyzer = {
     ...baseAnalyzer,

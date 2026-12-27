@@ -1735,6 +1735,11 @@ test('updatePeakLabel and togglePeakExclusion in Single view keep clusterLayers 
     peakBefore.every((l) => !peakAfterLabel.includes(l)),
     'old peak/connector layer instances are replaced',
   );
+  assert.strictEqual(
+    peakAfterLabel.length,
+    peakBefore.length,
+    'every marker is drawn again after a label edit',
+  );
   peakBefore.forEach((l) => {
     assert.ok(!map.hasLayer(l), 'old peak/connector layer removed from map');
   });
