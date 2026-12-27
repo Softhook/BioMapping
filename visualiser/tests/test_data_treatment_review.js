@@ -211,6 +211,7 @@ test('old recordings left on the card are not read into a cut-off one', () => {
     'old rows, earlier times': `10.00,51.55,2.10,52.1,-1.2,1.0,900.0\n${oldRows(3, 50)}${OLD_END}\0`,
     'old rows, later times': `.10,52.1,-1.2,1.0,900.0\n${oldRows(700, 50)}${OLD_END}\0\0\0`,
     'a row half ours and half old, with the right number of commas': `10.00,51.5538002,-0.0690060,1.0,1.5,18,3,2.50,200.0,900.0\n${oldRows(300, 50)}\0`,
+    'the same, and the old rows only a few seconds later': `10.00,51.5538002,-0.0690060,1.0,1.5,18,3,2.50,200.0,900.0\n${oldRows(14, 50)}\0`,
     'zeros only': '10.00,51.5538\0\0\0\0',
     'zeros, then an old recording': `10.00,51.5538\0\0\0\n${oldRows(10, 50)}${OLD_END}\0`,
     'another whole recording': `${deviceFile(OLD_END)}\0`,

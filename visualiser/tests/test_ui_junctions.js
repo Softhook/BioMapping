@@ -61,16 +61,19 @@ function setupDOM() {
     {
       dataset: { sort: 'phase' },
       classList: makeClassList(),
+      setAttribute() {},
       querySelector: () => ({ className: '' }),
     },
     {
       dataset: { sort: 'diff' },
       classList: makeClassList(),
+      setAttribute() {},
       querySelector: () => ({ className: '' }),
     },
     {
       dataset: { sort: 'pVal' },
       classList: makeClassList(),
+      setAttribute() {},
       querySelector: () => ({ className: '' }),
     },
   ];
