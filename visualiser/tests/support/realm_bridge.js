@@ -7,10 +7,9 @@
  * `import()` the real entry module (`src/app_entry.mjs` or `src/live_entry.mjs`)
  * into that shared realm.
  *
- * Every src/ file is a real ES module, so nothing here mixes
- * module and non-module loading paths any more; every app-to-app reference
- * is a real `import` statement, resolved by the module graph itself. What's
- * left is purely a TEST convenience: many existing tests read a class/
+ * Every src/ file is a real ES module, and every app-to-app reference is a
+ * real `import` statement, resolved by the module graph itself. Reflecting
+ * onto globals is purely a TEST convenience: many tests read a class/
  * singleton back via `window.X` or `global.X` after boot instead of doing
  * their own `require()`/`import()` of the exact file — reflectOntoGlobal()
  * below exists for them, not for the app's own cross-file resolution.
@@ -237,15 +236,15 @@ function clearLeakedTimersFromPreviousBoot() {
  * Loads an entry module (`src/app_entry.mjs` or `src/live_entry.mjs`) into
  * the shared realm via `import()`, then reflects the exports of every src/
  * module resolved during that boot onto both `global` (so bare identifier
- * references in older test code resolve) and `window` (for tests that read
+ * references in test code resolve) and `window` (for tests that read
  * a module's exports back via `window.X`).
  */
 // A plain `Object.assign(target, source)` INVOKES any getter on `source` and
 // copies the resulting VALUE as a fresh data property — losing liveness for a
 // real ES module namespace object's exports (genuinely live bindings — reflect
-// a later `export let x` reassignment inside the module). Fixed with a live
-// getter/setter that re-reads `source[name]` on every access instead: a
-// namespace object's own properties are non- writable, so the setter silently
+// a later `export let x` reassignment inside the module). So each name gets a
+// live getter/setter that re-reads `source[name]` on every access instead: a
+// namespace object's own properties are non-writable, so the setter silently
 // no-ops on an external write (matching real browser ESM semantics) — confirmed
 // empirically (`mod.x = 99` neither throws nor changes `mod.x` read back).
 // `configurable: true` is forced regardless of the source's own (a module

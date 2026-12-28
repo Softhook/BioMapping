@@ -24,9 +24,7 @@ const {
 const METERS_PER_DEG_LAT = 111320.0;
 
 // ─── compactClusters ─────────────────────────────────────────────────────
-// (clusterPeaks() — the old single-linkage N×N-matrix clusterer — was removed
-// 2026-09-08: it had no src/ callers, compactClusters() is the sole clusterer
-// the Arousal Places layer uses.)
+// The clusterer the Arousal Places layer uses.
 
 test('compactClusters: empty / null input returns []', () => {
   assert.deepStrictEqual(GSRSpatialClustering.compactClusters([]), []);
@@ -119,9 +117,9 @@ test('compactClusters: a long dense corridor does NOT chain into one cluster', (
 });
 
 test('compactClusters: two dense knots one merge-radius apart do NOT seed overlapping beads', () => {
-  // Root cause of the old overlap: a second dense spot just past R from the
-  // first would seed its own bead R away, and the two footprints overlapped.
-  // It must now be absorbed by the first (it is inside the SEP*R ring).
+  // A second dense spot just past R from the first must be absorbed by it (it is
+  // inside the SEP*R ring). Seeding its own bead R away would make the two
+  // footprints overlap.
   const R = 35;
   const peaks = [];
   for (let i = 0; i < 6; i++)
@@ -344,8 +342,8 @@ test('stitchSegments: endpoints farther apart than EPS remain unstitched (separa
   assert.deepStrictEqual(paths, []);
 });
 
-test('stitchSegments: graph walk reproduces the original O(S^2) pairwise scan (exact on clean rings, structural + within-EPS on real contour input)', () => {
-  // Faithful copy of the pre-refactor stitcher, kept here as an oracle.
+test('stitchSegments: graph walk reproduces a plain O(S^2) pairwise scan (exact on clean rings, structural + within-EPS on real contour input)', () => {
+  // The plain pairwise stitcher, kept here as the reference.
   const stitchRef = (segments) => {
     if (!segments || segments.length === 0) return [];
     const remaining = segments.map((s) => [s[0], s[1]]);
@@ -687,18 +685,13 @@ test('getConcaveBlob: every returned path contains at least one of the cluster p
   }
 });
 
-// ─── getConcaveBlob: cutoff + splat restructuring ──────────────────────────
-// The density-grid
-// loop used to scan every (grid cell, peak) pair unconditionally; it now
-// (a) skips Math.exp() for pairs beyond a 6-sigma cutoff (negligible
-// contribution) and (b) only touches the small window of cells that could
-// possibly be within that cutoff of each peak, instead of scanning the
-// full 70x70 grid for every peak. Verified byte-identical against the
-// pre-fix implementation on real 800+ peak collective data (see the plan
-// doc's Phase 7 status note) — these tests pin the two behaviors that
-// restructuring could plausibly get wrong: a peak far outside the cutoff
-// contributing nothing, and the splat window not clipping a peak's own
-// legitimate boundary.
+// ─── getConcaveBlob: cutoff + splat window ──────────────────────────────────
+// The density-grid loop (a) skips Math.exp() for pairs beyond a 6-sigma cutoff
+// (negligible contribution) and (b) only touches the small window of cells that
+// could possibly be within that cutoff of each peak, not the full 70x70 grid.
+// These tests pin the two things that could go wrong: a peak far outside the
+// cutoff must contribute nothing, and the splat window must not clip a peak's
+// own legitimate boundary.
 test("getConcaveBlob: a peak far outside the density cutoff does not distort a nearby peak's boundary radius", () => {
   const sigma = 15,
     thresholdRadius = 18;
@@ -735,11 +728,10 @@ test("getConcaveBlob: a peak far outside the density cutoff does not distort a n
 
 test('getConcaveBlob: a threshold deep in the Gaussian tail (thresholdRadius >> sigma) still reaches its boundary radius', () => {
   // sigma=5, thresholdRadius=25 -> the isolevel sits at exp(-25^2/(2*25)) =
-  // exp(-12.5), deep in the tail. A too-tight cutoff (this fix uses 6 sigma
-  // = 30m, comfortably past 25m) would silently shrink the boundary well
-  // below thresholdRadius instead of reaching it, because contributions
-  // between the (buggy) cutoff and the real isolevel distance would be
-  // dropped as if they were negligible when they aren't, at this shape.
+  // exp(-12.5), deep in the tail. The 6 sigma = 30m cutoff is comfortably past
+  // 25m. A tighter one would silently shrink the boundary well below
+  // thresholdRadius, by dropping contributions between the cutoff and the real
+  // isolevel distance that aren't negligible at this shape.
   const sigma = 5,
     thresholdRadius = 25;
   const cluster = [{ lat: 0, lon: 0 }];
@@ -758,8 +750,8 @@ test('getConcaveBlob: a threshold deep in the Gaussian tail (thresholdRadius >> 
 test('getConcaveBlob: three peaks spanning near/mid/far distances all get correctly-sized independent boundaries', () => {
   // 0m, ~40m, ~600m apart — the middle peak is close enough that a
   // too-small splat window would clip its boundary, and the far peak is
-  // close enough (relative to a buggy huge cutoff) that it could wrongly
-  // bleed into the others if the cutoff distance were computed wrong.
+  // close enough that it would wrongly bleed into the others if the cutoff
+  // distance were computed far too large.
   const sigma = 4.15,
     thresholdRadius = 5; // matches this codebase's actual default clustering params
   const cluster = [

@@ -27,10 +27,9 @@ const {
 } = require('../../src/spatial/collective_project.mjs');
 
 // collective_project.mjs holds real static imports of AppState/GSRTrackManager/
-// GSRFileSaver (from app_state.mjs/tracks.mjs/file_saver.mjs) — a `global.X =
-// {...}` full-replacement shadow (this file's old bare-global pattern) no
-// longer reaches any of them (ES-module migration), so every mock below
-// mutates the REAL singleton's own properties in place instead.
+// GSRFileSaver (from app_state.mjs/tracks.mjs/file_saver.mjs), which a
+// `global.X = {...}` replacement doesn't reach, so every mock below mutates the
+// REAL singleton's own properties in place.
 const { AppState: RealAppState } = require('../../src/core/app_state.mjs');
 const {
   GSRTrackManager: RealGSRTrackManager,
@@ -244,9 +243,7 @@ test('exportProject: shows an alert when there are no tracks to export', async (
 
 test(
   'exportProject: builds a suggestedName from the current date and hands the zip blob to ' +
-    'GSRFileSaver.saveFile (regression test for a fixed bug: `suggestedName` was previously ' +
-    'referenced without ever being declared in exportProject — see collective_project.mjs history ' +
-    'and git blame around the `stamp` variable for context)',
+    'GSRFileSaver.saveFile',
   async () => {
     const fileOpts = {};
     global.JSZip = class {
@@ -409,12 +406,10 @@ test('exportProject: a walk that was never opened is analysed with its own setti
 
 // ── importProject ────────────────────────────────────────────────────────
 test('importProject: returns without doing anything when no file is given', async () => {
-  // Regression: importProject() checks `typeof JSZip === 'undefined'` BEFORE
-  // `!file` (collective_project.mjs:181-185). global.JSZip must be defined
-  // here or this test actually falls through the JSZip-missing branch
-  // instead of the `!file` early-return it claims to cover — which is
-  // exactly what happened before this fix, since the previous test's
-  // cleanup deletes global.JSZip.
+  // importProject() checks `typeof JSZip === 'undefined'` BEFORE `!file`, and
+  // the previous test's cleanup deletes global.JSZip. It must be defined here,
+  // or this test would take the JSZip-missing branch instead of the `!file`
+  // early return.
   global.JSZip = class {};
   let alerted = false;
   global.alert = () => {

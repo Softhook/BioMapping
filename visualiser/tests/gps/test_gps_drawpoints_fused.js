@@ -1,9 +1,9 @@
 /**
- * Regression coverage for fused GPS downsampling in _getOrBuildDrawPoints / GpsPipeline.buildDrawPoints.
+ * GpsPipeline.buildDrawPoints builds and downsamples the draw points in one go.
  *
- * Verifies that buildDrawPoints directly yields output 100% identical to the legacy two-step
- * (full 40k spread followed by downsampleForDisplay) process, while saving ~125ms of
- * throwaway object allocation and GC on large tracks.
+ * Its output must be identical to the plain two-step way (spread every row,
+ * then downsampleForDisplay). One go saves ~125ms of throwaway object
+ * allocation and GC on large tracks.
  *
  * Run: node --test tests/gps/test_gps_drawpoints_fused.js
  */
@@ -38,8 +38,8 @@ async function boot() {
   return { window, mapManager: window.AppState.mapManager };
 }
 
-// Reference implementation of the legacy two-step approach
-function legacyBuildDrawPoints(
+// The plain two-step way, kept here as the reference.
+function twoStepBuildDrawPoints(
   data,
   filteredGps,
   sampleRate,
@@ -68,7 +68,7 @@ function legacyBuildDrawPoints(
   );
 }
 
-test('buildDrawPoints: returns byte-for-byte identical output to legacy two-step method (downsample=true)', async () => {
+test('buildDrawPoints: returns byte-for-byte identical output to the plain two-step method (downsample=true)', async () => {
   const { window } = await boot();
   const GpsPipeline = vm.runInThisContext('GpsPipeline');
   const gpsDefault = vm.runInThisContext('GSR_CONST.GPS_DEFAULT');
@@ -83,7 +83,7 @@ test('buildDrawPoints: returns byte-for-byte identical output to legacy two-step
   const gpsPoints = GpsPipeline.filterFixes(GpsPipeline.collectFixes(data), p);
   GpsPipeline.reconstructFilteredGps(analyzer, data, gpsPoints);
 
-  const legacy = legacyBuildDrawPoints(
+  const twoStep = twoStepBuildDrawPoints(
     data,
     analyzer.filteredGps,
     analyzer.sampleRate || 10.0,
@@ -100,11 +100,11 @@ test('buildDrawPoints: returns byte-for-byte identical output to legacy two-step
   );
 
   assert.ok(fused.length > 0, 'fused produces points');
-  assert.strictEqual(fused.length, legacy.length, 'lengths match');
-  assert.deepStrictEqual(fused, legacy, 'output matches byte-for-byte');
+  assert.strictEqual(fused.length, twoStep.length, 'lengths match');
+  assert.deepStrictEqual(fused, twoStep, 'output matches byte-for-byte');
 });
 
-test('buildDrawPoints: returns byte-for-byte identical output to legacy two-step method (downsample=false)', async () => {
+test('buildDrawPoints: returns byte-for-byte identical output to the plain two-step method (downsample=false)', async () => {
   const { window } = await boot();
   const GpsPipeline = vm.runInThisContext('GpsPipeline');
   const gpsDefault = vm.runInThisContext('GSR_CONST.GPS_DEFAULT');
@@ -119,7 +119,7 @@ test('buildDrawPoints: returns byte-for-byte identical output to legacy two-step
   const gpsPoints = GpsPipeline.filterFixes(GpsPipeline.collectFixes(data), p);
   GpsPipeline.reconstructFilteredGps(analyzer, data, gpsPoints);
 
-  const legacy = legacyBuildDrawPoints(
+  const twoStep = twoStepBuildDrawPoints(
     data,
     analyzer.filteredGps,
     analyzer.sampleRate || 10.0,
@@ -136,8 +136,8 @@ test('buildDrawPoints: returns byte-for-byte identical output to legacy two-step
   );
 
   assert.ok(fused.length > 0, 'fused produces points');
-  assert.strictEqual(fused.length, legacy.length, 'lengths match');
-  assert.deepStrictEqual(fused, legacy, 'output matches byte-for-byte');
+  assert.strictEqual(fused.length, twoStep.length, 'lengths match');
+  assert.deepStrictEqual(fused, twoStep, 'output matches byte-for-byte');
 });
 
 test('buildDrawPoints: correctly handles forced RF peak indices that fall between strides', async () => {
@@ -154,7 +154,7 @@ test('buildDrawPoints: correctly handles forced RF peak indices that fall betwee
 
   // Force index 3 and index 17 (neither is divisible by step 10)
   const forced = new Set([3, 17]);
-  const legacy = legacyBuildDrawPoints(
+  const twoStep = twoStepBuildDrawPoints(
     data,
     filteredGps,
     10,
@@ -172,7 +172,7 @@ test('buildDrawPoints: correctly handles forced RF peak indices that fall betwee
 
   assert.deepStrictEqual(
     fused,
-    legacy,
+    twoStep,
     'forced indices merged and sorted correctly',
   );
   assert.ok(

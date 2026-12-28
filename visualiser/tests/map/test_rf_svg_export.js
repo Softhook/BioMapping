@@ -225,6 +225,6 @@ test('the RF layer keeps its blending off the map tiles below', () => {
   );
   assert(
     !rfFieldTag.includes('mix-blend-mode'),
-    'RF_Fluid_Field itself must NOT carry mix-blend-mode — only its per-band sub-layers should (screening against the tiles is exactly the bug)',
+    'RF_Fluid_Field itself must NOT carry mix-blend-mode — only its per-band sub-layers should (it must not screen against the tiles)',
   );
 });

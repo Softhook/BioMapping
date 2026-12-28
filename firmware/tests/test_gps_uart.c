@@ -567,30 +567,21 @@ static const uint8_t k_uniqid_poll[] = {0xB5, 0x62, 0x27, 0x03, 0x00, 0x00, 0x2A
 static void test_chipid_capture(void) {
     printf("Running test_chipid_capture...\n");
 
-    // Phase 1: the overall poll attempt FAILS — this is the scenario the
-    // fix actually matters for. A corrupted response is queued for
-    // attempt 1 (must be rejected); attempt 2 gets nothing armed and
+    // Phase 1: the overall poll attempt FAILS. A corrupted response is queued
+    // for attempt 1 (must be rejected); attempt 2 gets nothing armed and
     // times out on its own (bounded by iteration count, not wall clock —
     // see test_cfg_ack_timeout_is_bounded for the same property exercised
-    // directly). Deliberately NOT testing "corrupted then a valid retry
-    // succeeds" here: that scenario's overall outcome is success, and a
-    // reverted, pre-fix version of ubx_poll_chip_id() (guarded only by
-    // "stop once found") behaves IDENTICALLY to the fixed version whenever
-    // the very first alloc's attempt happens to succeed — checked this by
-    // literally reverting the fix in a scratch copy and confirming a
-    // success-first test still passed. Only a FAILED first attempt can
-    // tell the two behaviours apart, which is exactly what phase 2 below
-    // does. (Checksum-rejection itself is unchanged code, already covered
-    // by this phase, and the corrupted-then-valid-succeeds parse path is
-    // unchanged from before this fix and was verified separately, both by
-    // an earlier version of this test and on real hardware.)
+    // directly). Deliberately NOT "corrupted, then a valid retry succeeds":
+    // after a success, "one poll per session" and "poll until found" behave
+    // IDENTICALLY. Only a FAILED first attempt can tell the two apart, which
+    // is exactly what phase 2 below does.
+    //
     // Phase 2: Within the SAME session, a mid-session reinit (e.g.
     // RX-buffer-full or the 5 s NMEA watchdog) must NOT retry the poll just
     // because phase 1's attempt failed. A valid response is queued for the
-    // same trigger; if the old "stop once found" guard were still in place,
-    // this reinit WOULD poll again and succeed. It must not: chip_id staying
-    // empty across a mid-session reinit is only possible if the poll never
-    // fired on reinit.
+    // same trigger: a "poll until found" guard WOULD poll again on this
+    // reinit and succeed, so chip_id staying empty is only possible if the
+    // poll never fired.
     //
     // Phase 3: A NEW session (gps_uart_alloc() after the user backed out to
     // the menu and powered the GPS on) DOES get a fresh shot if no previous
@@ -1214,7 +1205,7 @@ static void test_pubx_empty_numsvs_keeps_count(void) {
     printf("  -> Pass\n");
 }
 
-// ── Contention diagnostics (2026-07-31) — see research/archive/gps_rf_mutex_status.md ──
+// ── Contention diagnostics — see research/archive/gps_rf_mutex_status.md ──
 
 // A checksum/format failure must count; a well-formed sentence (even one
 // PUBX doesn't act on data from) must not — nmea_fail_count is specifically
@@ -1824,13 +1815,9 @@ int main(void) {
     // As at app start (biomap.c) — every GpsUart borrows the held port.
     gps_uart_port_open();
 
-    // Must run before any other test: ubx_poll_chip_id() now attempts its
-    // UBX-SEC-UNIQID poll at most ONCE per process, on the first
-    // gps_uart_configure() call from ANY test's gps_uart_alloc() — not
-    // just this one. Every other test below also calls gps_uart_alloc()
-    // without arming a chip-id response, so if this ran anywhere else,
-    // the one lifetime attempt would already be spent by the time it got
-    // here and every assertion in it would silently fail against an
+    // Must run before any other test: once a poll succeeds, the chip ID is
+    // kept for the rest of the process and never polled for again. Phases 1
+    // and 2 need a process in which no poll has succeeded yet.
     // empty chip_id instead of testing what it claims to.
     test_chipid_capture();
     test_alloc_lifecycle();

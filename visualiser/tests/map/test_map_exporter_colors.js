@@ -2,7 +2,7 @@
  * Tests for the SVG exporter's color handling — hsl() colors from the map
  * layers (track paths, contour isolines, cluster outlines) must be exported
  * as #rrggbb hex so the SVG doesn't depend on a viewer's hsl() support.
- * Regression for: "GPS tracks / ISO contours export as black and white."
+ * A viewer without it shows GPS tracks and ISO contours in black and white.
  *
  * Run: node --test tests/map/test_map_exporter_colors.js
  */
@@ -96,16 +96,16 @@ test('GSRMapExporter._pathEl emits filled polyline (cluster) colors as hex', () 
   assert.ok(!svg.includes('NaN'), 'no NaN color in the emitted path');
 });
 
-// ── Regression: track polylines must NOT export as filled/closed shapes ────
-// Reported bug: "tracks are exported as filled shapes." Traced to _pathEl's
-// isPoly heuristic reading `layer.options.fillOpacity > 0` — but real
-// Leaflet's Util.setOptions builds `layer.options` via
+// ── Track polylines must NOT export as filled/closed shapes ────────────────
+// Real Leaflet's Util.setOptions builds `layer.options` via
 // `Object.create(defaultOptions)`, so fillOpacity (Path's class default is
 // 0.2, inherited regardless of whether `fill` is enabled) resolves through
 // the prototype chain on a plain property read, even though it's never an
-// OWN property of the instance. A hand-built `{ options: { color, weight } }`
-// fixture (fillOpacity simply absent) would NOT reproduce this — it has to
-// actually inherit the default the way real Leaflet layers do.
+// OWN property of the instance. If _pathEl's isPoly test took any
+// `layer.options.fillOpacity > 0` as filled, every track would export as a
+// filled shape. A hand-built `{ options: { color, weight } }` fixture
+// (fillOpacity simply absent) would NOT show this — it has to actually
+// inherit the default the way real Leaflet layers do.
 function makeRealisticPathOptions(explicitOptions) {
   // Mirrors Leaflet's L.Path.mergeOptions defaults relevant to fill detection.
   const pathDefaults = { fill: false, fillColor: null, fillOpacity: 0.2 };

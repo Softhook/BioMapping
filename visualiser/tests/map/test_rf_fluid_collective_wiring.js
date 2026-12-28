@@ -2,12 +2,11 @@
  * Integration test:
  * GSRMapManager.renderCollectiveData() must hand RFFluidRenderer per-track
  * {id, drawPoints, osmGeoms} entries (via setDataForTracks()), not a single
- * pre-concatenated blob (the old setData(collectiveDrawPoints, combinedGeoms)
- * call). The per-track entries are what let RFFluidRenderer's own fan-cast
- * cache (tests/render/test_rf_fluid_lifecycle.js) actually pay off across re-renders
- * — concatenating first would build a fresh array reference on every single
- * call regardless of whether any underlying track changed, defeating that
- * cache entirely.
+ * pre-concatenated blob. The per-track entries are what let RFFluidRenderer's
+ * own fan-cast cache (tests/render/test_rf_fluid_lifecycle.js) actually pay off
+ * across re-renders — concatenating first would build a fresh array reference
+ * on every single call regardless of whether any underlying track changed,
+ * defeating that cache entirely.
  *
  * Boots the REAL app (see tests/support/boot_app.js) with its default
  * superMock() Leaflet stand-in — unlike test_map_layer_ownership.js's

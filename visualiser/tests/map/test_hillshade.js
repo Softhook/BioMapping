@@ -412,7 +412,7 @@ test('shadeValueGrid: the height setting gives the same light as scaling the hei
   for (let i = 0; i < actual.length; i++) {
     assert(
       Math.abs(actual[i] - expected[i]) < 1e-6,
-      `Cell ${i}: zFactor-based shade (${actual[i]}) matches the old pre-multiplied-heightGrid shade (${expected[i]})`,
+      `Cell ${i}: zFactor-based shade (${actual[i]}) matches the shade of a heightGrid multiplied beforehand (${expected[i]})`,
     );
   }
 });

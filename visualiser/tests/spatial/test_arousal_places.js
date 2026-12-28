@@ -98,7 +98,7 @@ test('buildPlaces: single-track place — dwell, energy and rate from in-footpri
   assert.strictEqual(p.provisional, true);
 });
 
-test('buildPlaces: an elongated cluster still gets non-zero dwell (regression: the P48 monster)', () => {
+test('buildPlaces: an elongated cluster still gets non-zero dwell', () => {
   // Members strung over ~160 m along a line; the walk follows that same line.
   // A footprint circle around the cluster CENTROID would sit off the middle of
   // the line and catch few/no samples — the union-of-member-footprints does not.

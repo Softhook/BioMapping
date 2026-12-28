@@ -230,7 +230,7 @@ test('drawGraph: a gap still breaks the trace after the analysis window has slid
   );
 });
 
-test('drawGraph: regression — a gap packet lifts the pen in the plotted curve, so the line never bridges a dropout', async () => {
+test('drawGraph: a gap packet lifts the pen in the plotted curve, so the line never bridges a dropout', async () => {
   const { window, context } = await bootLive();
   const calls = recordCanvas(window);
 

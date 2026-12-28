@@ -422,16 +422,12 @@ test('generateContourSurface: minVal===maxVal (perfectly flat surface) is nudged
 });
 
 // ─── generateContourSurface: boundary-mask + IDW splat ───────────────────────
-// Both the boundary
-// mask (isNearTrack) and the IDW accumulation used to scan every point for
-// every grid cell, computing then mostly discarding a distance; both are now
-// point-major splats that only touch the small window of cells within range
-// of each point. Verified byte-identical against the pre-fix implementation
-// on real 4-track/700+-peak collective data (see the plan doc's Phase 7
-// status note). This test pins the same guarantee with an independent
-// brute-force reference (the literal pre-fix algorithm, reimplemented here
-// rather than imported) against real result.bounds, so a future change to
-// either implementation that silently diverges gets caught.
+// Both the boundary mask (isNearTrack) and the IDW accumulation are
+// point-major splats that only touch the small window of cells within range of
+// each point. This test compares them against an independent brute-force
+// reference that measures every point for every grid cell, over the real
+// result.bounds, so a change to either implementation that silently diverges
+// gets caught.
 function bruteForceIdwGrid(
   points,
   bounds,
@@ -500,11 +496,10 @@ function bruteForceIdwGrid(
   return grid;
 }
 
-// generateContourSurface now applies a masked 3x3 tent blur to the raw IDW grid before
-// returning it (contour-smoothing fix — see collective_manager.mjs), so the brute-force
-// reference above must have the identical blur applied to stay a valid comparison; this
-// re-derivation, not the raw IDW output, is what test cases below compare `result.grid`
-// against.
+// generateContourSurface applies a masked 3x3 tent blur to the raw IDW grid before
+// returning it (see collective_manager.mjs), so the brute-force reference above must
+// have the identical blur applied to be a valid comparison; that, not the raw IDW
+// output, is what test cases below compare `result.grid` against.
 function applyMaskedBlur(grid, rows, cols) {
   const blurred = Array.from({ length: rows }, () =>
     new Array(cols).fill(null),
@@ -554,10 +549,9 @@ test('generateContourSurface: IDW grid matches an independent brute-force refere
 
   // A fine grid (40x40, ~14m/cell over this fixture's bounds) so the splat
   // window genuinely spans several cells in each direction rather than
-  // rounding up to the Math.max(1, ...) single-cell floor either way — a
-  // coarser grid was tried first and turned out to mask a real window-sizing
-  // bug entirely (both a correct and a 10x-too-small radius calculation
-  // floored to the same 1-cell window at that resolution).
+  // rounding up to the Math.max(1, ...) single-cell floor either way. On a
+  // coarser grid a radius 10x too small would floor to the same 1-cell window
+  // as the correct one and go unseen.
   const isolationRadius = 60,
     idwExponent = 2,
     gridResolution = 40;

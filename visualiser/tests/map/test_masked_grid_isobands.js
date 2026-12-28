@@ -1,17 +1,15 @@
 /**
- * Regression test: isoband fills at levels whose "inside" region touches a
+ * Isoband fills at levels whose "inside" region touches a
  * masked (null-valued) area of the grid — e.g. a real GSR export, where
  * collective_manager.mjs's generateContourSurface leaves every cell outside a
  * GPS track's isolationRadius corridor as `null`, and MarchingSquares skips
  * any cell touching a null corner (see marching_squares.mjs). An open isoline
  * that gets cut off there isn't cut off by the literal map/grid boundary at
- * all — closing it against that boundary (as the rest of this isoband
- * closure logic originally assumed every open endpoint would be) reads
- * "which side is inside" off mostly-null rectangle-edge values, which comes
- * back essentially arbitrary — some levels' fills would either enclose the
- * wrong (tiny) area or fail to close into any ring at all, i.e. the reported
- * bug: low-value ("green") isoband bands missing from a real export while
- * small interior hotspot rings kept working fine.
+ * all, so it can't be closed against that boundary: "which side is inside"
+ * would be read off mostly-null rectangle-edge values, which come back
+ * essentially arbitrary. Some levels' fills would then enclose the wrong (tiny)
+ * area or fail to close into any ring at all — low-value ("green") isoband
+ * bands missing from the export while small interior hotspot rings still work.
  *
  * Run: node --test tests/map/test_masked_grid_isobands.js
  */
@@ -123,8 +121,8 @@ test('every contour level that crosses the walk gives a shape that can be filled
   );
 });
 
-// the low-value ("outermost", most-permissive) band specifically —
-// the exact case reported — actually renders as substantial visible fill
+// the low-value ("outermost", most-permissive) band specifically
+// actually renders as substantial visible fill
 test('the lowest band is drawn as a large visible fill', () => {
   const rows = 50,
     cols = 50;
@@ -324,15 +322,13 @@ test('fills on a masked grid are smooth, with no spikes or saw teeth', () => {
 // the outermost/lowest-ratio band — whose correct closure is to
 // walk *nearly the entire* mask coastline, not just a short local notch —
 // stays within the real corridor's own extent instead of ballooning into a
-// giant, disconnected-looking blob. This is the exact reported bug: the
-// boundary-walk's outward "nudge" (meant only to keep the literal, straight
-// bounding RECTANGLE from reading as a drafted line) was also being applied
-// to real mask-coastline points, and its envelope reaches full strength
-// across nearly the whole walked arc whenever the correct side to close on
-// is "most of the coastline" — exactly the outermost band's case — so it
-// pushed the entire coastline outward by a rectangle-scaled distance instead
-// of a small local one. A mask coastline is already the real, organic edge
-// of the valid-data region and needs no such nudge.
+// giant, disconnected-looking blob. The boundary-walk's outward "nudge" is
+// meant only to keep the literal, straight bounding RECTANGLE from reading as a
+// drafted line. A mask coastline is already the real, organic edge of the
+// valid-data region and must not be nudged: the nudge reaches full strength
+// across nearly the whole walked arc whenever the correct side to close on is
+// "most of the coastline", so it would push the entire coastline outward by a
+// rectangle-scaled distance.
 test('the lowest band stays inside the edge of the walked area', () => {
   const rows = 50,
     cols = 50;
@@ -342,10 +338,9 @@ test('the lowest band stays inside the edge of the walked area', () => {
     .filter((v) => v !== null)
     .sort((a, b) => a - b);
 
-  // Reproduces the reported case exactly: a percentile step landing on (or
-  // extremely near) the corridor's flat baseline value, where the correct
-  // closure legitimately covers almost the whole coastline except one tiny
-  // notch — the scenario that exposed the bug.
+  // A percentile step landing on (or extremely near) the corridor's flat
+  // baseline value, where the correct closure legitimately covers almost the
+  // whole coastline except one tiny notch.
   const contourCount = 8;
   const level =
     sortedVals[Math.round((1 / (contourCount + 1)) * (sortedVals.length - 1))];

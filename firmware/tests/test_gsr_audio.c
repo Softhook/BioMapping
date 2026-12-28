@@ -108,10 +108,10 @@ static void test_gsr_audio_arousal_relax_and_gait_filter(void) {
     assert(fabsf(a.smooth_dlog_s) < 1e-5f);
     assert(fabsf(a.target_hz - rest_hz * powf(6200.0f / 5000.0f, 1.5f)) < 0.1f);
 
-    // Regression test: putting fingers on the cuffs gradually over 1.5 s
+    // Putting fingers on the cuffs gradually over 1.5 s
     // (300 nS -> 4500 nS ramp) must NEVER leave lpf3_ns lagging behind raw_ns
     // when contact settles, so pitch opens right at the calm resting hum
-    // and stays there instead of jumping to maximum frequency!
+    // and stays there instead of jumping to maximum frequency.
     GsrAudio grab;
     gsr_audio_init(&grab, GsrAudioDrone);
     for(int t = 0; t < 15; t++) {

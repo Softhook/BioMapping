@@ -11,9 +11,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 
-// ES-module migration: a converted file's .js sibling is deleted when its
-// .mjs is written (convert_file.js --write) — same .js/.mjs resolution
-// rule as tests/support/load_module.js.
+// Loads one module straight from src/map/globe3d.
 const G3D = (f) =>
   require(path.join(__dirname, '..', '..', 'src', 'map', 'globe3d', f));
 const { GSRGlobe3DExport } = G3D('exporters.mjs');

@@ -182,7 +182,7 @@ test('no GPS speed (indoors): pulse only, never steps', () => {
 
 test('a reading stuck at one value (no skin contact) is not read as a pulse', () => {
   // Stuck at 16.9 nS with one spike, like biomap_121.csv. The rounding
-  // error left after the spike, shaped by the 1-second-tick step, used to
+  // error left after the spike, shaped by the 1-second-tick step, must not
   // read as a steady 60 or 120 a minute.
   const n = 600 * FS;
   const times = Float64Array.from({ length: n }, (_, i) => i / FS);
@@ -333,9 +333,9 @@ test('footsteps warning: only when enough of the found time had no GPS speed', (
   assert.strictEqual(HeartRate.mayBeFootsteps(null), false);
 });
 
-// ── The speed-ups in the per-window analysis give exactly the old answers ──
+// ── The speed-ups in the per-window analysis give exactly the plain answers ──
 
-/** Median the way it was first written: sort everything, take the middle. */
+/** Median the plain way: sort everything, take the middle. */
 function sortedMedian(a) {
   if (a.length === 0) return 0;
   const b = ArrayBuffer.isView(a)

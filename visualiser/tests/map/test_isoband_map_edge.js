@@ -87,7 +87,7 @@ test('the line round a region cut off by the grid edge is open', () => {
   });
   assert(
     anyOpen,
-    'Sanity check: this edge-pinned region really does stitch into an OPEN path (the pre-fix failure mode)',
+    'Sanity check: this edge-pinned region really does stitch into an OPEN path (the case that needs closing)',
   );
 });
 

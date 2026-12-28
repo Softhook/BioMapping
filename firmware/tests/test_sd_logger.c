@@ -39,13 +39,12 @@ static int append_row(SdLogger* l, const char* fmt, ...) {
 #define SD_LOGGER_PREALLOC_BYTES (8u * 1024u * 1024u)
 
 // Storage for tests/shims/furi.h's furi_get_tick() shim — sd_logger.c calls
-// furi_get_tick() itself (flush_peak_ms write/sync latency instrumentation,
-// 2026-08-03), same pattern already used in test_gps_uart.c/
-// test_gsr_sensor.c. Left untouched (at 1) by every test except
-// test_sd_logger_flush_peak_ms_detects_slow_flush, which advances it via
-// storage_mock_set_next_write_delay_ticks() to simulate a slow SD write —
-// every other test's measured latency is 0, since the mock storage's
-// read/write calls are otherwise effectively instantaneous.
+// furi_get_tick() itself (flush_peak_ms write/sync latency instrumentation),
+// same pattern as in test_gps_uart.c/test_gsr_sensor.c. Left untouched (at
+// 1) by every test except test_sd_logger_flush_peak_ms_detects_slow_flush,
+// which advances it via storage_mock_set_next_write_delay_ticks() to simulate
+// a slow SD write — every other test's measured latency is 0, since the mock
+// storage's read/write calls are otherwise effectively instantaneous.
 _Atomic uint32_t furi_test_tick = 1;
 
 // Mirrors sd_logger.c's SD_LOGGER_INTEGRITY_LINE — every file now opens with
@@ -356,12 +355,11 @@ static void test_sd_logger_batch_append_overflow_rejected(void) {
     printf("  -> Pass\n");
 }
 
-// 2026-08-03: tracks 116/117 (research/archive/gps_rf_mutex_status.md) showed real
-// tick_dt_ms stalls landing exactly on the once-per-FLUSH_INTERVAL flush
-// tick while gsr_sensor.c's i2c/rf_rssi/rf_retune peak columns stayed near
-// zero — pointing at sd_logger_batch_flush() itself. This proves the new
+// A stall in sd_logger_batch_flush() shows up in a recording as a tick_dt_ms
+// stall on the once-per-FLUSH_INTERVAL flush tick, while gsr_sensor.c's
+// i2c/rf_rssi/rf_retune peak columns stay near zero. This proves the
 // flush_peak_ms counter actually catches a slow flush, mirroring the
-// three existing gsr_sensor.c peak_ms tests (tests/test_gsr_sensor.c).
+// three gsr_sensor.c peak_ms tests (tests/test_gsr_sensor.c).
 static void test_sd_logger_flush_peak_ms_detects_slow_flush(void) {
     printf("Running test_sd_logger_flush_peak_ms_detects_slow_flush...\n");
     Storage* storage = storage_mock_alloc();
@@ -482,9 +480,8 @@ static void test_sd_logger_preallocation_does_not_corrupt_subsequent_writes(void
 
     // Several flush cycles after the one-shot pre-allocation -- each must
     // land immediately after the previous one's real data, never inside or
-    // past the pre-allocated (undefined-content) tail. This is the position-
-    // rewind correctness property from the standalone experiment, now
-    // proven against the real batch_append/batch_flush path.
+    // past the pre-allocated (undefined-content) tail. This checks position
+    // rewind against the real batch_append/batch_flush path.
     for(int i = 0; i < 5; i++) {
         assert(sd_logger_batch_append(l, "row\n", 4));
         assert(sd_logger_batch_flush(l) == 4);
@@ -684,11 +681,10 @@ static void test_sd_logger_trailer_reports_flush_fails(void) {
 
 // A partial write (card dies mid-transfer) must leave the buffer holding
 // ONLY the bytes that didn't reach the card — never re-write the prefix on
-// the retry. Regression target: without the partial-write handling in
-// sd_logger_batch_flush(), the retry re-writes the whole batch and the file
-// ends up with a duplicated prefix + a trailer whose crc32/bytes no longer
-// match, which a re-import reads as tampered-with rather than "hit SD
-// pressure".
+// the retry. Without the partial-write handling in sd_logger_batch_flush(),
+// the retry would re-write the whole batch and the file would end up with a
+// duplicated prefix + a trailer whose crc32/bytes don't match, which a
+// re-import reads as tampered-with rather than "hit SD pressure".
 static void test_sd_logger_partial_write_keeps_only_unwritten_tail(void) {
     printf("Running test_sd_logger_partial_write_keeps_only_unwritten_tail...\n");
     Storage* storage = storage_mock_alloc();

@@ -1,9 +1,7 @@
 /**
  * Unit tests for tracks.mjs (GSRTrackManager) — track library management:
  * file loading, track add/remove/switch, and per-track parameter
- * persistence. This file previously had zero test coverage despite owning
- * exactly the class of "state that must be remembered to stay in sync" bug
- * class.
+ * persistence: state that must be remembered to stay in sync.
  *
  * No jsdom — plain manual mocks for document/AppState/GSRAnalyzer/etc.,
  * matching the pattern established in tests/spatial/test_collective_project.js.
@@ -11,11 +9,10 @@
  * GSRTrackManager.renderTrackList() itself builds a full <li> DOM tree per
  * track and is NOT in this file's coverage list: test_track_list_render.js
  * covers it, renaming included. Several methods under test here
- * (switchActiveTrack, deleteTrack) call it as a side effect, so it's stubbed to a no-op for the duration of this
- * file to keep those tests focused on the state changes that matter, rather
- * than on reproducing renderTrackList's DOM tree in a mock. This is a
- * deliberate isolation choice, not a coverage gap for the methods this task
- * asks for.
+ * (switchActiveTrack, deleteTrack) call it as a side effect, so it's stubbed
+ * to a no-op for the duration of this file to keep those tests focused on the
+ * state changes that matter, rather than on reproducing renderTrackList's DOM
+ * tree in a mock.
  *
  * Run: node --test tests/ui/test_tracks.js  (or `npm test` for the whole suite)
  */
@@ -35,13 +32,9 @@ global.requestAnimationFrame = () => {};
 global.GSR_CONST = require('../../src/core/constants.mjs').GSR_CONST;
 
 // tracks.mjs holds real static imports of GSREvents/GSRUI/GSRRenderer/
-// GSRStorage (from events.mjs/ui.mjs/renderer.mjs/storage.mjs) — a
-// `global.X = {...}` full-replacement shadow (this file's old bare-global
-// pattern) no longer reaches any of them (ES-module migration), so every
-// mock below is applied by mutating the REAL singleton's own properties in
-// place instead. GSRRenderer was already a real import as far back as layer
-// 0 of the migration — its mock was silently inert from that point on;
-// harmless here since no test in this file exercises `drawPlaceholder`.
+// GSRStorage (from events.mjs/ui.mjs/renderer.mjs/storage.mjs), which a
+// `global.X = {...}` replacement doesn't reach, so every mock below mutates the
+// REAL singleton's own properties in place.
 const { GSREvents: RealGSREvents } = require('../../src/ui/events.mjs');
 const { GSRUI: RealGSRUI } = require('../../src/ui/ui.mjs');
 const {
@@ -133,15 +126,11 @@ class FakeAnalyzer {
     return '00:00';
   }
 }
-// tracks.mjs holds a static `import { GSRAnalyzer } from
-// '../signal/analyzer.mjs'` live binding — `global.GSRAnalyzer =
-// FakeAnalyzer` (this file's old bare-global pattern) no longer reaches it,
-// and unlike a plain-object singleton (GSRUI/GSREvents/etc. above) a CLASS
-// import can't be reset-and-reassigned in place either — its own binding is
-// still read-only from outside. Fixed like layer 5's RFFluidRenderer fix:
-// patch the real class's prototype instead, so `new GSRAnalyzer()` (what
-// tracks.mjs's own code actually calls) behaves like FakeAnalyzer for the
-// one method whose real behavior would break these tests' deterministic
+// tracks.mjs imports the real GSRAnalyzer class, which `global.GSRAnalyzer =
+// FakeAnalyzer` doesn't reach, and an import binding can't be reassigned from
+// outside. So patch the real class's prototype instead: `new GSRAnalyzer()`
+// (what tracks.mjs's own code actually calls) then behaves like FakeAnalyzer
+// for the one method whose real behavior would break these tests' deterministic
 // fixtures — parseCSV (the real parser throws on `text === '__THROW__'`-
 // shaped nonsense, doesn't understand `__IMPORTED__`, and needs a real CSV
 // header tracks.mjs's own fixtures don't bother providing, since they test
@@ -213,15 +202,12 @@ GSRTrackManager.renderTrackList = () => {
 };
 
 /** Builds a fresh AppState-shaped object backed by a real GSRCollectiveManager. */
-// tracks.mjs holds a static `import { AppState } from '../core/app_state.mjs'`
-// live binding — `global.AppState = {...}` (this file's old bare-global
-// pattern, from when tracks.mjs referenced AppState as a plain global) no
-// longer reaches it, since a real import binding is invisible to code
-// outside the module graph (ES-module migration). Fixed by resetting the
-// REAL app_state.mjs singleton's own properties in place and handing that
-// same object back — callers still assign the result to `global.AppState`
-// for their own bookkeeping/assertions, which keeps working unchanged since
-// it's the exact object tracks.mjs reads too.
+// tracks.mjs holds a static `import { AppState } from '../core/app_state.mjs'`,
+// which a `global.AppState = {...}` replacement doesn't reach. So this resets
+// the REAL app_state.mjs singleton's own properties in place and hands that
+// same object back — callers still assign the result to `global.AppState` for
+// their own bookkeeping/assertions, and it is the exact object tracks.mjs
+// reads too.
 // AppState.activeTrack (the open walk) is a getter over activeTrackId and
 // collectiveManager: kept from the real AppState across the reset below.
 const ACTIVE_TRACK = Object.getOwnPropertyDescriptor(

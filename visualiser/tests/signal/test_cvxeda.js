@@ -368,9 +368,9 @@ test('driver algorithm tag: matching-pursuit deconvolution is tagged distinctly 
   assert.strictEqual(a.phasicDriver.length, 0);
 });
 
-test('cvxEDA integration: peak count is in the same ballpark as the other detectors (regression: it was far lower)', () => {
-  // 300s track, curved tonic + 12 planted SCRs — the shape of the demo data
-  // where cvxEDA used to under-report because the ADMM solve never converged.
+test('cvxEDA integration: peak count is in the same ballpark as the other detectors', () => {
+  // 300s track, curved tonic + 12 planted SCRs — the shape of the demo data.
+  // cvxEDA under-reports here if the ADMM solve doesn't converge.
   const kernel = batemanKernel(120);
   const onsets = [15, 35, 60, 66, 95, 130, 138, 170, 200, 230, 255, 280];
   const amps = [
@@ -404,7 +404,7 @@ test('cvxEDA integration: peak count is in the same ballpark as the other detect
     !cvx.phasicDeconvTruncated,
     'cvxEDA solve should converge on this track',
   );
-  // Was ~1/3 of the full-scan count before the solver was fixed; now within 40%.
+  // A solve that doesn't converge finds only ~1/3 of the full-scan count.
   assert.ok(
     cvx.peaks.length >= 0.6 * fs.peaks.length,
     `cvxEDA peaks (${cvx.peaks.length}) should be comparable to full-scan (${fs.peaks.length})`,

@@ -269,10 +269,10 @@ test('setRadius: updates options.radiusMeters and re-precalculates fans for ever
   });
   const renderer = new RFFluidRenderer(map);
 
-  // Fan-casting is cached per track (setDataForTracks), so setRadius()
-  // no longer unconditionally recomputes — it replays the last tracks data,
-  // and each track's cache entry now mismatches on radiusMeters. Seed two
-  // tracks first so there's something for setRadius() to actually re-run.
+  // Fan-casting is cached per track (setDataForTracks). setRadius() replays the
+  // last tracks data, and each track's cache entry then mismatches on
+  // radiusMeters. Seed two tracks first so there's something for setRadius() to
+  // actually re-run.
   renderer.setDataForTracks([
     { id: 'a', drawPoints: [{ lat: 0, lon: 0 }], osmGeoms: null },
     { id: 'b', drawPoints: [{ lat: 1, lon: 1 }], osmGeoms: null },
@@ -308,21 +308,15 @@ test('setRadius: updates options.radiusMeters and re-precalculates fans for ever
 });
 
 // ── _precalculateSpatialFans spatial-downsampling: scaled to radiusMeters ──
-// Reported bug: single-track SVG export of a real GPS-sampled track (points
-// only ~0.1-3m apart depending on pace/sample rate) came out as a flat white
-// halo hugging the whole track — traced to _precalculateSpatialFans's
-// node-spacing downsample being a FIXED 6m regardless of the configured RF
-// radius. At the default 35m radius, 6m spacing put consecutive fan centers
-// only ~17% of a radius apart, so thousands of near-total-overlap fans got
-// screen-blended together, saturating to solid white. A first fix
-// (radiusMeters * 0.4) reduced but didn't remove the saturation — screen()
-// compositing saturates fast (screen(0.5,0.5) is already 0.75), so leaving
-// fans still overlapping by ~80% of their radius just shrank the white area
-// rather than fixing it. Landed on radiusMeters * 1.2: spacing exceeds the
-// radius, so only IMMEDIATE neighbors overlap (next-nearest neighbors are
-// more than a diameter apart), capping how many fans can stack on any one
-// point. These tests pin the resulting node counts directly, not just "some
-// thinning happens somewhere."
+// Fan centers are spaced at least radiusMeters * 1.2 apart. That exceeds the
+// radius, so only IMMEDIATE neighbors overlap (next-nearest neighbors are more
+// than a diameter apart), capping how many fans can stack on any one point.
+// Closer fans saturate, because screen() compositing saturates fast
+// (screen(0.5,0.5) is already 0.75): with a fixed 6m spacing, or
+// radiusMeters * 0.4, the SVG export of a real GPS-sampled track (points only
+// ~0.1-3m apart) is a flat white halo hugging the whole track. These tests pin
+// the resulting node counts directly, not just "some thinning happens
+// somewhere."
 function makeStraightLinePoints(n, spacingMeters) {
   // Straight line along longitude at the equator, where 1 degree = ~111,320m
   // exactly (cosLat = 1), so spacingMeters converts to degrees with no
@@ -345,8 +339,8 @@ test('_precalculateSpatialFans: points closer than the radius-scaled threshold a
 
   // 100 points spaced 3m apart (~walking-pace GPS sampling) spans 300m total
   // — at a 42m thinning threshold that collapses to ~8 kept nodes
-  // (ceil(300/42)+1), a world away from the old fixed-6m behavior which
-  // would have kept every other point (~50 nodes).
+  // (ceil(300/42)+1). A fixed 6m spacing would keep every other point (~50
+  // nodes).
   const drawPoints = makeStraightLinePoints(100, 3);
   renderer.setData(drawPoints, null);
 
@@ -440,8 +434,8 @@ test('setVisible: toggles canvas display style and redraws only when becoming vi
 
 // ── Per-track fan-cast cache (setDataForTracks) ─────────────────────────────
 //
-// The whole point of the refactor: _precalculateSpatialFans() is the expensive
-// step (O(points x rays x building segments)), so a track whose drawPoints/
+// _precalculateSpatialFans() is the expensive step
+// (O(points x rays x building segments)), so a track whose drawPoints/
 // osmGeoms reference didn't change since the last setDataForTracks() call must
 // NOT pay that cost again, even when a DIFFERENT track in the same call did
 // change. These tests spy on _precalculateSpatialFans by track identity (via
@@ -634,7 +628,7 @@ test('setData(): single-track wrapper still reuses cached fans when the same dra
   assert.strictEqual(
     renderer.__calls.length,
     0,
-    'unchanged drawPoints reference should skip recompute, same as the old fast path',
+    'unchanged drawPoints reference should skip recompute',
   );
   assert.strictEqual(renderer.cachedNodes.length, 1);
 });

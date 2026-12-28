@@ -15,11 +15,9 @@
  * is there a filter DESIGN that suppresses the same gait-band energy while
  * doing less collateral damage to genuine SCR amplitude than a plain box
  * average? Candidates include a real Butterworth lowpass and Linkwitz-Riley LR4
- * (now shipped as the `useGaitFilter` toggle - see GSR_CONST.GAIT_FILTER) and
- * BioSPPy's boxzen cascade. Savitzky-Golay was tested here too during the
- * investigation but never beat Butterworth/LR4 at gait rejection at any window
- * and was removed from production (2026-09-12); its candidates are gone from
- * this file too.
+ * (shipped as the `useGaitFilter` toggle - see GSR_CONST.GAIT_FILTER) and
+ * BioSPPy's boxzen cascade. Savitzky-Golay is not a candidate: it never beats
+ * Butterworth/LR4 at gait rejection, at any window.
  *
  * Scores each candidate on the ORIGINAL 4 ground-truth scenarios (recall/
  * precision/amplitude accuracy, unchanged) AND the new synth_gait_tremor
@@ -149,7 +147,7 @@ function whittakerSmooth(y, lambda) {
   return z;
 }
 
-// ── Zero-phase Linkwitz-Riley LR4 & Butterworth are now SHIPPED (gsr_filter.mjs's
+// ── Zero-phase Linkwitz-Riley LR4 & Butterworth are SHIPPED (gsr_filter.mjs's
 // applyZeroPhaseLinkwitzRiley & applyZeroPhaseButterworth, wired into analyzer.mjs behind
 // the useGaitFilter toggle - on by default, independent of GPS presence) - candidates below
 // call the real production function directly, both to sweep cutoffs and as

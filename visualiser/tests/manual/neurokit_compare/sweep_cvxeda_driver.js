@@ -1,12 +1,9 @@
 /**
- * Sweeps the driver-domain candidate-detection parameters behind the cvxEDA
- * peak detector's 2026-09-12 fix (see eda_detection_benchmark.md item 19:
- * candidates come from local maxima in the sparse driver p = A·q, each
- * resolved to its true apex in the reconstructed curve r = M·q via a
- * kernel-offset search window, Ledalab-CDA-style). That change fixed the
- * worst of cvxEDA's false-positive problem but left three knobs at values
- * borrowed from the matching-pursuit path's own defaults, untuned for
- * cvxEDA's own driver statistics:
+ * Sweeps the driver-domain candidate-detection parameters of the cvxEDA peak
+ * detector (see eda_detection_benchmark.md item 19: candidates come from local
+ * maxima in the sparse driver p = A·q, each resolved to its true apex in the
+ * reconstructed curve r = M·q via a kernel-offset search window,
+ * Ledalab-CDA-style):
  *   - cvxImpulseThreshold   - driver amplitude floor for a candidate
  *   - cvxMinImpulseGapSec   - minimum gap between driver candidates
  *   - cvxApexSearchHalfWinSec - +/- window searched for the true curve apex

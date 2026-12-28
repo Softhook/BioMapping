@@ -111,7 +111,7 @@ test('generateContourSurface: runs across all topography sources without error a
 });
 
 // ── active-metric resolution ────────────────────────────────────────────────
-// Points now carry only { lat, lon, val } — the active series is resolved once
+// Points carry only { lat, lon, val } — the active series is resolved once
 // per track and written to .val, with no mirrored phasic/tonic/... fields to
 // fall back on. These pin that .val holds exactly the series the
 // topographySource names, so a wrong selection can't slip through unnoticed.

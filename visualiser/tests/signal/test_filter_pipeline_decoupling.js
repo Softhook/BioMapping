@@ -49,7 +49,7 @@ test('decoupled filter pipeline: Gait Filter ON + lpfWindow 0 retains pure LR4 o
   }
 });
 
-test('decoupled filter pipeline: Gait Filter ON + lpfWindow > 0 cascades smoothing (no longer ignored)', () => {
+test('decoupled filter pipeline: Gait Filter ON + lpfWindow > 0 cascades smoothing', () => {
   const a = new GSRAnalyzer();
   a.parseCSV(FIX_CSV);
 
@@ -60,8 +60,7 @@ test('decoupled filter pipeline: Gait Filter ON + lpfWindow > 0 cascades smoothi
   a.analyze({ ...D(), useGaitFilter: true, lpfWindow: 0.5 });
   const filteredCascaded = a.filtered.map((d) => d.val);
 
-  // In the old implementation, filteredCascaded would be byte-identical because lpfWindow was bypassed.
-  // In the new decoupled implementation, filteredCascaded is actively smoothed!
+  // If the gait filter bypassed lpfWindow, the two would be byte-identical.
   let diffCount = 0;
   for (let i = 0; i < filteredGaitOnly.length; i++) {
     if (Math.abs(filteredGaitOnly[i] - filteredCascaded[i]) > 1e-5) {

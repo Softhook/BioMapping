@@ -1,7 +1,7 @@
 /**
  * The "Live" view tab in the MAIN app (index.html).
  *
- * The Live receiver is now built straight into #livePanel by
+ * The Live receiver is built straight into #livePanel by
  * GSRLiveView.mount() (src/live/live_view.mjs) — the same code path
  * standalone live.html uses — the first time the third header tab
  * (Single Track / Collective / Live) is opened, then left mounted so an

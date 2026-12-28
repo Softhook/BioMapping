@@ -65,8 +65,8 @@ const STEP_CASES = [15, 30, 100];
 // Variants to compare: name → GpsCvKalman overrides. Add candidates here.
 const VARIANTS = {
   base: {},
-  // What §1 replaced (restart after 0.5 s, on the current fix) is no longer
-  // expressible as an override; its results are in docs/findings/gps_filter_review.md.
+  // Restarting after 0.5 s, on the current fix, can't be written as an
+  // override; its results are in docs/findings/gps_filter_review.md, §1.
   restart5s: { RESET_AFTER_S: 5 },
   restart20s: { RESET_AFTER_S: 20 },
 };

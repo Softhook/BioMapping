@@ -1,12 +1,11 @@
 /**
- * Unit tests for spatial_grid.mjs (SpatialGrid) — the shared uniform lat/lon
- * grid-hash bucket mechanism extracted from what used to be two independent,
- * near-identical implementations in osm_enrichment.mjs (buildSpatialIndex)
- * and rf_fluid_renderer.mjs (_buildSegmentGrid/_queryNearbySegments).
+ * Unit tests for spatial_grid.mjs (SpatialGrid) — the uniform lat/lon
+ * grid-hash buckets shared by osm_enrichment.mjs (buildSpatialIndex) and
+ * rf_fluid_renderer.mjs (_buildSegmentGrid/_queryNearbySegments).
  *
  * This file tests SpatialGrid in isolation. The two callers' own
- * padding/dedup policies built on top of it are covered where they already
- * were: test_osm_enrichment.js's "buildSpatialIndex / getNearby" section and
+ * padding/dedup policies built on top of it are covered in
+ * test_osm_enrichment.js's "buildSpatialIndex / getNearby" section and
  * test_rf_fluid_spatial_index.js.
  *
  * Run: node --test tests/spatial/test_spatial_grid.js  (or `npm test` for the whole suite)

@@ -73,7 +73,7 @@ function listTracks() {
 
 /**
  * Curated buckets. Chosen from a one-off scan of raw-row / peak / cluster
- * counts (they differ a LOT between walks — see the audit): a short indoor
+ * counts (they differ a LOT between walks): a short indoor
  * clip vs a 40k-row / 900-peak city loop stress the same code paths by
  * 10-40x. `default` is a deliberate spread so one run shows the shape of
  * the curve without loading all 70 files.

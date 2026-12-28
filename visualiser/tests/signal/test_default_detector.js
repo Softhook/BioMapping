@@ -7,8 +7,7 @@
  * local maximum tested, not just the first a left→right scan reaches), plus
  * Min SNR and Min Peak Quality, one per PEAK_MIN_GAP refractory window. This is
  * the detector `analyze()` runs when neither usePeakProminence nor
- * useDeconvolution is set (the greedy left→right detector was retired
- * 2026-09-09).
+ * useDeconvolution is set.
  *
  * Pins:
  *   - every peak clears the amplitude criterion and sits on a local maximum

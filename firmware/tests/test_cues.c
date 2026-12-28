@@ -1,12 +1,11 @@
 // test_cues.c — Host-side test for flipper/biomap_cues_flipper.c: each cue
-// in core/biomap_cues.h gives exactly the light and tones the app used for
-// that moment before cues existed, light-only cues never touch the speaker
-// (they are sent with the app's lock held, where a tone would freeze the
-// screen), and Options > Sound off silences every tone but keeps the light.
+// in core/biomap_cues.h gives exactly the light and tones listed for that
+// moment below, light-only cues never touch the speaker (they are sent with
+// the app's lock held, where a tone would freeze the screen), and Options >
+// Sound off silences every tone but keeps the light.
 //
-// The expected table below was written from the code the cues replaced
-// (the old sequences in biomap_session.c and biomap.c, and the tones in
-// flipper/sound.h, whose values didn't change), not from the cue file.
+// The expected table below is written out by hand, not taken from the cue
+// file, so a slip in the cue file shows up here.
 //
 // Build: ./run_tests.sh (or see that script for the raw gcc invocation).
 
@@ -79,8 +78,8 @@ static int count_notes(const Expected* e) {
 // Every cue, Sound on: the same lights, tones (pitch and volume) and order
 // as before. Tone lengths aren't checked: the shims' furi_delay_ms() records
 // nothing.
-static void test_each_cue_matches_old_response(void) {
-    printf("Running test_each_cue_matches_old_response...\n");
+static void test_each_cue_gives_its_light_and_tones(void) {
+    printf("Running test_each_cue_gives_its_light_and_tones...\n");
     for(int c = 0; c < BioMapCueCount; c++) {
         const Expected* e = &expected[c];
         assert(e->order && "cue missing from the expected table");
@@ -155,7 +154,7 @@ static void test_sound_cues_need_no_notifications(void) {
 }
 
 int main(void) {
-    test_each_cue_matches_old_response();
+    test_each_cue_gives_its_light_and_tones();
     test_light_cues_never_touch_speaker();
     test_sound_off_keeps_lights();
     test_sound_cues_need_no_notifications();

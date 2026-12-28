@@ -455,9 +455,9 @@ test('metaCorrelation: inverse-variance weighting — long walks outweigh a shor
     return { x, y };
   };
   // Two long walks with a clear effect + one short, uninformative walk (no
-  // effect, n=11). Equal-weighting (old behaviour) would average all three
-  // Fisher-z's and drag the pooled r down toward ~0.47; inverse-variance
-  // weighting keeps it near the two long walks' value (~0.60).
+  // effect, n=11). Equal weighting would average all three Fisher-z's and drag
+  // the pooled r down toward ~0.47; inverse-variance weighting keeps it near
+  // the two long walks' value (~0.60).
   const res = StatsMath.metaCorrelation([
     walk(150, 0.5),
     walk(150, 0.5),
@@ -471,10 +471,9 @@ test('metaCorrelation: inverse-variance weighting — long walks outweigh a shor
 });
 
 test('metaCorrelation: operating characteristics — FPR at/below nominal, power scales with K (trimmed simulation)', () => {
-  // Fuller sweep in scratchpad/meta_sim.js; recorded in the project memory.
   // Slow AR(1) predictor crossed once per walk + AR(1) noise — the real
-  // single-walk regime. This trimmed run just guards against a regression to
-  // false-positive inflation or a total loss of power.
+  // single-walk regime. This trimmed run guards against false-positive
+  // inflation or a total loss of power.
   const S = lcg(918273);
   const gauss = () => {
     let u = 0,
@@ -716,7 +715,7 @@ test('_logBeta: B(0.5,0.5)=pi via log-gamma (single code path, no small-paramete
   closeTo(StatsMath._logBeta(0.5, 0.5), Math.log(Math.PI), 1e-6);
 });
 
-test('_logBeta: stays finite for a large first parameter (regression — the old small-parameter branch overflowed to NaN here)', () => {
+test('_logBeta: stays finite for a large first parameter', () => {
   // df/2 = 1000 with b = 0.5 is exactly what _tTestPValue feeds for an
   // n ~= 2002 sample. Math.pow(1000, 999.5) is Infinity; the log-gamma
   // path must not be.
@@ -771,7 +770,7 @@ test('_tTestPValue: matches reference values across a wide df range, including t
   );
 });
 
-test('calculatePearsonCorrelation: large autocorrelation-free sample returns a finite p-value (regression for the log-beta overflow)', () => {
+test('calculatePearsonCorrelation: large autocorrelation-free sample returns a finite p-value', () => {
   const x = [];
   const y = [];
   for (let i = 0; i < 1500; i++) {

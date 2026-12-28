@@ -13,11 +13,11 @@ Two independent, from-scratch Python peak-pickers are applied to the SAME
 reference decomposition, differing ONLY in where candidate apex positions
 come from - every other gate (trough-to-peak amplitude floor, SNR) is
 identical between them, so this is a controlled ablation of exactly the
-one variable BioMapping's 2026-09-12 fix changed, not a comparison muddied
-by also changing how strict the final gate is:
+one variable, not a comparison muddied by also changing how strict the
+final gate is:
   - 'naive': candidates are every local maximum of the smoothed
-    reconstruction r = M*q (a blind scan) - BioMapping's own pre-fix
-    algorithm, and the convention most toolboxes' default peak-picker uses.
+    reconstruction r = M*q (a blind scan) - the convention most
+    toolboxes' default peak-picker uses.
   - 'driver': candidates are local maxima of the sparse driver p = A*q,
     each resolved to its true apex in the reconstruction via a
     kernel-offset search window - BioMapping's current shipped algorithm

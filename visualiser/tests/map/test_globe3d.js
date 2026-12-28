@@ -750,7 +750,7 @@ test('renderData colours the wall by an OSM environmental metric, not raw GSR', 
   mgr.flyToTrack = () => {};
 
   // gsr is constant (99) while greenPct spans 10..90 — if the wall fell back to
-  // raw GSR (the old bug) it would land in the top bucket instead of the middle.
+  // raw GSR it would land in the top bucket instead of the middle.
   const analyzer = withJoin({
     raw: [
       { gsr: 99, osm_green_pct_50m: 10 },
@@ -2187,7 +2187,7 @@ test('hotspot tour camera: side-on angled framing never flips the long way aroun
   );
 
   // Hop from idx5 (51.5025N) to idx20 (51.51N) is ~835m -> duration scales up
-  // from the 2.2s floor, well past the fixed 1.6s the old chase-cam used.
+  // from the 2.2s floor.
   assert.ok(
     flights[1].duration > 2.2 && flights[1].duration <= 6.5,
     `leg duration scales with hop distance (got ${flights[1].duration})`,
@@ -2236,20 +2236,15 @@ test("hotspot tour camera picks whichever side keeps the shortest turn from the 
 });
 
 test('camera heading for a tour step depends only on the live camera heading, never on drifted state carried from earlier steps', () => {
-  // Regression test for a real bug: an earlier version tracked its own
-  // "last chosen heading" across steps instead of reading the camera's live
-  // heading fresh each time. Cesium's flyTo interpolator only ever corrects
-  // its live heading by a SINGLE +/-2*PI shift to land within one turn of
-  // whatever heading it's given — it does not correct for a target that's
-  // already several turns away from reality. A self-tracked reference is
-  // only ever kept within one turn of the *previous* step's reference, so
-  // over many tour stops it can silently drift multiple full turns away
-  // from where the camera really is; once handed to flyTo, that drifted
-  // target made the camera visibly spin through several full rotations to
-  // get there. The fix removed that tracking entirely — this test proves a
-  // step's chosen heading is fully determined by its own waypoint and
-  // whatever the camera's live heading happens to be, never by whether (or
-  // how) earlier steps were played.
+  // Cesium's flyTo interpolator only ever corrects its live heading by a SINGLE
+  // +/-2*PI shift to land within one turn of whatever heading it's given — it
+  // does not correct for a target that's already several turns away from
+  // reality. A heading remembered from step to step could drift multiple full
+  // turns away from where the camera really is, and flyTo would then spin the
+  // camera through several full rotations to get there. So a step's chosen
+  // heading must be fully determined by its own waypoint and whatever the
+  // camera's live heading happens to be, never by whether (or how) earlier
+  // steps were played.
   freshEnv();
   const { GSRGlobeManager } = loadFresh();
   const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
@@ -2279,10 +2274,9 @@ test('camera heading for a tour step depends only on the live camera heading, ne
   mgr.viewer.camera.heading = primedHeading;
   mgr._executeTourStep(1);
 
-  // Play step 0 first (the stub camera never actually moves, which is
-  // exactly the case that used to let internal heading-tracking drift), then
-  // re-prime the same live heading before step 1 and confirm it lands on the
-  // identical heading either way.
+  // Play step 0 first (the stub camera never actually moves, so any heading
+  // carried over from step 0 would show), then re-prime the same live heading
+  // before step 1 and confirm it lands on the identical heading either way.
   const flightsPlayed = [];
   mgr.viewer.camera.flyTo = (opts) => flightsPlayed.push(opts);
   mgr.viewer.camera.heading = primedHeading;

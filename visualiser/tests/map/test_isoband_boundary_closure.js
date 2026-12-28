@@ -1,5 +1,5 @@
 /**
- * Regression tests for ContourRingGeometry.closeOpenPaths / tangentExtrapolate — closing
+ * Tests for ContourRingGeometry.closeOpenPaths / tangentExtrapolate — closing
  * isoband fills at the edge of the grid/map extent so they read as continuing
  * into an unbounded field (extrapolated past the edge along their own tangent,
  * or — when the correct side to close on isn't the immediately-adjacent one —
@@ -7,11 +7,9 @@
  * rectangle) rather than being squared off with straight lines.
  *
  * Which pair of open ends belong together, and which way to walk, is decided
- * from the real grid's own boundary values, not guessed from arc length (the
- * bug in an earlier version of this code) or given up on in favor of a blocky
- * per-cell tiling (a later, blockier workaround). There's no clip-path and no
- * invisible geometry any more: the export canvas is grown up front
- * (_expandCanvasForIsobands) to fit whatever the closure produces, so
+ * from the real grid's own boundary values, not guessed from arc length. There
+ * is no clip-path and no invisible geometry: the export canvas is grown up
+ * front (_expandCanvasForIsobands) to fit whatever the closure produces, so
  * everything drawn here is meant to be visible.
  *
  * Run: node --test tests/map/test_isoband_boundary_closure.js
@@ -145,15 +143,12 @@ test('a peak in a corner of the grid closes along the right edges', () => {
 
 // adversarial case — the correct closing side is the LONG way around ─
 // Almost the entire boundary is "inside" the band except a small notch on the
-// left edge. An earlier (reverted) version of this code picked whichever arc
-// between the two open ends was numerically *shorter* — here that's the tiny
-// notch-side arc, which is wrong (it's outside the band). A later version
-// (tangent-extrapolate the open path and bridge its own two ends directly, with
-// no boundary walk at all) also got this wrong in a different way: it silently
-// dropped the entire rest of the "inside" area, filling only a small sliver near
-// the notch instead of almost the whole grid. The fix must actually enclose the
-// large "inside" area, which this test checks directly via the true rendered
-// area rather than inspecting internal traversal details.
+// left edge. Picking the numerically *shorter* arc between the two open ends
+// would take the tiny notch-side arc, which is wrong (it's outside the band).
+// Bridging the two ends directly, with no boundary walk, would fill only a
+// small sliver near the notch. The closure must enclose the large "inside"
+// area, which this test checks via the true rendered area rather than by
+// inspecting internal traversal details.
 test('when the inside is almost the whole edge, the shape closes the long way round', () => {
   const rows = 9,
     cols = 9;
@@ -187,7 +182,7 @@ test('when the inside is almost the whole edge, the shape closes the long way ro
   // then extends further still past the edges (by design, since the boundary
   // walk nudges outward and the open ends extrapolate past the edge too) — so
   // its area should be comfortably *larger* than the grid's own area, not a
-  // small fraction of it (the bug this test catches produced ~20%).
+  // small fraction of it (bridging the two ends directly gives ~20%).
   assert(
     ringArea > 0.8 * gridArea,
     `Closed ring encloses (comfortably more than) the grid's own area — i.e. took the LONG (correct) ` +
@@ -197,7 +192,7 @@ test('when the inside is almost the whole edge, the shape closes the long way ro
 
 // edge isolines extrapolate past the boundary (no square-off), stay
 // smooth (no straight lines), and nothing needs to be hidden
-// By design, the rendered curve now deliberately extends past the real domain
+// By design, the rendered curve deliberately extends past the real domain
 // bounds — that's the "infinite field" look: rather than being squared off
 // against the boundary rectangle with straight lines, each open end continues
 // along its own tangent past the edge, and — where a longer closure is needed —
@@ -274,9 +269,9 @@ test('contour lines run past the edge and stay smooth', () => {
     rings.forEach((ring, i) => {
       const d = renderRing(ring, project);
 
-      // The visible curve must actually extend past the boundary now — that's
-      // the point of this feature — and must do so smoothly (Bézier), not with
-      // a straight-line square-off right at the edge.
+      // The visible curve must extend past the boundary, and must do so
+      // smoothly (Bézier), not with a straight-line square-off right at the
+      // edge.
       assert(
         d.includes(' C'),
         `${name} ring ${i}: still uses smooth Bézier curves`,
@@ -359,9 +354,9 @@ test('closing 25 levels on an 80x80 grid is quick', () => {
   assert(totalRings >= contourCount, 'every contour level gives a closed ring');
 });
 
-// _expandCanvasForIsobands actually grows the canvas to fit
-// Nothing should be hidden any more: the canvas must grow (and the projection
-// shift) so the full extrapolated/nudged isoband geometry lands inside it.
+// _expandCanvasForIsobands grows the canvas to fit
+// Nothing may be hidden: the canvas must grow (and the projection shift) so the
+// full extrapolated/nudged isoband geometry lands inside it.
 test('_expandCanvasForIsobands: the page grows to fit the whole shape', () => {
   const rows = 20,
     cols = 20;
@@ -425,8 +420,8 @@ test('_expandCanvasForIsobands: the page grows to fit the whole shape', () => {
   );
 
   // Re-render the isoband layer against the EXPANDED projection and confirm the
-  // real, full geometry now lands entirely inside the new canvas — nothing
-  // clipped, nothing left hanging outside.
+  // real, full geometry lands entirely inside the new canvas — nothing clipped,
+  // nothing left hanging outside.
   const surf = GSRMapExporter._surface(expanded);
   assert(surf.isobands.length > 0, 'Sanity: isobands are actually produced');
   let minX = Infinity,
@@ -453,15 +448,12 @@ test('_expandCanvasForIsobands: the page grows to fit the whole shape', () => {
   );
 });
 
-// _expandCanvasForIsobands shifts ctx.r by the same margin it
-// shifts the vector projection by, so _tiles() (which positions tiles from
-// raw getBoundingClientRect() values against ctx.r, not through project())
-// stays aligned with the expanded canvas instead of being left anchored to
-// the pre-expansion origin. Reported bug: exported maps were missing a
-// chunk of background tiles (reported as "bottom right, about half") —
-// traced to exactly this: ctx.r was never touched by this function, so any
-// marginLeft/marginTop shift here silently misaligned the whole tile layer
-// against the (correctly shifted) vector layers built on top of it.
+// _expandCanvasForIsobands shifts ctx.r by the same margin it shifts the vector
+// projection by, so _tiles() (which positions tiles from raw
+// getBoundingClientRect() values against ctx.r, not through project()) stays
+// aligned with the expanded canvas. If ctx.r stayed at the pre-expansion
+// origin, the whole tile layer would sit out of line with the vector layers on
+// top of it, and the exported map would miss a chunk of background tiles.
 test('_expandCanvasForIsobands: the map tiles move by the same margin as the drawing', () => {
   const rows = 20,
     cols = 20;
@@ -564,22 +556,17 @@ test('_expandCanvasForIsobands: the map tiles move by the same margin as the dra
   );
 });
 
-// _ensureTileCoverage temporarily inflates what map.getSize()
-// reports so Leaflet's GridLayer._update() — whose fetch range is built
-// purely from map.getSize(), NOT from keepBuffer (verified against
-// leaflet@1.9.4's actual source: keepBuffer only controls which ALREADY-
-// loaded tiles survive a prune on pan, it plays no part in deciding what
-// gets newly fetched) — requests tiles covering ctx.tileMargin before
-// capture, instead of leaving it as genuinely-undownloaded geography (see
-// _expandCanvasForIsobands's tileMargin doc comment — the deeper bug behind
-// Test 6's misalignment fix: even with tiles correctly repositioned, a
-// margin the live viewport never showed was never downloaded in the first
-// place, reported as a solid blank/black region wherever the isobands
-// pushed the canvas out furthest). An earlier version of this fix bumped
-// keepBuffer instead, which — per the source check above — never actually
-// requested any extra tiles at all. Fakes stand in for Leaflet's real Map/
-// GridLayer, modeling only the getSize()/_update()/_noTilesToLoad()/on()/
-// off() surface _ensureTileCoverage actually touches.
+// _ensureTileCoverage temporarily inflates what map.getSize() reports so
+// Leaflet's GridLayer._update() requests tiles covering ctx.tileMargin before
+// capture. The live viewport never showed that margin, so its tiles were never
+// downloaded: without this it exports as a solid blank/black region wherever
+// the isobands push the canvas out furthest (see _expandCanvasForIsobands's
+// tileMargin doc comment). It has to be getSize(), because _update() builds its
+// fetch range purely from that (leaflet@1.9.4). keepBuffer only controls which
+// ALREADY-loaded tiles survive a prune on pan; it plays no part in what gets
+// newly fetched. Fakes stand in for Leaflet's real Map/GridLayer, modelling only
+// the getSize()/_update()/_noTilesToLoad()/on()/off() surface
+// _ensureTileCoverage actually touches.
 test('_ensureTileCoverage: asks for tiles over the larger page, then puts the map size back', () => {
   test('_ensureTileCoverage temporarily inflates map.getSize() during _update(), restores it, and resolves cleanly when missing', async () => {
     function fakePoint(x, y) {
@@ -680,6 +667,6 @@ test('_ensureTileCoverage: asks for tiles over the larger page, then puts the ma
       { tileMargin: { left: 500, top: 0, right: 0, bottom: 0 } },
       { baseTileLayer: null, map: {} },
     );
-    console.log('Isoband Boundary Closure Regression Test: ALL PASSED');
+    console.log('Isoband Boundary Closure Test: ALL PASSED');
   });
 });

@@ -100,11 +100,7 @@ test('slider in the page: "Response delay", 0–8 s in 0.1 s steps, starting at 
     assert.match(input[0], new RegExp(`${attr}="${val}(\\.0)?"`), attr);
   }
   assert.match(html, />\s*Response delay\s*</);
-  assert.doesNotMatch(
-    html,
-    /id="gpsPeakLatency"/,
-    'the old per-walk slider is gone',
-  );
+  assert.doesNotMatch(html, /id="gpsPeakLatency"/, 'no per-walk slider');
 });
 
 // ── The join ────────────────────────────────────────────────────────────────

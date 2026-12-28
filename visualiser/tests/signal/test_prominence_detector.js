@@ -18,7 +18,7 @@
  *   - one _topographicProminence sweep per analyze()
  *   - deconvolution state untouched; precedence over deconvolution
  *   - a sub-threshold crest wiggle does not collapse the response's amplitude
- *     (threshold-aware onset) — regression for the demo-track "P1"
+ *     (threshold-aware onset)
  *   - hotspot ranking uses prominence in this mode
  *
  * Every check runs on the demo walk (in git, so it runs everywhere) and,
@@ -131,9 +131,9 @@ function checkWalk(walk, csvText) {
     `every isolated large SCR is retained (${keptBig}/${isolatedBig.length})`,
   );
 
-  // Min SNR does not gate this mode; only Min Peak Quality does. (The rise /
-  // half-recovery / skew morphology params were removed with the greedy detector;
-  // passing them here also confirms unknown params are ignored, not applied.)
+  // Min SNR does not gate this mode; only Min Peak Quality does. (There are
+  // no rise / half-recovery / skew morphology params; passing them here also
+  // confirms unknown params are ignored, not applied.)
   const tightShape = analyze({
     usePeakProminence: true,
     shapeMinRiseTime: 1.0,
@@ -335,10 +335,10 @@ function checkWalk(walk, csvText) {
       reachedBase(THR * 5) === false,
       'a notch deeper than peakThreshold stops the walk-back (distinct partial recovery)',
     );
-    // Legacy path (minDip 0) is unchanged: stops at the first local minimum.
+    // With minDip 0 it stops at the first local minimum.
     assert(
       PeakShape.findOnsetIndex(mk(THR * 0.5), 23, 50) === 21,
-      'minDip=0 keeps the original behaviour (stops at the first local minimum)',
+      'minDip=0 stops at the first local minimum',
     );
   }
 

@@ -2,10 +2,10 @@
  * OSM overlay stability across render cycles.
  *
  * The overlay (2D vector shapes) is area-scoped, not path-scoped: a GSR/GPS
- * slider re-render must not disturb it. The fix is simply that clearMap() no
- * longer clears it — so renderData()'s clear+rebuild leaves it in place — and
- * GSRUI.syncOsmOverlay() only runs on real changes (track switch, enrichment,
- * surface switch, "no tracks" reset), never from the render loop.
+ * slider re-render must not disturb it. clearMap() leaves it alone, so
+ * renderData()'s clear+rebuild keeps it in place, and GSRUI.syncOsmOverlay()
+ * only runs on real changes (track switch, enrichment, surface switch, "no
+ * tracks" reset), never from the render loop.
  *
  * Run: node --test tests/map/test_osm_overlay_stability.js
  */
@@ -52,7 +52,7 @@ async function setup() {
   return { w, mgr, drawSpy };
 }
 
-test('clearMap() no longer tears down the OSM overlay', async () => {
+test('clearMap() leaves the OSM overlay in place', async () => {
   const { mgr } = await setup();
   mgr.drawOsmShapes({ ways: [way('a', { building: 'yes' })], relations: [] });
   assert.ok(mgr.osmLayers.length > 0);

@@ -655,11 +655,10 @@ function checkWalk(walk, csvText, opts = {}) {
     );
   }
 
-  // Refactor guard: perTrackNorm applies (v - mean) / std at sample time instead
-  // of building a standardised copy of the series. Because standardisation is
-  // linear it commutes with the moving-average smooth, so the result must be
-  // cell-identical to the old path — reproduced here by feeding a pre-standardised
-  // series in with normalizeZScore:false.
+  // perTrackNorm applies (v - mean) / std at sample time instead of building a
+  // standardised copy of the series. Standardisation is linear, so it commutes
+  // with the moving-average smooth: the result must be cell-identical to
+  // feeding in a series standardised beforehand with normalizeZScore:false.
   {
     const SERIES = {
       gsr: 'filtered',
@@ -712,7 +711,7 @@ function checkWalk(walk, csvText, opts = {}) {
       }
       assert(
         cmp > 20 && maxAbs < 1e-9,
-        `'${src}': normalize path is cell-identical to the old pre-standardised-copy path (max|Δ|=${maxAbs.toExponential(2)} over ${cmp} cells)`,
+        `'${src}': normalize path is cell-identical to feeding in a pre-standardised copy (max|Δ|=${maxAbs.toExponential(2)} over ${cmp} cells)`,
       );
     }
   }
@@ -901,10 +900,8 @@ function checkWalk(walk, csvText, opts = {}) {
   // 6g. Full pipeline: analyze() with useDeconvolution=true.
   // This exercises the GLOBAL deconvolution pipeline (_runDeconvolutionPipeline):
   // one deconvolve() pass over the whole track, one detectImpulses() pass with
-  // minImpulseGapSec enforced across the entire signal — not per-peak local
-  // windows, which previously let the same SCR be explained twice from two
-  // overlapping windows and inflated peak counts ~4x with >50% of peaks within
-  // 0.3s of a neighbour on real recordings.
+  // minImpulseGapSec enforced across the entire signal. Per-peak local windows
+  // would overlap, explain the same SCR twice and inflate the peak count ~4x.
   const deconvAnalyzer2 = new GSRAnalyzer();
   deconvAnalyzer2.parseCSV(csvText);
   const deconvPeakThreshold = 0.05;
@@ -920,27 +917,23 @@ function checkWalk(walk, csvText, opts = {}) {
     `  Deconv pipeline: ${deconvAnalyzer2.phasicDriverPeaks.length} driver impulses → ${deconvAnalyzer2.peaks.length} detected peaks`,
   );
 
-  // Regression guard: on this test fixture, matching pursuit should converge
-  // (residual < convTol) within the configured maxIter budget, not get
-  // silently truncated. GSR_CONST.SCRF.maxIter previously defaulted to 50 —
-  // fine for the old per-peak ±5s-window design, but far too low once
-  // deconvolution runs once globally over a whole track (a 920s real
-  // recording needed 424 iterations to converge naturally). If this starts
-  // failing, maxIter needs to scale with expected recording length again.
+  // On this test fixture, matching pursuit should converge (residual < convTol)
+  // within GSR_CONST.SCRF.maxIter, not get silently cut short. Deconvolution
+  // runs once over the whole track, so the iterations needed grow with the
+  // recording (a 920s walk needed 424). If this starts failing, maxIter needs
+  // to scale with recording length.
   assert(
     !deconvAnalyzer2.phasicDeconvTruncated,
     'Global matching pursuit converges within maxIter on the test fixture (not truncated)',
   );
 
-  // Regression guard: peaks built from scanning the reconstructed phasicClean
-  // curve for local maxima (_detectPeaksFromCurve — see its doc comment for
-  // why this replaced the earlier atom-level "run consolidation" pass) should
-  // naturally avoid long trains of closely-spaced peaks, since atoms whose
-  // summed kernels don't produce distinguishable local maxima collapse into
-  // one peak by construction, with no separate merge step needed. A handful of
-  // runs of 3+ peaks within 3s can still be legitimate (genuinely rapid
-  // separate SCRs distinguishable on the reconstructed curve), but it should
-  // be the exception, not common.
+  // Peaks come from the local maxima of the reconstructed phasicClean curve
+  // (_detectPeaksFromCurve — see its doc comment), so atoms whose summed
+  // kernels don't produce distinguishable maxima become one peak, with no
+  // separate merge step. That should avoid long trains of closely-spaced peaks.
+  // A handful of runs of 3+ peaks within 3s can still be legitimate (genuinely
+  // rapid separate SCRs distinguishable on the reconstructed curve), but it
+  // should be the exception, not common.
   {
     const sortedByTime = deconvAnalyzer2.peaks
       .map((p) => p.time)
@@ -967,11 +960,9 @@ function checkWalk(walk, csvText, opts = {}) {
     );
   }
 
-  // Regression guard: no two accepted peaks may be closer than the module's
-  // own minImpulseGapSec — this is exactly the invariant the old per-peak-window
-  // refinement violated (duplicate/near-duplicate detections from overlapping
-  // windows). Enforcing it globally, once, over the whole driver rules this out
-  // structurally rather than by chance.
+  // No two accepted peaks may be closer than the module's own minImpulseGapSec.
+  // The gap is enforced once, over the whole driver, so the same SCR can't be
+  // reported twice.
   if (deconvAnalyzer2.peaks.length > 1) {
     const sortedTimes = deconvAnalyzer2.peaks
       .map((p) => p.time)
@@ -986,9 +977,8 @@ function checkWalk(walk, csvText, opts = {}) {
     );
   }
 
-  // Regression guard: peakThreshold must be enforced on every deconvolution
-  // peak, same contract as the non-deconvolution path — a prior bug let
-  // split/sibling peaks through with amplitude below the configured threshold.
+  // peakThreshold must be enforced on every deconvolution peak, the same
+  // contract as the non-deconvolution path.
   const belowThreshold = deconvAnalyzer2.peaks.filter(
     (p) => p.amplitude < deconvPeakThreshold,
   );
@@ -998,8 +988,7 @@ function checkWalk(walk, csvText, opts = {}) {
     `All deconv peaks respect peakThreshold (${belowThreshold.length} violations)`,
   );
 
-  // With deconvolution enabled, the driver/clean-phasic state should actually
-  // be populated (previously declared but always empty, regardless of mode).
+  // With deconvolution enabled, the driver/clean-phasic state must be filled in.
   assert(
     deconvAnalyzer2.phasicDriver.length === phasicRaw.length,
     'phasicDriver populated when deconvolution enabled',
@@ -1092,9 +1081,8 @@ function checkWalk(walk, csvText, opts = {}) {
       `no two hotspots closer than ${minSepM} m (closest pair ${isFinite(meMinPair) ? meMinPair.toFixed(1) : 'n/a'} m)`,
     );
 
-    // The whole point of switching to a percentile: this must stay a small
-    // fraction of the census regardless of how many peaks exist, not scale up
-    // to "most peaks" the way the old score>=0.5 threshold could.
+    // The percentile keeps this a small fraction of the census however many
+    // peaks exist. A fixed score cut-off could let most peaks through.
     assert(
       deconvAnalyzer2.memorableEvents.length <=
         Math.max(1, Math.ceil(activeCount * 0.05)),
@@ -1163,12 +1151,11 @@ function checkWalk(walk, csvText, opts = {}) {
     `  Without deconv: ${deconvAnalyzer.peaks.length} peaks | With deconv: ${deconvAnalyzer2.peaks.length} peaks`,
   );
 
-  // 6h. Toggle-sequence regression guard: re-running analyze() with
-  // useDeconvolution flipping off->on->off->on on ONE shared instance must
-  // produce results identical to a fresh instance run once in that mode —
-  // no leftover state from the other mode may leak through (this caught a
-  // real bug: _phasicOrig wasn't cleared when switching back to non-deconv,
-  // so it stayed truthy after being toggled off).
+  // 6h. Toggle sequence: re-running analyze() with useDeconvolution flipping
+  // off->on->off->on on ONE shared instance must produce results identical to a
+  // fresh instance run once in that mode — no leftover state from the other
+  // mode may leak through (_phasicOrig, for one, must be cleared when switching
+  // back to non-deconv).
   function snapshotAnalyzer(a) {
     return {
       peaksSig: a.peaks
@@ -1250,33 +1237,10 @@ function checkWalk(walk, csvText, opts = {}) {
     'Non-deconvolution path: no _phasicOrig backup',
   );
 
-  // 6j. Agreement-rate regression guard: for "isolated" default-detector peaks
-  // (>=3s from any other default-detector peak — no superposition ambiguity, so
-  // both detectors should find the same event), deconvolution mode must find
-  // a matching peak nearby most of the time.
-  //
-  // History: an early version of a since-removed run-consolidation pass had no
-  // time cap on top of its trough-height criterion, merging genuinely separate
-  // SCRs up to 5-6s apart into a larger neighbor whenever the absolute signal
-  // level between them never fully returned to zero — agreement on real data
-  // was only 62-76%. A gap cap (kernel halfRecoveryTime) brought it to 91-94%,
-  // but was later found to still transitively over-merge chains of atoms each
-  // individually within the cap of its neighbor (confirmed on track 059: a
-  // 6-atom, 6.5s chain collapsed to 1 peak, discarding two atoms individually
-  // ~50-60% the size of the "survivor"). Consolidation was replaced entirely
-  // with local-maxima scanning directly on the reconstructed phasicClean curve
-  // (see _detectPeaksFromCurve()'s doc comment in analyzer.mjs) — a parameter-
-  // free approach, not re-tuned against this fixture. On track 053 (the
-  // project's primary, most heavily audited real-world validation track) this
-  // raised agreement further, 91.1% -> 97.8%. On this fixture (048) it eased
-  // slightly, 91% -> 84%; every new mismatch traced to a small (~0.05-0.10uS),
-  // near-threshold peak with a comparable-amplitude decon peak nearby but just
-  // outside the 1.5s matching window — the same "marginal, not a bug" pattern
-  // documented for track 053's own residual mismatches, not a new failure
-  // mode. Floor lowered to 75% here specifically (comfortably below the
-  // measured 84%, but still far above the pre-fix 62-76% bug range) so a real
-  // regression is still caught; track 053's own dedicated test file keeps a
-  // tighter 85% floor since it measured higher there.
+  // 6j. Agreement rate: for "isolated" default-detector peaks (>=3s from any
+  // other default-detector peak — no superposition ambiguity, so both detectors
+  // should find the same event), deconvolution mode must find a matching peak
+  // nearby most of the time.
   {
     const offTimes = freshOff.peaks.map((p) => p.time).sort((a, b) => a - b);
     const isolatedPeaks = freshOff.peaks.filter((p) => {
@@ -1296,12 +1260,10 @@ function checkWalk(walk, csvText, opts = {}) {
         );
         if (closest && Math.abs(closest.time - p.time) <= 1.5) matched++;
       }
-      // Floor at 55%: post-rescaling, MP amplitude overestimation is corrected
-      // (see the rescaleAmplitudes step in _runDeconvolutionPipeline). On track
-      // 048 with peakThreshold=0.05µS this drops the measured rate from ~84% to
-      // ~59% because ~24 peaks that were only above threshold due to MP inflation
-      // are correctly removed. The floor is set at 55% to give headroom while
-      // still catching the original consolidation regression (62–76%) immediately.
+      // Measured: 94% on the demo walk, 74% on walk 048. Amplitude rescaling
+      // (the rescaleAmplitudes step in _runDeconvolutionPipeline) can take small
+      // peaks near peakThreshold (0.05µS) below it, so some misses are expected.
+      // The 55% floor leaves room for legitimate tuning shifts.
       const rate = matched / isolatedPeaks.length;
       console.log(
         `  Agreement on isolated peaks: ${matched}/${isolatedPeaks.length} (${(rate * 100).toFixed(0)}%)`,

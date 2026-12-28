@@ -2,16 +2,12 @@
  * SCR Deconvolution — real-world regression suite using biomap_053.csv.
  *
  * Track 053 is the reference "hard case" for this feature: a busy 920s
- * walking recording with a known gait-synchronized ~2Hz motion artifact
- * (see the track 053/048/054/055 circuit-health analysis earlier in this
- * project) and the source of every screenshot-driven bug report that shaped
- * this pipeline (missed compound peaks, multiple markers on one hump,
- * swallowed second peaks). test_all_pipelines.js already exercises
- * deconvolution against track 048 as part of the general pipeline suite;
- * this file is specifically about pinning down real-world behavior on the
- * busier, harder track so regressions in future changes are caught against
- * the exact data that has driven every fix so far, not just synthetic or
- * lighter-weight fixtures.
+ * walking recording with a known gait-synchronized ~2Hz motion artifact, and
+ * compound peaks that are easy to get wrong (missed, marked several times on
+ * one hump, or swallowed by a neighbour). test_all_pipelines.js already
+ * exercises deconvolution against track 048 as part of the general pipeline
+ * suite; this file pins down real-world behavior on the busier, harder track,
+ * not just on synthetic or lighter-weight fixtures.
  *
  * Every check runs on the demo walk (in git, so it runs everywhere) and,
  * when tracks/ is here, on walk 053.
@@ -117,14 +113,13 @@ function checkWalk(walk, csvText) {
   );
 
   // Physiologically plausible rate: even a busy/high-arousal walking track
-  // shouldn't produce an implausible NS-SCR rate. The original buggy
-  // per-peak-window implementation produced ~92/min on this exact track;
-  // current pipeline should be well clear of that.
+  // shouldn't produce an implausible NS-SCR rate. Explaining the same SCR from
+  // several overlapping windows would give ~92/min on this track.
   const durationMin = (on.raw[on.raw.length - 1].time - on.raw[0].time) / 60;
   const rate = on.peaks.length / durationMin;
   assert(
     rate > 1 && rate < 40,
-    `Peak rate is physiologically plausible: ${rate.toFixed(2)}/min (not the ~92/min the original per-window bug produced)`,
+    `Peak rate is physiologically plausible: ${rate.toFixed(2)}/min (want 1–40)`,
   );
 
   // No amplitude-threshold violations.
@@ -147,9 +142,9 @@ function checkWalk(walk, csvText) {
 
   // Peak markers land at (or very near) the true local maximum of the
   // *reconstructed* phasicClean curve — that is the signal peaks are
-  // actually measured from.  Checking against phasicOrig is no longer
-  // meaningful: after post-hoc amplitude rescaling (see _runDeconvolutionPipeline)
-  // cleanVals is legitimately lower than phasicOrig at many positions, so
+  // actually measured from. phasicOrig would be the wrong check: after
+  // amplitude rescaling (see _runDeconvolutionPipeline) cleanVals is
+  // legitimately lower than phasicOrig at many positions, so
   // trueMax(phasicOrig) > p.value would flag correct behaviour as a failure.
   {
     const cleanVals = on.phasic.map((d) => d.val); // == phasicClean after decon pipeline
@@ -164,11 +159,11 @@ function checkWalk(walk, csvText) {
         if (cleanVals[i] > trueMax) trueMax = cleanVals[i];
       // Flag a peak as "off" only if the window's true max exceeds the detected
       // peak value by more than 50% of the peak's own amplitude AND by more
-      // than 0.05µS.  This distinguishes the original onset-as-apex regression
-      // (markers at near-baseline, differing by a full SCR amplitude) from
-      // normal reconstructed-signal behaviour where a slightly taller
-      // neighbouring bump or post-reconstruction plateau can sit just inside
-      // the ±0.5s window without representing a misplacement.
+      // than 0.05µS.  This tells an onset mistaken for an apex (a marker at
+      // near-baseline, differing by a full SCR amplitude) from normal
+      // reconstructed-signal behaviour where a slightly taller neighbouring
+      // bump or post-reconstruction plateau can sit just inside the ±0.5s
+      // window without representing a misplacement.
       const diffThreshold = Math.max(0.05, p.amplitude * 0.5);
       if (trueMax > p.value + diffThreshold) {
         offApex++;
@@ -179,7 +174,7 @@ function checkWalk(walk, csvText) {
     console.log(
       `  Peak markers off true local max: ${offApex}/${on.peaks.length} (${(offApexRate * 100).toFixed(1)}%), max diff ${maxDiff.toFixed(4)}uS`,
     );
-    // Rate guard: catches the onset-as-apex regression (markers at near-baseline,
+    // Rate guard: catches onsets mistaken for apexes (markers at near-baseline,
     // ~100% off) without requiring the absolute max-diff to be tight — after
     // amplitude rescaling, cleanVals peaks can legitimately sit below phasicOrig
     // and a broader bump's apex may sit just outside the ±0.5s window.
@@ -189,15 +184,13 @@ function checkWalk(walk, csvText) {
     );
   }
 
-  // Onset markers reflect the real (possibly still-elevated) signal value,
-  // not a hardcoded 0 — a real bug that broke the onset-connector line in
-  // the graph renderer for overlapping SCRs specifically. Peaks are now built by
-  // _detectPeaksFromCurve() scanning the reconstructed phasicClean curve
-  // directly (on.phasic, after the deconvolution pipeline runs), so onsetValue
-  // should match THAT curve at onsetIndex — the same curve index/time/value
-  // all come from — not the pre-deconvolution original (_phasicOrig), which
-  // was the right reference back when onset/apex were resolved against the
-  // raw noisy signal instead.
+  // Onset markers reflect the real (possibly still-elevated) signal value, not
+  // a hardcoded 0, which would break the graph's onset-connector line for
+  // overlapping SCRs. _detectPeaksFromCurve() scans the reconstructed
+  // phasicClean curve directly (on.phasic, after the deconvolution pipeline
+  // runs), so onsetValue should match THAT curve at onsetIndex — the same curve
+  // index/time/value all come from — not the pre-deconvolution original
+  // (_phasicOrig).
   {
     const cleanVals = on.phasic.map((d) => d.val);
     let mismatches = 0;
@@ -214,26 +207,14 @@ function checkWalk(walk, csvText) {
 
   // Agreement-rate check: for peaks the non-deconvolution shape-based detector
   // finds with no nearby ambiguity (>=3s from its own next-nearest peak),
-  // deconvolution should find a matching peak nearby most of the time. This is
-  // the check that caught the real over-merging bug in the run-consolidation
-  // pass (agreement was 62% before the gap-cap fix, 91% after, on this exact
-  // track).
+  // deconvolution should find a matching peak nearby most of the time.
   //
-  // Dropped from ~91% to ~84% when kernelSec was lengthened from 5s to 10s
-  // (5*tauSlow, fixing a real truncation bug — see GSR_CONST.SCRF.kernelSec's
-  // doc comment). Investigated on 2026-07-21: every one of the 7 new
-  // disagreements is a small-amplitude peak (0.027-0.047µS, barely above the
-  // 0.020 threshold) sitting 2-5s from a much larger neighboring peak whose
-  // decay tail now extends twice as far — i.e. the longer, more physically
-  // accurate kernel now resolves these as part of the larger neighbor's tail
-  // rather than as their own separate local maximum. That's the expected
-  // consequence of modeling superposition more accurately (the whole point of
-  // deconvolution in the first place), not a new failure mode — none of the 7
-  // are the "swallowed a genuinely large second peak" pattern the 62%-era bug
-  // produced. 80% is set as a floor with headroom below the newly-measured
-  // ~84%, not pinned exactly, so minor legitimate shifts from tuning elsewhere
-  // don't cause spurious failures — but a regression back toward the 62%
-  // pre-fix level will still be caught immediately.
+  // Some misses are expected: a small peak barely above the threshold, 2-5s
+  // from a much larger one, can be counted as part of the larger peak's decay
+  // tail (the kernel is 10s long — see GSR_CONST.SCRF.kernelSec's doc comment).
+  // That is what modelling overlapping responses should do. Swallowing
+  // genuinely large second peaks is not: merging neighbours that eagerly drops
+  // agreement to ~62% on this track.
   {
     const offTimes = off.peaks.map((p) => p.time).sort((a, b) => a - b);
     const isolated = off.peaks.filter((p) => {
@@ -258,11 +239,9 @@ function checkWalk(walk, csvText) {
       isolated.length >= 20,
       `Enough isolated peaks on ${walk} to make the agreement check meaningful (${isolated.length})`,
     );
-    // 75% floor: post-rescaling brings cleanVals peaks below phasicOrig in many
-    // places, which shifts some matches just outside the 1.5s window. The floor
-    // is set below the newly-measured ~75-80% range with headroom so legitimate
-    // tuning shifts don't cause spurious failures, while a regression back to
-    // the 62%-era over-merging bug would still fail immediately.
+    // Measured: 79% on walk 053, 90% on the demo walk. The 70% floor leaves room
+    // for legitimate tuning shifts, while merging neighbours too eagerly (~62%)
+    // still fails.
     assert(
       rate >= 0.7,
       `Deconvolution agrees with the default detector on >=70% of unambiguous isolated peaks (got ${(rate * 100).toFixed(1)}%)`,

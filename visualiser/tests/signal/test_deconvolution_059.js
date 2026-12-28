@@ -2,17 +2,13 @@
  * Deconvolution regression suite — track biomap_059.csv
  *
  * Track 059 is the project's longest recording: 60.5 minutes, 36,274 samples
- * at 10 Hz, 1,899 non-deconvolution peaks (31/min — a busy social walk).
- * It is specifically the track cited in _detectPeaksFromCurve()'s doc comment
- * for the 6-atom, 6.5-second chain-merge bug that the run-consolidation pass
- * had, and in analyze()'s memorableEvents comment for the 2% percentile
- * selection calibration (28-38 memorable events at 2% on this track).
+ * at 10 Hz, a busy social walk.
  *
- * These tests verify that the post-hoc amplitude rescaling fix
- * (sum(phasicVals)/sum(cleanVals) applied uniformly after reconstruction)
- * behaves correctly on a long, high-density recording, complementing the
- * track-053 suite which covers a medium-length busy recording and the
- * track-048 suite which covers a lighter one.
+ * These tests verify that the amplitude rescaling after reconstruction
+ * (runDeconvolutionPipeline in analyzer_deconv.mjs) behaves correctly on a
+ * long, high-density recording, complementing the track-053 suite which covers
+ * a medium-length busy recording and the track-048 suite which covers a
+ * lighter one.
  *
  * Every numeric threshold is derived by running the pipeline on this exact
  * track and recording what it actually produces, then setting limits with
@@ -148,32 +144,24 @@ function checkWalk(walk, csvText) {
 
   // ── 3. Rescaling bounds AUC inflation, weighted by genuine atom crowding ──────
   //
-  // This assertion changed 2026-09-11: ground-truth testing (visualiser/tests/
-  // manual/neurokit_compare/check_ground_truth.js) proved the original design
-  // — forcing sum(cleanVals) == sum(phasicVals) exactly, on every track
-  // regardless of density — was itself wrong. A direct per-atom check against
-  // known true amplitudes on synthetic tracks showed matching pursuit's raw
-  // per-atom fit is already accurate to within 1-2%, even on tracks with real
-  // overlapping SCRs; forcing the AUC ratio to exactly 1.0 was silently
-  // shrinking those already-correct amplitudes by ~30-35%, because
-  // sum(cleanValsRaw) is a plain sum over a purely additive reconstruction —
-  // invariant to how much its components overlap in time (summation is
-  // linear) — so the old ratio mostly reflected a CONSTANT mismatch between
-  // the fixed SCRF kernel's own area-to-peak ratio and the true signal's,
-  // unrelated to overlap, and it fired just as hard on isolated SCRs as on
-  // genuinely dense ones.
+  // The correction (analyzer_deconv.mjs, runDeconvolutionPipeline) is weighted
+  // by how densely accepted impulses are actually packed on THIS track (0 =
+  // every impulse isolated by more than one kernel length, 1 = packed
+  // back-to-back), so an isolated-SCR track keeps its own accurate fit while a
+  // genuinely busy real recording like this one gets most of the correction.
   //
-  // The fix (analyzer_deconv.mjs, runDeconvolutionPipeline) weights the correction by
-  // how densely accepted impulses are actually packed on THIS track (0 = every
-  // impulse isolated by more than one kernel length, 1 = packed back-to-back),
-  // so an isolated-SCR track keeps its own accurate fit (ratio -> 1.0) while a
-  // genuinely busy real recording like this one keeps most of the original
-  // correction (ratio -> close to the old forced 1.0, but not exact).
+  // Forcing sum(cleanVals) == sum(phasicVals) exactly on every track would be
+  // wrong. Checked against known true amplitudes on synthetic tracks
+  // (visualiser/tests/manual/neurokit_compare/check_ground_truth.js), matching
+  // pursuit's raw per-atom fit is already accurate to within 1-2%, even with
+  // real overlapping SCRs. sum(cleanValsRaw) is a plain sum over a purely
+  // additive reconstruction, whatever the overlap, so the ratio mostly reflects
+  // a CONSTANT mismatch between the fixed SCRF kernel's own area-to-peak ratio
+  // and the true signal's. Forcing it to 1.0 would shrink those already-correct
+  // amplitudes by ~30-35%.
   //
-  // Before ANY correction (the original MP bug): ratio ~1.63 on this track.
-  // After the OLD (blanket, since-reverted) fix: forced to exactly 1.0.
-  // After THIS fix (atom-density-weighted): ratio ~1.10-1.30 expected — some
-  // correction (density is high on this busy track), but not full forcing.
+  // On this track the ratio is ~1.63 with no correction, exactly 1.0 when
+  // forced, and ~1.15 as measured with the density weighting.
   {
     const phasicOrigSum = on._phasicOrig.reduce((s, d) => s + d.val, 0);
     const cleanSum = on.phasic.reduce((s, d) => s + d.val, 0);
@@ -191,10 +179,10 @@ function checkWalk(walk, csvText) {
   }
 
   // ── 4. Physiological peak rate ────────────────────────────────────────────────
-  // Measured on track 059 post-fix: ~19/min.  Bounds are generous (5–35/min)
-  // because this is the busiest track in the project.  The original per-window
-  // double-counting bug produced ~92/min on track 053; any regression toward
-  // that would breach the 35/min ceiling immediately.
+  // Measured: ~19/min on walk 059 and on the demo walk.  Bounds are generous
+  // (5–35/min) because this is the busiest track in the project.  Counting the
+  // same SCR from several overlapping windows gives ~92/min on track 053, far
+  // past the 35/min ceiling.
   {
     const rate = on.peaks.length / durationMin;
     console.log(`\n  Peak rate: ${rate.toFixed(2)}/min`);
@@ -206,10 +194,8 @@ function checkWalk(walk, csvText) {
 
   // ── 5. Amplitude threshold respected on the correctly-scaled signal ───────────
   // After rescaling, every peak's amplitude (measured on cleanVals) must
-  // be >= peakThreshold.  This was trivially true before rescaling because
-  // MP inflation made every detected amplitude look larger — after the fix,
-  // small peaks may drop below threshold and be removed, but any that survive
-  // must be genuinely above it.
+  // be >= peakThreshold.  Small peaks may drop below the threshold and be
+  // removed, but any that survive must be genuinely above it.
   {
     const violations = on.peaks.filter(
       (p) => p.amplitude < BASE_PARAMS.peakThreshold,
@@ -275,11 +261,8 @@ function checkWalk(walk, csvText) {
   }
 
   // ── 9. Agreement with non-deconvolution path on unambiguous peaks ─────────────
-  // Track 059 is the track cited in the code for the chain-merge regression: an
-  // earlier consolidation pass on this recording collapsed a 6-atom, 6.5s chain
-  // into a single peak, discarding atoms individually 2.89–2.91 µS. That bug
-  // caused agreement to drop toward 62%. The current pipeline, measured post-fix,
-  // achieves 82.1% on this track. Floor set at 70%.
+  // Merging chains of neighbouring atoms into one peak drops agreement toward
+  // 62%. Measured: 90% on walk 059 and on the demo walk. Floor set at 70%.
   {
     const offTimes = off.peaks.map((p) => p.time).sort((a, b) => a - b);
     const isolated = off.peaks.filter((p) => {

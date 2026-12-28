@@ -8,9 +8,8 @@ const { GSRNotices } = require('../../src/core/notices.mjs');
 
 // Loads a fresh instance of notices.mjs's module scope (so its top-level
 // `window.addEventListener('error', ...)` wiring runs again against
-// whatever fake window/document is on `global` at the time) — the
-// cache-busted-specifier replacement for the old `vm.runInNewContext(src,
-// sandbox)` approach, which can't run `export`-syntax source at all.
+// whatever fake window/document is on `global` at the time). The changing
+// query string gets round Node's module cache.
 function importFreshNotices() {
   const url = pathToFileURL(
     path.join(__dirname, '../../src/core/notices.mjs'),
@@ -222,13 +221,12 @@ test('GSRNotices: window error/unhandledrejection hooks surface uncaught errors'
 });
 
 test('GSRNotices: benign ResizeObserver loop diagnostic does not spawn a red toast', async () => {
-  // Regression for: "223 notices ... [GSRNotices:window.onerror] ResizeObserver
-  // loop completed with undelivered notifications." Browsers fire this harmless
-  // diagnostic through window.onerror when a ResizeObserver callback resizes an
-  // observed element in the same frame (Leaflet invalidateSize / p5
-  // resizeCanvas are classic triggers). Surfacing it as a red error toast was
-  // pure noise — a resize burst can emit hundreds. Known-benign diagnostics
-  // must be swallowed by the onerror hook, while real errors still toast.
+  // Browsers fire "ResizeObserver loop completed with undelivered
+  // notifications." through window.onerror when a ResizeObserver callback
+  // resizes an observed element in the same frame (Leaflet invalidateSize / p5
+  // resizeCanvas are classic triggers). It is harmless, and a resize burst can
+  // emit hundreds, so the onerror hook must swallow it, while real errors still
+  // toast.
   const listeners = {};
   const fakeWindow = {
     addEventListener: (type, fn) => {

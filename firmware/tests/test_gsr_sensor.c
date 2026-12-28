@@ -88,8 +88,7 @@ static void tick_spaced(GsrSensor* gsr) {
 // worker is: if it's already applied the write by the time such a helper
 // reads its own "now" baseline, that baseline already includes the write
 // being waited for, and the helper then waits forever for a second one
-// that isn't coming. This bit test_autorange_up_on_low_signal in
-// practice (~1-2% of runs) before being fixed this way.
+// that isn't coming (~1-2% of test_autorange_up_on_low_signal runs).
 static void wait_for_write_count_at_least(int target) {
     int waited_us = 0;
     while(furi_hal_i2c_mock_write_count() < target) {
@@ -646,13 +645,10 @@ static void test_autorange_up_on_low_signal(void) {
     assert(gsr != NULL);
     assert(gsr_sensor_get_pga_index(gsr) == 2);
     // Baseline captured BEFORE the tick loop below, which is what actually
-    // triggers the PGA-change write — NOT inside wait_for_more_writes()
-    // after the loop. wait_for_more_writes(1) used to capture its own
-    // "start" baseline there instead, which raced against the worker: the
-    // worker can (and, ~1-2% of the time, does) apply the pending CONFIG_REG
-    // write in the brief gap between the tick loop finishing and that
-    // baseline being read, so "start" would already include the write we
-    // were waiting for, and the test would then time out waiting for a
+    // triggers the PGA-change write. The worker can (and, ~1-2% of the time,
+    // does) apply the pending CONFIG_REG write as soon as the tick loop
+    // finishes, so a baseline read after the loop could already include the
+    // write being waited for, and the test would then time out waiting for a
     // second write that was never coming.
     int writes_after_alloc = furi_hal_i2c_mock_write_count();
 
@@ -854,11 +850,10 @@ static void test_disconnect_debounce_realistic_open_circuit_noise(void) {
 }
 
 // An active calibration must not mask a true open circuit. There is no nS
-// offset any more (the zero is removed in counts), so a reading at the
-// board's zero stays ~0 nS whatever the gain — the
-// finger-cuff-disconnected message still fires for anyone who's run the
-// calibration wizard. Here the board's zero is +150 counts and the input
-// reads 0, i.e. at or below the zero.
+// offset (the zero is removed in counts), so a reading at the board's zero
+// stays ~0 nS whatever the gain — the finger-cuff-disconnected message still
+// fires for anyone who's run the calibration wizard. Here the board's zero is
+// +150 counts and the input reads 0, i.e. at or below the zero.
 static void test_disconnect_debounce_with_calibration_active(void) {
     printf("Running test_disconnect_debounce_with_calibration_active...\n");
     furi_hal_i2c_mock_reset();
@@ -1067,7 +1062,6 @@ static void test_rf_disable_calls_deinit_and_stops_reads(void) {
     // Snapshot must reset to the disabled-default floor, not linger at
     // whatever RF last measured — a caller reading it after disable
     // (e.g. a mode switch) shouldn't see a stale live-looking value.
-    // Regression coverage for the 2026-07-30 mutex review's fix #3.
     float rssi[EM_SCAN_NUM_FREQS];
     em_scan_sampler_get_snapshot(em, rssi);
     for(int i = 0; i < EM_SCAN_NUM_FREQS; i++) {
@@ -1375,14 +1369,13 @@ static void test_gsr_path_not_blocked_by_slow_rf_spi_call(void) {
     printf("  -> Pass\n");
 }
 
-// Regression test for the 2026-07-30 review finding: a plain rf_enabled
-// check followed by setting rf_spi_busy is a TOCTOU gap (the worker could
-// read rf_enabled==true, get preempted, and the disable path could see
-// rf_spi_busy==false and proceed in exactly that window). The fix makes
-// the worker's decide-and-mark step share rf_mutex with disable's
-// rendezvous. This test proves the actual observable guarantee: by the
-// time em_scan_sampler_set_enabled(em, false) returns, the in-flight SPI
-// call it raced against has already finished — deinit() never overlaps it.
+// A plain rf_enabled check followed by setting rf_spi_busy is a TOCTOU gap
+// (the worker could read rf_enabled==true, get preempted, and the disable path
+// could see rf_spi_busy==false and proceed in exactly that window). So the
+// worker's decide-and-mark step shares rf_mutex with disable's rendezvous.
+// This test proves the actual observable guarantee: by the time
+// em_scan_sampler_set_enabled(em, false) returns, the in-flight SPI call it
+// raced against has already finished — deinit() never overlaps it.
 static void test_rf_disable_waits_for_inflight_spi_call_before_deinit(void) {
     printf("Running test_rf_disable_waits_for_inflight_spi_call_before_deinit...\n");
     furi_hal_i2c_mock_reset();
@@ -1457,24 +1450,22 @@ static void test_rf_disable_timeout_defers_deinit_to_free(void) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// Per-call stall attribution tests (2026-08-03) — exercise the
-// i2c_peak_ms/rf_rssi_peak_ms/rf_retune_peak_ms columns added to answer
-// "which of the worker thread's three candidate blocking calls actually
-// caused a given tick_dt_ms stall" directly, for the next real recording
-// (track 116 showed real ~1s stalls; see research/archive/gps_rf_mutex_status.md's
-// 2026-08-03 entry). Each test injects a real delay into exactly ONE
-// underlying mock call (same furi_hal_*_mock_set_*_delay_ms() technique as
-// the mutex-behavior tests above), advances the fake clock by the SAME
-// amount while that one call is confirmed in flight (via its
-// wait_for_*_call_in_progress() helper — see those functions' comments for
-// why this is safe and precise even though gsr_sensor.c's worker measures
-// duration with furi_get_tick(), which does not advance on its own here),
-// then asserts not just that the right column caught it but that the
-// OTHER TWO stayed at 0 — proving these columns can tell the three causes
-// apart, not just detect that something happened. RF is enabled with real
-// (undelayed) traffic in all three, so "the untouched columns stay 0" is
-// checked against genuine concurrent activity, not against RF simply never
-// having run.
+// Per-call stall attribution tests — exercise the
+// i2c_peak_ms/rf_rssi_peak_ms/rf_retune_peak_ms columns, which say directly
+// which of the worker thread's three candidate blocking calls caused a given
+// tick_dt_ms stall (see research/archive/gps_rf_mutex_status.md). Each test
+// injects a real delay into exactly ONE underlying mock call (same
+// furi_hal_*_mock_set_*_delay_ms() technique as the mutex-behavior tests
+// above), advances the fake clock by the SAME amount while that one call is
+// confirmed in flight (via its wait_for_*_call_in_progress() helper — see
+// those functions' comments for why this is safe and precise even though
+// gsr_sensor.c's worker measures duration with furi_get_tick(), which does
+// not advance on its own here), then asserts not just that the right column
+// caught it but that the OTHER TWO stayed at 0 — proving these columns can
+// tell the three causes apart, not just detect that something happened. RF is
+// enabled with real (undelayed) traffic in all three, so "the untouched
+// columns stay 0" is checked against genuine concurrent activity, not against
+// RF simply never having run.
 // ─────────────────────────────────────────────────────────────────────────
 
 static void test_i2c_peak_ms_detects_slow_i2c_call(void) {
@@ -1575,14 +1566,9 @@ static void test_rf_rssi_peak_ms_detects_slow_rssi_call(void) {
     printf("  -> Pass\n");
 }
 
-// Was test_rf_retune_peak_ms_detects_slow_set_band_call, stubbed to a no-op
-// on 2026-08-04 when em_scan_rf_set_band()'s separate per-band retune call
-// was replaced by em_scan_rf_fast_sweep_snapshot() (see
-// research/archive/rf_no_teardown_architecture_proposal.md) — retune and RSSI-read
-// stopped being separate top-level calls the worker could time
-// independently, so rf_retune_peak_ms had nothing left to measure it.
-// Restored here now that em_scan_rf_fast_sweep_snapshot() reports its own
-// internal retune sub-step timing back via an out-param.
+// Retune and RSSI read are one call, em_scan_rf_fast_sweep_snapshot(), so the
+// worker can't time them apart from outside. The call reports its own internal
+// retune sub-step timing back via an out-param, and rf_retune_peak_ms is that.
 static void test_rf_retune_peak_ms_detects_slow_retune_step(void) {
     printf("Running test_rf_retune_peak_ms_detects_slow_retune_step...\n");
     furi_hal_i2c_mock_reset();
@@ -1613,12 +1599,11 @@ static void test_rf_retune_peak_ms_detects_slow_retune_step(void) {
            (unsigned)em_scan_sampler_get_rssi_peak_ms(em),
            (unsigned)gsr_sensor_get_i2c_peak_ms(gsr));
     assert(em_scan_sampler_get_retune_peak_ms(em) == 150);
-    // Unlike i2c_peak_ms (still a fully separate call, unaffected here), a
-    // slow retune now also shows up in rf_rssi_peak_ms — that column is
-    // timed around the WHOLE fast-sweep call (retune + settle + RSSI read,
-    // fused into one since the no-teardown change), which necessarily
-    // includes the slow retune. See gsr_sensor.c's rf_rssi_peak_ms/
-    // rf_retune_peak_ms struct comment.
+    // Unlike i2c_peak_ms (a fully separate call, unaffected here), a slow
+    // retune also shows up in rf_rssi_peak_ms — that column is timed around
+    // the WHOLE fast-sweep call (retune + settle + RSSI read), which
+    // necessarily includes the slow retune. See the rssi_peak_ms/
+    // retune_peak_ms struct comments in em_scan_sampler.c.
     assert(em_scan_sampler_get_rssi_peak_ms(em) >= 150);
     assert(gsr_sensor_get_i2c_peak_ms(gsr) == 0);
 
@@ -1627,25 +1612,23 @@ static void test_rf_retune_peak_ms_detects_slow_retune_step(void) {
     printf("  -> Pass\n");
 }
 
-// Stress test for the specific TOCTOU gap fixed in the 2026-07-30 review:
-// the worker's "read rf_enabled, then set rf_spi_busy" is two separate
-// steps, and without sharing rf_mutex across both, the disable path could
-// land in the narrow window between them. That window is a handful of
-// instructions wide — the three tests above all wait for
+// Stress test for the gap between the worker's two steps, "read rf_enabled,
+// then set rf_spi_busy": without sharing rf_mutex across both, the disable
+// path could land in the narrow window between them. That window is a handful
+// of instructions wide — the three tests above all wait for
 // rssi_call_in_progress first, which means rf_spi_busy is already true by
 // the time they act, so none of them actually land inside that window;
-// they'd pass identically against a version of this fix missing the
-// rf_mutex rendezvous. This test doesn't try to land in the window
-// deterministically either (there's no test hook for that without adding
-// production-code instrumentation) — instead it rapidly cycles enable/
-// disable many times, each restarting the worker's decide-and-mark step
-// at an arbitrary point in its own scheduling, to maximize how many
-// distinct interleavings actually get exercised across the run. The
-// functional assertions below are a sanity check, not the main point —
-// the real coverage is running this under ThreadSanitizer (see
-// run_tests.sh's TSAN pass), which flags the underlying unsynchronized
-// access directly if the race is ever actually hit, independent of
-// whether any particular run's assertions happen to still pass.
+// they'd pass identically without the rf_mutex rendezvous. This test doesn't
+// try to land in the window deterministically either (there's no test hook
+// for that without adding production-code instrumentation) — instead it
+// rapidly cycles enable/ disable many times, each restarting the worker's
+// decide-and-mark step at an arbitrary point in its own scheduling, to
+// maximize how many distinct interleavings actually get exercised across the
+// run. The functional assertions below are a sanity check, not the main point
+// — the real coverage is running this under ThreadSanitizer (see
+// run_tests.sh's TSAN pass), which flags the underlying unsynchronized access
+// directly if the race is ever actually hit, independent of whether any
+// particular run's assertions happen to still pass.
 static void test_rf_enable_disable_stress_no_race(void) {
     printf("Running test_rf_enable_disable_stress_no_race...\n");
     furi_hal_i2c_mock_reset();
@@ -1710,12 +1693,12 @@ static void* mock_gui_thread_fn(void* arg) {
     return NULL;
 }
 
-// Regression test for session_deinit early-release optimization:
-// Nulls s->gsr under app->mutex, releases it, then runs gsr_sensor_free().
-// Concurrently, the mock GUI thread tries to access shared_gsr under the
-// same mutex. This test proves that the GUI thread sees NULL and avoids
-// use-after-free, while never being blocked by the slow thread-join of
-// gsr_sensor_free() since the lock was released early.
+// session_deinit releases the lock early: it nulls s->gsr under app->mutex,
+// releases it, then runs gsr_sensor_free(). Concurrently, the mock GUI thread
+// tries to access shared_gsr under the same mutex. This test proves that the
+// GUI thread sees NULL and avoids use-after-free, while never being blocked
+// by the slow thread-join of gsr_sensor_free() since the lock was released
+// early.
 static void test_session_deinit_early_release_gui_safety(void) {
     printf("Running test_session_deinit_early_release_gui_safety...\n");
     furi_hal_i2c_mock_reset();

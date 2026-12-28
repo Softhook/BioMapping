@@ -113,7 +113,7 @@ test('cacheCurrentMapArea: downloads tiles for a never-before-cached view', asyn
   assert.ok(fetchCalls > 0, 'a first-time cache pass should hit the network');
 });
 
-test('cacheCurrentMapArea: regression — re-caching the identical view makes zero network requests, using Cache Storage instead', async () => {
+test('cacheCurrentMapArea: re-caching the identical view makes zero network requests, using Cache Storage instead', async () => {
   const { window, context } = await bootLive();
   run(context, 'goToLatLon(51.5074, -0.1278, 15)');
 
@@ -155,7 +155,7 @@ test('cacheCurrentMapArea: a genuinely new area still hits the network even afte
   );
 });
 
-test('cacheCurrentMapArea: regression — every zoom level in the pre-fetch range gets a URL whose z actually matches its x/y (not stamped with the current on-screen zoom)', async () => {
+test('cacheCurrentMapArea: every zoom level in the pre-fetch range gets a URL whose z actually matches its x/y (not stamped with the current on-screen zoom)', async () => {
   // Real Leaflet's TileLayer.getTileUrl(coords) ignores coords.z and
   // substitutes the layer's own current on-screen zoom instead — invisible
   // during normal panning (Leaflet only ever requests tiles at the zoom
@@ -181,9 +181,8 @@ test('cacheCurrentMapArea: regression — every zoom level in the pre-fetch rang
   const zoomsRequested = new Set(
     requestedUrls.map((u) => u.match(/light_all\/(\d+)\//)[1]),
   );
-  // currentZoom(15) through min(currentZoom+3, 18) == 15,16,17,18 — the bug
-  // collapsed every URL's z to whatever the map's "current" zoom was
-  // (15), so this would be { '15' } instead of all four levels.
+  // currentZoom(15) through min(currentZoom+3, 18) == 15,16,17,18. If every
+  // URL took the map's on-screen zoom (15), this would be just { '15' }.
   assert.deepStrictEqual([...zoomsRequested].sort(), ['15', '16', '17', '18']);
 });
 

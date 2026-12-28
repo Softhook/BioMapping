@@ -642,17 +642,15 @@ test('_handleDisconnect: after a successful auto-reconnect, one BLE notification
   );
 });
 
-// Regression tests for the reported "reconnect just hangs" bug:
 // BluetoothRemoteGATTServer.connect() / getPrimaryService() /
-// getCharacteristic() / startNotifications() have no built-in timeout and
-// have been observed on real devices to never settle when the peripheral
-// isn't actually reachable or its GATT cache is stale (e.g. right after the
-// Flipper's BLE co-processor restart). Without a cap, one hung step blocked
-// the whole retry loop forever instead of surfacing "disconnected" + a
-// working New Connection. Two variants below: the hang can happen at the
-// initial connect, or later during service/characteristic discovery — both
-// must be bounded, since _subscribe() now wraps the whole pipeline in one
-// timeout rather than just the connect step.
+// getCharacteristic() / startNotifications() have no built-in timeout. On real
+// devices they can stay pending for ever when the peripheral isn't actually
+// reachable or its GATT cache is stale (e.g. right after the Flipper's BLE
+// co-processor restart). Without a cap, one hung step would block the whole
+// retry loop instead of surfacing "disconnected" + a working New Connection.
+// Two variants below: the hang can happen at the initial connect, or later
+// during service/characteristic discovery. One timeout in _subscribe() covers
+// the whole pipeline, so both must be bounded.
 test('_subscribe: a hung gatt.connect() times out instead of blocking the caller forever, and cancels the pending native connect', async (t) => {
   const { window, context } = await bootLive();
   const ble = makeFakeBle(context);
@@ -735,10 +733,10 @@ test('_subscribe: a hung getPrimaryService() (connect succeeds, discovery never 
   );
 });
 
-// The other half of the same bug: a stuck connect attempt left the radio
-// wedged even when the user backed out via "New Connection" or navigating
-// away, because disconnect() only cancelled the link when gatt.connected was
-// already true — a connect() still in flight hasn't set that flag yet.
+// A stuck connect attempt must not leave the radio wedged when the user backs
+// out via "New Connection" or by navigating away. disconnect() has to cancel
+// the link even while gatt.connected is false: a connect() still in flight
+// hasn't set that flag yet.
 test('disconnect: cancels the GATT link even while "connected" is still false (a pending connect attempt)', async (t) => {
   const { window, context } = await bootLive();
   const ble = makeFakeBle(context);
@@ -761,15 +759,13 @@ test('disconnect: cancels the GATT link even while "connected" is still false (a
 // SCENARIO — "New Connection" clicked while the PREVIOUS manager's own
 // auto-reconnect loop is still in flight (mid-backoff wait, or blocked
 // inside its own _subscribe() timeout race). LiveState.setStatus() is a
-// module-level singleton shared by every manager instance, so without
-// abandon() marking the old
-// one superseded, its loop finishing later — success or exhaustion alike —
-// would silently overwrite whatever the brand new connection already set:
-// the UI would flip back to "Disconnected" (or, in the success race, briefly
-// paper over an actually-failed new connection with a stale "Live") even
-// though the new link the user is actually looking at is fine. Confirmed
-// this was a real, reproducible bug before abandon() existed — this test
-// pins the fixed behavior.
+// module-level singleton shared by every manager instance, so abandon() must
+// mark the old one superseded. Otherwise its loop finishing later — success or
+// exhaustion alike — would silently overwrite whatever the brand new
+// connection already set: the UI would flip back to "Disconnected" (or, in the
+// success race, briefly paper over an actually-failed new connection with a
+// stale "Live") even though the new link the user is actually looking at is
+// fine.
 test('attemptConnect ("New Connection"): a stale reconnect loop from a superseded manager must not clobber the new connection\'s status', async (t) => {
   const { window, context } = await bootLive();
   const bleA = makeFakeBle(context, { reconnectFailures: 99 }); // A never recovers on its own
@@ -863,10 +859,9 @@ test('attemptConnect ("New Connection"): a superseded manager\'s already-in-flig
 
 // tryResumeDevice() — the third resilience layer: "New Connection" tries a
 // silent same-device resume via navigator.bluetooth.getDevices() before
-// falling back to the requestDevice() chooser. This is the direct fix for
-// "I click New Connection and don't even see the device in the list" —
-// when the platform still remembers the permission grant, there's no list
-// to fail to show it in.
+// falling back to the requestDevice() chooser. While the platform still
+// remembers the permission grant, the user doesn't depend on the device
+// showing up in the chooser's list.
 test('tryResumeDevice: "New Connection" silently reacquires the same previously-permitted device, skipping the chooser', async (t) => {
   const { window, context } = await bootLive();
   const ble = makeFakeBle(context); // getDevices() defaults to resolving [device] — "platform remembers it"
@@ -1047,11 +1042,9 @@ test('tryResumeDevice: falls back cleanly when navigator.bluetooth.getDevices is
 //
 // These sit at live.html's DOM-binding layer — top-level getElementById
 // bindings, window-level keydown/resize/visibilitychange listeners, and the
-// requestAnimationFrame loop. That layer is exactly what the planned
-// integration into index.html has to restructure (globals -> a
-// container-scoped view controller), so pin its observable behaviour now:
-// same status labels, same loop start/stop gating, same key handling, same
-// map-visibility bookkeeping.
+// requestAnimationFrame loop. They pin what can be seen of it from outside:
+// status labels, loop start/stop gating, key handling and map-visibility
+// bookkeeping.
 
 test('renderStatus: maps each connection status to its badge label and modifier class', async () => {
   const { window, context } = await bootLive();

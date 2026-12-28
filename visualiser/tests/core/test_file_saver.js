@@ -80,9 +80,9 @@ test('saveFile: base64 data URL is decoded to a Blob without throwing', async ()
 });
 
 test('saveFile: non-base64 (percent-encoded) data URL is decoded to a Blob with the correct MIME type', async () => {
-  // Regression test: a data URL with no ";base64"/";charset" suffix (no literal
-  // ";" before the comma) used to fail the mime-sniffing regex entirely and
-  // silently fall back to the extension-guessed type instead of "text/plain".
+  // A data URL with no ";base64"/";charset" suffix has no literal ";" before the
+  // comma. Its MIME type ("text/plain") must still be read from the URL, not
+  // guessed from the file extension.
   let written = null;
   global.window = {
     showSaveFilePicker: async () => ({

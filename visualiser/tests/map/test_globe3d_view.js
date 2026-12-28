@@ -55,9 +55,9 @@ const vis = (window, id) => {
   return el && el.style.display !== 'none';
 };
 
-// ── 3D track export moved to the main Export Options panel ─────────────────
+// ── 3D track export lives in the main Export Options panel ─────────────────
 
-test('CZML/KML export live in the main Export Options card; the 3D Snapshot is gone', async () => {
+test('CZML/KML export live in the main Export Options card, with no 3D Snapshot', async () => {
   const { window } = await bootApp();
   window.setup();
   const doc = window.document;
@@ -75,7 +75,7 @@ test('CZML/KML export live in the main Export Options card; the 3D Snapshot is g
     assert.strictEqual(
       doc.getElementById(gone),
       null,
-      `#${gone} removed from the 3D card`,
+      `no #${gone} in the 3D card`,
     );
   }
   // enable/disable with track load
@@ -133,7 +133,7 @@ test('surface switcher swaps the render container inside #mapPanel and reveals t
   const btnMap = window.document.getElementById('btnMapSurface');
   assert.ok(btnGlobe && btnMap, 'both surface tabs exist');
 
-  // one map panel, one header — the old duplicate globe panel + header are gone
+  // one map panel, one header — 3D has neither of its own
   assert.strictEqual(
     window.document.getElementById('globe3dPanel'),
     null,
@@ -151,7 +151,7 @@ test('surface switcher swaps the render container inside #mapPanel and reveals t
     'btnGlobe3dPeaks',
     'globe3dColoringMetric',
     'globe3dRfMode',
-    // 3D sub-section controls now covered by the map header
+    // covered by the map header, so not repeated in the 3D sub-section
     'g3dHeightMetric',
     'g3dChkRf',
     'g3dRfMode',
@@ -161,10 +161,10 @@ test('surface switcher swaps the render container inside #mapPanel and reveals t
     assert.strictEqual(
       window.document.getElementById(gone),
       null,
-      `redundant control #${gone} removed`,
+      `no redundant control #${gone}`,
     );
   }
-  // the Cesium container now lives inside #mapPanel next to #map
+  // the Cesium container lives inside #mapPanel next to #map
   const globeC = window.document.getElementById('globe3dContainer');
   assert.strictEqual(
     globeC.closest('#mapPanel')?.id,
@@ -512,20 +512,14 @@ test('the 3D globe legend renders the exact same markup as the 2D map legend', a
   );
 });
 
-test('the "Loading 3D engine" / imagery status is gone', async () => {
+test('the 3D view shows no "Loading 3D engine" / imagery status', async () => {
   const src = fs.readFileSync(
     path.join(APP_DIR, 'src/map/globe3d_view.mjs'),
     'utf8',
   );
-  assert.ok(
-    !/Loading 3D engine/.test(src),
-    'the loading-3D-engine text is gone',
-  );
-  assert.ok(
-    !/Loading map imagery/.test(src),
-    'the loading-imagery text is gone',
-  );
-  assert.ok(!/_watchImageryLoad/.test(src), 'the imagery-load watcher is gone');
+  assert.ok(!/Loading 3D engine/.test(src), 'no loading-3D-engine text');
+  assert.ok(!/Loading map imagery/.test(src), 'no loading-imagery text');
+  assert.ok(!/_watchImageryLoad/.test(src), 'no imagery-load watcher');
 });
 
 test('the map header RF band (#rfFluidMode) re-applies the 3D volumetric field', async () => {

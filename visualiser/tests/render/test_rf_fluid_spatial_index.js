@@ -1,14 +1,11 @@
 /**
- * Regression coverage for the RF fan-cast spatial grid index (architecture
- * refactor plan Phase 6 step 1 / perf-routes doc §2.1):
- * `_precalculateSpatialFans()` (rf_fluid_renderer.mjs) used to linearly
- * re-scan every building segment for every GPS node. It now buckets
+ * Tests for the RF fan-cast spatial grid index.
+ * `_precalculateSpatialFans()` (rf_fluid_renderer.mjs) buckets
  * `buildingSegmentsGeo` into a uniform lat/lon grid once per call
- * (`_buildSegmentGrid`) and looks up only the cells overlapping each node's
- * bounding box (`_queryNearbySegments`), then applies the exact same bbox
- * filter to that smaller candidate set. The fix sketch's own verification
- * note calls for proving identical output plus a work-reduction check —
- * both covered here.
+ * (`_buildSegmentGrid`), looks up only the cells overlapping each node's
+ * bounding box (`_queryNearbySegments`), then applies the exact bbox filter to
+ * that smaller candidate set. The output must be identical to scanning every
+ * building segment for every GPS node, with less work: both are covered here.
  *
  * Run: node --test tests/render/test_rf_fluid_spatial_index.js
  */

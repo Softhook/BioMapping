@@ -408,20 +408,17 @@ void furi_hal_i2c_mock_reset(void) {
 // gsr_sensor.c's worker loop runs unthrottled here (furi_delay_ms() is a
 // no-op — see the file banner). In practice it can rack up 10,000+
 // iterations (tens of band rotations) in the time it takes the test
-// thread's polling loop to wake up even ONCE — an earlier version of this
-// mock kept a small fixed-size ring buffer of "which band was call #N",
-// meant to be read back at small fixed indices regardless of how far the
-// worker had raced ahead; that overshoot turned out to wrap even a
-// 64-entry buffer within a single poll, silently corrupting index 0.
+// thread's polling loop to wake up even ONCE. That would wrap even a
+// 64-entry ring buffer of "which band was call #N" within a single poll,
+// silently corrupting index 0. "Wait for band to differ from X" is just as
+// unreliable — by the time the test thread notices *some* change, the band
+// may already be several more steps past X than expected.
 // Every RF mock below is instead built from state that either (a) is a
 // plain monotonic count, safe to threshold with "at least N" — count-based
 // but never read back element-by-element — or (b) is resolved by the
 // worker itself from its OWN current band/visit bookkeeping (the
 // per-(band,visit) RSSI table below), so what value comes back never
-// depends on the test thread's timing at all. "Wait for band to differ
-// from X" (an even earlier version) is similarly unreliable — by the time
-// the test thread notices *some* change, the band may already be several
-// more steps past X than expected.
+// depends on the test thread's timing at all.
 #define RF_MOCK_MAX_BANDS  8
 #define RF_MOCK_MAX_VISITS 8
 

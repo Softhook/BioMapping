@@ -96,7 +96,7 @@ function makeFakeBle(
     getDevices = 'self',
   } = {},
 ) {
-  // Same realm as live.html now (see run()'s comment above), so any
+  // Same realm as live.html (see run()'s comment above), so any
   // Uint8Array/DataView built here already IS what `new
   // Uint8Array(e.target.value.buffer)` inside live.html consumes — cached
   // once at module scope since the expression is realm-invariant, not

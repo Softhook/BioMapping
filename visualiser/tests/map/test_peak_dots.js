@@ -112,7 +112,7 @@ test('a tap on a dot lying on the path goes to the dot, with a finger-sized marg
     });
 
   tap(400, 300);
-  tap(400 + 11, 300); // 11 px off-centre: the old 24 px icon box still counts
+  tap(400 + 11, 300); // 11 px off-centre still counts as the dot
   assert.deepStrictEqual(hits, ['dot', 'dot']);
   tap(400 + 40, 300); // along the path, clear of the dot
   assert.deepStrictEqual(hits, ['dot', 'dot', 'path']);

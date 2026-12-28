@@ -30,9 +30,9 @@ global.MapColors = MapColors;
 
 const { GSRRenderer } = require('../../src/render/renderer.mjs');
 // renderer_bands.mjs holds a static `import { AppState } from
-// '../core/app_state.mjs'` live binding — a `global.AppState = {...}` shadow
-// no longer reaches it (ES-module migration), so mutate the real imported
-// singleton's own `.analyzer` property in place instead.
+// '../core/app_state.mjs'`, which a `global.AppState = {...}` replacement
+// doesn't reach, so mutate the real singleton's own `.analyzer` property in
+// place.
 const { AppState } = require('../../src/core/app_state.mjs');
 
 function makeAnalyzer(raw) {

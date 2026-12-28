@@ -1,6 +1,6 @@
 /**
- * Regression coverage for the DOM/CSS hotspot pulse-ring overlay (instead of
- * a per-frame canvas-painted pulse). GSRRenderer._syncPulseRing()/
+ * Tests for the DOM/CSS hotspot pulse-ring overlay.
+ * GSRRenderer._syncPulseRing()/
  * _prunePulseRings()/clearPulseRings() are the only thing standing between
  * "renders on demand" and "silently piles up orphaned DOM nodes forever" —
  * this doesn't need a real browser/CSS engine to catch that class of bug,

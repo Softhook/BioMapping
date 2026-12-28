@@ -257,7 +257,7 @@ test('paintGreyscaleTile: mid-range NDVI values are distinguishable shades of gr
   );
   assert.ok(
     greys[3] < 255,
-    'even a strong reading (0.85) stays below the absolute ceiling, unlike the old heuristic',
+    'even a strong reading (0.85) stays below the absolute ceiling',
   );
 });
 
@@ -547,12 +547,10 @@ test('GSRUI.sampleNdviTrack: successfully resolves single-mode track without fal
     { time: 1.0, lat: 55.9535, lon: -3.1898 },
   ];
 
-  // ui_enrichment.mjs (and the rest of refreshOsmControls()'s cascade) holds
-  // a real static `import { AppState } from '../core/app_state.mjs'`
-  // binding, not a bare global lookup — replacing global.AppState wholesale
-  // is inert against it. Alias global.AppState to the real singleton and
-  // mutate its fields in place instead (same pattern as layer 2's GSR_CONST
-  // fix).
+  // ui_enrichment.mjs (and the rest of refreshOsmControls()'s cascade) holds a
+  // real static `import { AppState }`, which a `global.AppState = {...}`
+  // replacement doesn't reach. Alias global.AppState to the real singleton and
+  // mutate its fields in place.
   const { AppState: RealAppState } = require('../../src/core/app_state.mjs');
   global.AppState = RealAppState;
   Object.assign(RealAppState, {

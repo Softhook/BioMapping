@@ -76,9 +76,7 @@ test('CRLF line endings still verify — a line-ending rewrite is not corruption
   // A saved live/recorded track that has been through an editor, a
   // spreadsheet, or a CRLF-converting transfer comes back with "\r\n". The
   // device only ever wrote "\n", so _verifyIntegrity normalises before
-  // hashing: the samples are untouched, so it must still read "verified"
-  // (previously this reported "corrupt — checksum mismatch" and the track
-  // list showed no green tick).
+  // hashing: the samples are untouched, so it must still read "verified".
   const crlf = trailer().replace(/\n/g, '\r\n');
   assert.strictEqual(verify(crlf).status, 'verified');
 });

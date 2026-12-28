@@ -691,9 +691,9 @@ test('on load the toolbar renders its initial state — map hidden, GSR layer to
     window.document.getElementById('statusBadge').textContent,
     'Not connected',
   );
-  // Filtered/Tonic/Peaks/Hotspots start active; Raw is gone from the live
-  // view entirely. On desktop Phasic also starts active (drawn underneath the
-  // signal, as in the main visualiser); the view dropdown starts on 'signal'.
+  // Filtered/Tonic/Peaks/Hotspots start active; the live view has no Raw
+  // button. On desktop Phasic also starts active (drawn underneath the signal,
+  // as in the main visualiser); the view dropdown starts on 'signal'.
   for (const id of [
     'liveBtnToggleFiltered',
     'liveBtnToggleTonic',

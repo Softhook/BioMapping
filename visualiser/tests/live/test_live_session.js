@@ -73,7 +73,7 @@ test('addPacket: flags a real dropped/disconnected interval as a gap', async () 
   assert.strictEqual(run(context, 'LiveState.gapCount'), 1);
 });
 
-test('addPacket: regression — a timestamp that resets lower than the previous packet is a gap, not a silently-accepted negative delta', async () => {
+test('addPacket: a timestamp that resets lower than the previous packet is a gap, not a silently-accepted negative delta', async () => {
   // The wire timestamp is device-uptime ms, not wall-clock. Reconnecting to
   // a different (or power-cycled) device restarts that counter near zero,
   // so a plain `delta > threshold` check misses it (a negative delta never

@@ -34,15 +34,12 @@ global.localStorage = {
 const { GSRStorage, sliderVal } = require('../../src/ui/storage.mjs');
 
 // storage.mjs holds real static imports of AppState/GSR_CONST/GSREvents/
-// GSRTrackManager/GSRUI/GSRFileSaver — a `global.X = {...}` full-replacement
-// shadow (this file's old bare-global pattern) no longer reaches any of
-// them (ES-module migration), so every reset/override below mutates the
-// REAL singleton's own properties in place instead. `delete
-// global.GSREvents` (etc.) used to simulate "not loaded yet" for storage.mjs's
-// `typeof X !== 'undefined'` guards; those guards are now structurally
-// always-true (a real import can't be undefined), so the equivalent reset
-// is an EMPTY object — the guard's second half (`typeof X.method ===
-// 'function'`) still gates correctly on a method that doesn't exist.
+// GSRTrackManager/GSRUI/GSRFileSaver, which a `global.X = {...}` replacement
+// doesn't reach, so every reset/override below mutates the REAL singleton's
+// own properties in place. A real import can't be undefined, so "not loaded
+// yet" is an EMPTY object here: the second half of storage.mjs's guards
+// (`typeof X.method === 'function'`) gates correctly on a method that doesn't
+// exist.
 const { AppState: RealAppState } = require('../../src/core/app_state.mjs');
 const { GSR_CONST: RealGSRConst } = require('../../src/core/constants.mjs');
 const { GSREvents: RealGSREvents } = require('../../src/ui/events.mjs');
@@ -212,10 +209,9 @@ test('readGsrSliderValues: shapeMinSnr is read straight from the slider value', 
 // ── GSRStorage.readGpsSliderValues() ────────────────────────────────────
 
 test('readGpsSliderValues: returns null (not a throw) when AppState.sliders is undefined', () => {
-  // Regression test: unlike readGsrSliderValues/readContourSliderValues, this
-  // used to have no `!S` guard and would throw a TypeError reading S.gpsMaxHdop
-  // off undefined — which broke exportPreset()'s "no active slider settings"
-  // alert path when sliders hadn't been wired up yet.
+  // It must return null, like readGsrSliderValues/readContourSliderValues:
+  // exportPreset() relies on that to reach its "no active slider settings"
+  // alert when sliders haven't been wired up yet.
   resetGlobals();
   assert.strictEqual(GSRStorage.readGpsSliderValues(), null);
 });
@@ -308,9 +304,8 @@ test('exportPreset: alerts and does not throw when no active slider settings are
 });
 
 test('exportPreset: alerts (does not throw) when AppState.sliders is entirely undefined', async () => {
-  // Regression test: readGpsSliderValues() used to throw a TypeError here
-  // instead of returning null, crashing exportPreset() before it could reach
-  // its own `if (!gsr || !gps)` guard.
+  // readGpsSliderValues() returns null here rather than throwing, so
+  // exportPreset() reaches its own `if (!gsr || !gps)` guard.
   resetGlobals();
   await GSRStorage.exportPreset('mytest');
   assert.strictEqual(alertCalls.length, 1);
@@ -468,11 +463,10 @@ test('importPresetFile: invalid JSON triggers alert and callback(false, null)', 
 // ── GSRStorage.syncSliderValueDisplays() ─────────────────────────────────
 
 test('syncSliderValueDisplays: no-op (does not throw) when GSREvents.initializeLabels is not a function', () => {
-  // GSREvents is a real static import now (ES-module migration) — it can
-  // never be `undefined`, so the "not loaded yet" case this guards against
-  // is an empty GSREvents (what resetGlobals() leaves it as), not an
-  // undefined one; storage.mjs's `typeof GSREvents.initializeLabels ===
-  // 'function'` half of the guard still gates on that correctly.
+  // GSREvents is a real static import, so it can never be `undefined`. The "not
+  // loaded yet" case is an empty GSREvents (what resetGlobals() leaves it as),
+  // which storage.mjs's `typeof GSREvents.initializeLabels === 'function'`
+  // check gates on.
   resetGlobals();
   assert.doesNotThrow(() => GSRStorage.syncSliderValueDisplays());
 });
@@ -887,11 +881,9 @@ test('applyPreset: swallows an error thrown by track.analyzer.analyze() and stil
   };
   global.AppState.collectiveManager = { getTrack: () => track };
   // applyPreset() unconditionally calls GSRTrackManager.renderTrackList()
-  // after the analyze() try/catch (GSRTrackManager is a real static import
-  // now — always defined in practice, so storage.mjs's `typeof
-  // GSRTrackManager !== 'undefined'` guard is effectively unconditional) —
-  // stub it so this test stays focused on the analyze()-throws swallow
-  // behaviour, not on reproducing every downstream UI call.
+  // after the analyze() try/catch — stub it so this test stays focused on the
+  // analyze()-throws swallow behaviour, not on reproducing every downstream UI
+  // call.
   global.GSRTrackManager = setSingletonShape(RealGSRTrackManager, {
     renderTrackList: () => {},
   });

@@ -50,11 +50,9 @@ const { GSRAnalyzer } = require('../../src/signal/analyzer.mjs');
 const { GSRUI } = require('../../src/ui/ui.mjs');
 
 // ui_environmental_dashboard.mjs (and ui_correlation_table.mjs/
-// ui_road_profile.mjs above) hold real static `import { AppState } from
-// '../core/app_state.mjs'` bindings, not bare global lookups — every
-// `global.AppState = {...}` wholesale replacement below is inert against
-// them. Mutate the real singleton's own fields in place instead (same
-// pattern as layer 2's GSR_CONST fix) — safe as a merge (not a reset)
+// ui_road_profile.mjs above) hold real static `import { AppState }` bindings,
+// which a `global.AppState = {...}` replacement doesn't reach. Mutate the real
+// singleton's own fields in place instead — safe as a merge (not a reset)
 // since every call site here explicitly sets every field
 // updateEnvironmentalDashboard's cache-target logic branches on
 // (viewMode + analyzer, or viewMode + collectiveManager).
@@ -258,7 +256,7 @@ test('updateEnvironmentalDashboard (single mode): correlation matrix carries FDR
     );
   });
 
-  // Binary "in park" is now correlated (point-biserial), not dropped as categorical.
+  // Binary "in park" is correlated (point-biserial), not dropped as categorical.
   assert.ok(
     stats.correlationMatrix.some((r) => r.key === 'osm_in_park'),
     'osm_in_park present as a correlation feature',
@@ -510,7 +508,7 @@ test('updateEnvironmentalDashboard: tonic shares the one Response delay pairing,
       );
     });
 
-  // FDR is now one family per channel: each row's qPhasic must equal
+  // FDR is one family per channel: each row's qPhasic must equal
   // benjaminiHochberg() run over ONLY the testable phasic p-values.
   const isTested = (m) => m === 'meta' || m === 'single';
   const phasicFam = stats.correlationMatrix.map((r) =>

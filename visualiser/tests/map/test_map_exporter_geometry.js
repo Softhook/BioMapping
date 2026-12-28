@@ -7,22 +7,15 @@
  * test_isoband_svg_renders.js already cover: _surface, _pathD, _pathBBox,
  * _expandCanvasForIsobands, _pathEl, _render, _rfFluid, _getProjection).
  *
- * The pure ring/boundary geometry that used to live here (_toLoop,
- * _buildRectangleLoop, _traceMaskBoundary, _smoothLoopPoints,
- * _recomputeSmoothNormals, _tangentExtrapolate) moved to
- * contour_ring_geometry.mjs (ContourRingGeometry) — see
- * test_contour_ring_geometry.js. _clipCellIsoband (and its tests) were
- * removed entirely: dead code from a superseded per-cell isoband-clipping
- * approach, with zero call sites anywhere once the ring+closure approach in
- * _buildVectorIsobands became the real implementation.
+ * The pure ring/boundary geometry lives in contour_ring_geometry.mjs
+ * (ContourRingGeometry) — see test_contour_ring_geometry.js.
  *
- * This file covers what's left on GSRMapExporter: _surfaceColour,
- * _esc, _img.
+ * This file covers _surfaceColour, _esc, _img.
  *
- * NOT covered here (left for a Tier-D-style DOM/async pass, if/when that's
- * done): exportToSvg, _validate, _gather, _tiles, _inlineImg, _saveExport,
- * _vectors, _markers, _dotSvg, _labelSvg — these orchestrate a live Leaflet
- * map, DOM tile images, and file-save I/O rather than doing pure computation.
+ * NOT covered here: exportToSvg, _validate, _gather, _tiles, _inlineImg,
+ * _saveExport, _vectors, _markers, _dotSvg, _labelSvg — these orchestrate a
+ * live Leaflet map, DOM tile images, and file-save I/O rather than doing pure
+ * computation.
  *
  * Run: node --test tests/map/test_map_exporter_geometry.js
  */

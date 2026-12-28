@@ -11,8 +11,8 @@
  *
  * OsmCache, OSMEnricher and the DOM are stubbed (by monkey-patching the real
  * modules' own singleton objects, since ui_enrichment.mjs holds real static
- * imports of them post-ES-module-migration — see the comment by their
- * requires below) — no IndexedDB, no network.
+ * imports of them — see the comment by their requires below) — no IndexedDB,
+ * no network.
  *
  * Run: node --test tests/osm/test_osm_enrich_orchestration.js
  */
@@ -33,11 +33,10 @@ loadModule(path.join(__dirname, '../../src/map/map_colors.mjs'));
 const { GSRUI } = require('../../src/ui/ui.mjs');
 
 // ui_enrichment.mjs holds real static imports of AppState, OsmCache and
-// OSMEnricher (not bare global lookups) — replacing global.AppState/
-// OsmCache/OSMEnricher wholesale is inert against it. Monkey-patch the
-// real singletons' methods/fields in place instead (same pattern as
-// layer 2's GSR_CONST fix); each test below reinstalls its own fakes
-// before running, so no restore is needed between tests in this file.
+// OSMEnricher, which replacing global.AppState/OsmCache/OSMEnricher doesn't
+// reach. Monkey-patch the real singletons' methods/fields in place; each test
+// below reinstalls its own fakes before running, so no restore is needed
+// between tests in this file.
 const { AppState: RealAppState } = require('../../src/core/app_state.mjs');
 const { OsmCache: RealOsmCache } = require('../../src/osm/osm_cache.mjs');
 const {

@@ -744,7 +744,7 @@ test('writeGsrSlidersToDom preserves detector precedence on real radio buttons',
   assert.strictEqual($('useDeconvolution').checked, false);
   assert.strictEqual($('useFullScanDetector').checked, false);
 
-  // Partial preset naming a lower-priority detector overrides the old DOM radio.
+  // Partial preset naming a lower-priority detector overrides the current radio.
   writeGsrSlidersToDom({ useCvxEDA: true }, S);
   assert.strictEqual($('useCvxEDA').checked, true);
   assert.strictEqual($('usePeakProminence').checked, false);

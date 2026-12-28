@@ -7,7 +7,7 @@
  * shared with the enrichment metrics (OSMEnricher.isGreenSpace /
  * isWaterSpace), so a polygon drawn green MUST also be the polygon that
  * counts toward green_pct / in_park, and one drawn blue toward dist_water —
- * they can't drift apart the way the old hand-inlined tag list did.
+ * with one shared rule they can't drift apart.
  *
  * Run: node --test tests/map/test_osm_overlay.js  (or `npm test` for the whole suite)
  */

@@ -467,10 +467,8 @@ void test_csv_formatting() {
     pos.course_deg = 330.2f;
     pos.hacc = 2.4f;
 
-    // debug_fields_enabled is now a runtime Session field (Options > Debug
-    // Fields, 2026-08-05), not a compile-time BIOMAP_DEBUG_FIELDS switch —
-    // every case below exercises BOTH states directly, rather than only
-    // whichever one the build happened to be compiled with.
+    // debug_fields_enabled is a runtime Session field (Options > Debug
+    // Fields), so every case below exercises BOTH states directly.
     s.debug_fields_enabled = true;
     mock_logger_buf[0] = '\0';
     format_gps_csv_row(&s, &pos, 1.25, 8345.3f, NULL, &diag);
@@ -642,7 +640,7 @@ static float sim_zero_counts(const SimBoard* b) {
 }
 
 // % error of a reading of resistance rs at bias vb after calibrating at vb_cal.
-// correct = false is the old firmware: no bias correction anywhere.
+// correct = false leaves the bias uncorrected everywhere.
 static float sim_cal_error_pct(const SimBoard* b, bool correct, float vb_cal, float vb, float rs) {
     const float r[CAL_POINTS] = { 470000.0f, 100000.0f, 47000.0f };
     const float t[CAL_POINTS] = { 1e9f / 470000.0f, 1e9f / 100000.0f, 1e9f / 47000.0f };
@@ -667,7 +665,7 @@ void test_bias_correction_stacks_with_calibration() {
 
     // New boards (OPA2333, offset ~10 µV ≈ 0): 0.2 % gain resistor, 1 % safety
     // resistors, 0.1 % ADC gain. The calibrated result must not depend on
-    // the bias at all — and the old firmware's is off by ~2 %.
+    // the bias at all — left uncorrected, it is off by ~2 %.
     SimBoard board = { 47000.0f * 1.002f, 9400.0f * 1.01f, 0.0f, 1.001f, 0.0f };
     for(size_t i = 0; i < sizeof(rs_list) / sizeof(rs_list[0]); i++) {
         float at_cal = sim_cal_error_pct(&board, true, vb_cal, vb_cal, rs_list[i]);
@@ -682,7 +680,7 @@ void test_bias_correction_stacks_with_calibration() {
 
     // Prototype (MCP6002, offset up to a few mV): the skin sees bias + offset
     // but only the bias is measured, so a little dependence remains — still
-    // far under the old firmware's.
+    // far under the uncorrected error.
     board.vos = 0.002f;
     for(size_t i = 0; i < sizeof(rs_list) / sizeof(rs_list[0]); i++) {
         float at_rec = sim_cal_error_pct(&board, true, vb_cal, vb_rec, rs_list[i]);
@@ -722,21 +720,15 @@ static int count_csv_columns(const char* s) {
     return columns;
 }
 
-// Regression test for a real bug (2026-08-03): BIOMAP_CSV_COLS_GPS_GSR_* /
-// _GPS_GSR_RF_* (biomap_config.h) are a SEPARATE literal from the printf
-// format string in format_gps_csv_row() below — biomap_config.h's own doc
-// comment says "must stay in sync" but nothing enforced that. The three
-// peak_ms columns were added to the row formatter without updating these
-// header strings, so recorded files would have shipped with a header
-// listing 4 diagnostic columns while every row actually carried 7 — silent
-// on its own, but csv.DictReader (analyze_track.py) and the JS analyzer
-// both map columns by name from the header row, so the trailing rssi_815/
-// 868/915 columns would have been misread as soon as row width outran
-// what the header claimed. A column NAME/order check would also catch
-// this, but would need to duplicate the exact column list here and go
-// stale itself; comparing counts against a row this same test just
-// generated is the direct version of the property that actually broke —
-// "the header promises exactly as many fields as a row delivers".
+// BIOMAP_CSV_COLS_GPS_GSR_* / _GPS_GSR_RF_* (biomap_config.h) are a SEPARATE
+// literal from the printf format string in format_gps_csv_row(), so a column
+// can be added to one and not the other. csv.DictReader (analyze_track.py) and
+// the JS analyzer both map columns by name from the header row, so a header
+// with fewer columns than the rows would have the later columns misread. A
+// column NAME/order check would need to duplicate the exact column list here
+// and go stale itself; comparing counts against a row this same test just
+// generated checks the property directly — "the header promises exactly as many
+// fields as a row delivers".
 static void test_csv_header_matches_row_column_count(void) {
     printf("Running test_csv_header_matches_row_column_count...\n");
     Session s = {0};
@@ -761,10 +753,9 @@ static void test_csv_header_matches_row_column_count(void) {
 
     float rf_rssi[3] = {-91.5f, -88.0f, -90.5f};
 
-    // debug_fields_enabled is a runtime Session field now (Options > Debug
+    // debug_fields_enabled is a runtime Session field (Options > Debug
     // Fields) — check both states against their matching _PROD/_DEBUG
-    // header macro (biomap_config.h), not just whichever the build was
-    // compiled with.
+    // header macro (biomap_config.h).
     for(int debug = 0; debug <= 1; debug++) {
         s.debug_fields_enabled = (bool)debug;
 
@@ -1373,13 +1364,13 @@ static float dwell_rand(uint32_t* state, float lo, float hi) {
     return lo + (hi - lo) * (float)(*state >> 8) / (float)(1u << 24);
 }
 
-// The shared accumulator gives exactly (bit for bit) what the wizard's
-// own inline loops used to compute, for both kinds of step: a resistor
-// (gate [lo, hi], counts below/above) and the open-circuit zero (gate
-// |c| <= CAL_ZERO_MAX_COUNTS, mean of everything on failure). The two
-// reference loops below are the wizard's previous code, copied as it was.
-void test_cal_dwell_matches_previous_wizard_code() {
-    printf("Running test_cal_dwell_matches_previous_wizard_code...\n");
+// The shared accumulator gives exactly (bit for bit) what plain loops over the
+// readings give, for both kinds of step: a resistor (gate [lo, hi], counts
+// below/above) and the open-circuit zero (gate |c| <= CAL_ZERO_MAX_COUNTS,
+// mean of everything on failure). The two reference loops below are those
+// plain loops.
+void test_cal_dwell_matches_plain_loops() {
+    printf("Running test_cal_dwell_matches_plain_loops...\n");
     const float lo = 9000.0f, hi = 11000.0f;
     uint32_t seed = 12345u;
     for(int run = 0; run < 50; run++) {
@@ -1516,7 +1507,7 @@ int main() {
     test_calibration_fit_gates();
     test_calibration_fit_reports_values_on_bounds_failure();
     test_calibration_noise_grade();
-    test_cal_dwell_matches_previous_wizard_code();
+    test_cal_dwell_matches_plain_loops();
     test_cal_dwell_stats_and_gate_edges();
     test_cal_dwell_min_valid_and_empty();
 

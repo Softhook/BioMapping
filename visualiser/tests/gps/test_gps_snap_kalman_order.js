@@ -1,8 +1,6 @@
 /**
- * Regression coverage for the snap-vs-Kalman ordering fix (docs/todo.md's
- * "GPS pipeline architecture" §Core issue, fixed 2026-09-18 in
- * manager/process.mjs): road snap correction must run AFTER the Kalman
- * filter, not before, so a wrong HMM road-match can't poison the filter's
+ * Road snap correction must run AFTER the Kalman filter, not before
+ * (manager/process.mjs), so a wrong HMM road-match can't poison the filter's
  * internal state and drag genuine fixes around it off course.
  *
  * Scenario: a straight synthetic walk with a sustained wrong-street snap

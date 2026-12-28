@@ -338,8 +338,7 @@ test('synthetic: deconvolution is deterministic', () => {
 // ─── Overlapping SCR tests ──────────────────────────────────────────────────
 
 test('synthetic: single broad SCR does not produce multiple phantom peaks', () => {
-  // The key regression test for Option B: one SCR should not ripple-tile into
-  // 3-4 phantom peaks in the driver.
+  // One SCR should not ripple-tile into 3-4 phantom peaks in the driver.
   const b = buildSyntheticCSV([{ onsetSec: 40, amplitude: 0.3 }], 120);
   const a = analyzeDeconv(b.csvText);
   assert.ok(

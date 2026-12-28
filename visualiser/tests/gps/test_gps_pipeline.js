@@ -83,9 +83,8 @@ test('isPlausibleGap: a slow, short gap', () => {
 });
 
 // Implied speed (100m/1s = 100 m/s) far exceeds maxSpeed → not plausible,
-// even though the gap itself is short in time — this is exactly the
-// biomap_029/maxSpeed=1 bug: a huge jump in a fraction of a second used
-// to sail through a time-only gate.
+// even though the gap itself is short in time. A time-only gate would let a
+// huge jump in a fraction of a second through.
 test('isPlausibleGap: too fast is refused however short the gap', () => {
   assert(
     !GpsPipeline.isPlausibleGap(100, 1, 3.0),
@@ -246,9 +245,8 @@ test('reconstructFilteredGps: fills in between two fixes', () => {
     { time: 4 },
   ];
   // ~8m diagonal over 4s (~2 m/s) — within the default 3.0 m/s plausibility
-  // gate, unlike a 0.004° (~445m) jump which would now correctly be
-  // rejected as an implausible ~111 m/s implied speed (see the speed-aware
-  // gap rule in reconstructFilteredGps).
+  // gate. A 0.004° (~445m) jump would imply ~111 m/s and be rejected (see the
+  // speed-aware gap rule in reconstructFilteredGps).
   const gpsPoints = [
     { lat: 0, lon: 0, origIdx: 0 },
     { lat: 0.00005, lon: 0.00005, origIdx: 4 },

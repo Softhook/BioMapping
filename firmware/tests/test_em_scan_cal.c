@@ -129,12 +129,11 @@ static void test_cal_stats_computation(void) {
 
 static void test_cal_stats_does_not_clamp_unshielded_floor(void) {
     printf("Running test_cal_stats_does_not_clamp_unshielded_floor...\n");
-    // Regression test: compute_stats used to clamp the computed floor to
-    // the ceiling BEFORE callers ever compared it against that ceiling,
-    // which made the "unshielded" validation check unreachable (a floor
-    // can never be measured as exceeding a bound it was already forced
-    // down to). An unshielded room reading (~-70dBm, well above every
-    // band's ceiling) must come back unclamped so validate() can reject it.
+    // compute_stats must not clamp the floor to the ceiling: a floor forced
+    // down to a bound can never be measured as exceeding it, so the
+    // "unshielded" validation check would be unreachable. An unshielded room
+    // reading (~-70dBm, well above every band's ceiling) must come back
+    // unclamped so validate() can reject it.
     float samples[20][EM_SCAN_NUM_FREQS];
     for(int i = 0; i < 20; i++) {
         for(int b = 0; b < EM_SCAN_NUM_FREQS; b++) {

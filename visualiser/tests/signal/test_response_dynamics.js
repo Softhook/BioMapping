@@ -298,11 +298,9 @@ test('Response Dynamics: GSRAnalyzer delegation & peak exclusion reactivity', ()
 test('Response Dynamics: UI sync logic', () => {
   global.window = global;
   const { GSRUI } = require('../../src/ui/ui.mjs');
-  // ui_stats_panel.mjs holds a real static `import { AppState } from
-  // '../core/app_state.mjs'` binding, not a bare global lookup — replacing
-  // global.AppState wholesale is inert against it. Mutate the real
-  // singleton's own fields in place instead (same pattern as layer 2's
-  // GSR_CONST fix).
+  // ui_stats_panel.mjs holds a real static `import { AppState }`, which
+  // replacing global.AppState doesn't reach. Mutate the real singleton's own
+  // fields in place.
   const { AppState: RealAppState } = require('../../src/core/app_state.mjs');
   const original = {
     analyzer: RealAppState.analyzer,

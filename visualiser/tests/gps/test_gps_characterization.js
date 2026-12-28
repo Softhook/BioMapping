@@ -1,14 +1,10 @@
 /**
  * GPS filter pipeline characterisation harness.
  *
- * Per docs/todo.md's "Characterisation harness" note: pins the GPS filter
- * chain's aggregate output (total path length, vertex count, % interpolated,
- * max deviation from raw) against a golden-master baseline, so a filter
- * order/tuning change can't silently distort every track without a test
- * noticing. This is a regression net for the GPS pipeline architecture work
- * tracked in docs/todo.md's "GPS pipeline architecture" section — it exists
- * so those changes (velocity-smoothing/Kalman fusion, snap-vs-gate ordering,
- * etc.) have something to check themselves against before/after.
+ * Pins the GPS filter chain's aggregate output (total path length, vertex
+ * count, % interpolated, max deviation from raw) against a golden-master
+ * baseline, so a filter order/tuning change can't silently distort every track
+ * without a test noticing.
  *
  * Two tiers:
  *  - fixtures/default_processed.csv (committed, reproducible everywhere):

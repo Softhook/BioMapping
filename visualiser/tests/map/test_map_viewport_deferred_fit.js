@@ -1,15 +1,14 @@
 /**
- * Regression coverage for the "Invalid LatLng object: (NaN, NaN)" crash when a
- * track is loaded while the 3D globe surface is showing.
+ * Loading a track while the 3D globe surface is showing must not throw
+ * "Invalid LatLng object: (NaN, NaN)".
  *
  * The 2D Leaflet map container is display:none whenever the globe is up, so
  * map.getSize() reads (0,0). renderData() still runs (view MODE is unchanged;
- * only the SURFACE swapped), hits its new-track auto-fit, and Leaflet's
- * getBoundsZoom() turns the zero size into a NaN zoom and then a
- * LatLng(NaN, NaN) it throws on — surfaced to the user as
- * "Error running analysis: Invalid LatLng object: (NaN, NaN)".
+ * only the SURFACE swapped) and hits its new-track auto-fit. Given a zero size,
+ * Leaflet's getBoundsZoom() makes a NaN zoom and then a LatLng(NaN, NaN) it
+ * throws on.
  *
- * Fix: _flyOrFitBounds() stashes the request when the map has no size instead
+ * So _flyOrFitBounds() stashes the request when the map has no size instead
  * of calling Leaflet; _applyPendingFit() (called on return to the 2D surface,
  * after invalidateSize) replays it so the track still frames itself.
  *
@@ -22,9 +21,9 @@ const test = require('node:test');
 // manager/viewport.mjs only augments GSRMapManager.prototype and, for the
 // two methods under test, touches nothing but `this.map` — so a bare stub
 // constructor plus a fake map is all the harness needs. manager/viewport.mjs
-// exports its methods as a plain `__methods` object (converted file, ES-module
-// migration) — assign that onto a local stub instead of the real GSRMapManager
-// from map.mjs, keeping this test isolated from map.mjs's own dependencies.
+// exports its methods as a plain object — assign that onto a local stub instead
+// of the real GSRMapManager from map.mjs, keeping this test isolated from
+// map.mjs's own dependencies.
 function loadViewportProto() {
   const { GSRMapViewport } = require('../../src/map/manager/viewport.mjs');
   return GSRMapViewport;

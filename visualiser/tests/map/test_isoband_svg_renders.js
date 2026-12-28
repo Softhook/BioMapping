@@ -1,6 +1,6 @@
 /**
- * Regression test: the exported isoband path data must actually rasterize to
- * visible content in a real SVG engine, not just look correct as a string.
+ * The exported isoband path data must actually rasterize to visible content in
+ * a real SVG engine, not just look correct as a string.
  *
  * Note on scope: this deliberately rasterizes the isoband paths WITHOUT the
  * clip-path wrapper the real export applies. The `convert` available in some
@@ -49,7 +49,7 @@ loadModule(path.join(__dirname, '../../src/map/map_exporter.mjs'));
 const { MarchingSquares } = global;
 const GSRMapExporter = global.GSRMapExporter;
 
-console.log('── Running Isoband SVG Real-Render Regression Test ──');
+console.log('── Running Isoband SVG Real-Render Test ──');
 
 const hasConvert = spawnSync('which', ['convert']).status === 0;
 test('Isoband SVG real-render: exported isobands rasterize to visible content', {
@@ -57,8 +57,8 @@ test('Isoband SVG real-render: exported isobands rasterize to visible content', 
     ? false
     : 'ImageMagick `convert` not available — skipping real-render check.',
 }, () => {
-  // A peak pinned right at a corner (the original bug report scenario), at a
-  // realistic worst-case gridResolution/contourCount.
+  // A peak pinned right at a corner, at a realistic worst-case
+  // gridResolution/contourCount.
   const rows = 80,
     cols = 80;
   const grid = Array.from({ length: rows }, (_, r) =>

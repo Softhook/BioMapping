@@ -1,5 +1,5 @@
 /**
- * Regression tests for osm_cache.mjs (OsmCache) — the IndexedDB-backed cache
+ * Tests for osm_cache.mjs (OsmCache) — the IndexedDB-backed cache
  * for Overpass API responses.
  *
  * Covers both the pure, IndexedDB-free decision logic (bbox containment,

@@ -2,7 +2,7 @@
  * Unit tests for GSR_CONST.OSM_METRICS (constants.mjs) — the single source of
  * truth for the 8 OSM enrichment fields' key<->field<->label mapping, used
  * by the map legend / _getMetricKey and the correlation dashboard /
- * regression-scatter axis labels (previously 4 separately hardcoded lists).
+ * regression-scatter axis labels.
  *
  * Run: node --test tests/ui/test_osm_metrics_table.js  (or `npm test` for the whole suite)
  */
@@ -10,7 +10,7 @@
 const assert = require('node:assert');
 const test = require('node:test');
 
-// constants.mjs is a real ES module now — require() it directly (Node
+// constants.mjs is a real ES module — require() it directly (Node
 // natively supports require()-ing an ES module with no top-level await),
 // which also avoids the prototype-identity issues a separate vm realm
 // would cause every assert.deepStrictEqual below.

@@ -10,9 +10,8 @@
 // "it compiles": em_scan_rf_init()'s reset/preset/tune-and-log sequence,
 // em_scan_rf_deinit()'s idle+sleep, em_scan_rf_dwell_band()'s peak-hold
 // (returns the MAX RSSI seen across the dwell window, not a single
-// snapshot — the exact bug this function's doc comment says an earlier,
-// buggier version had), and em_scan_rf_fast_sweep_snapshot()'s one-read-
-// per-band behaviour plus its out_retune_peak_ms contract.
+// snapshot), and em_scan_rf_fast_sweep_snapshot()'s one-read-per-band
+// behaviour plus its out_retune_peak_ms contract.
 
 #include <assert.h>
 #include <math.h>

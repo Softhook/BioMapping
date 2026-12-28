@@ -14,9 +14,7 @@
  * so they can only assert "doesn't throw" — NOT "the right layers are on the
  * map". These tests boot the REAL app with a *recording* Leaflet mock that
  * faithfully tracks which layers were added directly to the map vs. into a
- * layerGroup, and what happens to them on toggle/clear/delete. They are
- * written against the NEW contract, so they FAIL on the pre-slice-1 code
- * (where tracks have no layerGroup and renderers add directly to the map).
+ * layerGroup, and what happens to them on toggle/clear/delete.
  *
  * Run: node --test tests/map/test_map_layer_ownership.js
  */
@@ -26,22 +24,18 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { bootApp } = require('../support/boot_app.js');
 
-// map.mjs holds a real static `import { RFFluidRenderer } from
-// '../render/rf_fluid_renderer.mjs'` (ES-module migration) — the
-// `vm.runInThisContext('RFFluidRenderer = undefined')` trick below no longer
-// stops map.mjs's constructor from instantiating it (a lexical import
-// binding is invisible to, and can't be reassigned by, a separate vm script;
-// it would only set a pointless `global.RFFluidRenderer`). RF fluid's full
-// lifecycle (Leaflet panes, zoom-anim glue) is still deliberately out of
-// scope for this file's recording-Leaflet mock, so _initCanvas/_bindEvents
-// are no-op'd on the real class's prototype instead, right after each
-// bootApp() and before window.setup() constructs GSRMapManager — `new
-// RFFluidRenderer(map, { visible: false })` then constructs harmlessly with
-// `canvas`/`ctx` left null. Every bootApp() call gets a genuinely fresh
-// module instance (realm_bridge.js's per-boot-generation cache-busting), so
-// this must patch `window.RFFluidRenderer` freshly each call, not a
-// once-at-file-load `require()`'d copy — that copy is a stale generation the
-// map.mjs a given boot resolves to has never heard of.
+// RF fluid's full lifecycle (Leaflet panes, zoom-anim glue) is deliberately out
+// of scope for this file's recording-Leaflet mock, so _initCanvas/_bindEvents
+// are no-op'd on the real class's prototype, right after each bootApp() and
+// before window.setup() constructs GSRMapManager — `new RFFluidRenderer(map,
+// { visible: false })` then constructs harmlessly with `canvas`/`ctx` left
+// null. It has to be the prototype: map.mjs imports the class directly, and
+// setting a global of the same name doesn't reach that import. Every bootApp()
+// call gets a genuinely fresh module instance (realm_bridge.js's
+// per-boot-generation cache-busting), so this must patch
+// `window.RFFluidRenderer` freshly each call, not a once-at-file-load
+// `require()`'d copy — that copy is a stale generation the map.mjs a given boot
+// resolves to has never heard of.
 function suppressRfFluidLifecycle(window) {
   window.RFFluidRenderer.prototype._initCanvas = () => {};
   window.RFFluidRenderer.prototype._bindEvents = () => {};
@@ -81,9 +75,7 @@ const SAMPLE_CSV = [
 // Four SCRs packed into a ~20 m radius — enough member peaks for one Arousal
 // Place to survive GSR_CONST.AROUSAL_PLACES.minMembers. GPS barely moves
 // (0.000001 deg/sample ≈ 0.1 m, ~20 m over the whole track) so
-// compactClusters() groups them all. (It used to step 0.00002 deg ≈ 2 m per
-// 0.1 s sample — hundreds of metres in all — and only clustered because stop
-// averaging pinned that whole low-speed run to one centroid.)
+// compactClusters() groups them all.
 const CLUSTER_GSR_RAW = [].concat(
   SAMPLE_GSR_RAW,
   SAMPLE_GSR_RAW,
@@ -113,8 +105,8 @@ const RENDER_KINDS = [
 // ── Recording Leaflet mock ─────────────────────────────────────────────────
 // Faithfully models the ownership semantics tests care about:
 //   - map.addLayer(layer)            → "directly added to the map" (tiles,
-//                                     legend control, and — pre-slice-1 — the
-//                                     render layers themselves).
+//                                     legend control, and render layers drawn
+//                                     with no active track).
 //   - layerGroup.addTo(map)          → group becomes an on-map group; its
 //                                     children are on the map *via* the group
 //                                     (not direct adds).
@@ -418,9 +410,9 @@ function installRecordingLeaflet(window) {
 
 // Boots the real app with the recording Leaflet mock installed before setup().
 // RF fluid (see the RFFluidRenderer prototype no-ops above) + spatial
-// clustering are map-level aggregate layers (owned by GSRMapManager, out of
-// slice-1 scope); spatial clustering is nulled via the shared lexical
-// binding (map.mjs itself doesn't import it, so this still works) so the
+// clustering are map-level aggregate layers (owned by GSRMapManager, not by a
+// track's layerGroup); spatial clustering is nulled via the shared lexical
+// binding (map.mjs itself doesn't import it, so this works) so the
 // tests exercise a deterministic surface: paths+peaks+hotspots. jsdom
 // canvases have no 2d context, but the collective surface renderer needs
 // one (fillStyle/fillRect) plus a toDataURL for the image overlay.
@@ -494,7 +486,7 @@ function mergeDistance(window) {
   );
 }
 
-test('slice1: single-track render owns path/peak/hotspot layers in track.layerGroup', async () => {
+test('single-track render owns path/peak/hotspot layers in track.layerGroup', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
 
@@ -555,7 +547,7 @@ test('slice1: single-track render owns path/peak/hotspot layers in track.layerGr
   });
 });
 
-test('slice1: peak/hotspot visibility toggles operate on the track.layerGroup', async () => {
+test('peak/hotspot visibility toggles operate on the track.layerGroup', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
@@ -623,7 +615,7 @@ test('slice1: peak/hotspot visibility toggles operate on the track.layerGroup', 
   });
 });
 
-test('slice1: clearMap removes every track.layerGroup from the map and nulls it', async () => {
+test('clearMap removes every track.layerGroup from the map and nulls it', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
@@ -657,7 +649,7 @@ test('slice1: clearMap removes every track.layerGroup from the map and nulls it'
   );
 });
 
-test('orphan-fix: clearMap removes legacy no-track-fallback layers, not just the tracking array reference', async () => {
+test('clearMap removes layers drawn with no active track from the map, not just the tracking array reference', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
 
   const analyzer = new window.GSRAnalyzer();
@@ -672,16 +664,15 @@ test('orphan-fix: clearMap removes legacy no-track-fallback layers, not just the
 
   // Deliberately do NOT add this track to AppState.collectiveManager or make
   // it active — renderData() then can't resolve an active track and falls
-  // back to the legacy direct-to-map path (GSRMapManager._unownedLayers).
-  // Regression test for a bug found in review: _clearRenderedTrackGroups()
-  // used to reset _unownedLayers = [] without calling map.removeLayer() on
-  // any of them first, so every clearMap() permanently orphaned these layers
-  // on the map instead of removing them.
+  // back to drawing directly on the map (GSRMapManager._unownedLayers).
+  // _clearRenderedTrackGroups() must call map.removeLayer() on each of those
+  // layers, not only empty the _unownedLayers list, or every clearMap() would
+  // leave them on the map for good.
   mapManager.renderData(analyzer, track.gpsFilterParams);
 
   assert.ok(
     map.renderKindsOnMap().length > 0,
-    'precondition: the legacy fallback actually rendered something',
+    'precondition: the no-track fallback actually rendered something',
   );
   assert.strictEqual(
     map.directRenderKinds().length,
@@ -694,11 +685,11 @@ test('orphan-fix: clearMap removes legacy no-track-fallback layers, not just the
   assert.deepStrictEqual(
     map.renderKindsOnMap(),
     [],
-    'clearMap must remove legacy no-track layers from the map, not just drop the tracking array reference',
+    'clearMap must remove no-track layers from the map, not just drop the tracking array reference',
   );
 });
 
-test('slice1: deleteTrack removes the track layerGroup from the map', async () => {
+test('deleteTrack removes the track layerGroup from the map', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
@@ -727,7 +718,7 @@ test('slice1: deleteTrack removes the track layerGroup from the map', async () =
   );
 });
 
-test('slice1: re-rendering the same track leaves exactly one on-map layerGroup', async () => {
+test('re-rendering the same track leaves exactly one on-map layerGroup', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
@@ -768,7 +759,7 @@ test('slice1: re-rendering the same track leaves exactly one on-map layerGroup',
   );
 });
 
-test('slice2: collective render gives each active track its own on-map layerGroup', async () => {
+test('collective render gives each active track its own on-map layerGroup', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const trackA = addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
   const trackB = addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
@@ -841,7 +832,7 @@ test('slice2: collective render gives each active track its own on-map layerGrou
   });
 });
 
-test('slice2: re-rendering collective without a removed track leaves no stale group behind', async () => {
+test('re-rendering collective without a removed track leaves no stale group behind', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const trackA = addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
   const trackB = addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
@@ -894,7 +885,7 @@ test('slice2: re-rendering collective without a removed track leaves no stale gr
   );
 });
 
-test('slice2: toggling showTracks removes only the collective path layers (via their groups)', async () => {
+test('toggling showTracks removes only the collective path layers (via their groups)', async () => {
   const { window, map, mapManager } = await bootWithRecordingL();
   const trackA = addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
   const _trackB = addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
@@ -949,14 +940,11 @@ test('slice2: toggling showTracks removes only the collective path layers (via t
   });
 });
 
-test('slice2: surface overlay is recreated on render while hidden, so it can be toggled back on', async () => {
-  // Regression for: "delete a track while the collective surface is off, and
-  // the surface won't come back when toggled on." renderContours() used to gate
-  // overlay *creation* on the button's showShadedSurface, but every render
-  // calls clearContours() which nulls surfaceOverlay — so a re-render while
-  // hidden (exactly what deleteTrack triggers via updateCollectiveMap) left
-  // surfaceOverlay null, and toggleSurface(true)'s `if (!this.surfaceOverlay)
-  // return;` had nothing to re-add.
+test('surface overlay is recreated on render while hidden, so it can be toggled back on', async () => {
+  // Every render calls clearContours(), which nulls surfaceOverlay. So a
+  // re-render while the surface is hidden (exactly what deleteTrack triggers
+  // via updateCollectiveMap) must still create the overlay, hidden, or
+  // toggleSurface(true) would have nothing to re-add.
   const { window, map, mapManager } = await bootWithRecordingL();
   addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
   addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
@@ -993,7 +981,7 @@ test('slice2: surface overlay is recreated on render while hidden, so it can be 
     'recreated overlay stays hidden while showSurface=false',
   );
 
-  // 4. Toggling the surface back on must bring it back — the reported bug.
+  // 4. Toggling the surface back on must bring it back.
   mapManager.toggleSurface(true);
   assert.ok(
     map.hasLayer(mapManager.surfaceOverlay),
@@ -1011,13 +999,13 @@ test('the Collective surface is let go when its layers are cleared, so an export
   assert.ok(mapManager.surfaceData === null);
 });
 
-test('slice3: getRenderLayers() derives the per-track layers from the layerGroups (single)', async () => {
+test('getRenderLayers() derives the per-track layers from the layerGroups (single)', async () => {
   const { window, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
 
-  // The flat arrays are gone — getRenderLayers() is the source of truth,
-  // derived from the track's layerGroup (so the SVG exporter can still work).
+  // getRenderLayers() is the source of truth, derived from the track's
+  // layerGroup (the SVG exporter reads it). There are no flat arrays.
   assert.strictEqual(
     mapManager.pathSegments,
     undefined,
@@ -1075,7 +1063,7 @@ test('slice3: getRenderLayers() derives the per-track layers from the layerGroup
   });
 });
 
-test('slice3: getRenderLayers() derives the collective layers from each track group', async () => {
+test('getRenderLayers() derives the collective layers from each track group', async () => {
   const { window, mapManager } = await bootWithRecordingL();
   const trackA = addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
   const trackB = addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
@@ -1117,7 +1105,7 @@ test('slice3: getRenderLayers() derives the collective layers from each track gr
   });
 });
 
-test('slice3: getPeakMarkerByIndex resolves the marker for a peak index', async () => {
+test('getPeakMarkerByIndex resolves the marker for a peak index', async () => {
   const { window, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
@@ -1141,10 +1129,10 @@ test('slice3: getPeakMarkerByIndex resolves the marker for a peak index', async 
   );
 });
 
-test('slice3: clearCollectiveLayers clears the per-track layerGroups (stale-group fix)', async () => {
-  // Regression for: uncheck the last track in collective view -> ui_collective_map.mjs calls
-  // clearCollectiveLayers() and returns (no re-render), so the previous
-  // render's per-track groups used to linger on the map.
+test('clearCollectiveLayers clears the per-track layerGroups', async () => {
+  // Unchecking the last track in collective view makes ui_collective_map.mjs
+  // call clearCollectiveLayers() and return (no re-render), so that call alone
+  // must take the previous render's per-track groups off the map.
   const { window, map, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
   mapManager.renderCollectiveData(
@@ -1177,7 +1165,7 @@ test('slice3: clearCollectiveLayers clears the per-track layerGroups (stale-grou
   );
 });
 
-test('slice3: fitToTrack still fits the rendered paths without the flat arrays', async () => {
+test('fitToTrack fits the rendered paths', async () => {
   const { window, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
@@ -1187,12 +1175,11 @@ test('slice3: fitToTrack still fits the rendered paths without the flat arrays',
   );
 });
 
-test('slice3: the single-track path always renders regardless of showTracks (toggle is collective-only)', async () => {
-  // Regression: gating the single-track path on showTracks meant a leftover
-  // showTracks=false from a collective toggle hid the active track's path in
-  // single mode — with no way to restore it (the Tracks button is hidden in
-  // single view). The single path always renders; toggleTracks only affects
-  // collective paths.
+test('the single-track path always renders regardless of showTracks (toggle is collective-only)', async () => {
+  // If showTracks gated the single-track path, a leftover showTracks=false from
+  // a collective toggle would hide the active track's path in single mode, with
+  // no way to restore it (the Tracks button is hidden in single view).
+  // toggleTracks only affects collective paths.
   const { window, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
 
@@ -1213,16 +1200,13 @@ test('slice3: the single-track path always renders regardless of showTracks (tog
   );
 });
 
-test('slice3: renderData renders peaks/hotspots even when every GPS fix is quality-gated out', async () => {
-  // Regression for: "a track in single mode where I couldn't see any of the
-  // peaks." Some real tracks have ALL GPS fixes dropped by the quality gates
-  // (e.g. every HDOP > the 3.0 default), so the GPS pipeline returns an empty
-  // drawPoints array. renderData used to early-return on `drawPoints.length ===
-  // 0`, silently hiding the path AND the peaks/hotspots — even though peak and
-  // hotspot markers resolve their own coordinates from the RAW data via
-  // analyzer.getCoordinates, independent of the filter pipeline. The map must
-  // still show the track's events (peaks + hotspots) when there's no drawable
-  // path.
+test('renderData renders peaks/hotspots even when every GPS fix is quality-gated out', async () => {
+  // Some real tracks have ALL GPS fixes dropped by the quality gates (e.g.
+  // every HDOP > the 3.0 default), so the GPS pipeline returns an empty
+  // drawPoints array. Peak and hotspot markers resolve their own coordinates
+  // from the RAW data via analyzer.getCoordinates, independent of the filter
+  // pipeline, so the map must still show the track's events (peaks + hotspots)
+  // when there's no drawable path.
   const { window, map, mapManager } = await bootWithRecordingL();
 
   // Same SCR fixture as SAMPLE_CSV but with HDOP 9.0 on every fix — well above
@@ -1286,15 +1270,11 @@ test('slice3: renderData renders peaks/hotspots even when every GPS fix is quali
   );
 });
 
-test('slice3: peaks/hotspots hidden at render time still route through the track group (removal-safe)', async () => {
-  // Regression for: "in collective view I removed all the tracks and all the
-  // peaks and hotspots were left behind." When peaks/hotspots were toggled OFF
-  // at render time, their markers were created but never tagged with
-  // _gsrLayerGroup (the tag lived inside the `shouldAdd` / `showHotspots`
-  // gate). Toggling them ON later made _toggleLayer fall back to the legacy
-  // direct-to-map add — so removing the track (which removes only its
-  // layerGroup) left those peaks/hotspots on the map. The group tag must be
-  // applied regardless of visibility.
+test('peaks/hotspots hidden at render time still route through the track group (removal-safe)', async () => {
+  // Markers created while peaks/hotspots are toggled OFF must still be tagged
+  // with _gsrLayerGroup. Without the tag, toggling them ON later would add them
+  // straight to the map, and removing the track (which removes only its
+  // layerGroup) would leave them behind.
   const { window, map, mapManager } = await bootWithRecordingL();
   addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
   addTrack(window, 'B', 'b.csv', SAMPLE_CSV);
@@ -1311,7 +1291,7 @@ test('slice3: peaks/hotspots hidden at render time still route through the track
     0,
   );
 
-  // Toggle them back ON — this is where the old code leaked markers to the map.
+  // Toggle them back ON — an untagged marker would go straight to the map here.
   mapManager.showPeaks = true;
   mapManager.showHotspots = true;
   mapManager.updateMarkerVisibility();
@@ -1374,20 +1354,18 @@ test('slice3: peaks/hotspots hidden at render time still route through the track
   assert.strictEqual(map._groups.size, 0, 'no on-map groups should remain');
 });
 
-test('slice3: RF Fluid button stays in sync with showRFFluid across no-RF→RF renders', async () => {
-  // Regression for: "RF fluid visible on the loaded track even when the button
-  // is not pressed, in collective mode." _updateRfFluidButtonState(false) (a
-  // no-RF track) used to clear the button's 'active' class and disable it while
-  // leaving showRFFluid true and the renderer visible. A later
+test('RF Fluid button stays in sync with showRFFluid across no-RF→RF renders', async () => {
+  // _updateRfFluidButtonState(false) (a no-RF track) clears the button's
+  // 'active' class and disables it, while showRFFluid stays true. A later
   // _updateRfFluidButtonState(true) (collective render where a track has RF
-  // data) re-enabled the button but did NOT restore its pressed state — so the
-  // fluid rendered behind an "unpressed" button with no way to turn it off.
-  // The button + renderer must be re-synced to the real showRFFluid value.
+  // data) must re-sync the button + renderer to the real showRFFluid value.
+  // Otherwise the fluid renders behind an "unpressed" button with no way to
+  // turn it off.
   const { window, mapManager } = await bootWithRecordingL();
   const btn = window.document.getElementById('btnToggleRFFluid');
   assert.ok(btn, 'RF Fluid button should exist in the booted DOM');
 
-  // RF fluid ships OFF by default; this regression is about the button + renderer
+  // RF fluid ships OFF by default; this test is about the button + renderer
   // re-syncing to showRFFluid, so put them into the "fluid on" state first.
   mapManager.showRFFluid = true;
   btn.classList.add('active');
@@ -1417,7 +1395,7 @@ test('slice3: RF Fluid button stays in sync with showRFFluid across no-RF→RF r
   );
   assert.ok(
     btn.classList.contains('active'),
-    'RF track must restore the button pressed state to match showRFFluid (regression)',
+    'RF track must restore the button pressed state to match showRFFluid',
   );
   assert.ok(
     mapManager.showRFFluid,
@@ -1439,12 +1417,11 @@ test('slice3: RF Fluid button stays in sync with showRFFluid across no-RF→RF r
   );
 });
 
-test('slice3: entering collective (0 active tracks) drops a lingering scrub marker', async () => {
-  // Regression for: "black pulsing dot on the map while not in the scrub graph
-  // window." Hovering the single-track graph shows the map scrub indicator;
-  // entering collective with 0 active tracks calls clearCollectiveLayers() (not
-  // clearMap), which used to leave that marker on the map — and with noLoop()
-  // stopping handleScrubber there, nothing ever hid it.
+test('entering collective (0 active tracks) drops a lingering scrub marker', async () => {
+  // Hovering the single-track graph shows the map scrub indicator. Entering
+  // collective with 0 active tracks calls clearCollectiveLayers() (not
+  // clearMap), and noLoop() stops handleScrubber there, so nothing else would
+  // ever take the marker off the map.
   const { window, map, mapManager } = await bootWithRecordingL();
   addTrack(window, 'A', 'a.csv', SAMPLE_CSV);
 
@@ -1467,7 +1444,7 @@ test('slice3: entering collective (0 active tracks) drops a lingering scrub mark
 
 // ── refreshPeakMarkers ───────────────────────────────────────────────────────
 // A label edit only ever changes one peak's label chip/popup; refreshPeakMarkers()
-// exists so that no longer costs a full renderData() clear+rebuild of the path
+// exists so that doesn't cost a full renderData() clear+rebuild of the path
 // and hotspot layers too. These tests pin the contract: path/hotspot layers
 // must survive by reference (proving they weren't touched), peak/connector
 // layers must be fully replaced (proving the label/collision change actually
@@ -1552,8 +1529,8 @@ test('refreshPeakMarkers: falls back to a full renderData() when there is no res
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
 
-  // Simulate the legacy no-track fallback (see _getTrackLayerGroup's doc
-  // comment): activeTrackId no longer resolves to a managed track.
+  // Simulate the no-track fallback (see _getTrackLayerGroup's doc comment):
+  // activeTrackId doesn't resolve to a managed track.
   window.AppState.activeTrackId = 'does-not-exist';
 
   mapManager.refreshPeakMarkers(track.analyzer, track.gpsFilterParams);
@@ -1609,7 +1586,7 @@ test('updatePeakLabel (ui_peaks_table.mjs): commits a label via refreshPeakMarke
 });
 
 // ── togglePeakExclusion (ui_peaks_table.mjs) ─────────────────────────────────
-// Same shape as the updatePeakLabel migration above for path layers: an
+// Same shape as the refreshPeakMarkers tests above for path layers: an
 // exclusion toggle never touches path segments, so those still go through
 // refreshPeakMarkers() without a path rebuild. Hotspot layers are the one
 // exception — a hotspot star is the SAME peak object as its plain-peak
@@ -2079,7 +2056,7 @@ test('refreshArousalPlaces(): falls back to rerenderMap() in Collective view, an
 
 // ── refreshPath ──────────────────────────────────────────────────────────────
 // The map-coloring-metric dropdown only changes how the path is colored;
-// refreshPath() exists so that no longer costs a full renderData() rebuild of
+// refreshPath() exists so that doesn't cost a full renderData() rebuild of
 // peak and hotspot layers too. Mirrors the refreshPeakMarkers contract tests
 // above with path/peaks swapped.
 
@@ -2206,13 +2183,13 @@ test('mapColoringMetric dropdown (events_map_panel.mjs): single-track view commi
   );
 });
 
-// ── refreshCollectivePeakMarkers (Phase 6 step 2, collective-mode investigation) ──
+// ── refreshCollectivePeakMarkers ─────────────────────────────────────────────
 // A label edit in collective view only ever changes one track's one peak's
 // label chip/popup + that track's own 360° label-collision layout — nothing
 // else in collective mode reads peak.label (clustering and the contour
 // surface only read lat/lon/amplitude/excluded). refreshCollectivePeakMarkers
-// exists so that no longer costs a full renderCollectiveData() rebuild:
-// unlike togglePeakExclusion (still full-rebuild — excluded IS read by
+// exists so that doesn't cost a full renderCollectiveData() rebuild: unlike
+// togglePeakExclusion (a full rebuild — excluded IS read by
 // clustering/contours), this is safe to scope to just the edited track.
 
 test("refreshCollectivePeakMarkers: rebuilds only the target track's peak/connector layers, leaving its own path/hotspot and the OTHER track entirely untouched", async () => {

@@ -234,9 +234,9 @@ function checkWalk(walk, csvText) {
   );
 
   // ────────────────────────────────────────────────────────────────────────────
-  //  3. Verify Kalman response to parameter changes (the slider bug)
+  //  3. Verify Kalman response to parameter changes
   // ────────────────────────────────────────────────────────────────────────────
-  console.log('\n── 3. Parameter sensitivity (slider bug regression) ──');
+  console.log('\n── 3. Parameter sensitivity ──');
 
   // Re-run from scratch with extreme params
   function runPipeline(data, maxSpeedVal) {
@@ -268,8 +268,8 @@ function checkWalk(walk, csvText) {
   );
 
   // ─── Verify the path actually changes with different params ───
-  // This is the critical test: if the cache key bug were still present,
-  // the reconstructed path would be identical for both param sets.
+  // This is the critical test: if the cache key left out the parameters, the
+  // reconstructed path would be identical for both param sets.
   const mockAnalyzerA = { filteredGps: null, _filteredGpsCacheKey: null };
   const mockAnalyzerB = { filteredGps: null, _filteredGpsCacheKey: null };
 
