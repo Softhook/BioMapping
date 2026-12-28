@@ -1378,9 +1378,8 @@ export const OSMEnricher = {
 
   /**
    * Junction passages for one enriched track (control samples included), on
-   * the analysis snap.  Memoised per (snap, geoms, radius) so the analysis
-   * table and the map debug overlay share one classification.
-   * @returns {{pts:Array, passages:Array, nodes:Map}|null} null when the track
+   * the analysis snap.  Memoised per (snap, geoms, radius).
+   * @returns {{passages:Array}|null} null when the track
    *   has no road geometry or too few matched fixes.
    */
   junctionPassages(analyzer, snapRadius = 25) {
@@ -1402,7 +1401,7 @@ export const OSMEnricher = {
         motion: analyzer.motionSummary,
         raw: analyzer.raw,
       });
-      result = { pts, passages, nodes: index.nodes };
+      result = { passages };
     }
     analyzer._junctionPassages = {
       snapped,

@@ -10,7 +10,6 @@
 import { AppState } from '../core/app_state.mjs';
 import { Controllers } from '../core/controllers.mjs';
 import { GSRGlobe3DView } from '../map/globe3d_view.mjs';
-import { JunctionDebug } from '../map/junction_debug.mjs';
 import { CONTOUR_SLIDER_DEFS } from './events_slider_defs.mjs';
 import { MapColoursPanel } from './map_colours_panel.mjs';
 import { fitToText } from './ui_peaks_table.mjs';
@@ -109,18 +108,6 @@ export const MapPanelEvents = {
         if (AppState.viewMode === 'collective') Controllers.mediaUi?.sync();
       },
     });
-
-    const btnJunctionDebug = document.getElementById('btnToggleJunctionDebug');
-    if (btnJunctionDebug) {
-      btnJunctionDebug.addEventListener('click', () => {
-        btnJunctionDebug.classList.toggle('active');
-        JunctionDebug.toggle(btnJunctionDebug.classList.contains('active'));
-      });
-      // Keep the overlay in step with track / snap / view changes.
-      AppState.on('map:rendered', () => {
-        if (JunctionDebug.isOn()) JunctionDebug.refresh();
-      });
-    }
 
     bindMapToggle('btnToggleMapIsolines', 'toggleIsolines');
     bindMapToggle('btnToggleMapSurface', 'toggleSurface', {

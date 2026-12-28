@@ -2484,12 +2484,6 @@ input[type="range"]:focus-visible,
   min-height: 76px;
 }
 
-.junction-debug-popup {
-  font-size: 0.75rem;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-
 .popup-table {
   width: 100%;
   font-size: 0.78rem;
