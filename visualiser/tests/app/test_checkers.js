@@ -15,12 +15,15 @@ const MUST_CHECK = path.join(__dirname, '..', 'support', 'must_check.js');
 
 const SAMPLE = `
 const assert = require('node:assert');
+const { equal } = assert;
 const test = require('node:test');
 test('checks', () => assert.ok(true));
 test('checks by calling assert', () => assert(true));
+test('checks with a saved method', () => equal(1, 1));
 test('checks later', async () => { await null; assert.equal(1, 1); });
 test('skipped', (t) => t.skip('not here'));
 test('empty', () => {});
+test('only reads a method', () => { void assert.ok; });
 test('never gets there', () => { for (const x of []) assert.ok(x); });
 test('stops early', () => { throw new Error('the real reason'); });
 `;
@@ -44,15 +47,17 @@ test('npm test fails a test that checks nothing, and only that', () => {
     assert.deepStrictEqual(names('ok'), [
       'checks',
       'checks by calling assert',
+      'checks with a saved method',
       'checks later',
       'skipped',
     ]);
     assert.deepStrictEqual(names('not ok'), [
       'empty',
+      'only reads a method',
       'never gets there',
       'stops early',
     ]);
-    assert.strictEqual(stdout.match(/This test checked nothing/g).length, 2);
+    assert.strictEqual(stdout.match(/This test checked nothing/g).length, 3);
     assert.match(stdout, /the real reason/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
