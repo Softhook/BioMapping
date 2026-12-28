@@ -16,6 +16,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   --bg:#0b1120;--panel:#121a2d;--panel-2:#172238;--line:#223050;
   --text:#e8eef7;--muted:#8b9cba;--faint:#5f7193;
   --accent:#38bdf8;--accent-ink:#04121d;--blue-bg:#1a2f5c;--blue-text:#a5c8ff;
+  --opt:#0f3633;--opt-2:#184a46;--opt-line:#265f5a;--opt-muted:#98c2bd;
   --ok:#4ade80;--warn:#fbbf24;--danger:#f87171;--danger-bg:#3a1620;--danger-solid:#dc2626;
   --sans:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
@@ -52,23 +53,23 @@ h1 .id{color:var(--accent)}
 .btn-del.armed,.btn-del-all.armed{background:var(--danger-solid);color:#fff}
 .bar{display:flex;gap:10px;margin-bottom:6px}
 
-/* Device options */
-.options{margin:20px 0;padding:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+/* Device options: teal, to stand apart from the blue recordings */
+.options{margin:0 0 18px;padding:0;background:var(--opt);border:1px solid var(--opt-line);border-radius:14px;overflow:hidden}
 .options summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:15px 16px;font-weight:700;cursor:pointer;list-style:none}
 .options summary::-webkit-details-marker{display:none}
-.options summary::after{content:"+";font-size:1.25rem;color:var(--muted)}
+.options summary::after{content:"+";font-size:1.25rem;color:var(--opt-muted)}
 .options[open] summary::after{content:"\2212"}
-.option-status{font-size:.78rem;font-weight:500;color:var(--muted)}
-.option-list{border-top:1px solid var(--line)}
+.option-status{font-size:.78rem;font-weight:500;color:var(--opt-muted)}
+.option-list{border-top:1px solid var(--opt-line)}
 .option-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:62px;padding:10px 16px}
-.option-row+.option-row{border-top:1px solid var(--line)}
+.option-row+.option-row{border-top:1px solid var(--opt-line)}
 .option-copy{min-width:0}
 .option-copy b{display:block;font-size:.94rem}
-.option-copy small{display:block;margin-top:2px;font-size:.78rem;color:var(--muted)}
-.option-row select{max-width:142px;min-height:38px;padding:0 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel-2);color:var(--text);font:600 .88rem var(--sans)}
+.option-copy small{display:block;margin-top:2px;font-size:.78rem;color:var(--opt-muted)}
+.option-row select{max-width:142px;min-height:38px;padding:0 9px;border:1px solid var(--opt-line);border-radius:8px;background:var(--opt-2);color:var(--text);font:600 .88rem var(--sans)}
 .switch{position:relative;flex:none;width:46px;height:28px}
 .switch input{position:absolute;opacity:0}
-.switch span{position:absolute;inset:0;border-radius:16px;background:#34415a;transition:background .15s}
+.switch span{position:absolute;inset:0;border-radius:16px;background:#3b716c;transition:background .15s}
 .switch span::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .15s}
 .switch input:checked+span{background:var(--accent)}
 .switch input:checked+span::after{transform:translateX(18px);background:var(--accent-ink)}
@@ -124,14 +125,6 @@ li+li{border-top:1px solid var(--line)}
   <a class="btn btn-primary" id="openBtn" href="/">Open in browser to download</a>
   <p class="note">This pop-up can't save files. Press once: your browser can take up to half a minute to show the page. If it doesn't open, click <b>Done</b> and go to <b id="addr"></b> in it.</p>
 </div>
-<div class="bar">
-  <a class="btn btn-primary disabled" id="zipBtn" href="/download-all.zip" download>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
-    Download all</a>
-  <button class="btn btn-ghost" id="refreshBtn" type="button">Refresh</button>
-</div>
-<div class="msg warn" id="warnBox"></div>
-<div class="msg" id="errBox"></div>
 <details class="options" id="optionsBox">
   <summary><span>Device options</span><span class="option-status" id="optionStatus">Loading&hellip;</span></summary>
   <div class="option-list">
@@ -147,6 +140,14 @@ li+li{border-top:1px solid var(--line)}
     <div class="option-row"><div class="option-copy"><b>Start-up Intro</b><small>Play the animation and chime when the Cardputer starts.</small></div><label class="switch"><input type="checkbox" data-option="intro"><span></span></label></div>
   </div>
 </details>
+<div class="bar">
+  <a class="btn btn-primary disabled" id="zipBtn" href="/download-all.zip" download>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+    Download all</a>
+  <button class="btn btn-ghost" id="refreshBtn" type="button">Refresh</button>
+</div>
+<div class="msg warn" id="warnBox"></div>
+<div class="msg" id="errBox"></div>
 <div id="list"></div>
 <div class="foot">
   <button class="btn btn-del-all" id="delAllBtn" type="button" hidden>Delete all recordings</button>
