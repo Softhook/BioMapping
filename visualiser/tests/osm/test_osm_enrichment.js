@@ -2030,3 +2030,174 @@ test('snapTrackGps: no roads or no rows gives nothing, and leaves the walk alone
   assertEq(OSMEnricher.snapTrackGps({ raw: [] }, roads), null, 'no rows');
   assertEq(OSMEnricher.snapTrackGps(null, roads), null, 'no walk');
 });
+
+// --- junctionPassages: which junctions a walk went through ---
+// The real snapping and the real junction code, on a made-up crossing: a road
+// running west to east, cut in two at the junction 150 m along, where a side
+// road goes north. Positions are in metres from the road's west end.
+const metres = (x, y) => ({
+  lat: 51.5 + y / 111320,
+  lon: -0.1 + x / (111320 * Math.cos((51.5 * Math.PI) / 180)),
+});
+const crossing = () => ({
+  elements: [
+    { type: 'node', id: 1, ...metres(0, 0) },
+    { type: 'node', id: 2, ...metres(150, 0) },
+    { type: 'node', id: 3, ...metres(300, 0) },
+    { type: 'node', id: 4, ...metres(150, 150) },
+    {
+      type: 'way',
+      id: 'WEST',
+      nodes: [1, 2],
+      tags: { highway: 'residential' },
+    },
+    {
+      type: 'way',
+      id: 'EAST',
+      nodes: [2, 3],
+      tags: { highway: 'residential' },
+    },
+    {
+      type: 'way',
+      id: 'SIDE',
+      nodes: [2, 4],
+      tags: { highway: 'residential' },
+    },
+  ],
+});
+
+/** A walk through `corners` at 1.5 m/s, one row a second, with its map data. */
+function walkThrough(corners, osmJson = crossing()) {
+  const raw = [];
+  for (let c = 1; c < corners.length; c++) {
+    const [x0, y0] = corners[c - 1];
+    const [x1, y1] = corners[c];
+    const steps = Math.round(Math.hypot(x1 - x0, y1 - y0) / 1.5);
+    for (let k = 0; k < steps; k++) {
+      const f = k / steps;
+      raw.push({
+        time: raw.length,
+        ...metres(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f),
+      });
+    }
+  }
+  const walk = { raw };
+  OSMEnricher.enrichTrack(walk, osmJson, 50);
+  return walk;
+}
+// Both walks keep 3 m to the side of the road.
+const STRAIGHT_ON = [
+  [15, 3],
+  [285, 3],
+];
+const TURNS_NORTH = [
+  [15, 3],
+  [147, 3],
+  [147, 135],
+];
+
+const atJunctions = (passages) => passages.filter((p) => p.kind !== 'control');
+
+test('junctionPassages: a walk that turns up the side road is a turn, one that carries on is straight', () => {
+  const turned = atJunctions(
+    OSMEnricher.junctionPassages(walkThrough(TURNS_NORTH)),
+  );
+  assert.deepStrictEqual(
+    turned.map((p) => [p.decision, p.inWay, p.outWay, p.degree]),
+    [['turn', 'WEST', 'SIDE', 3]],
+  );
+  // Clockwise is positive, so a left turn is about -90 degrees.
+  assertClose(turned[0].turnAngleDeg, -90, 15, 'a left turn');
+  // The corner is 132 m into the walk.
+  assertClose(turned[0].time, 132 / 1.5, 2, 'timed at the corner');
+
+  const straight = atJunctions(
+    OSMEnricher.junctionPassages(walkThrough(STRAIGHT_ON)),
+  );
+  assert.deepStrictEqual(
+    straight.map((p) => [p.decision, p.inWay, p.outWay, p.degree]),
+    [['straight', 'WEST', 'EAST', 3]],
+  );
+});
+
+test('junctionPassages: also picks plain stretches of road to compare with, away from the junction', () => {
+  const plain = OSMEnricher.junctionPassages(walkThrough(STRAIGHT_ON)).filter(
+    (p) => p.kind === 'control',
+  );
+  assert.deepStrictEqual([...new Set(plain.map((p) => p.inWay))].sort(), [
+    'EAST',
+    'WEST',
+  ]);
+  for (const p of plain) {
+    const away = GeoUtils.haversineMeters(
+      p.lat,
+      p.lon,
+      metres(150, 0).lat,
+      metres(150, 0).lon,
+    );
+    assert(away >= 30, `${p.key} is ${away} m from the junction`);
+  }
+});
+
+test('junctionPassages: the motion sensor, when there is one, times the turn', () => {
+  const walk = walkThrough(TURNS_NORTH);
+  // GPS puts the corner at 88 s; the body turned left from 83 s to 85 s.
+  walk.motionSummary = {
+    yawRateRadS: new Float64Array(walk.raw.length),
+    turnValid: new Uint8Array(walk.raw.length).fill(1),
+  };
+  walk.motionSummary.yawRateRadS.fill(Math.PI / 6, 83, 86);
+  const [turn] = atJunctions(OSMEnricher.junctionPassages(walk));
+  assertEq(turn.gyroTurnTimed, true, 'timed by the motion sensor');
+  assertEq(turn.timeEnter, 83, 'turn starts');
+  assertEq(turn.timeExit, 85, 'turn ends');
+});
+
+test('junctionPassages: nothing for a walk without map data, or never near a road', () => {
+  assert.deepStrictEqual(OSMEnricher.junctionPassages(null), []);
+
+  // Roads loaded, but the walk's own map step has not finished.
+  const notYet = walkThrough(TURNS_NORTH);
+  notYet.isEnriched = false;
+  assert.deepStrictEqual(OSMEnricher.junctionPassages(notYet), []);
+
+  // Snapped positions kept, but the roads they came from are gone.
+  const noRoads = walkThrough(TURNS_NORTH);
+  noRoads.snappedGps = OSMEnricher.analysisSnap(noRoads);
+  noRoads.osmGeoms = null;
+  assert.deepStrictEqual(OSMEnricher.junctionPassages(noRoads), []);
+
+  const emptyMap = walkThrough(TURNS_NORTH, { elements: [] });
+  assert.deepStrictEqual(OSMEnricher.junctionPassages(emptyMap), []);
+
+  const inAField = walkThrough([
+    [15, 400],
+    [285, 400],
+  ]);
+  assert.deepStrictEqual(OSMEnricher.junctionPassages(inAField), []);
+});
+
+test('junctionPassages: remembers its answer until the roads or the snapped walk change', () => {
+  const walk = walkThrough(TURNS_NORTH);
+  const first = OSMEnricher.junctionPassages(walk);
+  assertEq(OSMEnricher.junctionPassages(walk), first, 'same list again');
+  assertEq(walk.snappedGps, null, 'the map keeps showing the walk unsnapped');
+
+  // Snapping switched on for the map: the walk now has other positions.
+  walk.snappedGps = OSMEnricher.analysisSnap(walk).map((p) => ({ ...p }));
+  const resnapped = OSMEnricher.junctionPassages(walk);
+  assert(resnapped !== first, 'worked out afresh for the new positions');
+  assert.deepStrictEqual(resnapped, first);
+
+  // New roads, without the one going east: the corner is now just a bend,
+  // with no choice to make, so it is no longer a junction.
+  const noEast = crossing();
+  noEast.elements = noEast.elements.filter((e) => e.id !== 'EAST');
+  walk.osmGeoms = OSMEnricher.reconstructGeometries(noEast);
+  assertEq(atJunctions(first).length, 1, 'a junction on the old roads');
+  assert.deepStrictEqual(
+    atJunctions(OSMEnricher.junctionPassages(walk)),
+    [],
+    'worked out afresh for the new roads',
+  );
+});
