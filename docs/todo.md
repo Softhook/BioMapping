@@ -198,8 +198,10 @@ again).
   (traffic, acoustic, social, nature, architectural, physical) and calculate
   word-to-SCR-amplitude rankings. Details were in the same removed plan doc.
 - Correlate GSR against the 868 and 915 MHz RF bands.
-- **Fourth RF band — which frequency?** The sweep is fixed at 815 / 868 /
-  915 MHz (`EM_SCAN_NUM_FREQS == 3`).
+- **Fourth RF band — which frequency?** Parked: it needs new Flipper firmware,
+  and the Flipper app gets no updates after version 2.1.0
+  ([cardputer_port.md](cardputer_port.md#the-last-flipper-release)). The sweep
+  is fixed at 815 / 868 / 915 MHz (`EM_SCAN_NUM_FREQS == 3`).
   `research/rf_319_investigation.md` (local only; also in git history)
   works through the
   mechanical cost of a 4th slot but assumes the band is 319 MHz — a
@@ -520,16 +522,6 @@ are done; these are the optional follow-ups still worth doing.
   broadcasting, Android Chrome reconnection when the phone display sleeps or
   goes in a pocket mid-walk, and packet-drop rates (`bt_telemetry` debug line
   already logs `bt_tx_peak_ms` / `bt_drop`).
-- **RF/GSR concurrency — test-coverage gaps** (from
-  `gps_rf_mutex_status.md`). Both low priority, no suspected defect:
-  - The RF-vs-GSR TOCTOU is covered by a stress test that raises confidence
-    but isn't a deterministic proof. A proof needs a test-only sync hook
-    inside `gsr_sensor_worker()` to pause it exactly between reading
-    `rf_enabled` and setting `rf_spi_busy` — production instrumentation purely
-    for testability, so it needs a deliberate decision before adding.
-  - No test for the reverse direction (a slow I2C read blocking RF's snapshot
-    read). Writable without new hooks; I2C was never part of the reported bug
-    and isn't under any RF mutex anyway, so it's a coverage gap only.
 - **Cardputer Wi-Fi Files: error line when leaving with a device still
   connected.** Pressing Esc while a Mac is still on the hotspot sometimes
   prints `E (…) wifi_init_default: netstack cb reg failed with 12308` just

@@ -334,16 +334,35 @@ These changes haven't been recorded as checked on the device:
 12. On battery with no computer attached, the once-a-second USB status line doesn't hold anything up.
 13. Battery life, now that the GPS sleeps on the menu.
 
-### Checks on the Flipper
+### The last Flipper release
 
-The shared code changed under the Flipper too:
+Decided on 28 December 2026: the Flipper app gets one last release, version 2.1.0, and no updates after it. Later changes to the shared code won't reach it, and it needs no more checks. It keeps the radio (EM) scan as it is now.
 
-1. A `GPS + GSR` recording with Sound and Debug Fields on: the `# GSR Bias` and `# GPSChipID` lines, the visualiser's `# End` check passing, row 0's `tick_dt_ms`, and the zoom clicks silent while recording.
-2. Every recording screen: `GPS + GSR`, `GPS + GSR + RF`, `GPS + RF` (start time top left, the fourth GPS line visible), `GSR Only`, `Diagnostics`, `Live Stream`.
-3. The graph direction: a rising GSR (a sharp breath, or touching the cuffs) draws upward.
-4. The calibration wizard, on battery.
-5. The GPS changes of 24 November: the GPS keeps running on the menu, and `GSR Only`, `Diagnostics`, both calibration wizards and leaving the app put it to sleep.
-6. Options: Left and Right (GPS Profile steps back; Cold Reset, Calibration and Diagnostics need OK), and the "Show Current" R² line fitting the screen.
+The public version, 2.0, needs replacing. It was built for Flipper's system software 1.4, and a Flipper updated to 1.5 (October 2026) refuses it with "Outdated App". In the same way, a Flipper still on 1.4 refuses 2.1.0 with "Outdated Firmware" until it is updated.
+
+**Done on the computer** (28 December 2026): read every code change since the last build that ran on a Flipper (`a4781fd`, 23 November), ran the tests, and built it for system software 1.5.1. No fault found.
+
+**Still to check on a real Flipper**, updated to 1.5.1, with Debug Fields and Sound on.
+
+Indoors over USB, with nobody wearing the cuffs:
+
+1. Options: Left and Right step GPS Profile back and forward, and do nothing on Cold Reset GPS, the two calibrations and Diagnostics.
+2. `Diagnostics` and `Live Stream` open and close.
+3. A short recording in `GPS + GSR + RF`, `GPS + GSR`, `GPS + RF` and `GSR Only`. The files pass the visualiser's `# End` check and have the `# GSR Bias` line (GSR modes) and the `# GPSChipID` line (GPS modes). In the GPS modes, `tick_dt_ms` is 0 on the first row and about 100 after it.
+4. The GPS sleeps when it isn't needed: going from `GSR Only`, `Diagnostics` or a calibration to a GPS mode, the log says `Idle: GPS silent (stayed asleep)`.
+
+By hand, on battery:
+
+5. The GSR calibration with the three resistors. Then "Show Current": the R² line fits the screen.
+6. Outdoors, a few minutes of `GPS + GSR + RF` with the cuffs on: a sharp breath draws upward, and Up and Down zoom without a click.
+7. After a minute on the menu, `GPS + RF` has its position within seconds. While recording, it shows the start time at the top left and four lines of GPS.
+8. `Live Stream` with the visualiser's Live tab.
+
+**When they pass:** tag the commit `flipper-v2.1.0` and publish the same file that was checked. In the README, say that it is the last version, that it needs system software 1.5, and that anyone building it themselves should start from the tag, not from `main`: what changes in `main` after the tag is never checked on a Flipper.
+
+**If a later Flipper system won't open it:** build it again from that tag, in `firmware/`: `ufbt update`, then `ufbt`.
+
+`firmware/flipper/` stays in `main` for now, because the shared code's tests are built through it.
 
 ### The first printed board
 
@@ -371,7 +390,6 @@ Wear the Flipper and the Cardputer together on real walks, and compare the GSR t
 
 ### Open decisions
 
-- **Replace the Flipper, or keep both?** Keeping both means two firmwares sharing `core/`: a fix to the shared code reaches both, but device fixes are made twice. Replacing it means one firmware and no EM scan. The folder layout works either way: if the Flipper is retired, `flipper/` is deleted.
 - **Seeing the screen while the GPS faces the sky.** For now the device is carried GPS side up, and the typed-notes plan works with that.
 
 ---
