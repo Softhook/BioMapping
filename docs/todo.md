@@ -507,10 +507,10 @@ What was fixed, tested and rejected, or left alone is in
 
 ## Loose ends from closed investigations
 
-Carried over from closed investigations (`gps_rf_mutex_status.md`,
-`bluetooth_serial_investigation.md`, `visualizer_architecture_refactor_plan.md`,
+Carried over from closed investigations
+(`bluetooth_serial_investigation.md`, `visualizer_architecture_refactor_plan.md`,
 `visualizer_rendering_perf_routes.md`). All but the Bluetooth one are kept
-locally in `research/archive/`; all four are in git history (the
+locally in `research/archive/`; all three are in git history (the
 `docs/archive/` folder was removed in commit `1a7806a`). Primary objectives
 are done; these are the optional follow-ups still worth doing.
 
