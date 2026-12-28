@@ -71,9 +71,8 @@ function isCompactLiveLayout() {
 }
 
 // ==========================================================================
-// The live UI markup — single source of truth, injected by mount(). Kept
-// byte-for-byte equivalent to the old live.html <body> (only #map became
-// #liveMap, to avoid colliding with index.html's analysis map).
+// The live UI markup — single source of truth, injected by mount(). The map
+// is #liveMap, to avoid colliding with index.html's analysis map (#map).
 // ==========================================================================
 const LIVE_VIEW_MARKUP = `
 <div id="app" class="no-map">

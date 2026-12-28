@@ -214,7 +214,7 @@ export const GSR_CONST = {
   },
 
   // ── CSV parsing keywords ─────────────────────────────────────────────────
-  // NOTE: bare 't' was removed — it false-matched lat, alt, sats, fix_type,
+  // NOTE: no bare 't' — it would false-match lat, alt, sats, fix_type,
   // speed_kts. 'timestamp' and 'time' already cover all common time columns.
   TIME_KEYWORDS: ['time', 'sec', 'timestamp', 'millis', 'ms'],
   GSR_KEYWORDS: [
@@ -563,7 +563,7 @@ export const GSR_CONST = {
   // bandwidth sigma is scaled directly from the nominal spotlight window width:
   // sigma = windowSizeSec * sigmaRatio (e.g. 30s * 0.25 = 7.5s).
   TEMPORAL_PEAK_DENSITY: {
-    windowSizeSec: 30, // Spotlight window width in seconds (fixed; no longer slider-adjustable)
+    windowSizeSec: 30, // Spotlight window width in seconds (fixed; has no slider)
     sigmaRatio: 0.25, // Bandwidth ratio (sigma = W * 0.25, encompassing 95.4% of mass in ±W/2)
     cutoffMultiplier: 3.5, // Bounding window in units of sigma (±3.5*sigma captures >99.95% of kernel mass)
     scaleToPerMinute: 60.0, // Multiplier to express density in standard peaks/minute
@@ -659,7 +659,7 @@ export const GSR_CONST = {
     // a cell gets checkerboarded in renderContours() (map/manager/collective.mjs) — how many distinct
     // participant tracks actually passed near that cell, relative to how well-covered the
     // rest of the loaded dataset is (not an absolute headcount). 0 = nothing checkered,
-    // every cell renders as-is regardless of foot traffic (old behaviour). 1 = only the
+    // every cell renders as-is regardless of foot traffic. 1 = only the
     // single best-covered cell escapes the pattern, so a single passerby's reading gets
     // visibly flagged as thin evidence rather than reading as confidently as a place many
     // people corroborated.

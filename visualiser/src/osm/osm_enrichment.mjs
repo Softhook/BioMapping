@@ -32,11 +32,10 @@ const DEFAULT_BBOX_BUFFER_M = 100; // bounding-box padding
 const SNAP_THIN_M = 3;
 
 // Collective-mode enrichment fetches one shared osmJson (by reference) for
-// every track covering the same bbox (ui_enrichment.mjs's union-bbox fetch), but each
-// enrichTrack() call used to independently re-run reconstructGeometries() AND
-// buildSpatialIndex() on it — both full-cost passes over every point/way/
-// relation, repeated once per track even when the input was byte-identical
-// (same object). Both WeakMaps key on object identity (not content), so
+// every track covering the same bbox (ui_enrichment.mjs's union-bbox fetch).
+// reconstructGeometries() AND buildSpatialIndex() are both full-cost passes
+// over every point/way/relation, so each runs once per shared osmJson rather
+// than once per track. Both WeakMaps key on object identity (not content), so
 // neither ever returns a stale result for a genuinely different fetch, and
 // entries are collected automatically once the track/analyzer that
 // referenced them is gone. _spatialIndexCache keys on the *geoms* object

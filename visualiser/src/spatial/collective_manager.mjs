@@ -1117,10 +1117,10 @@ export class GSRCollectiveManager {
     const upsampledCols = upsampledGrid[0].length;
 
     // Collect every valid (non-masked) grid value to build percentile-based contour levels.
-    // Equal-interval levels (old behaviour: minVal + k * (maxVal-minVal)/(n+1)) waste most of
+    // Equal-interval levels (minVal + k * (maxVal-minVal)/(n+1)) would waste most of
     // their resolution on the flat low-arousal majority whenever a handful of hotspots pull
-    // maxVal far above the rest of the surface — nine of ten lines end up bunched on top of
-    // each other describing baseline, and the actual peak area gets one or two lines total.
+    // maxVal far above the rest of the surface — nine of ten lines would end up bunched on top
+    // of each other describing baseline, and the actual peak area would get one or two lines.
     // Percentile levels instead guarantee the levels are spread across where the data's
     // *distribution* actually varies, regardless of the raw magnitude spread.
     const sortedVals = [];

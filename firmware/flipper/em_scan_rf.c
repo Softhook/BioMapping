@@ -1,12 +1,9 @@
 // em_scan_rf.c — CC1101 sub-GHz RSSI sweep. See em_scan_rf.h.
 //
-// Verified against the real SDK headers (~/.ufbt/current/sdk_headers) after
-// the first build attempt: furi_hal_subghz_reset/idle/rx/sleep/
-// set_frequency/get_rssi and the FuriHalSubGhzPreset enum names all matched
-// as originally written. The one miss was preset *loading* — there is no
-// furi_hal_subghz_load_preset(enum) wrapper; presets are raw CC1101
-// register byte arrays loaded via furi_hal_subghz_load_custom_preset(),
-// with the arrays themselves declared in cc1101_configs.h.
+// There is no furi_hal_subghz_load_preset(enum) wrapper in the SDK: presets
+// are raw CC1101 register byte arrays loaded via
+// furi_hal_subghz_load_custom_preset(), with the arrays themselves declared
+// in cc1101_configs.h.
 
 #include "em_scan_rf.h"
 #include "core/biomap_config.h"  // RF_BAND_*_MHZ, the band names
@@ -111,13 +108,12 @@ static void em_scan_rf_tune_and_warmup(int band_index) {
 void em_scan_rf_dwell_band(int band_index, float* out_peak_dbm) {
     em_scan_rf_tune_and_warmup(band_index);
 
-    // Terminate on measured elapsed time, not a counted iteration: the old
-    // `for(elapsed_ms = 0; elapsed_ms < EM_SCAN_DWELL_MS; elapsed_ms++)`
-    // called furi_delay_ms(1) once per iteration but furi_delay_ms() rounds
-    // up to the nearest OS tick — on real hardware each 1ms call typically
-    // takes 2-4ms, so 22 iterations ran for 44-88ms instead of 22ms.
-    // Checking real elapsed ticks makes the loop exit as soon as actual time
-    // reaches EM_SCAN_DWELL_MS regardless of scheduling jitter.
+    // Terminate on measured elapsed time, not a counted iteration.
+    // furi_delay_ms() rounds up to the nearest OS tick — on real hardware
+    // each 1ms call typically takes 2-4ms, so counting 22 iterations would
+    // run for 44-88ms instead of 22ms. Checking real elapsed ticks makes the
+    // loop exit as soon as actual time reaches EM_SCAN_DWELL_MS regardless of
+    // scheduling jitter.
     float peak = -127.0f;
     uint32_t start_tick = furi_get_tick();
     uint32_t dwell_ticks = (EM_SCAN_DWELL_MS * furi_kernel_get_tick_frequency()) / 1000;
@@ -132,16 +128,16 @@ void em_scan_rf_dwell_band(int band_index, float* out_peak_dbm) {
 }
 
 // Do NOT try to stay in RX across the whole sweep (idle/flush_rx once,
-// retune with a bare set_frequency() + rx() re-strobe): that froze the
+// retune with a bare set_frequency() + rx() re-strobe): that freezes the
 // device on the first sweep on real hardware — most likely
 // furi_hal_subghz_rx() spinning when strobed from an already-RX state.
 //
-// The speed win doesn't need that trick: the old 300-900 ms cost came from
+// Speed doesn't need that trick: what makes a dwell sweep slow is
 // em_scan_rf_dwell_band()'s DWELL window (repeated RSSI polling per band),
-// not the retune. One known-safe idle+flush+retune+rx cycle per
-// band (as em_scan_rf_tune_and_warmup(), with a single RSSI read instead of
-// a dwell) cuts a 3-band sweep to roughly (retune + EM_SCAN_WARMUP_MS) x 3
-// — a ~30-90x improvement using only sequencing proven not to hang.
+// not the retune. One known-safe idle+flush+retune+rx cycle per band (as
+// em_scan_rf_tune_and_warmup(), with a single RSSI read instead of a dwell)
+// keeps a 3-band sweep to roughly (retune + EM_SCAN_WARMUP_MS) x 3, using
+// only sequencing proven not to hang.
 void em_scan_rf_fast_sweep_snapshot(
     float     out_rssi_dbm[EM_SCAN_NUM_FREQS],
     uint32_t* out_retune_peak_ms) {

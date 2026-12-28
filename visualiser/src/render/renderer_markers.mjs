@@ -283,9 +283,8 @@ export const RendererMarkers = {
 
   /**
    * DOM/CSS overlay for the expanding, fading pulse ring behind a hotspot
-   * dot — restores the animation peak markers originally had before they
-   * were deliberately made static/minor (see drawPeakMarkers()'s doc
-   * comment), applied instead to the much smaller, curated hotspot set.
+   * dot. Only the small, curated hotspot set pulses; plain peak markers are
+   * deliberately small and still.
    *
    * The pulse is real DOM elements using styles.css's @keyframes
    * pulse-glow (also used by the map's .hotspot-glow-ring), so it runs on
@@ -405,12 +404,10 @@ export const RendererMarkers = {
    * Draw "Hotspots" — analyzer.memorableEvents, the curated subset of peaks
    * likely to actually be noticed/remembered (fast, high-amplitude; see
    * computeSalienceScore()'s doc comment in signal/peak_shape.mjs). Deliberately
-   * carries the bold, high-contrast styling drawPeakMarkers() used to apply
-   * to every single peak: shaded elevated region, open onset dot, dashed
-   * connector line, larger solid dots on both panels. That styling reads
-   * fine at hotspot density (a handful to a few dozen per recording) in a
-   * way it stopped being appropriate for the full peak census once that
-   * census could run into the thousands.
+   * carries bold, high-contrast styling: shaded elevated region, open onset
+   * dot, dashed connector line, larger solid dots on both panels. That styling
+   * reads fine at hotspot density (a handful to a few dozen per recording),
+   * but not on the full peak census, which can run into the thousands.
    *
    * memorableEvents entries are the *same objects* as their corresponding
    * entries in analyzer.peaks (a filtered view, not a copy), so clicking a

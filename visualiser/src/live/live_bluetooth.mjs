@@ -326,9 +326,8 @@ export class GSRLiveBluetoothManager {
       // Call disconnect() unconditionally rather than gating on gatt.connected
       // — a reconnect attempt in flight (mid-_subscribe(), before its own
       // timeout race settles) hasn't set that flag yet, but there's still a
-      // pending native connect to cancel. Leaving it running is what
-      // previously left the adapter/peripheral wedged after the user
-      // navigated away mid-reconnect.
+      // pending native connect to cancel. Left running, it leaves the
+      // adapter/peripheral wedged after the user navigates away mid-reconnect.
       if (this.device?.gatt) {
         this.device.gatt.disconnect();
       }

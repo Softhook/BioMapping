@@ -52,7 +52,7 @@ export function installCanvasInputListeners(canvasEl) {
     }
     // Without this, the scrubber/tooltip/map-cursor from the last hovered
     // position would stay stuck on screen until some unrelated redraw — see
-    // mouseMoved() below for why hovering no longer keeps the loop running.
+    // mouseMoved() below for why hovering doesn't keep the loop running.
     redraw();
   });
 

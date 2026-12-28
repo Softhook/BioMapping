@@ -5,9 +5,9 @@
  *   initLiveMap()                  src/live/live_map.mjs
  *   BASEMAP_PROVIDERS              src/map/globe3d/globe3d_base.mjs
  *
- * The key resolution (BIOMAP_CONFIG.cartoApiKey → localStorage → ?key=) was
- * previously copy-pasted into all three, with the drift hazard pinned by
- * tests/app/test_html_wiring.js. Imported as an ES module by all three consumers.
+ * All three import the key resolution (BIOMAP_CONFIG.cartoApiKey →
+ * localStorage → ?key=) from here, so it can't drift between them;
+ * tests/app/test_html_wiring.js checks that.
  */
 
 const CARTO_ATTRIBUTION =

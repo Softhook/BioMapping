@@ -161,7 +161,7 @@ export const GSRSpatialClustering = {
    * shared by getConcaveBlob's per-cluster blob boundaries and
    * collective_manager.mjs's global "Peak Arousal Hotspots" contour surface, so both spatial
    * views of "actual peaks" agree on the same peak's relative weight instead of each
-   * hardcoding their own (previously: clamped-relative here vs raw-unclamped there).
+   * hardcoding their own.
    *
    * @param {number} amplitude - The peak's own amplitude.
    * @param {number|null} refAmplitude - Reference (e.g. mean) amplitude across the dataset.
@@ -250,19 +250,14 @@ export const GSRSpatialClustering = {
     // defaults). Standard Gaussian-kernel truncation practice, not an
     // approximation that changes the rendered contour.
     //
-    // Measured on a real 5-track/822-peak collective fixture, ~94% of
-    // (grid cell, peak) pairs fell beyond this cutoff, and this loop was the
-    // dominant cost of a full collective re-render (~87ms of ~115ms). A
-    // first pass just skipped Math.exp() for far pairs but kept the
-    // cell-major loop (scan every cell for every peak, discard most) — that
-    // only bought ~20%, because V8's Math.exp() itself turned out to be
-    // cheap (~0.5ns/call); the real cost was the ~4M row/col/peak loop
-    // iterations and distance calls, 94% of which computed a
-    // distance only to immediately discard it. Restructured to loop peaks
-    // first and "splat" each one's contribution only onto the small
-    // row/col window that could possibly be within cutoffDSq of it — same
-    // physics, but the skipped pairs are never iterated at all instead of
-    // being iterated then discarded.
+    // On a real 5-track/822-peak collective fixture, ~94% of (grid cell, peak)
+    // pairs fall beyond this cutoff. Math.exp() itself is cheap
+    // (~0.5ns/call); the real cost is the row/col/peak loop iterations and
+    // distance calls, so scanning every cell for every peak and only skipping
+    // Math.exp() for far pairs would save just ~20%. Instead, loop peaks first
+    // and "splat" each one's contribution only onto the small row/col window
+    // that could possibly be within cutoffDSq of it — same physics, but the
+    // skipped pairs are never iterated at all.
     const CUTOFF_SIGMA = 6;
     const cutoffMeters = CUTOFF_SIGMA * s;
     const cutoffDSq = cutoffMeters * cutoffMeters;

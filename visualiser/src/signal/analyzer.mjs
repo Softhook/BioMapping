@@ -280,13 +280,13 @@ export class GSRAnalyzer {
    * Incremental-growth fast path: when this.raw is the SAME array that has only
    * had rows appended, the seven pooled arrays are extended in place instead of
    * reallocated and rescanned end-to-end. This is for a caller that streams
-   * onto one persistent buffer; the live receiver used to, but now hands
-   * analyze() a fresh trailing-window slice each call (bounded, so a clean
-   * rebuild is cheap) and no longer hits this branch. Kept because it's correct
-   * and self-contained — a future streaming caller would want it. Note it only
-   * saves the realloc + raw rescan: the filter / decomposition / peak / metric
-   * stages still re-process the whole buffer, so it never makes a long buffer
-   * cheap — bounding the row count is the only thing that does.
+   * onto one persistent buffer. Nothing does that today: the live receiver
+   * hands analyze() a fresh trailing-window slice each call (bounded, so a
+   * clean rebuild is cheap). Kept because it's correct and self-contained — a
+   * future streaming caller would want it. Note it only saves the realloc + raw
+   * rescan: the filter / decomposition / peak / metric stages still re-process
+   * the whole buffer, so it never makes a long buffer cheap — bounding the row
+   * count is the only thing that does.
    * @private
    */
   _ensureSeriesPool(raw, n) {
@@ -1494,8 +1494,8 @@ export class GSRAnalyzer {
    *
    * Each labelled peak's store entry is moved to the peak's current time, so
    * a label follows its peak as settings change. It is moved, not copied: a
-   * copy left the old entry behind as a second, hidden label that was saved
-   * with the file and could attach to a neighbouring peak.
+   * copy would leave the old entry behind as a second, hidden label that is
+   * saved with the file and could attach to a neighbouring peak.
    *
    * @returns {{ oldLabels: Map<number,string>, oldExcluded: Set<number> }}
    * @package

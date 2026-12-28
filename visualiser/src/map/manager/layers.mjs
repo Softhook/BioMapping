@@ -110,9 +110,9 @@ export class GSRMapLayers extends GSRMapBase {
   }
 
   /**
-   * The currently-rendered per-track layers, derived from
-   * the track layerGroups this manager owns (the old flat arrays were
-   * removed). The SVG exporter and fitToTrack rely on this.
+   * The currently-rendered per-track layers, derived from the track
+   * layerGroups this manager owns. The SVG exporter and fitToTrack rely on
+   * this.
    * @returns {{ paths: Array, peakMarkers: Array, hotspots: Array }}
    */
   getRenderLayers() {

@@ -528,8 +528,8 @@ def test_wifi_files_cycles(dev, cycles=5):
     dev.wait_for(r"\[WiFi\] off \(free heap \d+\)", 5)
     dev.pump(0.8)
 
-    # This order used to run out of memory for the recording (core_fatal
-    # "SdLogger: NULL logger alloc"), so record a few seconds too.
+    # Wi-Fi Files first leaves less memory for the recording (running out shows
+    # as core_fatal "SdLogger: NULL logger alloc"), so record a few seconds too.
     move_main(dev, "Wi-Fi Files", "GSR Only")
     dev.wait_for(r"\[GSR\] I2C Probe OK", 3)
     dev.pump(1.5)

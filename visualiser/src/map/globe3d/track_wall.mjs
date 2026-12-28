@@ -413,7 +413,7 @@ export class GlobeTrackWall {
     if (wallInstances.length > 0) {
       globe.wallPrimitive = new Cesium.Primitive({
         geometryInstances: wallInstances,
-        // flat: match the old unlit `wall.material = color` look (scene lighting is off)
+        // flat: the wall shows its plain colours, unlit (scene lighting is off)
         appearance: new Cesium.PerInstanceColorAppearance({
           flat: true,
           translucent: true,

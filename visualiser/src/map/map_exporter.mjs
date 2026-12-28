@@ -432,23 +432,21 @@ export const GSRMapExporter = {
    * geography — no amount of repositioning existing tile images can fill it,
    * it just renders as flat background.
    *
-   * An earlier version of this bumped `layer.options.keepBuffer` and called
-   * `_update()`, on the assumption keepBuffer widens the fetch range. It
-   * doesn't: in Leaflet's GridLayer, the tile range that actually gets
-   * fetched (`_update`'s `tileRange`, from `_getTiledPixelBounds`) is built
-   * purely from `map.getSize()` — the live container's own pixel dimensions.
-   * `keepBuffer` only feeds `noPruneRange`, which decides which ALREADY-
-   * loaded tiles survive a prune on pan; it plays no part in deciding what
-   * gets newly requested. Bumping it was a no-op for this purpose, which is
-   * why the black-margin bug this was meant to fix could still recur.
+   * How: temporarily make `map.getSize()` report a bigger viewport (inflated
+   * by 2x the largest margin, so the extra reach applies in every direction),
+   * call `_update()` once while that's in effect, then restore the real
+   * getSize() immediately — synchronous, and Leaflet's `createTile()` sets
+   * each new tile's `<img src>` (kicking off its network fetch) synchronously
+   * within that same `_update()` call, so the in-flight requests are
+   * unaffected by getSize() being restored right after.
    *
-   * The actual fix: temporarily make `map.getSize()` report a bigger
-   * viewport (inflated by 2x the largest margin, so the extra reach applies
-   * in every direction), call `_update()` once while that's in effect, then
-   * restore the real getSize() immediately — synchronous, and Leaflet's
-   * `createTile()` sets each new tile's `<img src>` (kicking off its network
-   * fetch) synchronously within that same `_update()` call, so the in-flight
-   * requests are unaffected by getSize() being restored right after.
+   * It has to be getSize(), not the `keepBuffer` option: in Leaflet's
+   * GridLayer, the tile range that actually gets fetched (`_update`'s
+   * `tileRange`, from `_getTiledPixelBounds`) is built purely from
+   * `map.getSize()` — the live container's own pixel dimensions. `keepBuffer`
+   * only feeds `noPruneRange`, which decides which ALREADY-loaded tiles
+   * survive a prune on pan; it plays no part in deciding what gets newly
+   * requested.
    *
    * Touches Leaflet's private GridLayer API (`_update`/`_noTilesToLoad`,
    * verified against leaflet@1.9.4's actual source) — there's no public

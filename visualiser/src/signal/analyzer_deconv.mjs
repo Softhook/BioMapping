@@ -520,32 +520,26 @@ export const AnalyzerDeconv = {
     // per-atom fit), not a blanket correction applied everywhere regardless
     // of whether that crowding exists.
     //
-    // Ground-truth testing (visualiser/tests/manual/neurokit_compare/
-    // check_ground_truth.js, 2026-09-11) found the OLD unconditional version
-    // of this correction — scale = sum(phasicVals) / sum(cleanValsRaw),
-    // applied uniformly regardless of track density — shrank amplitude by
-    // ~30-35% even on isolated, well-separated synthetic SCRs where a direct
-    // per-atom check (comparing each accepted impulse's pre-rescale amplitude
-    // against the known true amplitude) showed the raw matching-pursuit fit
-    // was already accurate to within 1-2%. The old correction wasn't reacting
-    // to overlap at all: sum(cleanValsRaw) is a plain sum over a purely
-    // additive reconstruction, which is invariant to how much its components
-    // overlap in time (summation is linear) — so the old ratio was actually
-    // measuring a CONSTANT mismatch between the fixed SCRF kernel's own
-    // area-to-peak ratio and whatever true-signal area-to-peak ratio the
-    // track happens to have, unrelated to crowding, and it fired just as hard
-    // on isolated single SCRs as on genuinely dense ones.
+    // The raw ratio, sum(phasicVals) / sum(cleanValsRaw), can't be applied as
+    // it is. sum(cleanValsRaw) is a plain sum over a purely additive
+    // reconstruction, which is invariant to how much its components overlap in
+    // time (summation is linear), so the ratio mostly measures a CONSTANT
+    // mismatch between the fixed SCRF kernel's own area-to-peak ratio and
+    // whatever true-signal area-to-peak ratio the track happens to have,
+    // unrelated to crowding. Applied uniformly, it shrinks amplitude by
+    // ~30-35% even on isolated, well-separated synthetic SCRs, where the raw
+    // matching-pursuit fit is already accurate to within 1-2% of the known
+    // true amplitude (visualiser/tests/manual/neurokit_compare/
+    // check_ground_truth.js).
     //
-    // Fix: weight the raw ratio by how densely accepted impulses are actually
-    // packed on THIS track (atomDensity below, 0 = every impulse isolated by
-    // more than one kernel length, 1 = impulses packed back-to-back), so an
-    // isolated-SCR track is left at its own accurate per-atom fit
-    // (rescaleAmplitudes -> 1.0) while a genuinely busy/overlapping track
-    // keeps most of the original correction (rescaleAmplitudes -> raw ratio),
-    // matching what real BioMapping recordings need (checked against
-    // biomap_019/027/053/059: atom density 0.68-0.85, so real tracks keep
-    // ~70-80% of the original correction) without over-punishing the common
-    // case of well-separated genuine responses.
+    // So the raw ratio is weighted by how densely accepted impulses are
+    // actually packed on THIS track (atomDensity below, 0 = every impulse
+    // isolated by more than one kernel length, 1 = impulses packed
+    // back-to-back). An isolated-SCR track is left at its own accurate
+    // per-atom fit (rescaleAmplitudes -> 1.0), while a genuinely
+    // busy/overlapping track gets most of the correction (rescaleAmplitudes ->
+    // raw ratio). Real recordings are the busy kind: atom density on
+    // biomap_019/027/053/059 is 0.68-0.85, so they get ~70-80% of it.
     //
     // Guard: if cleanValsRaw sums to zero (no impulses passed the gate, e.g.
     // a recording with no detectable SCRs), skip the rescaling to avoid ÷0.

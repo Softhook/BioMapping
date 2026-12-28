@@ -56,8 +56,8 @@ export const Hillshade = {
     const shade = new Float32Array(rows * cols);
 
     // 3x3 Horn's-method neighborhood lookup, hoisted OUTSIDE the per-cell
-    // loop (was previously redefined as a fresh closure on every one of the
-    // rows*cols iterations — 40,000 throwaway closures at a 200x200 grid).
+    // loop, where each of the rows*cols iterations would make a fresh closure
+    // (40,000 throwaway closures at a 200x200 grid).
     // `fallback` is passed explicitly instead of captured, so this closure
     // only needs to close over rows/cols/grid, which don't change per cell.
     // Off-grid or masked neighbors fall back to the cell's own value (flat

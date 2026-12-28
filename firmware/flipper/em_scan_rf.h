@@ -41,12 +41,11 @@ void em_scan_rf_deinit(void);
 // discards a short AGC/PLL warm-up, then polls RSSI repeatedly over an
 // active dwell window and returns the MAXIMUM reading seen — not a single
 // snapshot. Real ISM/keyfob/RFID traffic is bursty (a transmission can
-// last a few ms then go silent for seconds); a single point-sample has a
-// low chance of landing inside a burst, which is why an earlier version of
-// this function (one instantaneous read per band) looked "similar
-// everywhere" — it was mostly measuring the quiet floor between bursts,
-// not the bursts themselves. Peak-hold-over-a-dwell is the standard
-// spectrum-analyser "max hold" technique for exactly this problem.
+// last a few ms then go silent for seconds), so a single point-sample has a
+// low chance of landing inside a burst: one instantaneous read per band
+// looks "similar everywhere", because it mostly measures the quiet floor
+// between bursts, not the bursts themselves. Peak-hold-over-a-dwell is the
+// standard spectrum-analyser "max hold" technique for exactly this problem.
 //
 // Leaves the radio idle when done (duty-cycled). Called round-robin, one band
 // per iteration, by the RF calibration wizard (biomap_rf_cal.c).
@@ -56,9 +55,9 @@ void em_scan_rf_dwell_band(int band_index, float* out_peak_dbm);
 // band (no dwell/park polling window) after each band's normal, known-safe
 // em_scan_rf_tune_and_warmup() retune. See the doc comment on this
 // function's definition in em_scan_rf.c for why this does NOT try to stay
-// in RX across bands — an earlier version did, modelled on the official
-// Flipper Zero Frequency Analyzer app, and froze the device on real
-// hardware on the very first sweep.
+// in RX across bands, as modelled on the official Flipper Zero Frequency
+// Analyzer app: on real hardware that freezes the device on the very first
+// sweep.
 //
 // out_retune_peak_ms (may be NULL): set to the worst single per-band
 // em_scan_rf_tune_and_warmup() duration (retune + settle delay, NOT
