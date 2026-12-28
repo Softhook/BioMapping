@@ -83,6 +83,11 @@ if [ "$RUN_TSAN" != "yes" ] && [ "$RUN_TSAN" != "no" ]; then
     exit 2
 fi
 
+echo "== every C test checks something =="
+python3 -B tests/must_check.py
+python3 -B tests/test_checkers.py
+
+echo
 echo "== test_firmware (pipeline / CSV / calibration) =="
 # core/ is plain C, so this build needs no Flipper shims.
 gcc -Wall -Wextra -Werror -I . -I vendor/minmea -o build/test_firmware \

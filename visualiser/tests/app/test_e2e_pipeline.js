@@ -15,6 +15,7 @@ const {
   readLocalTrack,
   skipUnlessTrack,
 } = require('../support/local_track.js');
+const { assertTally } = require('../support/asserts.js');
 
 // ── Load analyser modules into global scope ─────────────────────────────────
 // Same bootstrap as test_gps_pipeline.js.
@@ -367,8 +368,7 @@ function checkWalk(walk, csvText) {
     `End-to-end pipeline test on ${walk}: ${passed} passed, ${failed} failed`,
   );
   console.log(`${'='.repeat(60)}`);
-  if (failed > 0)
-    throw new Error(`${failed} check(s) failed: see the log above`);
+  assertTally(passed, failed);
 }
 
 test('end-to-end on the demo walk (in git, so this runs everywhere)', () =>

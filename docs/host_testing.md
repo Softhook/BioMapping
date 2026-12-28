@@ -25,6 +25,19 @@ Equivalent env toggles:
 
 Run `./firmware/run_tests.sh --help` for all options.
 
+## Testing the tests
+
+- `tests/must_check.py` fails if a test function has no `assert()`, in itself or
+  in a function it calls. `run_tests.sh` runs it first.
+- `tests/break_check.py` breaks the C lines changed since the last push, one
+  small break at a time, and lists the breaks no test noticed. It works on
+  copies, never on the project's files. `--since=HEAD~3` goes further back, and
+  `--seconds=120` tries for longer. The pre-push hook runs it as advice. It can't
+  build `test_card_driver`, and code in no test program (most of the Cardputer's
+  `.cpp` files) is only listed.
+
+The visualiser has the same two: see `visualiser/tests/README.md`.
+
 ## IDE IntelliSense for the test files
 
 `compile_commands.json` files are git-ignored (machine-specific paths). ufbt

@@ -22,6 +22,7 @@ const {
   readLocalTrack,
   skipUnlessTrack,
 } = require('../support/local_track.js');
+const { assertTally } = require('../support/asserts.js');
 
 global.window = global;
 global.GSR_CONST = require('../../src/core/constants.mjs').GSR_CONST;
@@ -368,8 +369,7 @@ function checkWalk(walk, csvText) {
     `${walk} deconvolution regression suite: ${passed} passed, ${failed} failed`,
   );
   console.log(`${'='.repeat(60)}`);
-  if (failed > 0)
-    throw new Error(`${failed} check(s) failed: see the log above`);
+  assertTally(passed, failed);
 }
 
 test('deconvolution on the demo walk (in git, so this runs everywhere)', () =>

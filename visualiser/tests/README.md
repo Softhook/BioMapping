@@ -31,3 +31,23 @@ skipped.
 
 A new test goes in the folder of the code it checks, named `test_<subject>.js`.
 Before trusting it, break the code on purpose and see it fail.
+
+## Testing the tests
+
+Two checks keep the tests honest:
+
+- **A test must check something.** `npm test` fails any test that finishes
+  without using `assert`. Usually its checks sit in an `if` or a loop that never
+  ran. (`support/must_check.js`)
+- **A break should be noticed.** `npm run breakcheck` breaks the lines changed
+  since the last push, one small break at a time, and lists the ones no test
+  noticed. It takes a minute or two, and never changes a file. The pre-push hook
+  runs it too, but only as advice. `-- --since=HEAD~3` goes further back, and
+  `-- --seconds=120` tries for longer. (`manual/break_check/`)
+
+The second list needs reading. Some breaks make no difference to anyone, such as
+a guard against something that can't happen. If breaking a line would matter, add
+a check for it.
+
+The firmware has the same two: `firmware/tests/must_check.py`, which
+`run_tests.sh` runs, and `firmware/tests/break_check.py`.

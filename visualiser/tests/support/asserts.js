@@ -1,5 +1,5 @@
 /**
- * Two short checks for tests that compare many values in a row. Each fails
+ * Short checks for tests that compare many values in a row. The first two fail
  * with what was expected, what came back and which check it was.
  */
 const assert = require('node:assert');
@@ -18,4 +18,13 @@ function assertClose(actual, expected, tolerance, msg) {
   );
 }
 
-module.exports = { assert, assertEq, assertClose };
+/**
+ * For a test that logs each check and counts them itself: fails if any
+ * failed, or if there were none.
+ */
+function assertTally(passed, failed) {
+  assert.ok(passed + failed > 0, 'no check was made');
+  assert.strictEqual(failed, 0, `${failed} check(s) failed: see the log above`);
+}
+
+module.exports = { assert, assertEq, assertClose, assertTally };

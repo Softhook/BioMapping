@@ -15,6 +15,7 @@ const {
   readLocalTrack,
   skipUnlessTrack,
 } = require('../support/local_track.js');
+const { assertTally } = require('../support/asserts.js');
 
 // ── Bootstrap scope ─────────────────────────────────────────────────────────
 global.window = global;
@@ -1269,8 +1270,7 @@ function checkWalk(walk, csvText, opts = {}) {
     `All Pipelines Verification on ${walk}: ${passed} passed, ${failed} failed`,
   );
   console.log(`${'='.repeat(60)}`);
-  if (failed > 0)
-    throw new Error(`${failed} check(s) failed: see the log above`);
+  assertTally(passed, failed);
 }
 
 test('all pipelines on the demo walk (in git, so this runs everywhere)', () =>

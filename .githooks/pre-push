@@ -21,3 +21,10 @@ npm run typecheck
 npm test
 
 echo "==> All pre-push checks passed!"
+
+# Breaks the changed lines on purpose and lists the breaks no test noticed.
+# Takes up to about two minutes when app code changed, a second or so when it
+# didn't. Only advice: it never stops the push.
+echo "==> Testing the tests (advice only)..."
+npm run --silent breakcheck || true
+python3 -B "$REPO_ROOT/firmware/tests/break_check.py" || true
