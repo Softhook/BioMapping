@@ -10,6 +10,7 @@ const { beforeEach, afterEach } = require('node:test');
 
 let checks = 0;
 const counted = new Map();
+const countedMethods = new Map();
 
 /** The same assert, counting each use: `assert.equal(…)` or `assert(…)`. */
 function counting(assert) {
@@ -20,7 +21,20 @@ function counting(assert) {
         get(target, name) {
           const value = target[name];
           if (name === 'strict') return counting(value);
-          if (typeof value === 'function') checks++;
+          if (typeof value === 'function') {
+            if (!countedMethods.has(value)) {
+              countedMethods.set(
+                value,
+                new Proxy(value, {
+                  apply(method, self, args) {
+                    checks++;
+                    return Reflect.apply(method, self, args);
+                  },
+                }),
+              );
+            }
+            return countedMethods.get(value);
+          }
           return value;
         },
         apply(target, self, args) {
