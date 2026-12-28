@@ -363,15 +363,15 @@ export const Junctions = {
    *   matched fixes in time order (snapped position + way).  When rawLat/rawLon
    *   are given, a passage is only turn/straight/reverse if snapped and raw agree.
    * @param {Array} ways Overpass ways covering the track.
-   * @param {{includeControl?: boolean, index?: JunctionIndex, motion?: import('./motion_imu.mjs').MotionSummary|null, raw?: Array<{time:number}>|null}} [opts] - index: a buildIndex result to reuse
+   * @param {{includeControl?: boolean, motion?: import('./motion_imu.mjs').MotionSummary|null, raw?: Array<{time:number}>|null}} [opts]
    * @returns {Array<object>} one entry per passage, time-ordered:
    *   {key, lat, lon, i, idx, time, iBefore, iAfter, kind, degree, decision,
-   *    turnAngleDeg, rawTurnAngleDeg, inWay, outWay, inClass, outClass}
+   *    turnAngleDeg, rawTurnAngleDeg, inWay, outWay}
    *   kind: 'choice' | 'change' | 'choice+change' | 'control'
    *   decision: 'straight' | 'turn' | 'reverse' | 'ambiguous' | 'control'
    */
   classifyPassages(pts, ways, opts = {}) {
-    const { nodes, wayNodes } = opts.index || this.buildIndex(ways);
+    const { nodes, wayNodes } = this.buildIndex(ways);
     const R = this.PASS_RADIUS_M;
     const cum = this._cumulative(pts);
 
@@ -692,7 +692,6 @@ export const Junctions = {
       if (this._label(turn) !== 'straight') continue;
       if (rawTurn != null && this._label(rawTurn) !== 'straight') continue;
 
-      const charStr = this.characterOf(w);
       candidates.push({
         juncDist,
         passage: {
@@ -711,8 +710,6 @@ export const Junctions = {
           rawTurnAngleDeg: rawTurn,
           inWay: p.wayId,
           outWay: p.wayId,
-          inClass: charStr,
-          outClass: charStr,
         },
       });
     }
@@ -875,8 +872,6 @@ export const Junctions = {
         rawTurnAngleDeg,
         inWay: first.inWay,
         outWay: last.outWay,
-        inClass: first.inClass,
-        outClass: last.outClass,
         iBefore,
         iAfter,
         mergedCount: cluster.length,
@@ -931,10 +926,9 @@ export const Junctions = {
 
     const waysMap = n.clusterWays || n.ways;
     const wayOf = (id) => waysMap.get(id) || wayMap?.get(id);
-    const inClass = this.characterOf(wayOf(inWay));
-    const outClass = this.characterOf(wayOf(outWay));
     const choice = (n.clusterDegree ?? n.degree) >= 3;
-    const change = inClass !== outClass;
+    const change =
+      this.characterOf(wayOf(inWay)) !== this.characterOf(wayOf(outWay));
     if (!choice && !change) return null;
 
     // Snapping can add or hide a corner, so when the raw fixes are supplied
@@ -963,8 +957,6 @@ export const Junctions = {
       rawTurnAngleDeg: rawTurn,
       inWay,
       outWay,
-      inClass,
-      outClass,
     };
   },
 };

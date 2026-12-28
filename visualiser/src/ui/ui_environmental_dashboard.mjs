@@ -164,12 +164,11 @@ export const EnvironmentalDashboardUI = {
       if (!a?.isEnriched) return;
 
       // Snapping for analysis only: never turns map snapping on as a side effect.
-      const found = OSMEnricher.junctionPassages(a, snapRadius);
-      if (!found || found.passages.length === 0) return;
-      const passages = found.passages.map((p) => ({
+      const passages = OSMEnricher.junctionPassages(a, snapRadius).map((p) => ({
         ...p,
         trackId: track.id,
       }));
+      if (passages.length === 0) return;
       allPassages.push(...passages);
 
       // Build series for JunctionResponse.responses

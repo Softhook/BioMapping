@@ -277,7 +277,7 @@ test('junction windows that touch a sensor disconnect are dropped', () => {
     time,
   }));
   const original = OSMEnricher.junctionPassages;
-  OSMEnricher.junctionPassages = () => ({ passages });
+  OSMEnricher.junctionPassages = () => passages;
   try {
     const tracks = [{ id: 't', analyzer: a }];
     const whole = GSRUI._computeJunctionStats(tracks, 25);

@@ -1379,35 +1379,26 @@ export const OSMEnricher = {
   /**
    * Junction passages for one enriched track (control samples included), on
    * the analysis snap.  Memoised per (snap, geoms, radius).
-   * @returns {{passages:Array}|null} null when the track
-   *   has no road geometry or too few matched fixes.
+   * @returns {Array<object>} see Junctions.classifyPassages; empty when the
+   *   track has no road geometry or too few matched fixes.
    */
   junctionPassages(analyzer, snapRadius = 25) {
-    if (!analyzer?.isEnriched || !analyzer.osmGeoms?.ways) return null;
+    const ways = analyzer?.osmGeoms?.ways;
+    if (!analyzer?.isEnriched || !ways) return [];
     const snapped = this.analysisSnap(analyzer, snapRadius);
-    if (!snapped) return null;
+    if (!snapped) return [];
     const c = analyzer._junctionPassages;
-    if (c && c.snapped === snapped && c.ways === analyzer.osmGeoms.ways) {
-      return c.result;
-    }
+    if (c && c.snapped === snapped && c.ways === ways) return c.passages;
     const pts = Junctions.buildPts(analyzer.raw || [], snapped);
-    let result = null;
-    if (pts.length >= 2) {
-      const ways = analyzer.osmGeoms.ways;
-      const index = Junctions.buildIndex(ways);
-      const passages = Junctions.classifyPassages(pts, ways, {
-        includeControl: true,
-        index,
-        motion: analyzer.motionSummary,
-        raw: analyzer.raw,
-      });
-      result = { passages };
-    }
-    analyzer._junctionPassages = {
-      snapped,
-      ways: analyzer.osmGeoms.ways,
-      result,
-    };
-    return result;
+    const passages =
+      pts.length < 2
+        ? []
+        : Junctions.classifyPassages(pts, ways, {
+            includeControl: true,
+            motion: analyzer.motionSummary,
+            raw: analyzer.raw,
+          });
+    analyzer._junctionPassages = { snapped, ways, passages };
+    return passages;
   },
 };
