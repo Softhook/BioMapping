@@ -51,20 +51,6 @@ export const GRADIENTS = {
       [171, 15, 46],
     ],
   },
-  purpleOrange: {
-    label: 'Purple to orange',
-    // Two-sided like blue to red (after ColorBrewer's PuOr): the easiest
-    // two-sided pair for colour-blind people.
-    stops: [
-      [85, 40, 143],
-      [139, 95, 208],
-      [201, 169, 236],
-      [222, 211, 203],
-      [243, 185, 120],
-      [232, 129, 42],
-      [176, 74, 0],
-    ],
-  },
   yellowPurple: {
     label: 'Yellow to purple',
     // Steadily darker, so high readings stand out on the light street map and
