@@ -20,7 +20,7 @@ function counting(assert) {
       new Proxy(assert, {
         get(target, name) {
           const value = target[name];
-          if (name === 'strict') return counting(value);
+          if (name === 'strict' || name === 'ok') return counting(value);
           if (typeof value === 'function') {
             if (!countedMethods.has(value)) {
               countedMethods.set(
