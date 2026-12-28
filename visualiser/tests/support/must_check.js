@@ -75,6 +75,7 @@ function trackingTest(test) {
     apply(target, self, args) {
       const fnIndex = args.findIndex((arg) => typeof arg === 'function');
       if (fnIndex < 0) return Reflect.apply(target, self, args);
+      countCheck();
       const fn = args[fnIndex];
       args[fnIndex] = function (...callbackArgs) {
         const t = callbackArgs[0];
