@@ -213,28 +213,37 @@ test('resizeCanvas: enforces a 10px minimum canvas dimension for degenerate view
   assert.strictEqual(canvasEl.height, 10);
 });
 
-test('_bindEvents: wires zoomanim and moveend/zoomend/resize/viewreset handlers without throwing when triggered', () => {
-  const listeners = {};
-  const map = makeFakeMap({
-    on: (evt, fn) => {
-      listeners[evt] = fn;
-    },
-  });
-  global.L.DomUtil.create = () => ({
-    style: {},
-    getContext: () => fakeCanvasContext(),
-  });
-
-  const _renderer = new RFFluidRenderer(map);
-  assert.ok(typeof listeners.zoomanim === 'function');
-  assert.ok(
-    typeof listeners['moveend zoomend resize viewreset'] === 'function',
-  );
-
-  assert.doesNotThrow(() => listeners['moveend zoomend resize viewreset']());
-  assert.doesNotThrow(() =>
-    listeners.zoomanim({ zoom: 16, center: { lat: 0, lon: 0 } }),
-  );
+test('_bindEvents: a shown layer follows the zoom and redraws when the map settles; a hidden one does neither', () => {
+  const realSetTransform = global.L.DomUtil.setTransform;
+  for (const visible of [true, false]) {
+    const listeners = {};
+    const map = makeFakeMap({
+      on: (evt, fn) => {
+        listeners[evt] = fn;
+      },
+      getZoomScale: (zoom, from) => 2 ** (zoom - from),
+      _latLngToNewLayerPoint: () => ({ x: 7, y: 8 }),
+    });
+    global.L.DomUtil.create = () => ({
+      style: {},
+      getContext: () => fakeCanvasContext(),
+    });
+    const renderer = new RFFluidRenderer(map, { visible });
+    let redraws = 0;
+    renderer.redraw = () => redraws++;
+    const moved = [];
+    global.L.DomUtil.setTransform = (_canvas, at, scale) =>
+      moved.push([at, scale]);
+    try {
+      // Drawn at zoom 15, so at 16 the picture is twice the size.
+      listeners.zoomanim({ zoom: 16, center: { lat: 0, lon: 0 } });
+      assert.deepStrictEqual(moved, visible ? [[{ x: 7, y: 8 }, 2]] : []);
+      listeners['moveend zoomend resize viewreset']();
+      assert.strictEqual(redraws, visible ? 1 : 0);
+    } finally {
+      global.L.DomUtil.setTransform = realSetTransform;
+    }
+  }
 });
 
 test('setMode: updates options.mode and triggers a redraw (no throw with an empty canvas)', () => {

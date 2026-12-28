@@ -562,18 +562,6 @@ test('round trip: deconvolve + reconstructPhasic (using trueIndex) recovers a cl
   );
 });
 
-// ═════════════════════════════════════════════════════════════════════════
-// Export guard sanity
-// ═════════════════════════════════════════════════════════════════════════
-
-test('module export: SCRDeconvolution exposes exactly the documented public API', () => {
-  assert.strictEqual(typeof SCRDeconvolution.buildSCRFKernel, 'function');
-  assert.strictEqual(typeof SCRDeconvolution.convolve, 'function');
-  assert.strictEqual(typeof SCRDeconvolution.deconvolve, 'function');
-  assert.strictEqual(typeof SCRDeconvolution.detectImpulses, 'function');
-  assert.strictEqual(typeof SCRDeconvolution.reconstructPhasic, 'function');
-});
-
 test('matching-pursuit reconstruction excludes impulses below peakThreshold', () => {
   const fs = 10;
   const k = SCRDeconvolution.buildSCRFKernel(fs, 2, 0.75, 10);

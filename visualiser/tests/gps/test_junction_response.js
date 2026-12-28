@@ -112,8 +112,11 @@ test('compare: reverse and ambiguous passages are excluded', () => {
       delta: { peakRate: 0, meanPhasic: 0, meanTonic: 0 },
     },
   ]);
-  const r = row(JunctionResponse.compare(recs), 'after', 'peakRate');
+  const rows = JunctionResponse.compare(recs);
+  const r = row(rows, 'after', 'peakRate');
   assert.strictEqual(r.nTurn + r.nStraight, 64);
+  // Their 99s would move every average, so no row may change.
+  assert.deepStrictEqual(rows, JunctionResponse.compare(synthetic(0)));
 });
 
 test('pairedPermutation: fewer than two junctions cannot be tested', () => {

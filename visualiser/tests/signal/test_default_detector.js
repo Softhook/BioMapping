@@ -279,11 +279,17 @@ function checkWalk(walk, csvText) {
     dflt._phasicOrig === null,
     'default path clears any stale pre-deconvolution phasic backup',
   );
-  const promWins = analyze({ usePeakProminence: true });
+  // Only the prominence detector holds every peak to the threshold by its
+  // prominence; the default keeps many below it.
+  const lowProminence = (a) =>
+    a.peaks.filter((p) => p.prominence < THR - 1e-9).length;
   assert(
-    JSON.stringify(promWins.peaks.map((p) => p.index)) ===
-      JSON.stringify(prom.peaks.map((p) => p.index)),
-    'usePeakProminence runs the prominence detector, not the default',
+    prom.peaks.length > 0 && lowProminence(prom) === 0,
+    `usePeakProminence runs the prominence detector (${lowProminence(prom)} below the threshold)`,
+  );
+  assert(
+    lowProminence(dflt) > 0,
+    'the default detector is not the prominence one',
   );
   const deconvWins = analyze({ useDeconvolution: true });
   assert(

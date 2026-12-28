@@ -1298,14 +1298,15 @@ test('spur-hop collapse: genuine side-street excursion (> 6 m raw deviation) is 
   const m = metersToLatDeg;
   const evalPoints = [
     { idx: 0, lat: m(0), lon: m(0) },
-    { idx: 1, lat: m(12), lon: m(10) }, // walked 12 m up the side street
+    { idx: 1, lat: m(7), lon: m(10) }, // walked 7 m up the side street
     { idx: 2, lat: m(0), lon: m(20) },
   ];
   const allCands = [
     [{ wayId: 'A', dist: 0 }],
     [
       { wayId: 'B', dist: 1 },
-      { wayId: 'A', dist: 12 },
+      // Close enough to B's distance that only the 6 m rule keeps B.
+      { wayId: 'A', dist: 7 },
     ],
     [{ wayId: 'A', dist: 0 }],
   ];
@@ -1314,7 +1315,7 @@ test('spur-hop collapse: genuine side-street excursion (> 6 m raw deviation) is 
   assert.strictEqual(
     allCands[1][path[1]].wayId,
     'B',
-    'real 12 m detour down B must not be collapsed back onto A',
+    'real 7 m detour down B must not be collapsed back onto A',
   );
 });
 
@@ -1415,7 +1416,9 @@ test('IMU gyro turn: anticlockwise (+90°) gyro matches a left turn and penalise
     turnValid: new Uint8Array([1, 0, 0]),
     yawRateRadS: new Float64Array([Math.PI / 2, Math.PI / 2, Math.PI / 2]),
   };
-  assert.ok(isNaN(MapMatcher._integratedGyroTurnCWRad(raw, 0, 2, flipped)));
+  assert.ok(
+    Number.isNaN(MapMatcher._integratedGyroTurnCWRad(raw, 0, 2, flipped)),
+  );
   assert.strictEqual(MapMatcher._gyroTurnPenalty(cEast, cSouth, NaN), 0);
 });
 

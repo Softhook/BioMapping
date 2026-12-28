@@ -332,6 +332,14 @@ static void test_wifi_qr_size_json(void) {
 
     wifi_files_json_escape("a\"b\\c\n", buf, sizeof(buf));
     assert(strcmp(buf, "a\\\"b\\\\c\\u000a") == 0);
+    // Too little room: it stops before an escape rather than cutting it in
+    // half, which would break the whole list on the phone.
+    char small[4];
+    assert(wifi_files_json_escape("ab\"c", small, sizeof(small)) == 2);
+    assert(strcmp(small, "ab") == 0);
+    char small2[8];
+    assert(wifi_files_json_escape("ab\nc", small2, sizeof(small2)) == 2);
+    assert(strcmp(small2, "ab") == 0);
 
     uint16_t d = 0, t = 0;
     wifi_files_dos_datetime_from_name("biomap_2026-11-21_14-32-06.csv", &d, &t);

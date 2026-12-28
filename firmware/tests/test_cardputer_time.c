@@ -553,8 +553,9 @@ static int64_t utc(uint16_t y, uint8_t mo, uint8_t d, uint8_t h, uint8_t mi) {
 static void test_local_time_and_offset(void) {
     SessionDateTime dt;
     int32_t off = -1;
-    clock_local_from_utc(utc(2026, 7, 1, 12, 0), &dt, &off);
+    clock_local_from_utc(utc(2026, 7, 1, 12, 0) + 37, &dt, &off);
     assert(dt.year == 2026 && dt.month == 7 && dt.day == 1 && dt.hour == 13 && off == 3600);
+    assert(dt.minute == 0 && dt.second == 37);
     clock_local_from_utc(utc(2026, 1, 15, 12, 0), &dt, &off);
     assert(dt.hour == 12 && off == 0);
     // March 2026: the clocks go forward at 01:00 GMT on Sunday 29th.

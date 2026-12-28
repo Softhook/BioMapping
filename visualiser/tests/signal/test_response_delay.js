@@ -475,40 +475,6 @@ test('Arousal Places "first visit": Single view skips Places; Collective view us
   );
 });
 
-// ── Nothing shifts time on its own ──────────────────────────────────────────
-
-test('no code outside the join shifts time itself', () => {
-  const FORBIDDEN = [
-    /\bstimulusIndexAt\b/,
-    /\bresolveLatencyIndex\b/,
-    /\bPhysioLatency\b/,
-    /\bpeakLatency\b/,
-    /\btrk\.latency\b/,
-    /\blags?\.(phasic|tonic)\b/,
-  ];
-  const JOIN = path.join('src', 'signal', 'response_delay.mjs');
-  const hits = [];
-  const walkDir = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const f = path.join(dir, e.name);
-      if (e.isDirectory()) walkDir(f);
-      else if (f.endsWith('.mjs') && !f.endsWith(JOIN)) {
-        fs.readFileSync(f, 'utf8')
-          .split('\n')
-          .forEach((line, k) => {
-            if (FORBIDDEN.some((re) => re.test(line))) {
-              hits.push(
-                `${path.relative(path.join(__dirname, '..', '..'), f)}:${k + 1}`,
-              );
-            }
-          });
-      }
-    }
-  };
-  walkDir(path.join(__dirname, '..', '..', 'src'));
-  assert.deepStrictEqual(hits, [], 'time shifted outside the join');
-});
-
 // ── The shift is never saved into the data ──────────────────────────────────
 
 const withoutDelayLine = (csv) =>

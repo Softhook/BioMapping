@@ -134,6 +134,17 @@ int main(void) {
     check_near("100 ms blocks: one after another agree", second.la_db, first.la_db, 0.01);
     assert(second.samples == 4800);
 
+    // The clipped count belongs to its own block: a loud moment must not
+    // mark the quiet blocks after it.
+    for(int k = 0; k < 4800; k++) buf[k] = (k / 24) % 2 ? 32767 : -32768;
+    sound_level_add(&s, buf, 4800);
+    sound_level_take(&s, &first);
+    for(int k = 0; k < 4800; k++) buf[k] = (int16_t)lrint(1000.0 * sin(2.0 * PI * 1000.0 * k / FS));
+    sound_level_add(&s, buf, 4800);
+    sound_level_take(&s, &second);
+    assert(first.clipped > 0 && second.clipped == 0);
+    printf("  clipped count starts again with each block  ok\n");
+
     if(g_fails) {
         printf("test_sound_level: %d FAILED\n", g_fails);
         return 1;

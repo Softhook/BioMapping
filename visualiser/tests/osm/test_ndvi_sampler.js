@@ -328,27 +328,47 @@ test('sampleBuffer: returns NaN when every pixel in range is nodata', () => {
     height = 2;
   const data = new Float32Array([-9999, -9999, -9999, -9999]);
   const mean = NDVISampler.sampleBuffer(data, width, height, 0, 0, 1);
-  assert.ok(isNaN(mean));
+  assert.ok(Number.isNaN(mean));
 });
 
 // ---------------------------------------------------------------------------
 // 5. Track Sampling Pipeline
 // ---------------------------------------------------------------------------
 
+/** Counts downloads, for tests where there must be none. */
+function countFetches() {
+  const count = { n: 0 };
+  global.fetch = async () => {
+    count.n++;
+    return { ok: false, status: 403, headers: { get: () => null } };
+  };
+  return count;
+}
+
 test('sampleTrack: refuses to run without a configured Copernicus instance', async () => {
   clearCopernicusConfig();
+  const fetches = countFetches();
   const track = {
     analyzer: realAnalyzer({ raw: [{ time: 0, lat: 51.5, lon: -0.1 }] }),
   };
-  await assert.rejects(() => NDVISampler.sampleTrack(track), /Copernicus/);
+  await assert.rejects(
+    () => NDVISampler.sampleTrack(track),
+    /needs a Copernicus/,
+  );
+  assert.strictEqual(fetches.n, 0, 'nothing is downloaded');
 });
 
 test('sampleTracks: refuses to run without a configured Copernicus instance', async () => {
   clearCopernicusConfig();
+  const fetches = countFetches();
   const track = {
     analyzer: realAnalyzer({ raw: [{ time: 0, lat: 51.5, lon: -0.1 }] }),
   };
-  await assert.rejects(() => NDVISampler.sampleTracks([track]), /Copernicus/);
+  await assert.rejects(
+    () => NDVISampler.sampleTracks([track]),
+    /needs a Copernicus/,
+  );
+  assert.strictEqual(fetches.n, 0, 'nothing is downloaded');
 });
 
 test('sampleTrack: decorates data points with real ndvi/ndvi_50m from the raw raster and updates analyzer', async () => {

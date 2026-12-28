@@ -21,6 +21,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const { GSRBasemap } = require('../../src/map/basemap.mjs');
 
 const APP_DIR = path.join(__dirname, '..', '..');
 const readApp = (rel) => fs.readFileSync(path.join(APP_DIR, rel), 'utf8');
@@ -120,58 +122,93 @@ test('committed config.js defines BIOMAP_CONFIG and both pages load it before an
   }
 });
 
-test('config.js injects config.local.js only on a local origin, guarded against a late load', () => {
-  const src = readApp('config.js');
-  assert.match(
-    src,
-    /config\.local\.js/,
-    'config.js references config.local.js',
-  );
-  assert.match(
-    src,
-    /location\.protocol\s*===\s*['"]file:['"]/,
-    'gated on file:// …',
-  );
-  assert.match(src, /localhost/, '… or localhost');
-  assert.match(
-    src,
-    /document\.readyState\s*===\s*['"]loading['"]/,
-    'only document.write while still parsing',
-  );
+/** What config.js does on a page at `url`: the settings, and what it writes. */
+function runConfig(url, readyState) {
+  const { protocol, hostname } = new URL(url);
+  const written = [];
+  const page = {
+    window: {},
+    location: { protocol, hostname },
+    document: { readyState, write: (html) => written.push(html) },
+  };
+  vm.runInNewContext(readApp('config.js'), page);
+  return { config: page.window.BIOMAP_CONFIG, written };
+}
+
+test('config.js adds config.local.js on this computer only, and only while the page loads', () => {
+  const local = ['<script src="config.local.js"></script>'];
+  for (const url of [
+    'file:///Users/someone/visualiser/index.html',
+    'http://localhost:8000/',
+    'http://127.0.0.1:8000/',
+    'http://[::1]:8000/',
+  ]) {
+    assert.deepStrictEqual(runConfig(url, 'loading').written, local, url);
+    // Written later, it would wipe the page.
+    assert.deepStrictEqual(runConfig(url, 'complete').written, [], url);
+  }
+  for (const url of [
+    'https://softhook.github.io/BioMapping/',
+    'https://localhost.example.com/',
+  ]) {
+    const { config, written } = runConfig(url, 'loading');
+    assert.deepStrictEqual(written, [], url);
+    assert.strictEqual(typeof config.cartoApiKey, 'string');
+  }
 });
 
-test('the CARTO basemap key resolution lives in one shared module, consumed by the 2D map, live map and 3D globe', () => {
-  const src = readApp('src/map/basemap.mjs');
-  assert.match(
-    src,
-    /BIOMAP_CONFIG\s*&&\s*window\.BIOMAP_CONFIG\.cartoApiKey/,
-    'basemap.mjs reads BIOMAP_CONFIG.cartoApiKey',
-  );
-  assert.match(
-    src,
-    /getItem\(['"]bioMappingCartoApiKey['"]\)/,
-    'basemap.mjs falls back to the localStorage key',
-  );
-  assert.match(
-    src,
-    /try\s*\{[^}]*getItem\(['"]bioMappingCartoApiKey/,
-    'basemap.mjs guards the localStorage read in try/catch',
-  );
-  assert.match(
-    src,
-    /\?key=\$\{encodeURIComponent\(cartoKey\)\}/,
-    'basemap.mjs appends an encoded ?key=',
-  );
+test('the map tile address carries the key from the settings, else the one saved in the browser', () => {
+  const saved = { window: global.window, localStorage: global.localStorage };
+  const urlWith = (config, storage) => {
+    global.window = { BIOMAP_CONFIG: config };
+    Object.defineProperty(global, 'localStorage', {
+      configurable: true,
+      get: storage,
+    });
+    return GSRBasemap.cartoTileUrl('dark_all');
+  };
+  const plain = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
+  const browserHas = (key) => () => ({
+    getItem: (name) => (name === 'bioMappingCartoApiKey' ? key : null),
+  });
+  try {
+    assert.strictEqual(
+      urlWith({ cartoApiKey: 'a b&c' }, browserHas('saved')),
+      `${plain}?key=a%20b%26c`,
+    );
+    assert.strictEqual(
+      urlWith({ cartoApiKey: '' }, browserHas('saved')),
+      `${plain}?key=saved`,
+    );
+    assert.strictEqual(
+      urlWith(undefined, browserHas('saved')),
+      `${plain}?key=saved`,
+    );
+    assert.strictEqual(urlWith(undefined, browserHas(null)), plain);
+    // Some browsers throw on any use of localStorage from a file.
+    const blocked = () => {
+      throw new Error('SecurityError');
+    };
+    assert.strictEqual(urlWith(undefined, blocked), plain);
+  } finally {
+    global.window = saved.window;
+    Object.defineProperty(global, 'localStorage', {
+      configurable: true,
+      writable: true,
+      value: saved.localStorage,
+    });
+  }
+});
+
+test('the 2D map, the live map and the 3D map all take their tiles from basemap.mjs', () => {
   for (const rel of [
     'src/map/map_base.mjs',
     'src/live/live_map.mjs',
     'src/map/globe3d/globe3d_base.mjs',
   ]) {
-    assert.match(
-      readApp(rel),
-      /GSRBasemap\.cartoTileUrl/,
-      `${rel} uses the shared GSRBasemap.cartoTileUrl`,
-    );
+    const src = readApp(rel);
+    assert.match(src, /GSRBasemap\.cartoTileUrl/, rel);
+    assert.doesNotMatch(src, /cartocdn\.com/, `${rel}: its own address`);
   }
 });
 

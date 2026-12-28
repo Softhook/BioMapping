@@ -50,6 +50,54 @@ test('CesiumJS is vendored locally and globe3d_view loads it from disk, not a CD
   );
 });
 
+/**
+ * A stand-in for Cesium where every property is another stand-in, except the
+ * left-click handler: that one is kept, and `click(picked, position)` calls it
+ * as if `picked` was the thing under the mouse.
+ */
+function clickableCesium() {
+  const blank = () =>
+    new Proxy(function () {}, {
+      get(target, prop) {
+        if (prop in target) return target[prop];
+        if (prop === Symbol.toPrimitive) return () => 0;
+        if (prop === 'then') return undefined;
+        return blank();
+      },
+      apply: () => blank(),
+      construct: () => blank(),
+    });
+  let picked;
+  let onLeftClick = null;
+  const viewer = blank();
+  viewer.scene = blank();
+  viewer.scene.pick = () => picked;
+
+  const Cesium = blank();
+  Cesium.Viewer = function () {
+    return viewer;
+  };
+  Cesium.ScreenSpaceEventType = {
+    LEFT_CLICK: 'left',
+    LEFT_DOUBLE_CLICK: 'double',
+    MOUSE_MOVE: 'move',
+  };
+  Cesium.ScreenSpaceEventHandler = function () {
+    return {
+      setInputAction(fn, type) {
+        if (type === 'left') onLeftClick = fn;
+      },
+      removeInputAction() {},
+      destroy() {},
+    };
+  };
+  const click = (what, position) => {
+    picked = what;
+    onLeftClick({ position });
+  };
+  return { Cesium, click };
+}
+
 const vis = (window, id) => {
   const el = window.document.getElementById(id);
   return el && el.style.display !== 'none';
@@ -57,30 +105,37 @@ const vis = (window, id) => {
 
 // ── 3D track export lives in the main Export Options panel ─────────────────
 
-test('CZML/KML export live in the main Export Options card, with no 3D Snapshot', async () => {
+/** Twenty seconds of walking north, with GPS and skin readings. */
+const SHORT_WALK_CSV = [
+  '# RecordingStartTime:1797245700',
+  'timestamp,lat,lon,hdop,pdop,sats,fix_type,speed_kts,course_deg,gsr_raw,hacc_m',
+  ...Array.from(
+    { length: 21 },
+    (_, t) =>
+      `${t}.00,${(51.5 + t * 0.00002).toFixed(7)},-0.1000000,1.0,1.5,8,3,1.5,0.0,2.5,3.0`,
+  ),
+].join('\n');
+
+test('the CZML and KML buttons are in the Export Options card and wait for a walk', async () => {
   const { window } = await bootApp();
   window.setup();
-  const doc = window.document;
+  const card = window.document.getElementById('exportCard');
+  const buttons = ['exportCzmlBtn', 'exportKmlBtn'].map((id) =>
+    card.querySelector(`#${id}`),
+  );
+  assert.ok(buttons[0] && buttons[1], 'both are in the card');
+  assert.ok(
+    buttons.every((b) => b.disabled),
+    'nothing to export yet',
+  );
 
-  const card = doc.getElementById('exportCard');
+  const TM = window.GSRTrackManager;
+  const track = TM._addTrackFromCsv(SHORT_WALK_CSV, 'w1', 'walk.csv');
+  TM.switchActiveTrack(track.id);
   assert.ok(
-    card.querySelector('#exportCzmlBtn'),
-    'CZML button in the main export card',
+    buttons.every((b) => !b.disabled),
+    'ready once a walk is open',
   );
-  assert.ok(
-    card.querySelector('#exportKmlBtn'),
-    'KML button in the main export card',
-  );
-  for (const gone of ['g3dBtnSnapshot', 'g3dBtnCzml', 'g3dBtnKml']) {
-    assert.strictEqual(
-      doc.getElementById(gone),
-      null,
-      `no #${gone} in the 3D card`,
-    );
-  }
-  // enable/disable with track load
-  assert.ok(window.GSRTrackManager.EXPORT_BUTTON_IDS.includes('exportCzmlBtn'));
-  assert.ok(window.GSRTrackManager.EXPORT_BUTTON_IDS.includes('exportKmlBtn'));
 });
 
 test('export3DTrack: downloads only for a single track with drawPoints', async () => {
@@ -447,13 +502,26 @@ test('the OSM/buildings toggle state persists across a 2D↔3D surface switch', 
   assert.notStrictEqual(osm.style.display, 'none', 'button still visible');
 });
 
-test('switching surface leaves no fullscreen overlay behind', async () => {
+test('switching surface in full screen keeps one overlay, and leaving clears it', async () => {
   const { window } = await bootApp();
   window.setup();
   const doc = window.document;
-  doc.getElementById('btnGlobeSurface').click();
-  doc.getElementById('btnMapSurface').click();
-  assert.strictEqual(doc.querySelector('.panel-fullscreen-overlay'), null);
+  const overlays = () => doc.querySelectorAll('.panel-fullscreen-overlay');
+  const home = doc.getElementById('mapPanel').parentNode;
+
+  doc.getElementById('btnMapFullscreen').click(); // enter on the 2D map
+  for (const id of ['btnGlobeSurface', 'btnMapSurface']) {
+    doc.getElementById(id).click();
+    assert.strictEqual(overlays().length, 1, `one overlay after ${id}`);
+    assert.ok(
+      overlays()[0].contains(doc.getElementById('mapPanel')),
+      `the map panel is still full screen after ${id}`,
+    );
+  }
+
+  doc.getElementById('btnMapFullscreen').click(); // leave
+  assert.strictEqual(overlays().length, 0, 'no overlay left');
+  assert.strictEqual(doc.getElementById('mapPanel').parentNode, home);
 });
 
 test('#mapPanel fullscreen while 3D is active re-measures the globe', async () => {
@@ -626,17 +694,24 @@ test('_pushFromMap fits the globe to the track only when the active track change
   V.manager = null;
 });
 
-test('GSRGlobe3DView.init is idempotent and exposes the read-only push API', async () => {
+test('a second GSRGlobe3DView.init() does not connect the 3D buttons twice', async () => {
   const { window } = await bootApp();
   window.setup();
   const V = window.GSRGlobe3DView;
-  assert.ok(V);
-  assert.doesNotThrow(() => V.init()); // second call is a no-op
-  assert.strictEqual(typeof V.activate, 'function');
-  assert.strictEqual(typeof V.deactivate, 'function');
-  assert.strictEqual(typeof V._editPeakLabel, 'function');
   // no manager until the 3D surface is actually opened + Cesium loads
   assert.strictEqual(V.manager, null);
+
+  V.init();
+
+  let northClicks = 0;
+  V.manager = {
+    resetNorth() {
+      northClicks++;
+    },
+  };
+  window.document.getElementById('g3dBtnNorth').click();
+  assert.strictEqual(northClicks, 1, 'one click turns the view north once');
+  V.manager = null;
 });
 
 // ── Scrub sync (graph <-> 3D globe) ────────────────────────────────────────
@@ -1931,48 +2006,38 @@ test('GSRUI.focusOnPeak from the SCR table routes to GSRGlobe3DView.focusOnPeakL
   V.isActive = false;
 });
 
-test('3D peak click triggers GSRUI.focusOnPeak with source=map and opens popup', async () => {
+test('a click on a 3D peak selects that peak and opens its popup', async () => {
   const { window } = await bootApp();
   window.setup();
   const V = window.GSRGlobe3DView;
 
-  let _registeredClickCb = null;
-  V.manager = {
-    onPeakClick: (cb) => {
-      _registeredClickCb = cb;
-    },
-    onScrubHover: () => {},
-    onReplayTourProgress: () => {},
-    onHotspotTourStep: () => {},
-  };
+  // Open the 3D view for real, on a stand-in for Cesium that keeps the click
+  // handler the globe gives it and lets the test choose what was clicked.
+  const { Cesium, click } = clickableCesium();
+  window.Cesium = Cesium;
+  global.Cesium = Cesium;
 
-  window.AppState.analyzer = {
-    raw: [{ lat: 51.5, lon: -0.1, hasGps: true }],
-    peaks: [{ time: 42, onsetTime: 40, label: 'Peak 1', index: 0 }],
-    getCoordinates: () => ({ lat: 51.5, lon: -0.1 }),
-  };
+  const popups = [];
+  V._editPeakLabel = (idx, pos) => popups.push({ idx, pos });
+  const focused = [];
+  window.GSRUI.focusOnPeak = (idx, src) => focused.push({ idx, src });
 
-  let popupIdx = null;
-  V._editPeakLabel = (idx) => {
-    popupIdx = idx;
-  };
+  try {
+    await V.activate();
+    assert.ok(V.manager, 'the 3D view opened');
 
-  let uiFocused = null;
-  window.GSRUI.focusOnPeak = (idx, src) => {
-    uiFocused = { idx, src };
-  };
+    click(undefined, { x: 5, y: 5 });
+    assert.deepStrictEqual(focused, [], 'bare ground selects nothing');
+    assert.deepStrictEqual(popups, [], 'bare ground opens nothing');
 
-  // Trigger the click callback as set in activate()
-  const cb = (peakIdx, pos) => {
-    window.GSRUI.focusOnPeak(peakIdx, 'map');
-    V._editPeakLabel(peakIdx, pos);
-  };
-
-  cb(0, { x: 100, y: 150 });
-  assert.deepStrictEqual(uiFocused, { idx: 0, src: 'map' });
-  assert.strictEqual(popupIdx, 0);
-
-  V.manager = null;
+    click({ id: { _biomapPeakIndex: 3 } }, { x: 100, y: 150 });
+    assert.deepStrictEqual(focused, [{ idx: 3, src: 'map' }]);
+    assert.deepStrictEqual(popups, [{ idx: 3, pos: { x: 100, y: 150 } }]);
+  } finally {
+    V.isActive = false;
+    V.manager = null;
+    delete global.Cesium;
+  }
 });
 
 test('the 3D globe attribution displays dynamic attribution based on basemap and buildings', async () => {

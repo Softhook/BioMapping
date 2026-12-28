@@ -597,10 +597,16 @@ test('saveActiveTrackParams: reads slider values via GSRStorage and stores them 
 test('saveActiveTrackParams: no-op when there is no active track', () => {
   resetSpies();
   global.AppState = freshAppState();
+  const own = { peakThreshold: 0.07 };
+  const t1 = makeTrack('t1');
+  t1.filterParams = own;
+  global.AppState.collectiveManager.addTrack(t1);
+  global.AppState.activeTrackId = null;
   global.GSRStorage = setSingletonShape(RealGSRStorage, {
     readGsrSliderValues: () => ({ x: 1 }),
   });
-  assert.doesNotThrow(() => GSRTrackManager.saveActiveTrackParams());
+  GSRTrackManager.saveActiveTrackParams();
+  assert.strictEqual(t1.filterParams, own, 'a walk that is not open keeps its');
   global.GSRStorage = setSingletonShape(RealGSRStorage, defaultGSRStorage);
   delete global.AppState;
 });
@@ -723,8 +729,15 @@ test('loadActiveTrackParams: hotspotPercentile fraction (0-1) is scaled to the s
 test('loadActiveTrackParams: no-op for a null track or a track with no filterParams', () => {
   resetSpies();
   global.AppState = freshAppState();
-  assert.doesNotThrow(() => GSRTrackManager.loadActiveTrackParams(null));
-  assert.doesNotThrow(() => GSRTrackManager.loadActiveTrackParams({}));
+  global.AppState.sliders = {
+    peakThreshold: { value: '0.09', dataset: {} },
+    useDeconvolution: { checked: true, dataset: {} },
+  };
+  GSRTrackManager.loadActiveTrackParams(null);
+  GSRTrackManager.loadActiveTrackParams({});
+  const { peakThreshold, useDeconvolution } = global.AppState.sliders;
+  assert.strictEqual(peakThreshold.value, '0.09', 'the sliders stay put');
+  assert.strictEqual(useDeconvolution.checked, true);
   delete global.AppState;
 });
 
@@ -778,10 +791,16 @@ test('saveActiveGpsParams: leaves the walk alone outside Single view', () => {
 test('saveActiveGpsParams: no-op when there is no active track', () => {
   resetSpies();
   global.AppState = freshAppState();
+  const own = { maxHdop: 3 };
+  const t1 = makeTrack('t1');
+  t1.gpsFilterParams = own;
+  global.AppState.collectiveManager.addTrack(t1);
+  global.AppState.activeTrackId = null;
   global.GSRStorage = setSingletonShape(RealGSRStorage, {
-    readGpsSliderValues: () => ({}),
+    readGpsSliderValues: () => ({ maxHdop: 9 }),
   });
-  assert.doesNotThrow(() => GSRTrackManager.saveActiveGpsParams());
+  GSRTrackManager.saveActiveGpsParams();
+  assert.strictEqual(t1.gpsFilterParams, own, 'a walk that is not open');
   global.GSRStorage = setSingletonShape(RealGSRStorage, defaultGSRStorage);
   delete global.AppState;
 });

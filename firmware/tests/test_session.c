@@ -1341,6 +1341,7 @@ static void test_screen_gps_gsr(void) {
     assert(ns && ns->y == 10 && strstr(ns->text, " nS") != NULL);
     assert(ns->x + (int)strlen(ns->text) * 4 == SCREEN_W - 2);
     assert(!has_box(118, 1, 8, 8));
+    assert(text_starting("2s") == NULL && text_starting("0s") == NULL);  // no time yet
     assert(D.dots == SCREEN_W - 2);  // one per graph column
     // The zoom label, bottom left ("1.0x"; auto-zoom moves it).
     bool zoom_label = false;
@@ -1794,6 +1795,28 @@ static void assert_fail_reason(const CalWizardCore* w, const char* want_start,
     assert(strstr(why, want_part) != NULL);
 }
 
+// The sensor stops answering while a resistor is being measured: the step
+// fails with the error sound, names that resistor, and OK starts again.
+static void test_cal_wizard_sensor_lost_mid_step(void) {
+    printf("Running test_cal_wizard_sensor_lost_mid_step...\n");
+    start_with_modules(BioMapModeGsrOnly, settings(), 0.5f);
+    for(int i = 0; i < CAL_POINTS; i++) {
+        CalWizardCore w;
+        BioMapCue cue = BioMapCueCount;
+        cal_wizard_init(&w, G.gsr);
+        w.step = i * 2 + 1;
+        assert(!cal_wizard_check_sensor(&w, &cue) && cue == BioMapCueCount);  // still there
+        w.sensor_ok = false;
+        assert(cal_wizard_check_sensor(&w, &cue));
+        assert(w.step == WizardStepMeasureFailed && w.fail_idx == i && cue == BioMapCueError);
+        assert(cal_wizard_key(&w, true, &cue) == CalKeyOutcomeStepChanged);
+        assert(w.step == WizardStepPromptZero);
+        // At a prompt nothing is being measured, so there is nothing to fail.
+        w.step = i * 2;
+        assert(!cal_wizard_check_sensor(&w, &cue) && w.step == i * 2);
+    }
+}
+
 // The wizard's fail screens, the log line for each, and that OK on each
 // starts again from the zero step.
 static void test_cal_wizard_fail_paths(void) {
@@ -1940,6 +1963,7 @@ int main(void) {
     test_gsr_fast_rise_is_drawn();
     test_gsr_cuffs_back_on_no_spike();
     test_cal_wizard_state_machine();
+    test_cal_wizard_sensor_lost_mid_step();
     test_cal_wizard_fail_paths();
     free_modules();
     printf("All session tests passed!\n");

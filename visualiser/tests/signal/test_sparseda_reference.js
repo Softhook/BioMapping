@@ -241,8 +241,10 @@ test('SparsEDA non-integer sampleRate > 8 Hz preserves resampled length', () => 
   const sig = new Float64Array(94);
   for (let i = 0; i < sig.length; i++) sig[i] = Math.sin(i * 0.2) + 2;
   const resampled = SparsEDA._linearResampleTo(sig, fs, 8);
-  assert.strictEqual(
-    resampled.outputLength,
-    SparsEDA._resampledLength(sig.length, fs, 8),
-  );
+  // 94 readings at 9.4 a second last 10 s, so 80 at 8 a second.
+  assert.strictEqual(resampled.outputLength, 80);
+  assert.strictEqual(resampled.values.length, 80);
+  assert.strictEqual(SparsEDA._resampledLength(sig.length, fs, 8), 80);
+  // Halfway through (5 s) it still reads what the signal did then.
+  assert.ok(Math.abs(resampled.values[40] - sig[47]) < 1e-9);
 });

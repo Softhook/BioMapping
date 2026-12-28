@@ -411,11 +411,22 @@ test('closeOpenPaths: coincident boundary endpoints do not wrap the entire loop 
       { lat: 0, lon: 5 },
     ],
   ];
-  const rings = ContourRingGeometry.closeOpenPaths(openPaths, [loop], 1);
-  for (const ring of rings) {
-    assert.ok(
-      ring.length <= 6,
-      `expected compact ring without full perimeter wrap, got ${ring.length} pts`,
-    );
-  }
+  // The whole edge is above the level, so a wrong turn would go all the way
+  // round it and fill the map.
+  assert.deepStrictEqual(
+    ContourRingGeometry.closeOpenPaths(openPaths, [loop], 1),
+    [],
+  );
+
+  // With its ends at two corners, a path on the same edge does close.
+  const apart = [
+    [
+      { lat: 0, lon: 0 },
+      { lat: 2, lon: 5 },
+      { lat: 0, lon: 10 },
+    ],
+  ];
+  const rings = ContourRingGeometry.closeOpenPaths(apart, [loop], 1);
+  assert.strictEqual(rings.length, 1);
+  assert.strictEqual(rings[0].length, 5, 'the path, then the two far corners');
 });

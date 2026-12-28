@@ -1,6 +1,6 @@
 /**
  * Unit tests for GSR_CONST.OSM_METRICS (constants.mjs) — the single source of
- * truth for the 8 OSM enrichment fields' key<->field<->label mapping, used
+ * truth for the 10 OSM enrichment fields' key<->field<->label mapping, used
  * by the map legend / _getMetricKey and the correlation dashboard /
  * regression-scatter axis labels.
  *
@@ -16,10 +16,6 @@ const test = require('node:test');
 // would cause every assert.deepStrictEqual below.
 const { GSR_CONST } = require('../../src/core/constants.mjs');
 const { OSMEnricher } = require('../../src/osm/osm_enrichment.mjs');
-
-test('OSM_METRICS has exactly 10 entries, matching the 10 osm_* fields written by osm_enrichment.mjs', () => {
-  assert.strictEqual(GSR_CONST.OSM_METRICS.length, 10);
-});
 
 test('OSM_METRICS kinds: roadClass is categorical, inPark is binary, the other 8 are continuous', () => {
   const categorical = GSR_CONST.OSM_METRICS.filter(

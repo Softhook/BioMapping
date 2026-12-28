@@ -148,13 +148,17 @@ if (trackFiles.length === 0) {
         t.skip(`${file} has no GPS fixes`);
         return;
       }
-      if (metrics.vertex_count === 0) {
+      if (metrics.n_after_gates === 0) {
         // A real, legitimate outcome for e.g. a short indoor live-capture
         // where every fix fails the default HDOP gate (HDOP 6+ throughout) —
         // not a pipeline defect. Nothing downstream to check.
         t.skip(`${file}: every fix gated out (poor HDOP/fix-type throughout)`);
         return;
       }
+      assert.ok(
+        metrics.vertex_count > 0,
+        `${file}: ${metrics.n_after_gates} good fixes, but no path`,
+      );
       assert.ok(
         metrics.vertex_count <= metrics.n_raw_gps_fixes,
         `${file}: filter chain never invents anchor points (${metrics.vertex_count} <= ${metrics.n_raw_gps_fixes})`,

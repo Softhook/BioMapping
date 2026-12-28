@@ -75,15 +75,20 @@ function createSampleAnalyzer() {
   });
 }
 
-test('peaks table renders empty row when no peaks detected', async () => {
+test('an empty peaks table says whether there is no walk or no peaks in it', async () => {
   const { window } = await bootApp();
   window.setup();
-  window.AppState.analyzer = { peaks: [] };
-
-  window.GSRUI.updatePeaksTable();
-  const rows = window.document.querySelectorAll('#peaksTable tbody tr');
-  assert.strictEqual(rows.length, 1);
-  assert.ok(rows[0].classList.contains('empty-row'));
+  for (const [raw, message] of [
+    [[], /^No data loaded yet\./],
+    [[{ time: 0, gsr: 1 }], /^No peaks detected\./],
+  ]) {
+    window.AppState.analyzer = { raw, peaks: [] };
+    window.GSRUI.updatePeaksTable();
+    const rows = window.document.querySelectorAll('#peaksTable tbody tr');
+    assert.strictEqual(rows.length, 1);
+    assert.ok(rows[0].classList.contains('empty-row'));
+    assert.match(rows[0].textContent, message);
+  }
 });
 
 test('peaks table renders in default chronological index order', async () => {

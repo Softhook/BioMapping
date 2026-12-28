@@ -171,6 +171,15 @@ static void test_motion_sums_markers_left_out(void) {
     motion_sums_add_frame(&s, f);
     motion_sums_take(&s, 0, &r);
     assert(isnan(r.acc_mg[2]) && isnan(r.gyr_dps[2]));
+    // A real reading that differs from the marker in one byte still counts.
+    for(int byte = 0; byte < 4; byte++) {
+        make_frame(f, NULL, NULL);
+        f[byte] ^= 0x01;
+        f[6 + byte] ^= 0x01;
+        motion_sums_add_frame(&s, f);
+        assert(s.gyr_n == 1 && s.acc_n == 1);
+        motion_sums_take(&s, 0, &r);
+    }
     printf("  motion sums: \"no new reading\" markers left out: ok\n");
 }
 

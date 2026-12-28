@@ -16,7 +16,7 @@ const closeTo = (actual, expected, tol, msg) => {
 };
 
 test('calcEmFog: all bands missing → NaN', () => {
-  assert.ok(isNaN(GSRAnalyzer.calcEmFog({})));
+  assert.ok(Number.isNaN(GSRAnalyzer.calcEmFog({})));
 });
 
 test('calcEmFog: all bands at floor (−100 dBm default) → 0', () => {

@@ -22,6 +22,13 @@ function suppressRfFluidLifecycle(window) {
   window.RFFluidRenderer.prototype._bindEvents = () => {};
 }
 
+/** The ids of a walk's drawn layers of one kind: a redrawn layer gets a new id. */
+const idsOf = (track, kind) =>
+  track.layerGroup
+    .getLayers()
+    .filter((l) => l._gsrKind === kind)
+    .map((l) => l._gsrId);
+
 function installRecordingLeaflet(window) {
   suppressRfFluidLifecycle(window);
   let nextId = 1;
@@ -241,18 +248,14 @@ test('a peak or hotspot slider redraws the dots it changes and leaves the drawn 
   TM._addParsedTrack(FIXTURE_CSV, 'p1', 'p1.csv');
   TM.switchActiveTrack('p1');
   const track = window.AppState.activeTrack;
-  const pathLayersBefore = track.layerGroup
-    .getLayers()
-    .filter((l) => l._gsrKind === 'path');
+  const pathLayersBefore = idsOf(track, 'path');
   assert.ok(pathLayersBefore.length > 0, 'initial path layers exist');
 
   window.AppState.sliders.peakThreshold.value = '0.02';
   track.filterParams = window.GSRStorage.readGsrSliderValues();
   window.GSRUI.runAnalysis({ tableLater: true, peaksOnly: true });
 
-  const pathLayersAfterPeaksOnly = track.layerGroup
-    .getLayers()
-    .filter((l) => l._gsrKind === 'path');
+  const pathLayersAfterPeaksOnly = idsOf(track, 'path');
   assert.deepStrictEqual(
     pathLayersAfterPeaksOnly,
     pathLayersBefore,
@@ -261,28 +264,25 @@ test('a peak or hotspot slider redraws the dots it changes and leaves the drawn 
 
   // Updating Hotspot Ratio leaves both path and regular peak markers intact,
   // while refreshing hotspot markers.
-  const peakLayersBefore = track.layerGroup
-    .getLayers()
-    .filter((l) => l._gsrKind === 'peak');
-  const hotspotLayersBefore = track.layerGroup
-    .getLayers()
-    .filter((l) => l._gsrKind === 'hotspot');
+  const peakLayersBefore = idsOf(track, 'peak');
+  const hotspotLayersBefore = idsOf(track, 'hotspot');
+  assert.ok(peakLayersBefore.length > 0, 'peak dots exist');
   window.AppState.sliders.hotspotPercentile.value = '20';
   track.filterParams = window.GSRStorage.readGsrSliderValues();
   window.GSRUI.updateHotspotRatio();
 
   assert.deepStrictEqual(
-    track.layerGroup.getLayers().filter((l) => l._gsrKind === 'path'),
+    idsOf(track, 'path'),
     pathLayersBefore,
     'updateHotspotRatio preserves path layers',
   );
   assert.deepStrictEqual(
-    track.layerGroup.getLayers().filter((l) => l._gsrKind === 'peak'),
+    idsOf(track, 'peak'),
     peakLayersBefore,
     'updateHotspotRatio preserves peak dot layers',
   );
   assert.notDeepStrictEqual(
-    track.layerGroup.getLayers().filter((l) => l._gsrKind === 'hotspot'),
+    idsOf(track, 'hotspot'),
     hotspotLayersBefore,
     'updateHotspotRatio rebuilds hotspot layers',
   );
@@ -290,9 +290,7 @@ test('a peak or hotspot slider redraws the dots it changes and leaves the drawn 
   // Peak-dependent coloring metrics must still rebuild the path on peaksOnly.
   window.AppState.mapManager.activeColoringMetric = 'peakDensity';
   window.GSRUI.runAnalysis({ tableLater: true, peaksOnly: true });
-  const pathLayersAfterDensity = track.layerGroup
-    .getLayers()
-    .filter((l) => l._gsrKind === 'path');
+  const pathLayersAfterDensity = idsOf(track, 'path');
   assert.notDeepStrictEqual(
     pathLayersAfterDensity,
     pathLayersBefore,
@@ -488,12 +486,8 @@ test('the collective surface can change its contours or opacity without redrawin
   });
 
   const t1 = window.AppState.collectiveManager.getTrack('c1');
-  const pathLayersBefore = t1.layerGroup
-    .getLayers()
-    .filter((l) => l._gsrKind === 'collectivePath');
-  const peakLayersBefore = t1.layerGroup
-    .getLayers()
-    .filter((l) => l._gsrKind === 'collectivePeak');
+  const pathLayersBefore = idsOf(t1, 'collectivePath');
+  const peakLayersBefore = idsOf(t1, 'collectivePeak');
   assert.ok(pathLayersBefore.length > 0 && peakLayersBefore.length > 0);
   assert.ok(
     lastPutImageData?.data.some((v, idx) => idx % 4 === 3 && v === 255),
@@ -525,12 +519,12 @@ test('the collective surface can change its contours or opacity without redrawin
     'refreshCollectiveContours painted via putImageData',
   );
   assert.deepStrictEqual(
-    t1.layerGroup.getLayers().filter((l) => l._gsrKind === 'collectivePath'),
+    idsOf(t1, 'collectivePath'),
     pathLayersBefore,
     'refreshCollectiveContours preserves collectivePath layers',
   );
   assert.deepStrictEqual(
-    t1.layerGroup.getLayers().filter((l) => l._gsrKind === 'collectivePeak'),
+    idsOf(t1, 'collectivePeak'),
     peakLayersBefore,
     'refreshCollectiveContours preserves collectivePeak layers',
   );

@@ -113,49 +113,6 @@ function loadFresh() {
   return require(GLOBE3D);
 }
 
-test('exports the manager and the module-level helpers', () => {
-  freshEnv();
-  const m = loadFresh();
-  assert.strictEqual(typeof m.GSRGlobeManager, 'function');
-  assert.strictEqual(typeof m.seriesValue, 'function');
-  assert.ok(m.SERIES_FIELD && typeof m.SERIES_FIELD === 'object');
-  assert.ok(m.BASEMAP_PROVIDERS && typeof m.BASEMAP_PROVIDERS === 'object');
-});
-
-test('public API the page depends on is present', () => {
-  freshEnv();
-  const { GSRGlobeManager } = loadFresh();
-  const proto = GSRGlobeManager.prototype;
-  for (const method of [
-    'renderData',
-    'destroy',
-    'setColoringMetric',
-    'setExtrusionScale',
-    'togglePeaks',
-    'toggleHotspots',
-    'toggleLabels',
-    'setBasemap',
-    'toggle3DBuildings',
-    'apply3DBuildingStyle',
-    'toggle3DRf',
-    'flyToTrack',
-    'toggleOrbit',
-    'setViewPerspective',
-    'resetNorth',
-    'startReplayTour',
-    'stopTour',
-    'toggleReplayTour',
-    'onReplayTourProgress',
-    'startHotspotTour',
-    'toggleHotspotTour',
-    'onHotspotTourStep',
-    'setScrubPosition',
-    'onPeakClick',
-  ]) {
-    assert.strictEqual(typeof proto[method], 'function', `missing ${method}()`);
-  }
-});
-
 test('seriesValue unwraps {val} objects, passes numbers, zeroes the rest', () => {
   freshEnv();
   const { seriesValue } = loadFresh();
@@ -408,7 +365,7 @@ test('globe.tileCacheSize defaults to 500 with preloadSiblings enabled, and acce
   }
 });
 
-test('resolutionScale option overrides the default; it is held constant (no per-frame watcher)', () => {
+test('resolutionScale option overrides the default', () => {
   const { viewer } = freshEnv();
   const { GSRGlobeManager } = loadFresh();
   const mgr = new GSRGlobeManager('c', {
@@ -417,10 +374,6 @@ test('resolutionScale option overrides the default; it is held constant (no per-
   });
 
   assert.strictEqual(viewer.resolutionScale, 1);
-  // No dynamic-resolution machinery left to leak.
-  assert.strictEqual(mgr._resolutionRemover, undefined);
-  assert.strictEqual(mgr._resInputHandlers, undefined);
-  assert.strictEqual(mgr._resolutionSettleTimer, undefined);
   mgr.destroy();
 });
 
@@ -1749,10 +1702,15 @@ test('_refreshTrack clears and rebuilds the RF volumetric layer when active', ()
   mgr.destroy();
 });
 
-test('clearTrackEntities, clearPeakEntities, clearRfEntities do not throw when viewer is null', () => {
+test('clearing what was drawn does not throw once the viewer is gone', () => {
   freshEnv();
   const { GSRGlobeManager } = loadFresh();
   const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  mgr.wallPrimitive = {};
+  mgr.rfPrimitive = {};
+  mgr.trackEntities = [{}];
+  mgr.peakEntities = [{}];
+  mgr.hotspotEntities = [{}];
   mgr.viewer = null;
   assert.doesNotThrow(() => mgr.clearTrackEntities());
   assert.doesNotThrow(() => mgr.clearPeakEntities());

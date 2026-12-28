@@ -518,7 +518,7 @@ test('drawGraph: a hotspot renders as a hollow --color-hotspot ring (weight 2) w
   );
 });
 
-test('drawGraph: renders the grid + L-shaped axis before the trace (>= 3 stroke passes)', async () => {
+test('drawGraph: draws the grid, then the axis, then the curves, with the signal last on top', async () => {
   const { window, context } = await bootLive();
   const strokes = recordStrokes(window);
   run(
@@ -529,10 +529,16 @@ test('drawGraph: renders the grid + L-shaped axis before the trace (>= 3 stroke 
     drawGraph();
   `,
   );
-  // Y grid, X grid, axis frame, trace — four separate stroke() passes.
-  assert.ok(
-    strokes.length >= 4,
-    `expected grid+axis+trace passes, got ${strokes.length}`,
+  assert.deepStrictEqual(
+    strokes.map((s) => s.strokeStyle),
+    [
+      'rgba(17, 17, 17, 0.06)', // grid lines across
+      'rgba(17, 17, 17, 0.06)', // grid lines down
+      'rgba(17, 17, 17, 0.15)', // axis
+      '#a30091', // tonic
+      '#008f3cc8', // phasic
+      '#005bc4', // the signal itself
+    ],
   );
 });
 

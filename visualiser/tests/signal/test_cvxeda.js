@@ -52,11 +52,6 @@ global.GSR_CONST = require('../../src/core/constants.mjs').GSR_CONST;
 
 const SR = 10; // Hz
 
-test('cvxEDA: exports decompose function', () => {
-  assert.strictEqual(typeof CVXEDA, 'object');
-  assert.strictEqual(typeof CVXEDA.decompose, 'function');
-});
-
 test('cvxEDA: handles empty input gracefully', () => {
   const res = CVXEDA.decompose(new Float64Array(0), SR);
   assert.strictEqual(res.phasic.length, 0);

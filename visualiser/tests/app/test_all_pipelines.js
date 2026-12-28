@@ -485,39 +485,28 @@ function checkWalk(walk, csvText, opts = {}) {
   );
   console.log(`  Grouped peaks into ${clusters.length} spatial clusters`);
 
-  if (clusters.length > 0) {
-    const firstCluster = clusters[0];
-    assert(firstCluster.length >= 1, 'First cluster contains at least 1 peak');
-
-    // Calculate centroid
-    const sumLat = firstCluster.reduce((sum, p) => sum + p.lat, 0);
-    const sumLon = firstCluster.reduce((sum, p) => sum + p.lon, 0);
-    const centroid = {
-      lat: sumLat / firstCluster.length,
-      lon: sumLon / firstCluster.length,
-    };
-
-    assert(
-      !isNaN(centroid.lat) && !isNaN(centroid.lon),
-      'Cluster centroid is a valid coordinate',
-    );
-    console.log(
-      `  First cluster contains ${firstCluster.length} peaks at centroid: [${centroid.lat.toFixed(5)}, ${centroid.lon.toFixed(5)}]`,
-    );
-
-    // Verify getConcaveBlob runs and returns a valid path
-    const blob = GSRSpatialClustering.getConcaveBlob(firstCluster, 15, 18);
-    assert(
-      blob === null || Array.isArray(blob),
-      'getConcaveBlob returns a path array or null',
-    );
-    if (Array.isArray(blob)) {
-      assert(
-        blob.length > 0,
-        `getConcaveBlob returned concave boundary with ${blob.length} coordinates`,
-      );
-    }
-  }
+  assert(clusters.length > 1, `the walk has places (${clusters.length})`);
+  assertEq(
+    clusters.reduce((n, c) => n + c.length, 0),
+    spatialPeaks.length,
+    'every peak is in exactly one cluster',
+  );
+  // Seeds are at least 1.8 radii apart, and a peak goes to a seed nearer than
+  // that, so two peaks in a cluster are never further apart than twice it.
+  let widest = 0;
+  for (const cluster of clusters)
+    for (const p of cluster)
+      for (const q of cluster)
+        widest = Math.max(
+          widest,
+          GeoUtils.haversineMeters(p.lat, p.lon, q.lat, q.lon),
+        );
+  assert(
+    widest <= 2 * 1.8 * maxDistanceMeters,
+    `no cluster is wider than its limit (${widest.toFixed(1)} m)`,
+  );
+  const blob = GSRSpatialClustering.getConcaveBlob(clusters[0], 15, 18);
+  assert(blob.length > 0, 'the first cluster gets an outline');
 
   // Performance Benchmark: 1,000 synthetic peaks
   // ════════════════════════════════════════════════════════════════════════════
@@ -850,35 +839,26 @@ function checkWalk(walk, csvText, opts = {}) {
   // Impulses should be distributed across the recording, not all clustered
   // at the start (forward-only deconvolution bias).  At least 20 % of impulses
   // must fall in the second half of the recording.
-  if (impulses.length >= 4) {
-    const halfN = Math.floor(phasicRaw.length / 2);
-    const inSecondHalf = impulses.filter((imp) => imp.index >= halfN).length;
-    const pctSecondHalf = (inSecondHalf / impulses.length) * 100;
-    assert(
-      pctSecondHalf >= 20,
-      `Impulses distributed across recording: ${pctSecondHalf.toFixed(0)} % in second half (need ≥20 %)`,
-    );
-    console.log(
-      `  Impulse distribution: ${impulses.length - inSecondHalf} in first half, ${inSecondHalf} in second half (${pctSecondHalf.toFixed(0)} %)`,
-    );
-  }
+  assert(impulses.length >= 4, `impulses found (${impulses.length})`);
+  const halfN = Math.floor(phasicRaw.length / 2);
+  const inSecondHalf = impulses.filter((imp) => imp.index >= halfN).length;
+  const pctSecondHalf = (inSecondHalf / impulses.length) * 100;
+  assert(
+    pctSecondHalf >= 20,
+    `Impulses distributed across recording: ${pctSecondHalf.toFixed(0)} % in second half (need ≥20 %)`,
+  );
+  console.log(
+    `  Impulse distribution: ${impulses.length - inSecondHalf} in first half, ${inSecondHalf} in second half (${pctSecondHalf.toFixed(0)} %)`,
+  );
 
-  // Each impulse should have required fields
-  if (impulses.length > 0) {
-    const imp = impulses[0];
-    assert(
-      typeof imp.index === 'number' && imp.index >= 0,
-      'Impulse has valid index',
-    );
-    assert(
-      typeof imp.time === 'number' && imp.time >= 0,
-      'Impulse has valid time',
-    );
-    assert(
-      typeof imp.amplitude === 'number' && imp.amplitude > 0,
-      'Impulse has positive amplitude',
-    );
-  }
+  // Every impulse has a place, the matching time and a size.
+  const badImpulses = impulses.filter(
+    (imp) =>
+      !(imp.index >= 0 && imp.index < phasicRaw.length) ||
+      Math.abs(imp.time - imp.index / deconvAnalyzer.sampleRate) > 1e-6 ||
+      !(imp.amplitude > 0),
+  );
+  assertEq(badImpulses.length, 0, 'every impulse has a place, time and size');
 
   // 6f. Reconstruct clean phasic from impulses
   const cleanPhasic = SCRDeconvolution.reconstructPhasic(
@@ -963,7 +943,11 @@ function checkWalk(walk, csvText, opts = {}) {
   // No two accepted peaks may be closer than the module's own minImpulseGapSec.
   // The gap is enforced once, over the whole driver, so the same SCR can't be
   // reported twice.
-  if (deconvAnalyzer2.peaks.length > 1) {
+  assert(
+    deconvAnalyzer2.peaks.length > 1,
+    `deconvolution finds peaks (${deconvAnalyzer2.peaks.length})`,
+  );
+  {
     const sortedTimes = deconvAnalyzer2.peaks
       .map((p) => p.time)
       .sort((a, b) => a - b);
@@ -1250,7 +1234,11 @@ function checkWalk(walk, csvText, opts = {}) {
         idx < offTimes.length - 1 ? offTimes[idx + 1] - p.time : Infinity;
       return Math.min(gapPrev, gapNext) >= 3.0;
     });
-    if (isolatedPeaks.length >= 5) {
+    assert(
+      isolatedPeaks.length >= 5,
+      `enough peaks on their own to compare (${isolatedPeaks.length})`,
+    );
+    {
       let matched = 0;
       for (const p of isolatedPeaks) {
         const closest = freshOn.peaks.reduce(

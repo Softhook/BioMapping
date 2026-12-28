@@ -85,13 +85,17 @@ test('processed CSV preserves sparse fix markers without GPS quality columns', (
     '0.4,1.4,,',
     '0.5,1.5,51.5,0.5',
   ].join('\n');
-  const original = loadAndExport(input).a;
-  const exported = loadAndExport(input).csv;
-  const reloaded = loadAndExport(exported).a;
+  const original = loadAndExport(input);
+  const reloaded = loadAndExport(original.csv);
 
+  const fixes = [true, false, false, true, false, true];
   assert.deepStrictEqual(
-    reloaded.raw.map((row) => row._isGpsFix),
-    original.raw.map((row) => row._isGpsFix),
+    original.a.raw.map((row) => row._isGpsFix),
+    fixes,
+  );
+  assert.deepStrictEqual(
+    reloaded.a.raw.map((row) => row._isGpsFix),
+    fixes,
   );
 });
 

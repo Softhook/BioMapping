@@ -1165,14 +1165,31 @@ test('clearCollectiveLayers clears the per-track layerGroups', async () => {
   );
 });
 
-test('fitToTrack fits the rendered paths', async () => {
+test('fitToTrack frames the drawn paths, and nothing else on the map', async () => {
   const { window, mapManager } = await bootWithRecordingL();
   const track = addTrack(window, 't1', 't1.csv', SAMPLE_CSV);
   mapManager.renderData(track.analyzer, track.gpsFilterParams);
-  assert.doesNotThrow(
-    () => mapManager.fitToTrack(),
-    'fitToTrack should work off the derived paths',
-  );
+  const { paths, peakMarkers } = mapManager.getRenderLayers();
+  assert.ok(paths.length > 0 && peakMarkers.length > 0);
+
+  let framed = null;
+  const bounds = {};
+  window.L.featureGroup = (layers) => {
+    framed = layers;
+    return { getBounds: () => bounds };
+  };
+  const fits = [];
+  mapManager._flyOrFitBounds = (b) => fits.push(b);
+  mapManager.fitToTrack();
+  const ids = (layers) => layers.map((l) => l._gsrId);
+  assert.deepStrictEqual(ids(framed), ids(paths));
+  assert.strictEqual(fits.length, 1);
+  assert.ok(fits[0] === bounds);
+
+  // With no walk drawn, the map stays where it is.
+  mapManager.clearAll();
+  mapManager.fitToTrack();
+  assert.strictEqual(fits.length, 1);
 });
 
 test('the single-track path always renders regardless of showTracks (toggle is collective-only)', async () => {

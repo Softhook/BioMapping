@@ -71,10 +71,16 @@ test('every Controllers slot is filled once the app has loaded', async () => {
   assert.deepStrictEqual(empty, [], `empty Controllers slots: ${empty}`);
 });
 
-test('windowResized() runs without throwing after boot', async () => {
-  const { window } = await bootApp();
+test('windowResized() makes the graph the size of its box', async () => {
+  const { window, document } = await bootApp();
   window.setup();
-  assert.doesNotThrow(() => window.windowResized());
+  const box = document.getElementById('canvasContainer');
+  Object.defineProperty(box, 'clientWidth', { value: 640 });
+  Object.defineProperty(box, 'clientHeight', { value: 210 });
+  const sizes = [];
+  window.resizeCanvas = (w, h) => sizes.push([w, h]);
+  window.windowResized();
+  assert.deepStrictEqual(sizes, [[640, 210]]);
 });
 
 test('loading a track via the real file-drop pipeline adds it to AppState.collectiveManager', async () => {

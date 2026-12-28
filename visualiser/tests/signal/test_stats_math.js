@@ -363,8 +363,8 @@ test('metaCorrelation: fewer than 3 usable groups reports tau2/i2 as NaN — not
   const g2 = { x: [5, 4, 3, 2, 1], y: [1, 2, 3, 4, 5] };
   const res = StatsMath.metaCorrelation([g1, g2]);
   assert.strictEqual(res.k, 0); // both groups below the default minPerGroup=10
-  assert.ok(isNaN(res.tau2));
-  assert.ok(isNaN(res.i2));
+  assert.ok(Number.isNaN(res.tau2));
+  assert.ok(Number.isNaN(res.i2));
 });
 
 test('metaCorrelation: with only two usable walks it reports their plain mean r and claims nothing (p = 1)', () => {

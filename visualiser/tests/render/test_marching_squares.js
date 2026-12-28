@@ -102,7 +102,7 @@ test('getContourLines: interpolated points fall within the supplied lat/lon boun
   }
 });
 
-test('getContourLines: tied corner values at the isolevel boundary does not throw', () => {
+test('getContourLines: a corner exactly at the level counts as inside', () => {
   // NOTE: this grid does NOT actually exercise interpolate()'s
   // `|v1-v2| < 1e-9` guard. With this NW=NE=5, isolevel=5 grid, cellIndex
   // works out to 13 (case: getB()+getR()), so the tied NW/NE pair (the top
@@ -119,14 +119,21 @@ test('getContourLines: tied corner values at the isolevel boundary does not thro
   // written helper (e.g. against a future edit to the case table), not for
   // any input reachable via the public API today.
   //
-  // Kept as a general no-crash/robustness check on a boundary-value grid.
+  // What this grid does check: the two corners at exactly 5 are inside, so the
+  // line cuts off only the corner at 0, and ends on the corner that is at 5.
   const grid = [
     [5, 5],
     [10, 0],
   ];
-  assert.doesNotThrow(() => {
-    MarchingSquares.getContourLines(grid, 2, 2, BOUNDS_UNIT, 5);
-  });
+  assert.deepStrictEqual(
+    MarchingSquares.getContourLines(grid, 2, 2, BOUNDS_UNIT, 5),
+    [
+      [
+        { lat: 1, lon: 0.5 },
+        { lat: 0, lon: 1 },
+      ],
+    ],
+  );
 });
 
 test('getContourLines: larger grid with a Gaussian-like bump produces a closed-ish ring of segments', () => {

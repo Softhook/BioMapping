@@ -89,6 +89,11 @@ static const char* GSA_QZSS_LINE =
 // Three RMCs one second apart, for the whole-second SBAS window.
 static const char* RMC_SECOND_40_LINE =
     "$GNRMC,203340.00,A,5133.34438,N,00004.28757,W,0.500,90.0,250926,,,A,V*1F\r\n";
+// Two more within second 40, as the 4 Hz module sends them.
+static const char* RMC_SECOND_40_25_LINE =
+    "$GNRMC,203340.25,A,5133.34438,N,00004.28757,W,0.500,90.0,250926,,,A,V*18\r\n";
+static const char* RMC_SECOND_40_50_LINE =
+    "$GNRMC,203340.50,A,5133.34438,N,00004.28757,W,0.500,90.0,250926,,,A,V*1A\r\n";
 static const char* RMC_SECOND_41_LINE =
     "$GNRMC,203341.00,A,5133.34438,N,00004.28757,W,0.500,90.0,250926,,,A,V*1E\r\n";
 static const char* RMC_SECOND_42_LINE =
@@ -333,6 +338,12 @@ static void test_sbas_clears_after_a_second_without(void) {
 
     furi_hal_mock_feed_string(RMC_SECOND_40_LINE);
     furi_hal_mock_feed_string(GSA_SBAS_LINE);
+    gps_uart_process_rx(g);
+    assert(gps_uart_get_status(g).sbas_active == true);
+
+    // More fixes in the same second don't start a new window.
+    furi_hal_mock_feed_string(RMC_SECOND_40_25_LINE);
+    furi_hal_mock_feed_string(RMC_SECOND_40_50_LINE);
     gps_uart_process_rx(g);
     assert(gps_uart_get_status(g).sbas_active == true);
 
@@ -1614,6 +1625,44 @@ static void test_wake_to_fast_and_standby(void) {
     printf("  -> Pass\n");
 }
 
+// The settings the module is given each time it starts, which no other test
+// looks at: predicted orbits on, and the three unused sentences off. A lost
+// one leaves the GPS working, only worse, so nothing else would show it.
+static void test_start_up_settings_sent(void) {
+    printf("Running test_start_up_settings_sent...\n");
+    static const struct {
+        const char* what;
+        uint8_t bytes[5];  // the key, lowest byte first, then its value
+    } want[] = {
+        {"AssistNow Autonomous on", {0x01, 0x00, 0x23, 0x10, 1}},
+        {"GLL sentence off",        {0xca, 0x00, 0x91, 0x20, 0}},
+        {"VTG sentence off",        {0xb1, 0x00, 0x91, 0x20, 0}},
+        {"GSV sentence off",        {0xc5, 0x00, 0x91, 0x20, 0}},
+    };
+    furi_hal_mock_tx_log_reset();
+    FuriMessageQueue queue = {0};
+    GpsUart* g = gps_uart_alloc(&queue, GpsNavModelPedestrian, true);
+    assert(g != NULL);
+
+    for(size_t w = 0; w < sizeof(want) / sizeof(want[0]); w++) {
+        bool found = false;
+        for(int i = 0; i < furi_hal_mock_tx_log_count(); i++) {
+            size_t len;
+            const uint8_t* d = furi_hal_mock_tx_log_get(i, &len, NULL);
+            // Only settings packets (CFG-VALSET); the settings start at byte 10.
+            if(len < 17 || d[0] != 0xB5 || d[1] != 0x62 || d[2] != 0x06 || d[3] != 0x8A) continue;
+            for(size_t k = 10; k + sizeof(want[w].bytes) + 2 <= len; k++) {
+                if(memcmp(d + k, want[w].bytes, sizeof(want[w].bytes)) == 0) found = true;
+            }
+        }
+        printf("  %s: %s\n", want[w].what, found ? "sent" : "MISSING");
+        assert(found);
+    }
+
+    gps_uart_free(g);
+    printf("  -> Pass\n");
+}
+
 static void test_rate_4hz_and_fix_seq(void) {
     printf("Running test_rate_4hz_and_fix_seq...\n");
     furi_hal_mock_tx_log_reset();
@@ -1859,6 +1908,7 @@ int main(void) {
     test_rx_stream_survives_sd_flush_ride_out_stall();
     test_rx_drain_is_chunked_not_monolithic();
     test_scheduler_mock_with_real_uart_drain_feedback();
+    test_start_up_settings_sent();
     test_rate_4hz_and_fix_seq();
     test_watchdog_armed_after_create();
     test_a_working_gps_is_left_alone();

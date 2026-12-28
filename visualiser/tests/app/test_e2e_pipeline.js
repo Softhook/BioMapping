@@ -270,14 +270,18 @@ function checkWalk(walk, csvText) {
   // ─── Verify the path actually changes with different params ───
   // This is the critical test: if the cache key left out the parameters, the
   // reconstructed path would be identical for both param sets.
-  const mockAnalyzerA = { filteredGps: null, _filteredGpsCacheKey: null };
-  const mockAnalyzerB = { filteredGps: null, _filteredGpsCacheKey: null };
+  // One walk for both, so the second run finds the first one's path saved.
+  const mockAnalyzer = { filteredGps: null, _filteredGpsCacheKey: null };
 
-  GpsPipeline.reconstructFilteredGpsCached(mockAnalyzerA, raw, smoothPts);
-  GpsPipeline.reconstructFilteredGpsCached(mockAnalyzerB, raw, responsivePts);
-
-  const fgA = mockAnalyzerA.filteredGps;
-  const fgB = mockAnalyzerB.filteredGps;
+  GpsPipeline.reconstructFilteredGpsCached(mockAnalyzer, raw, smoothPts);
+  const fgA = mockAnalyzer.filteredGps;
+  GpsPipeline.reconstructFilteredGpsCached(mockAnalyzer, raw, smoothPts);
+  assert(
+    mockAnalyzer.filteredGps === fgA,
+    'The same settings again reuse the saved path',
+  );
+  GpsPipeline.reconstructFilteredGpsCached(mockAnalyzer, raw, responsivePts);
+  const fgB = mockAnalyzer.filteredGps;
 
   let pathDiffSq = 0;
   let compared = 0;
@@ -296,12 +300,6 @@ function checkWalk(walk, csvText) {
   );
   console.log(
     `  Reconstructed path difference: ${pathRmsM.toFixed(2)} m RMS (cache correctly invalidated)`,
-  );
-
-  // Also verify the cache key itself changed
-  assert(
-    mockAnalyzerA._filteredGpsCacheKey !== mockAnalyzerB._filteredGpsCacheKey,
-    'Cache keys differ between param sets',
   );
 
   // ────────────────────────────────────────────────────────────────────────────

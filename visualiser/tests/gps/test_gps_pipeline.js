@@ -305,7 +305,7 @@ test('reconstructFilteredGps: a very large gap is left empty', () => {
   GpsPipeline.reconstructFilteredGps(mockAnalyzer, data, gpsPoints);
   const fg = mockAnalyzer.filteredGps;
   // ~1,570km over 60s is wildly implausible at any maxSpeed → NaN
-  assert(isNaN(fg[1].lat), 'reconstructFilteredGps NaN on large gap');
+  assert(Number.isNaN(fg[1].lat), 'reconstructFilteredGps NaN on large gap');
 });
 
 test('reconstructFilteredGps: bends towards the measured heading at a corner', () => {

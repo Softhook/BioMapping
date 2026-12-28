@@ -393,6 +393,7 @@ test('handleLiveLabelInput does not overwrite a map popup belonging to another p
 
 test('leaving Collective view cancels any pending collective map redraw and blocks stale calls', async () => {
   const { window, $, click } = await boot();
+  window.GSRTrackManager._addTrackFromCsv(gpsCsv(), 'gps_1', 'gps.csv');
   click($('btnCollectiveView'));
   let calls = 0;
   const orig = window.AppState.mapManager.renderCollectiveData;
@@ -400,6 +401,10 @@ test('leaving Collective view cancels any pending collective map redraw and bloc
     calls++;
   };
   try {
+    window.GSRUI._updateCollectiveMapNow();
+    assert.strictEqual(calls, 1, 'in Collective the call draws the map');
+
+    calls = 0;
     window.GSRUI.updateCollectiveMap();
     click($('btnSingleView'));
     window.GSRUI._updateCollectiveMapNow();
@@ -877,24 +882,40 @@ test('the Motion and Pulse & Steps views hide the Hotspots button but keep Peaks
   }
 });
 
-test('mapColoringMetric groups all 24 options into 5 optgroups without breaking OSM/NDVI toggles', async () => {
-  const { $ } = await boot();
-  const sel = $('mapColoringMetric');
-  const groups = [...sel.querySelectorAll('optgroup')];
-  assert.strictEqual(groups.length, 5);
-  assert.deepStrictEqual(
-    groups.map((g) => g.label),
-    [
-      'Skin Conductance',
-      'Derived Indices',
-      'Signal & Motion',
-      'OpenStreetMap',
-      'Satellite NDVI',
-    ],
-  );
-  assert.strictEqual(sel.querySelectorAll('option').length, 24);
-  assert.strictEqual(sel.querySelectorAll('.osm-option').length, 10);
-  assert.strictEqual(sel.querySelectorAll('.ndvi-option').length, 2);
+test('every OpenStreetMap colour waits for roads, and every satellite colour for NDVI readings', async () => {
+  const { window, $ } = await boot();
+  /** The colours on offer in a group, and how many the group has. */
+  const group = (label) => {
+    const opts = [
+      ...$('mapColoringMetric').querySelectorAll(
+        `optgroup[label="${label}"] option`,
+      ),
+    ];
+    assert.ok(opts.length > 0, `there is a ${label} group`);
+    return { offered: opts.filter((o) => !o.disabled).length, of: opts.length };
+  };
+  const walk = (isEnriched, row) => {
+    window.AppState.analyzer = { isEnriched, raw: [row], osmGeoms: null };
+    window.GSRUI.refreshOsmControls();
+    return [group('OpenStreetMap'), group('Satellite NDVI')];
+  };
+  const ui = window.GSRUI;
+  const real = ui.updateEnvironmentalDashboard;
+  ui.updateEnvironmentalDashboard = () => {};
+  try {
+    let [osm, ndvi] = walk(false, {});
+    assert.strictEqual(osm.offered, 0, 'no roads looked up yet');
+    assert.strictEqual(ndvi.offered, 0, 'no satellite readings yet');
+
+    [osm, ndvi] = walk(true, { osm_road_class: 'residential', ndvi: null });
+    assert.strictEqual(osm.offered, osm.of, 'all of them once there are roads');
+    assert.strictEqual(ndvi.offered, 0, 'roads alone bring no NDVI');
+
+    [osm, ndvi] = walk(true, { ndvi: 0.4, ndvi_50m: 0.4 });
+    assert.strictEqual(ndvi.offered, ndvi.of, 'all of them with NDVI');
+  } finally {
+    ui.updateEnvironmentalDashboard = real;
+  }
 });
 
 test('focusOnPeak from graph falls back to focusOnPeakLocation when map Peaks marker is hidden', async () => {

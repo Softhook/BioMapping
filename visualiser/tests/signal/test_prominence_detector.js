@@ -360,12 +360,14 @@ function checkWalk(walk, csvText) {
     const burst = t.peaks
       .filter((p) => p.time > 237 && p.time < 241)
       .sort((a, b) => a.time - b.time);
-    if (burst.length >= 2) {
-      assert(
-        burst[1].onsetIndex > burst[0].index - 3,
-        `trailing burst peak keeps its own onset, not the leading peak's (onset idx ${burst[1].onsetIndex} vs leading apex ${burst[0].index})`,
-      );
-    }
+    assert(
+      burst.length === 2,
+      `the burst is found as two peaks (${burst.length})`,
+    );
+    assert(
+      burst[1]?.onsetIndex > burst[0]?.index - 3,
+      `trailing burst peak keeps its own onset, not the leading peak's (onset idx ${burst[1]?.onsetIndex} vs leading apex ${burst[0]?.index})`,
+    );
   }
 
   // Short-signal guard.
