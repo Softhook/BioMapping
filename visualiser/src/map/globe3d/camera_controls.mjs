@@ -11,6 +11,11 @@
 
 import { GSRNotices } from '../../core/notices.mjs';
 
+// How long the pointer must rest before asking whether it is on a peak, and how
+// far it can then stray and still count as on it.
+const POINTER_REST_MS = 100;
+const PEAK_REACH_PX = 5;
+
 export class GlobeCameraControls {
   constructor(globe) {
     this.globe = globe;
@@ -31,6 +36,9 @@ export class GlobeCameraControls {
     this._isDraggingGlobe = false;
     this._hoverRaf = 0;
     this._pendingHoverPos = null;
+    this._overTrack = false;
+    this._peakAskTimer = undefined;
+    this._peakPos = null; // where the pointer last rested on a peak
     this._minPitchRad = undefined;
     this._maxPitchRad = undefined;
   }
@@ -178,17 +186,6 @@ export class GlobeCameraControls {
       this._pendingHoverPos = null;
       if (!pos) return;
 
-      let isPeak = false;
-      try {
-        // pos is a plain {x, y} copy; pick() only reads x and y.
-        const picked = scene.pick(
-          /** @type {import('@cesium/engine').Cartesian2} */ (pos),
-        );
-        isPeak = Boolean(
-          picked?.id && typeof picked.id._biomapPeakIndex === 'number',
-        );
-      } catch (_) {}
-
       const hit = globe._pickTrackPoint(pos);
       if (globe._scrubHoverCb) {
         globe._scrubHoverCb(
@@ -197,17 +194,17 @@ export class GlobeCameraControls {
         );
       }
 
-      if (scene.canvas?.style) {
-        if (this._isDraggingGlobe) {
-          scene.canvas.style.cursor = 'grabbing';
-        } else if (isPeak) {
-          scene.canvas.style.cursor = 'pointer';
-        } else if (hit) {
-          scene.canvas.style.cursor = 'crosshair';
-        } else {
-          scene.canvas.style.cursor = 'grab';
-        }
-      }
+      const p = this._peakPos;
+      if (p && Math.hypot(pos.x - p.x, pos.y - p.y) > PEAK_REACH_PX)
+        this._peakPos = null;
+      this._overTrack = Boolean(hit);
+      this._showCursor();
+
+      clearTimeout(this._peakAskTimer);
+      this._peakAskTimer = setTimeout(
+        () => this._askForPeak(pos),
+        POINTER_REST_MS,
+      );
     };
     this._screenSpaceHandler.setInputAction((movement) => {
       this._pendingHoverPos = {
@@ -254,6 +251,8 @@ export class GlobeCameraControls {
       }
       this._hoverRaf = 0;
       this._pendingHoverPos = null;
+      clearTimeout(this._peakAskTimer);
+      this._peakPos = null;
       this._isDraggingGlobe = false;
       if (scene.canvas?.style) scene.canvas.style.cursor = 'default';
       if (globe._scrubHoverCb) globe._scrubHoverCb(null);
@@ -329,6 +328,37 @@ export class GlobeCameraControls {
         this.enforcePitchBounds(),
       );
     }
+  }
+
+  /**
+   * Find out whether the resting pointer is on a peak, for the hand shape. Only
+   * the graphics chip knows, and the next picture waits while it answers (about
+   * 15 ms). So it is not asked while the pointer moves, nor in a drag, an orbit
+   * or a running tour, where the whole view moves.
+   */
+  _askForPeak(pos) {
+    const globe = this.globe;
+    const moving =
+      this._isDraggingGlobe ||
+      globe._isOrbiting ||
+      (globe._isTouring && !globe._isPaused);
+    if (moving) return;
+    const picked = globe.viewer.scene.pick(pos);
+    const onPeak = typeof picked?.id?._biomapPeakIndex === 'number';
+    this._peakPos = onPeak ? pos : null;
+    this._showCursor();
+  }
+
+  /**
+   * The pointer's shape: a pointing hand on a peak, a cross on the track, an
+   * open hand elsewhere, a closed one in a drag.
+   */
+  _showCursor() {
+    const { style } = this.globe.viewer.scene.canvas;
+    if (!style) return;
+    if (this._isDraggingGlobe) style.cursor = 'grabbing';
+    else if (this._peakPos) style.cursor = 'pointer';
+    else style.cursor = this._overTrack ? 'crosshair' : 'grab';
   }
 
   /**
@@ -506,6 +536,7 @@ export class GlobeCameraControls {
     }
     this._hoverRaf = 0;
     this._pendingHoverPos = null;
+    clearTimeout(this._peakAskTimer);
 
     if (this._keyDownHandler) {
       window.removeEventListener('keydown', this._keyDownHandler);

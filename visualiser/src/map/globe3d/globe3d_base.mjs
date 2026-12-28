@@ -383,6 +383,9 @@ export class GSRGlobeBase {
         creditContainer: document.createElement('div'), // Hide default credit container to manage cleanly
         scene3DOnly: true,
         shadows: false,
+        // Off: Cesium's own blending of see-through things redraws the whole
+        // screen several times a picture, too slow for a tour in full screen.
+        orderIndependentTranslucency: false,
         // Render-on-demand for the embedded panel — idle frames cost ~nothing.
         requestRenderMode: this.requestRenderMode,
         maximumRenderTimeChange: this.requestRenderMode ? Infinity : 0.0,

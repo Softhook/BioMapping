@@ -818,8 +818,15 @@ test('_tweenGraphToTourStep animates the GSR graph view window onto a hotspot wa
   V._tweenGraphToTourStep(wp, 0.25); // 250ms flight
   assert.ok(V._graphTweenHandle != null, 'tween scheduled a frame');
 
+  const seen = [];
+  const watch = setInterval(() => seen.push(AppState.viewStartTime), 10);
   await new Promise((resolve) => setTimeout(resolve, 500));
+  clearInterval(watch);
 
+  assert.ok(
+    seen.every((v, i) => v >= (seen[i - 1] ?? 0) && v <= 40.001),
+    `it glides there without turning back or overshooting (${seen})`,
+  );
   assert.ok(
     Math.abs(AppState.viewStartTime - 40) < 0.5,
     `view panned onto the hotspot window (got ${AppState.viewStartTime})`,

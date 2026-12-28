@@ -1538,6 +1538,77 @@ test('MOUSE_MOVE picks are coalesced to one per animation frame (last position w
   window.__flushRaf(); // any queued frame after teardown is a harmless no-op
 });
 
+test('the view asks whether a peak is under the pointer only once it rests, and not while the view moves', (t) => {
+  const { viewer, canvasListeners } = scrubEnv();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  const style = { cursor: '' };
+  viewer.scene.canvas.style = style;
+  let asked = 0;
+  let under = { id: { _biomapPeakIndex: 4 } };
+  viewer.scene.pick = () => {
+    asked++;
+    return under;
+  };
+  const move = (x) => {
+    const { actions } = mgr._cameraControls._screenSpaceHandler;
+    actions.MOUSE_MOVE({ endPosition: { x, y: 0 } });
+    window.__flushRaf();
+  };
+  const rest = () => t.mock.timers.tick(100);
+  const canvasEvent = (type) => canvasListeners.find((l) => l.t === type).fn();
+
+  for (let x = 0; x <= 50; x += 10) {
+    move(x);
+    t.mock.timers.tick(16);
+  }
+  assert.strictEqual(asked, 0, 'not while the pointer moves');
+  rest();
+  assert.strictEqual(asked, 1);
+  assert.strictEqual(style.cursor, 'pointer', 'a hand on the peak');
+  move(54);
+  assert.strictEqual(style.cursor, 'pointer', 'a small slip keeps the hand');
+  move(70);
+  assert.strictEqual(style.cursor, 'grab', 'off the peak');
+  under = undefined;
+  rest();
+  assert.strictEqual(asked, 2);
+  assert.strictEqual(style.cursor, 'grab', 'no peak here');
+  mgr.currentDrawPoints = [{ origIdx: 10, lat: 0, lon: 0 }];
+  move(75);
+  assert.strictEqual(style.cursor, 'crosshair', 'a cross on the track');
+  mgr.currentDrawPoints = [];
+
+  mgr._isOrbiting = true;
+  move(80);
+  rest();
+  mgr._isOrbiting = false;
+  mgr._isTouring = true;
+  move(90);
+  rest();
+  assert.strictEqual(asked, 2, 'not in an orbit or a running tour');
+  mgr._isPaused = true;
+  move(100);
+  rest();
+  assert.strictEqual(asked, 3, 'but in a paused one');
+  mgr._isTouring = false;
+  mgr._isPaused = false;
+
+  canvasEvent('pointerdown');
+  move(110);
+  rest();
+  assert.strictEqual(style.cursor, 'grabbing');
+  canvasEvent('pointerup');
+  move(120);
+  canvasEvent('mouseleave');
+  rest();
+  move(130);
+  mgr.destroy();
+  rest();
+  assert.strictEqual(asked, 3, 'nor in a drag, or once the pointer has left');
+});
+
 test('followScrub locks onto the point; releaseFollowScrub clears the transform; guards hold', () => {
   scrubEnv();
   const { GSRGlobeManager } = loadFresh();
@@ -2544,6 +2615,33 @@ test('setAutoCameraSpeed clamps to [0.25x, 4x] and scales tour flight duration i
   );
 });
 
+test('a hotspot flight glides straight and gently, and never turns faster than 65 degrees a second', () => {
+  freshEnv();
+  global.Cesium.EasingFunction = { SINUSOIDAL_IN_OUT: 'gentle' };
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  const peak = { index: 5, time: 5, onsetTime: 2, amplitude: 1.0 };
+  const { drawPoints, analyzer } = hotspotTourFixture(10, [peak]);
+  mgr.currentDrawPoints = drawPoints;
+  mgr.currentAnalyzer = analyzer;
+  mgr.currentPeaks = analyzer.peaks;
+  mgr.heightMetric = 'phasic';
+  // Facing south on a walk going north: 122 degrees to turn, either way.
+  mgr.viewer.camera.heading = Math.PI;
+  let flight;
+  mgr.viewer.camera.flyTo = (options) => {
+    flight = options;
+  };
+  mgr.startHotspotTour();
+  assert.strictEqual(flight.easingFunction, 'gentle');
+  assert.strictEqual(flight.maximumHeight, 0, 'no leap into the air');
+  // Half way, a gentle flight turns pi/2 times faster than on average.
+  const fastest = (122 / flight.duration) * (Math.PI / 2);
+  assert.ok(Math.abs(fastest - 65) < 0.01, `${fastest} degrees a second`);
+  mgr.stopTour();
+  mgr.destroy();
+});
+
 /** Shared fixture for the obstruction-vs-turn side-selection tests below. */
 function obstructionFixture() {
   const peak = { index: 5, time: 5, onsetTime: 2, amplitude: 1.0 };
@@ -3324,14 +3422,60 @@ test("the wall's growing tip is never without a shape, so Cesium keeps its shade
     };
   };
   // Just begun, a hair into a new piece, and in the gap: there, but unseen.
-  for (const time of [0, 4.001, 40]) {
+  for (const time of [0, 4.0001, 40]) {
     const { shape, heights, alpha } = look(time);
     assert.strictEqual(shape.length, 2, `a shape at ${time} s`);
     assert.notDeepStrictEqual(shape[0], shape[1]);
     assert.ok(heights.every((h) => h > 0));
     assert.strictEqual(alpha, 0, `not seen at ${time} s`);
   }
-  assert.ok(look(4.5).alpha > 0, 'seen once there is a tip to draw');
+  // 5 cm into a new piece the dot has moved on, so the wall must be there too.
+  assert.ok(look(4.001).alpha > 0, 'seen once there is a tip to draw');
+  mgr.destroy();
+});
+
+test('the near wall hides the far one, but a fading wall in a replay hides nothing', () => {
+  const env = replayEnv();
+  let viewerOptions;
+  global.Cesium.Viewer = function (_id, options) {
+    viewerOptions = options;
+    return env.viewer;
+  };
+  global.Cesium.BlendingState = { ALPHA_BLEND: 'see-through' };
+  const looks = [];
+  global.Cesium.PerInstanceColorAppearance = function (look) {
+    looks.push(look);
+  };
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  assert.strictEqual(
+    viewerOptions.orderIndependentTranslucency,
+    false,
+    "without Cesium's own blending, which is too slow in full screen",
+  );
+  replayTrack(mgr, 10);
+  mgr._refreshTrack();
+  assert.strictEqual(looks.at(-1).translucent, false);
+  assert.strictEqual(looks.at(-1).renderState.blending, 'see-through');
+  mgr.startReplayTour();
+  assert.strictEqual(looks.at(-1).translucent, true);
+  mgr.stopTour();
+  assert.strictEqual(looks.at(-1).translucent, false);
+  mgr.destroy();
+});
+
+test("the walker moves by the pictures' own times, not by when the code runs", () => {
+  const env = replayEnv();
+  const { GSRGlobeManager } = loadFresh();
+  const mgr = new GSRGlobeManager('c', { keyboardFlight: false });
+  replayTrack(mgr, 60);
+  mgr.startReplayTour();
+  global.document.timeline = { currentTime: 5000 };
+  env.tick.fn();
+  global.document.timeline.currentTime = 5100;
+  env.tick.fn();
+  // 0.1 s between the pictures is 2 s of walk at 20x.
+  assert.ok(Math.abs(mgr._replay.time - 2) < 1e-9, `${mgr._replay.time}`);
   mgr.destroy();
 });
 

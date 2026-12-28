@@ -446,8 +446,8 @@ export const GSRGlobe3DView = {
         return;
       }
       const t = Math.min(1, (now() - startTs) / durationMs);
-      // Ease-in-out cubic, matching the camera flight's own easing feel.
-      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
+      // The camera flight's own easing, so graph and camera move together.
+      const e = (1 - Math.cos(Math.PI * t)) / 2;
       AppState.viewStartTime = fromStart + (toStart - fromStart) * e;
       AppState.viewDuration = fromDuration + (toDuration - fromDuration) * e;
       if (toHead != null) {

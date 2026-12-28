@@ -24,6 +24,9 @@ const SIDE_ANGLE_DEG = 122.0; // off the direction of travel — between a flat 
 const OBSTRUCTION_COST_RAD = 0.5; // per blocking point, in turn-equivalent radians
 const SIDE_STICKINESS_RAD = 0.8; // bias favouring whichever side the previous hotspot used
 const MAX_TURN_RATE_RAD_PER_SEC = (65.0 * Math.PI) / 180.0; // ~65°/s: brisk but legible
+// A flight starts and ends gently (SINUSOIDAL_IN_OUT), so half way through it
+// moves and turns this many times faster than its average.
+const FLIGHT_PEAK = Math.PI / 2;
 
 export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
   /**
@@ -589,7 +592,7 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
     // read as a rapid spin instead of a deliberate pan.
     flightDuration = Math.max(
       flightDuration,
-      turnCost / MAX_TURN_RATE_RAD_PER_SEC,
+      (turnCost * FLIGHT_PEAK) / MAX_TURN_RATE_RAD_PER_SEC,
     );
     // Up/Down speed shortcuts (globe3d_view.mjs) — applied last so they scale
     // the whole flight uniformly, turn-duration floor included. Only takes
@@ -631,6 +634,11 @@ export class GSRGlobeHotspotTour extends GSRGlobeNavigation {
         roll: 0.0,
       },
       duration: flightDuration,
+      // Cesium's own choice crawls, whips across at five times the average
+      // speed, then crawls again.
+      easingFunction: Cesium.EasingFunction.SINUSOIDAL_IN_OUT,
+      // A straight glide: a limit below both ends stops Cesium adding a leap.
+      maximumHeight: 0,
       complete: () => {
         if (!this._isTouring) return;
         // Pause at each waypoint (longer pause on hotspots so user can

@@ -413,11 +413,17 @@ export class GlobeTrackWall {
     if (wallInstances.length > 0) {
       globe.wallPrimitive = new Cesium.Primitive({
         geometryInstances: wallInstances,
-        // flat: the wall shows its plain colours, unlit (scene lighting is off)
         appearance: new Cesium.PerInstanceColorAppearance({
+          // Plain colours, unlit (scene lighting is off).
           flat: true,
-          translucent: true,
           closed: false,
+          // The ground shows through a little.
+          renderState: { blending: Cesium.BlendingState.ALPHA_BLEND },
+          // Where two parts overlap, the nearer one hides the other, so their
+          // colours never mix. `translucent` turns that off for a replay: wall
+          // that has faded must not hide what is behind it. The pieces are then
+          // laid over each other in walk order, the newest on top.
+          translucent: replay,
         }),
         // Always async: geometry is compiled off the main thread so a slider drag
         // doesn't stall the paint (matches buildings.mjs).

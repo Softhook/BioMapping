@@ -58,8 +58,9 @@ const trailOpacity = (ageS, trailSeconds) => {
   return Math.max(0, Math.round(left * TRAIL_STEPS) / TRAIL_STEPS);
 };
 
-const nowMs = () =>
-  typeof performance !== 'undefined' ? performance.now() : Date.now();
+// The time of the picture being drawn, not of the moment this runs: that comes
+// later in a busy picture, which would make the walker lurch.
+const nowMs = () => Number(document.timeline?.currentTime ?? performance.now());
 
 export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
   /**
@@ -446,13 +447,13 @@ export class GSRGlobeReplayTour extends GSRGlobeHotspotTour {
       start.lon,
       start.lat + 0.00001,
     ]);
-    // The head segment, once enough of it is walked to form a wall
-    // (WallGeometry drops coincident points).
+    // The head segment, once a centimetre of it is walked: WallGeometry draws
+    // nothing between points less than a millimetre apart.
     const walkedSegment = () => {
       const { headSeg, tip } = this._replay ?? {};
       if (!headSeg || !tip) return null;
       const { a } = headSeg;
-      return GeoUtils.haversineMeters(a.lat, a.lon, tip.lat, tip.lon) < 0.3
+      return GeoUtils.haversineMeters(a.lat, a.lon, tip.lat, tip.lon) < 0.01
         ? null
         : headSeg;
     };
