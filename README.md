@@ -195,15 +195,17 @@ BioMapping ships its own detection pipeline — built to run entirely client-sid
 | Detector | Recall | Precision | F1 | Mean timing error |
 |---|---:|---:|---:|---:|
 | **BioMapping Full-Scan** (production default) | 93.3% | 100.0% | 0.966 | 0.029 s |
-| **BioMapping Prominence** | 95.2% | 99.5% | 0.973 | 0.032 s |
+| **BioMapping Prominence** | 95.2% | 100.0% | 0.976 | 0.032 s |
 | NeuroKit2 (default) | 83.8% | 84.2% | 0.840 | 0.035 s |
-| Ledalab CDA (literature-tuned) | 81.9% | 88.2% | 0.849 | 0.556 s |
+| Ledalab CDA (literature-tuned) | 81.9% | 88.7% | 0.851 | 0.524 s |
 
-**On real, clean stationary recordings**, agreement with NeuroKit2 is close to total — BioMapping's Prominence detector matches 100% of NeuroKit2's own peaks (163/163) within ~60 ms, while also picking up dozens of genuine subtle responses NeuroKit2's fixed relative threshold leaves out.
+Harder synthetic tests show a weak spot: heavy noise, or a slow breathing wave taller than the detector's 0.045 µS limit, makes it report false peaks. [`docs/eda_benchmark.md`](docs/eda_benchmark.md) gives the figures.
 
-**The standout result is cvxEDA.** BioMapping's from-scratch JavaScript port of the convex-optimisation solver reproduces the published Python reference implementation's output essentially exactly — on the full 62-track field corpus, 99.7% of 4,494 detections matched with a mean timing difference of 0.002 seconds — entirely in-browser, with no Python, MATLAB, or server backend required.
+**On real, clean stationary recordings**, agreement with NeuroKit2 is close to total — BioMapping's Prominence detector matches 161 of NeuroKit2's 163 peaks within ~60 ms, and also reports dozens of smaller ones that NeuroKit2's relative threshold leaves out.
 
-**Where BioMapping is built differently** is ambulatory use: NeuroKit2 and Ledalab are designed for seated laboratory sessions, so BioMapping adds a zero-phase motion filter tuned to footstep cadence and a noise-floor gate for sensor dropouts, neither of which a stationary-recording toolbox needs. On a synthetic walking benchmark with the gait filter enabled, BioMapping recovers 100% of injected responses at 96.8% precision.
+**The standout result is cvxEDA.** BioMapping's from-scratch JavaScript port of the convex-optimisation solver reproduces the published Python reference implementation's output essentially exactly — on the full 62-track field corpus, 99.3% of 5,826 detections matched with a mean timing difference of 0.003 seconds — entirely in-browser, with no Python, MATLAB, or server backend required.
+
+**Where BioMapping is built differently** is ambulatory use: NeuroKit2 and Ledalab are designed for seated laboratory sessions, so BioMapping adds a zero-phase motion filter tuned to footstep cadence and a noise-floor gate for sensor dropouts, neither of which a stationary-recording toolbox needs. On a synthetic walking benchmark with the gait filter enabled, BioMapping recovers 100% of injected responses at 94.7% precision.
 
  Methodology is in [`docs/eda_benchmark.md`](docs/eda_benchmark.md).
 

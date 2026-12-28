@@ -1,18 +1,17 @@
 # EDA/SCR Detection Benchmark: BioMapping vs. NeuroKit2, Ledalab, and cvxEDA
 
-> **Status (checked 2026-09-28).** The production settings below match the code
-> (`GSR_DEFAULT` in `visualiser/src/core/constants.mjs`). The result tables are from
-> 2026-09-12/18 and have **not** been re-run since:
+> **Status.** Every result table was re-run on 2026-12-28 with the current code, and the
+> settings below match `GSR_DEFAULT` in `visualiser/src/core/constants.mjs`.
 >
-> - On 2026-09-24 the harness was found to be silently broken after the ESM migration
->   (BioMapping rows scored ~0 %) and was repaired. Re-run `check_ground_truth.sh` before
->   relying on any number below.
-> - **SparsEDA** is now a fifth detector (`useSparsEDA`) and is not in these tables.
->   Its noise level (epsilon) is set automatically from the walk's own noise after the
->   gait filter, chosen on this ground-truth suite.
-> - Reference figure after the repair, all tiers, 3 seeds (45 tracks, 812 SCRs):
->   BioMapping cvxEDA F1 0.668 against 0.664 for the official `cvxEDA.py` with the same
->   peak picker — any drift from that is a regression.
+> - **In short:** on clean signals the default detector finds 93 % of the known responses
+>   with no false ones, and it copes with footsteps. It makes false peaks when the signal
+>   has a ripple taller than its 0.045 µS limit: heavy noise, or a slow breathing wave.
+>   See [Where the false peaks come from](#where-the-false-peaks-come-from).
+> - **SparsEDA** (`useSparsEDA`) is now in the tables. Its noise level (epsilon) is set from
+>   the walk's own noise after the gait filter, chosen on this same test suite.
+> - **To spot a regression:** on all tiers with 3 seeds (45 tracks, 812 responses),
+>   BioMapping's cvxEDA scores F1 0.668 and the official `cvxEDA.py` with the same peak
+>   picker 0.664. The numbers were the same in September. A change in them means something broke.
 
 ## Purpose
 
@@ -34,17 +33,16 @@ agreement with either comparator.
 - **Minimum SNR (`shapeMinSnr`):** 2.5×.
 - **Maximum rise time (`MAX_RISE_TIME`):** 4.0 seconds — matches the psychophysiology
   literature consensus (Boucsein 2012, Ledalab, AcqKnowledge, Dawson et al. 2017); verified at
-  100.000% peak retention (0 dropped) against the full local real-track corpus (`tracks/` is a
-  local directory, see "Real-world corpus" below for current track count).
+  100% peak retention (0 dropped) against the local real recordings of September 2026 (see
+  "Real-world corpus" below).
 - **Minimum inter-peak gap:** 1.3 seconds.
 - **Tonic baseline method:** zero-phase EMA, 45s window, with local-floor repositioning.
 - **NeuroKit2 / Ledalab:** diagnostic comparators only, not production dependencies.
 
-These threshold values reflect rigorous empirical calibration (`peakThreshold` 0.045 µS,
-`MAX_RISE_TIME` 4.0s) to balance high sensitivity with complete rejection of false positives
-on synthetic ground truth and high agreement across the real-track corpus. Do not re-tune
-without re-running the validation suite below; a change that raises agreement with one comparator
-but loses known ground-truth events fails the Decision Rule.
+These values (`peakThreshold` 0.045 µS, `MAX_RISE_TIME` 4.0s) were chosen so that the clean
+synthetic tests give no false peaks while small responses are still found. Do not re-tune
+without re-running the suite below; a change that raises agreement with one comparator but
+loses known ground-truth events fails the Decision Rule.
 
 ## Methodology
 
@@ -86,14 +84,10 @@ drift, Boucsein 2012) so no detector can learn a single fixed baseline shape.
 ### Real-world corpus
 
 `tracks/` is a local, gitignored directory of real recordings, so its size drifts as tracks are
-added or removed; `./run.sh all` (or `corpus`/`full`) selects every non-empty, non-`_processed`
-`biomap_*.csv` file in it as the real-world corpus — **62 tracks** as of 2026-09-12, the figure
-the results below use. (A handful of other files sometimes sit in `tracks/` too — cached
-`_processed` duplicates, or non-benchmark fixtures like `Newhaven.csv` — `run.sh`'s filter
-excludes those automatically; if your own count differs, re-run `./run.sh all` rather than
-trusting a number below.) Corpus tracks are scored both for direct peak agreement against
-NeuroKit2/Ledalab/cvxEDA and for the production gait filter's rejection of footstep-cadence
-false alarms.
+added or removed. The results below use the 70 walks named `biomap_NNN.csv` and
+`biomap_live_*.csv`, of which 62 are long enough to score. `./run.sh all` (or `corpus`/`full`)
+now selects more than that: every non-empty, non-`_processed` `biomap_*.csv` file, including
+short Cardputer bench recordings. The two indoor recordings are also run on their own.
 
 ### Commands
 
@@ -130,84 +124,142 @@ node ./inspect_false_positive_metrics.js <track.csv> <ground_truth.json>
 
 ### Tier 1 — canonical clean synthetic (12 tracks, 210 injected SCRs, 3 seeds)
 
-Gait filter off, current defaults, undulating tonic floor:
+Gait filter off, so that every tool gets the same signal:
 
-| Detector | Recall | Precision | F1 | FP | Mean timing error | Amplitude \|r\| |
+| Detector | Recall | Precision | F1 | False peaks | Mean timing error | Amplitude \|r\| |
 |---|---:|---:|---:|---:|---:|---:|
 | **BioMapping Full-Scan** (production) | 93.3% | **100.0%** | 0.966 | **0** | **0.029s** | 0.9993 |
-| **BioMapping Prominence** | **95.2%** | 99.5% | **0.973** | 1 | 0.032s | 0.9985 |
-| BioMapping Deconvolution (MP) | 92.9% | 99.5% | 0.961 | 1 | 0.057s | 0.9937 |
-| BioMapping cvxEDA (driver-based) | 88.1% | 84.1% | 0.860 | 35 | 0.281s | 0.8904 |
-| cvxEDA reference solver (same algorithm) | 87.6% | 84.0% | 0.858 | 35 | 0.281s | 0.8805 |
+| **BioMapping Prominence** | **95.2%** | **100.0%** | **0.976** | **0** | 0.032s | 0.9985 |
+| BioMapping Deconvolution (MP) | 93.8% | 97.0% | 0.954 | 6 | 0.037s | 0.9935 |
+| BioMapping SparsEDA | 92.4% | 92.8% | 0.926 | 15 | 0.065s | 0.9948 |
+| BioMapping cvxEDA (driver-based) | 88.1% | 85.3% | 0.867 | 32 | 0.283s | 0.8936 |
+| cvxEDA reference solver (same peak picker) | 87.6% | 85.2% | 0.864 | 32 | 0.283s | 0.8859 |
 | NeuroKit2 (default) | 83.8% | 84.2% | 0.840 | 33 | 0.035s | 0.9985 |
-| NeuroKit2 (literature-tuned cvxEDA) | 95.2% | 79.4% | 0.866 | 52 | 0.216s | 0.7806 |
-| Ledalab CDA (literature-tuned, real Octave) | 81.9% | 88.2% | 0.849 | 23 | 0.528s | 0.9976 |
+| NeuroKit2 (literature-tuned cvxEDA) | 94.8% | 79.3% | 0.863 | 52 | 0.220s | 0.7798 |
+| Ledalab CDA (literature-tuned, real Octave) | 81.9% | 88.7% | 0.851 | 22 | 0.524s | 0.9879 |
 
-BioMapping's own driver-based cvxEDA reproduces the independent Python reference solver almost
-exactly (F1 0.858 vs. 0.860) — confirming that the in-browser convex-optimisation solver is
-mathematically sound.
+BioMapping's own driver-based cvxEDA gives almost the same answer as the independent Python
+reference solver (F1 0.867 against 0.864), so the in-browser solver is sound.
 
-### Tiers 2–4 — stochastic timing, overlapping bursts, ambulatory walking
+With the gait filter **on**, as the app ships, the same tracks give:
 
-| Tier | True SCRs | BioMapping (best detector) | NeuroKit2 (default) | Ledalab (literature-tuned) |
-|---|---:|---|---|---|
-| **2 — Poisson arrivals** | 28 | 89.3% recall, 0 FP, 0.037s | 85.7% recall, 4 FP | 89.3% recall, 5 FP, 0.541s |
-| **3 — multi-burst clusters** | 43 | 83.7% recall, 0.037s | 67.4% recall (secondary bursts dropped) | 74.4% recall, 0.624s |
-| **4 — ambulatory walking** (gait filter on) | 30 | **100.0% recall, 96.8% precision** | 93.3% recall, 10.4% precision | 96.7% recall, 100% precision, 0.518s lag |
+| Detector | Recall | Precision | F1 | False peaks | Mean timing error |
+|---|---:|---:|---:|---:|---:|
+| **Full-Scan** (production) | 93.3% | 99.0% | 0.961 | 2 | 0.153s |
+| Prominence | 94.8% | 96.6% | 0.957 | 7 | 0.152s |
+| SparsEDA | 90.5% | 91.3% | 0.909 | 18 | 0.106s |
+| Deconvolution (MP) | 93.3% | 81.3% | 0.869 | 45 | 0.149s |
+| cvxEDA | 88.1% | 76.4% | 0.819 | 57 | 0.257s |
 
-Ambulatory walking is the one condition NeuroKit2 and Ledalab are not designed for; BioMapping's
-zero-phase gait filter is the purpose-built answer to it.
+The filter rounds the top of each response, which moves its peak by about 0.15 s, or 20 cm at
+walking pace.
+
+### Tiers 2–4 — random timing, overlapping bursts, walking
+
+Three seeds, gait filter on. "Found" is recall. "False" is the number of peaks that match no
+injected response. NeuroKit2 and Ledalab have no gait filter of their own.
+
+| Test | True SCRs | Full-Scan (production) | SparsEDA | NeuroKit2 (default) | Ledalab (literature-tuned) |
+|---|---:|---|---|---|---|
+| **2 — random timing**, light noise (10 nS) | 47 | 91.5% found, 1 false | 91.5% found, 8 false | 78.7% found, 0 false | 83.0% found, 9 false |
+| **2 — random timing**, heavy noise (40 nS) | 56 | 85.7% found, **59 false** | 83.9% found, 23 false | 80.4% found, 2 false | 82.1% found, 37 false |
+| **3 — bursts**, with a breathing wave | 127 | 78.0% found, **343 false** | 76.4% found, 98 false | 69.3% found, 17 false | 69.3% found, 461 false |
+| **4 — walking**, with footsteps | 90 | **100% found, 5 false** | 100% found, 19 false | 94.4% found, **1,154 false** | 95.6% found, 0 false, 0.516s late |
+
+Walking is what the gait filter is for, and there the default detector does well: it finds
+every response with five false peaks in 90. NeuroKit2 is built for people sitting still and
+counts footsteps as responses. Ledalab with literature tuning also does well here, but places
+each response about half a second late.
+
+### Where the false peaks come from
+
+Two things in the harder tests cause them. Both are ripples taller than the 0.045 µS limit:
+
+- **A breathing wave.** Tier 3 adds a slow wave to the baseline, one cycle every 4–5.5 seconds
+  and 0.06 µS from top to bottom. Full-Scan counts about two breaths in three as responses.
+  With the wave taken out and nothing else changed, its false peaks on the three light-noise
+  tracks drop from 179 to **0**, and it finds more of the real responses than NeuroKit2
+  (79.0% against 64.5%). With a wave two thirds the size (0.04 µS) and our hardware's noise
+  level it makes 5. (The generator has no switch for this: the wave's height was changed in a
+  copy of `generate_ground_truth.py`.)
+- **Heavy noise.** The 40 nS version of Tier 2 is far noisier than our hardware, which
+  measures about 0.5–1.7 nS. With noise at 2 nS, Full-Scan makes no false peaks in either
+  tier, as long as the wave is out.
+
+NeuroKit2 avoids these because it ignores anything smaller than a tenth of the largest peak in
+the recording. The price is that it also ignores small real responses.
+
+Not known yet: how big the breathing ripple is on real walks. If it can pass 0.045 µS, some of
+the peaks counted on those walks are breaths.
 
 ### Real stationary recordings — direct peak agreement
 
-Aggregated across two clean indoor tracks (163 NeuroKit2 default peaks, 130 NeuroKit2 cvxEDA
-peaks), gait filter off:
+Two clean indoor recordings (163 NeuroKit2 default peaks, 130 NeuroKit2 cvxEDA peaks), gait
+filter off. Nobody knows the true answer on a real recording, so this shows agreement, not
+accuracy:
 
-| Detector | Recall vs. NeuroKit2 | Matched / Total | Extra genuine peaks | Mean timing diff. |
-|---|---:|---:|---:|---:|
-| BioMapping Prominence | **100.0%** | 163 / 163 | +53 | 0.062s |
-| BioMapping cvxEDA | **100.0%** | 130 / 130 | +93 | 0.035s |
-| BioMapping Full-Scan | 99.4% | 162 / 163 | +72 | 0.053s |
-
-### 62-track real-world field corpus
-
-| Comparison | Result |
-|---|---|
-| BioMapping cvxEDA vs. Python `cvxEDA.py` reference | **99.7% recall** (4,479 / 4,494 peaks matched, mean \|Δt\| 0.002s) |
-| BioMapping Prominence vs. NeuroKit2 default | 94.2% recall (2,685 / 2,851 matched) |
-| BioMapping Full-Scan vs. NeuroKit2 default | 87.9% recall, plus 4,217 additional genuine peaks recovered |
-| Sensor-disconnect handling | BioMapping and Ledalab both register 0 peaks on open-circuit tracks |
-
-### Tier 5 — semi-synthetic (real donor substrate, 25 injected SCRs, 1 seed)
-
-The one tier with a *real* noise floor and real tonic drift under a *known* injected signal:
-
-| Detector | Recall | Precision | F1 |
+| Detector | Matches NeuroKit2 | Extra peaks NeuroKit2 doesn't report | Mean timing diff. |
 |---|---:|---:|---:|
-| **BioMapping cvxEDA** (driver-based) | 76.0% | **86.4%** | **0.809** |
-| BioMapping Full-Scan (production) | 80.0% | 39.2% | 0.526 |
-| BioMapping Prominence | 76.0% | 38.0% | 0.507 |
-| NeuroKit2 (default) | 72.0% | 78.3% | 0.750 |
+| BioMapping cvxEDA (against NeuroKit2's cvxEDA) | **100.0%** (130 / 130) | 85 | 0.035s |
+| BioMapping Prominence | 98.8% (161 / 163) | 57 | 0.063s |
+| BioMapping Full-Scan | 98.2% (160 / 163) | 72 | 0.053s |
 
-Full-Scan's precision reflects that real tonic micro-fluctuations produce more onset-walk-back ripple than idealized synthetic noise models.
+### Real walks
 
-### `synth_walking_no_footsteps` — clean walking, motion tremor only (no footstep impacts)
+62 local walk recordings (70 files, 8 too short to score), all by one walker:
 
-| Detector | Recall | Precision | F1 | Mean timing error | Amplitude MAE |
-|---|---:|---:|---:|---:|---:|
-| **BioMapping Full-Scan** (production) | **100.0%** | **100.0%** | **1.000** | 0.028s | **0.009 uS** |
-| NeuroKit2 (default) | 83.3% | 100.0% | 0.909 | 0.028s | 0.017 uS |
-| Ledalab CDA (literature-tuned) | 95.8% | 100.0% | 0.979 | 0.513s | 0.162 uS |
+| Comparison | Gait filter off | Gait filter on |
+|---|---|---|
+| BioMapping cvxEDA against the Python `cvxEDA.py` reference | **99.3%** match (5,787 / 5,826), 0.003s apart | not a like-for-like test: the reference has no filter |
+| Prominence against NeuroKit2 default | 94.8% match, 4,509 extra | 91.8% match, 2,761 extra |
+| Full-Scan against NeuroKit2 default | 88.9% match, 5,126 extra | 91.6% match, 3,684 extra |
+
+The extra peaks are not proof of better detection. With the filter off, many are footsteps:
+turning it on removes 1,442 of Full-Scan's. The rest are a mix of small real responses that
+NeuroKit2's relative limit drops and ripple that only looks like a response.
+
+On recordings with the cuffs off, BioMapping and Ledalab both report no peaks (checked in
+September).
+
+### Tier 5 — semi-synthetic (25 injected SCRs on a real recording's background, 1 seed)
+
+Gait filter on:
+
+| Detector | Recall | Precision | F1 | False peaks |
+|---|---:|---:|---:|---:|
+| **BioMapping cvxEDA** (driver-based) | 76.0% | **86.4%** | **0.809** | 3 |
+| NeuroKit2 (default) | 72.0% | 78.3% | 0.750 | 5 |
+| BioMapping Full-Scan (production) | **80.0%** | 39.2% | 0.526 | 31 |
+| BioMapping Prominence | 76.0% | 38.0% | 0.507 | 31 |
+| BioMapping SparsEDA | 72.0% | 32.1% | 0.444 | 38 |
+
+Read this one with care. The generator does not remove the original person's own responses. It
+cuts them down to at most 0.04 µS and leaves the slow drift in. Of Full-Scan's 31 false peaks,
+30 are more than 5 seconds from any injected response, so they come from that background. They
+do not line up with the person's own responses any better than chance. So this tier shows that
+Full-Scan reacts to leftovers of about its own limit, but not how many false peaks it makes on
+a normal recording.
+
+### `synth_walking_no_footsteps` — walking without footstep impacts
+
+Three seeds, 72 responses, gait filter off:
+
+| Detector | Recall | Precision | F1 | Mean timing error |
+|---|---:|---:|---:|---:|
+| **BioMapping Full-Scan** (production) | **100.0%** | **100.0%** | **1.000** | 0.025s |
+| NeuroKit2 (default) | 91.7% | 100.0% | 0.957 | 0.024s |
+| Ledalab CDA (literature-tuned) | 95.8% | 100.0% | 0.979 | 0.513s |
 
 ### Why the defaults are what they are
 
 - **NeuroKit2's 10%-of-recording-max relative prominence threshold** discards genuine subtle
-  responses following a large spike; BioMapping's absolute floor + SNR gate doesn't have this
-  failure mode, and with empirical calibration it dominates NeuroKit2's rule on
-  precision *and* recall on the canonical suite.
-- **The gait filter** stays motion-specific rather than always-on: disabled, clean stationary
-  timing/amplitude accuracy is slightly better; enabled, it is what makes ambulatory walking
-  usable at all (Tier 4 above).
+  responses following a large spike. BioMapping's absolute floor + SNR gate doesn't have this
+  failure mode, and beats NeuroKit2's rule on precision *and* recall on the clean tests. The
+  cost is that any ripple taller than the floor counts (see
+  [Where the false peaks come from](#where-the-false-peaks-come-from)).
+- **The gait filter** is on by default because the app is for walking: it is what makes
+  walking recordings usable at all (Tier 4 above). Switch it off for someone sitting still, and
+  peak times and heights are slightly more accurate.
 - **EMA tonic baseline (45s window)** beats sliding-median and sliding-10th-percentile on F1 for
   both production detectors under the undulating tonic floor, has the best amplitude accuracy,
   and is the only one of the three to reach 0 false positives on the canonical suite. Sliding
@@ -222,7 +274,7 @@ Full-Scan's precision reflects that real tonic micro-fluctuations produce more o
   own prominence toward zero even though they're genuine.
 - **BioMapping's cvxEDA detector** candidate scan operates directly on the sparse driver (analogous
   to Ledalab's CDA method) rather than the smoothed reconstruction, avoiding residual driver
-  ripple between real events and reducing false positives (82 → 35) with negligible recall impact.
+  ripple between real events and reducing false peaks (80 → 32) with negligible recall impact.
 
 ## Rejected Approaches
 
