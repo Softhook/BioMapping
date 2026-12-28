@@ -561,7 +561,7 @@ test('distanceToSegmentMeters: east-west offset at London latitude matches haver
     0,
   );
   const truth = GeoUtils.haversineMeters(lat, 0, lat, 0.001);
-  // Old code returned ~1.6x truth here.
+  // Without the cos(latitude) correction this would be ~1.6x too far.
   assert.ok(Math.abs(d - truth) / truth < 0.01, `got ${d}, want ~${truth}`);
 });
 

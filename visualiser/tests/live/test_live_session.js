@@ -93,8 +93,8 @@ test('addPacket: an exactly-equal timestamp (duplicate delivery) is also treated
   assert.strictEqual(run(context, 'LiveState.packets[1].gap'), true);
 });
 
-// resetSession() — the fix for cross-session state leaking into a fresh
-// BLE connection (see attemptConnect()'s call site).
+// resetSession() — keeps one session's state out of the next BLE connection
+// (see attemptConnect()'s call site).
 
 test('resetSession: clears accumulated packets/gaps/position/color-range state', async () => {
   const { context } = await bootLive();

@@ -953,7 +953,7 @@ test('StatsMath._computeSums: returns means and centred sum terms', () => {
 
 test('effectiveSampleSize: AR(1) series follows Bartlett (linear ρ), not ρ²', () => {
   // AR(1) with φ = 0.85: Bartlett VIF → (1+φ)/(1-φ) ≈ 12.3.
-  // The old ρ² sum gave (1+φ²)/(1-φ²) ≈ 5.3, i.e. n_eff ~2.3x too large.
+  // A ρ² sum would give (1+φ²)/(1-φ²) ≈ 5.3, i.e. n_eff ~2.3x too large.
   let seed = 12345;
   const rand = () => {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;

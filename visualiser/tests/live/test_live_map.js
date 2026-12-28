@@ -236,7 +236,7 @@ test('goToLatLon: reused on an already-visible map just re-pans it, without re-i
 
 // Live-tracking zoom level and delayed phasic recoloring of the track.
 
-test('updateLiveMap: the first GPS fix zooms to LIVE_ZOOM (18), replacing the old fixed 17', async () => {
+test('updateLiveMap: the first GPS fix zooms to LIVE_ZOOM (18)', async () => {
   const { context } = await bootLive();
   run(context, 'showMap()');
   run(

@@ -602,17 +602,12 @@ test('_handleDisconnect: a second gattserverdisconnected while a reconnect loop 
   assert.strictEqual(run(context, 'bleManager._reconnecting'), false);
 });
 
-// Regression test: _subscribe() used to add a fresh
-// 'characteristicvaluechanged' closure on every call — and it's called again
-// on each auto-reconnect (live.html:340) / manualReconnect (live.html:359),
-// with no removeEventListener. Chrome's Web Bluetooth returns the SAME
-// characteristic object across a disconnect/reconnect on the same
-// BluetoothDevice, so the stale listener stayed live: after one auto-
-// reconnect every notification was parsed twice (three times after two, …).
-// Duplicated packets carry an identical device-uptime timestamp, so
-// addPacket() also flagged each as a gap (timestamp <= prev), inflating
-// gapCount and drawing spurious breaks. Fixed by binding the handler once in
-// the constructor and remove-then-add'ing it in _subscribe().
+// _subscribe() runs again on every reconnect, and Chrome's Web Bluetooth
+// returns the SAME characteristic object across a disconnect/reconnect on the
+// same BluetoothDevice. So _subscribe() must take the listener off before
+// adding it: with a second one left on, every notification would be parsed
+// twice, and the copy, carrying the same timestamp, would also count as a gap
+// and draw a false break.
 test('_handleDisconnect: after a successful auto-reconnect, one BLE notification yields exactly one packet', async (t) => {
   const { window, context } = await bootLive();
   const ble = makeFakeBle(context, { reconnectFailures: 1 });
@@ -941,10 +936,9 @@ test('tryResumeDevice: falls back to the normal requestDevice() chooser when get
 // `this.device` the fallback connect() is about to reuse (getDevices()/a
 // re-picked chooser selection commonly hand back the identical
 // BluetoothDevice for the same physical peripheral). When its own timeout
-// eventually fires, its catch used to unconditionally read `this.device` and
-// call `.gatt.disconnect()` on it — silently killing the newer, already-
-// working connection nobody asked to close, and marking the fallout
-// "intentional" (suppressing the auto-reconnect a real drop should get).
+// eventually fires, its catch must not call `.gatt.disconnect()` on
+// `this.device`: that would silently close the newer, working connection, and
+// mark it "intentional" (so the auto-reconnect a real drop gets would not run).
 test('tryResumeDevice: an orphaned resume attempt that later times out must not disconnect a newer successful connection on the same instance', async (t) => {
   const { window, context } = await bootLive();
   const ble = makeFakeBle(context); // getDevices() resolves [device] by default — a remembered device

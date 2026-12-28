@@ -16,17 +16,17 @@ test('applyZeroPhaseMovingAverage: a W-sample window spans exactly W samples (tr
     .map((v, i) => [i, v])
     .filter(([, v]) => v > 1e-12)
     .map(([i]) => i);
-  assert.deepStrictEqual(support, [18, 19, 20, 21, 22]); // old code: 16..24
+  assert.deepStrictEqual(support, [18, 19, 20, 21, 22]);
   const expect = [1, 2, 3, 2, 1].map((w) => w / 9);
   support.forEach((i, k) => {
     assert.ok(Math.abs(y[i] - expect[k]) < 1e-12, `weight ${k}`);
   });
 });
 
-test('applyZeroPhaseMovingAverage(2W−1) reproduces the old W-box-twice filter exactly (decomposition unchanged)', () => {
-  // The previous implementation, verbatim in behaviour: a centred box of
-  // width W with fractional end weights, run forward then on the reversal.
-  const legacy = (arr, windowSize) => {
+test('applyZeroPhaseMovingAverage(2W−1) equals a box of W samples run forwards, then backwards', () => {
+  // A centred box of width W with fractional end weights, run forward then on
+  // the reversal.
+  const boxTwice = (arr, windowSize) => {
     const n = arr.length;
     const pass = (data) => {
       const res = new Array(n);
@@ -55,7 +55,7 @@ test('applyZeroPhaseMovingAverage(2W−1) reproduces the old W-box-twice filter 
     (_, i) => Math.sin(i * 0.37) + i * 0.01,
   );
   const W = 40; // decomposeTonicPhasic's Math.round(4 s × 10 Hz)
-  const a = legacy(x, W);
+  const a = boxTwice(x, W);
   const b = GsrFilter.applyZeroPhaseMovingAverage(x, 2 * W - 1);
   const maxDiff = Math.max(...a.map((v, i) => Math.abs(v - b[i])));
   assert.ok(maxDiff < 1e-9, `max diff ${maxDiff}`);

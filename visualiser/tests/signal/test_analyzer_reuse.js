@@ -14,13 +14,15 @@ global.GSR_CONST = require('../../src/core/constants.mjs').GSR_CONST;
 const { loadModule } = require('../support/load_module.js');
 loadModule(path.join(__dirname, '../../src/signal/gsr_filter.mjs'));
 const { GSRAnalyzer } = require('../../src/signal/analyzer.mjs');
-// ── Reused per-sample series buffers (perf, 2026-09-03) ──────────────────────
-// analyze() no longer rebuilds the {time,val} arrays behind
-// .filtered/.tonic/.phasic/.tonicZ/.phasicZ/.em_fog with raw.map() every call —
-// _ensureSeriesPool() allocates them once per loaded track (keyed on this.raw
-// identity) and _fillSeries() overwrites .val in place, recording each curve's
-// global Y-range in the same pass so _buildDisplayCache() no longer re-scans it.
-// These tests pin the output-identical guarantee and the pool's lifecycle.
+
+// ── Reused per-sample series buffers ─────────────────────────────────────────
+// The {time,val} arrays behind .filtered/.tonic/.phasic/.tonicZ/.phasicZ/.em_fog
+// are kept from one analyze() to the next: _ensureSeriesPool() allocates them
+// once per loaded track (keyed on this.raw identity) and _fillSeries()
+// overwrites .val in place, recording each curve's global Y-range in the same
+// pass for _buildDisplayCache().
+// These tests check that a reused array gives the same answers as a fresh one,
+// and when the arrays are made again.
 
 const FIX_CSV = fs.readFileSync(
   path.join(__dirname, '..', '..', 'fixtures', 'default_processed.csv'),

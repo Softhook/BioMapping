@@ -354,8 +354,8 @@ test('liveMetricGroup: segmented buttons switch metric and sync with liveGsrView
 
 // The live view has no self-fullscreen affordance: in-app GSRLayoutManager
 // owns the F key / display mode for the whole app (pinned in
-// test_live_view_switch.js), and standalone live.html no longer ships a
-// toolbar button or an F shortcut of its own.
+// test_live_view_switch.js), and standalone live.html has no toolbar button or
+// F shortcut of its own.
 
 test('the live view binds no fullscreen control — no #toggleFullscreenBtn, and F does nothing here', async () => {
   const { window } = await bootLive();

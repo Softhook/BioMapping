@@ -107,8 +107,8 @@ function makeFakeBle(
   const bytesToDataView = cachedBytesToDataView;
 
   const charHandlers = [];
-  // type -> Set<fn> — a real EventTarget's shape, needed here (unlike the
-  // single-handler-per-type shortcut this used to be) because
+  // type -> Set<fn> — a real EventTarget's shape, needed here (one handler per
+  // type is not enough) because
   // 'advertisementreceived' listeners are added/removed repeatedly across a
   // single reconnect loop's lifetime, alongside the one-time
   // 'gattserverdisconnected' listener from connect()/tryResumeDevice().

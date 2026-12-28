@@ -45,13 +45,9 @@ loadModule(path.join(__dirname, '../../src/signal/analyzer.mjs'));
 const { CVXEDA, GSRAnalyzer } = global;
 
 // cvxeda.mjs and analyzer.mjs both hold a real static `import { GSR_CONST }
-// from '../core/constants.mjs'` (ES-module migration) — a disconnected
-// `global.GSR_CONST = require('../../src/core/constants.mjs').GSR_CONST` no longer reaches
-// them, so the maxIter mutation below (forcing non-convergence through the
-// real analyzer code path) silently ran against the real, unmutated
-// constant. Point `global.GSR_CONST` at the actual imported object instead —
-// same live singleton cvxeda.mjs/analyzer.mjs read — so in-place mutation
-// works.
+// from '../core/constants.mjs'`, so a separate copy on `global` would never
+// reach them. Point `global.GSR_CONST` at the object they read, so that
+// changing maxIter below (to stop the solver early) changes it for them too.
 global.GSR_CONST = require('../../src/core/constants.mjs').GSR_CONST;
 
 const SR = 10; // Hz
@@ -553,7 +549,7 @@ test('cvxEDA integration: a non-converged solve degrades gracefully — phasicDe
   }
 });
 
-test('cvxEDA performance: 3,300-sample track solves to convergence in < 600ms', () => {
+test('cvxEDA performance: a 3,300-sample track solves to convergence quickly', () => {
   const n = 3300;
   const input = new Float64Array(n);
   for (let i = 0; i < n; i++) input[i] = 2.0 + Math.sin(i / 100) * 0.3;
@@ -563,9 +559,11 @@ test('cvxEDA performance: 3,300-sample track solves to convergence in < 600ms', 
   const elapsed = Date.now() - t0;
 
   assert.ok(res.converged, 'should converge within the default iteration cap');
+  // About 45 ms on a quiet computer. The limit leaves room for a busy one that
+  // is also recording test coverage, which has taken over 800 ms.
   assert.ok(
-    elapsed < 600,
-    `cvxEDA should finish in < 600ms (took ${elapsed}ms)`,
+    elapsed < 1500,
+    `cvxEDA should finish in < 1500ms (took ${elapsed}ms)`,
   );
 });
 

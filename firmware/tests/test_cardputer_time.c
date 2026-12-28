@@ -66,8 +66,8 @@ static void test_first_set_needs_two_agreeing_looks(void) {
 }
 
 // The time read from real M10Q RMC sentences. Before a fix (status V) the
-// module still sends the time once it knows it, and that must be used: the
-// clock used to wait for a fix, which held up GPS+GSR recordings.
+// module still sends the time once it knows it, and that must be used:
+// waiting for a fix would hold up GPS+GSR recordings.
 static bool rmc_time(const char* line, int64_t* ms) {
     struct minmea_sentence_rmc f;
     assert(minmea_check(line, true));

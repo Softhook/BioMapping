@@ -10,8 +10,8 @@ const test = require('node:test');
 const { bootLive } = require('../support/boot_live.js');
 const { run, settle } = require('../support/live_helpers.js');
 
-// cacheCurrentMapArea() — must skip tiles it already has (the actual bug:
-// every click used to re-download the whole view from the network again).
+// cacheCurrentMapArea() — must skip tiles it already has, not download the
+// whole view again on every click.
 
 // Runs cacheCurrentMapArea(), clicking the dialog's `answer` button if the
 // "Cache this map area?" question comes up (views over 300 tiles ask first).

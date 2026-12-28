@@ -986,6 +986,6 @@ test('collective peak-preservation envelope does not lift z-scored troughs towar
     blurIterations: 0,
     temporalSmoothingWindow: 0,
   });
-  // Old code: min ≈ −0.26 against max ≈ +1.22.
+  // The dip is as deep as the peak is high, so it must not come out shallow.
   assert.ok(res.minVal < -0.6, `trough flattened: ${res.minVal}`);
 });

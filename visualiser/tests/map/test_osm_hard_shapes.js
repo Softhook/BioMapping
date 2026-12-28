@@ -1,5 +1,5 @@
 /**
- * Regression test: OSM shapes (buildings/parks/water) must export as hard, exact
+ * OSM shapes (buildings/parks/water) must export as hard, exact
  * vector geometry — every original vertex preserved, straight edges, sharp
  * (miter) corners — not run through the GPS-track smoothing/culling pipeline.
  * Run: node --test tests/map/test_osm_hard_shapes.js
@@ -41,8 +41,8 @@ const project = (ll) => {
 };
 const ctx = { project };
 // A rectangular building footprint. Two of its corners are deliberately very close
-// together in *projected* screen space (< 1.5px apart) to reproduce the exact case
-// the old micro-jitter culling would have silently deleted as "noise".
+// together in *projected* screen space (< 1.5px apart) so that
+// smoothing meant for GPS tracks would drop one of them as "noise".
 const building = new FakePolygon(
   [
     { lat: 51.5, lon: -0.1 },

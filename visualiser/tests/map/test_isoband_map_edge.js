@@ -1,7 +1,7 @@
 /**
  * Isobands that touch the edge of the grid/map extent must still
- * be filled (previously they came back as an open, unfilled stroke because the
- * marching-squares isoline never closes itself against the grid boundary).
+ * be filled. The marching-squares isoline never closes itself against the grid
+ * boundary, so left alone it is an open line that cannot be filled.
  * Run: node --test tests/map/test_isoband_map_edge.js
  */
 const assert = require('node:assert');
@@ -48,9 +48,8 @@ const mockEl = {
 };
 const project = (ll) => mockMap.latLngToContainerPoint(ll);
 // A 5x5 grid where the "hot" region (>= level) is pinned entirely against the
-// north-east corner/edge of the grid — i.e. exactly the case that used to produce
-// an open (unfillable) isoline because the region is cut off by the grid boundary
-// rather than fully enclosed within it.
+// north-east corner/edge of the grid: its isoline is open, because the region is
+// cut off by the grid boundary rather than fully enclosed within it.
 const rows = 5,
   cols = 5;
 const grid = [

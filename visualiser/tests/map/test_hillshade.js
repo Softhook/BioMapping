@@ -203,9 +203,11 @@ test('a 400x400 grid is shaded quickly', () => {
     });
     minMs = Math.min(minMs, Number(process.hrtime.bigint() - t0) / 1e6);
   }
+  // About 5 ms on a quiet computer. The limit leaves room for a busy one that
+  // is also recording test coverage, which has taken over 150 ms.
   assert(
-    minMs < 100,
-    `400x400 hillshade pass completes in well under a frame budget (best of 5: ${minMs.toFixed(3)}ms)`,
+    minMs < 300,
+    `a 400x400 grid should be shaded in < 300ms (best of 5: ${minMs.toFixed(3)}ms)`,
   );
 });
 

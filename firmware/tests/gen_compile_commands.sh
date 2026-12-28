@@ -79,7 +79,7 @@ flipper/biomap_cues_flipper.c|-Itests/shims
 tests/shims/cue_mock.c|-Itests/shims
 
 tests/test_cardputer_time.c|-Icore -Ivendor/minmea
-cardputer/src/clock_rule.c|
+cardputer/src/clock_rule.c|-Icore -Ivendor/minmea
 cardputer/src/wake_watch.c|
 cardputer/src/tick_schedule.c|-Icore
 cardputer/src/clock_local.c|-Icore -Ivendor/minmea
@@ -99,13 +99,13 @@ cardputer/src/speaker_dsp.c|
 cardputer/src/splash_chime.c|
 
 tests/test_cardputer_splash.c|-Icore
-cardputer/src/splash_anim.c|
+cardputer/src/splash_anim.c|-Icore
 
 tests/test_gsr_audio.c|-Icore
 cardputer/src/gsr_audio.c|-Icore
 
 tests/test_cardputer_files.c|-Icore
-cardputer/src/wifi_files_rules.c|
+cardputer/src/wifi_files_rules.c|-Icore
 cardputer/src/zip_stream.c|-Icore
 cardputer/src/write_queue.c|
 core/device_name.c|

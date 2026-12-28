@@ -195,30 +195,17 @@ test('the full SVG has a layer per band, the building mask and no NaN', () => {
   );
 });
 
-// Regression: RF_Fluid_Field's OWN opening tag must isolate its children's
-// screen blend from whatever's painted underneath (tiles), while still
-// carrying the building mask when one exists.
+// RF_Fluid_Field's OWN opening tag must keep its children's screen blend off
+// whatever is painted underneath (the map tiles), while still carrying the
+// building mask when there is one.
 //
-// Reported bug: "in single track mode the RF fluid layer seems to SVG
-// export as a white shape." First traced to `rfMasterAttr = hasMask ?
-// maskAttr : screenBlendStyle` — whenever a track had OSM building
-// enrichment, the mask attribute was substituted IN PLACE OF
-// mix-blend-mode:screen on the wrapping group, so overlapping RF gradients
-// normal-blended into an opaque mess. That was real and is still fixed
-// (mask no longer displaces the isolation setup below) — but it wasn't the
-// actual root cause: the user confirmed toggling the basemap tile layer OFF
-// made the RF field render correctly, proving the RF geometry itself was
-// always fine. `mix-blend-mode` on a descendant blends against EVERYTHING
-// already painted behind it in the same stacking context — not just its
-// own siblings — so even with the mask+blend fix, RF_Fluid_Field's screen
-// blend was reaching through to Base_Map_Tiles (painted earlier in the
-// SVG). CartoDB's "light_all" basemap is light-colored, and
-// screen(anything, near-white) collapses to near-white, so wherever tiles
-// were visible the whole RF field washed out to white regardless of its
-// own content. `isolation: isolate` gives RF_Fluid_Field its own stacking
-// context: the per-band sub-layers' own mix-blend-mode:screen (815/868/915/
-// fog, asserted above) still combines THEM with each other correctly, but
-// the group as a whole then composites normally on top of the tiles below.
+// `mix-blend-mode` on a child blends with EVERYTHING already painted behind it
+// in the same stacking context, not just its own siblings. Over a light
+// basemap, screen(anything, near-white) is near-white, so the whole RF field
+// would wash out to white. `isolation: isolate` gives the group its own
+// stacking context: the per-band layers (815/868/915/fog, asserted above) still
+// blend with each other, and the group as a whole is painted normally on top of
+// the tiles. The mask must be added to that, not put in its place.
 test('the RF layer keeps its blending off the map tiles below', () => {
   const rfFieldTagMatch = fullSvgMarkup.match(
     /<g[^>]*id="RF_Fluid_Field"[^>]*>/,

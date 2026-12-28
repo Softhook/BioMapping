@@ -410,7 +410,8 @@ time,gsr
 });
 
 test('gsr_raw is nS by schema even when the recording is mostly disconnected', () => {
-  // Mean ~20 nS: under the old magnitude guess this stayed 1000x too large.
+  // Mean ~20 nS: guessing the unit from the size of the numbers would leave
+  // this 1000x too large.
   const vals = Array.from({ length: 50 }, (_, i) => (i === 25 ? 800 : 16.9));
   const raw = GSRCSVParser.parse(csvOf('gsr_raw', vals)).raw;
   assert.ok(Math.abs(raw[0].val - 0.0169) < 1e-9, `got ${raw[0].val}`);

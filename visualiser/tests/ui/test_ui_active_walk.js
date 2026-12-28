@@ -20,9 +20,8 @@ test('GSRUI resolution and marking helpers function correctly', () => {
 
   // ui.mjs holds a real static `import { AppState } from '../core/app_state.mjs'`
   // binding, not a bare global lookup — replacing global.AppState wholesale
-  // (the old dual-mode trick) no longer reaches it. Mutate the real
-  // singleton's own properties in place instead (same pattern as
-  // test_app_state.js's GSR_CONST fix), restoring them after.
+  // does not reach it. Change the real singleton's own properties in place
+  // instead, restoring them after.
   const { AppState: RealAppState } = require('../../src/core/app_state.mjs');
   const original = {
     activeTrackId: RealAppState.activeTrackId,
