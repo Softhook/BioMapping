@@ -4,7 +4,8 @@
  *   _schedulePathRefreshOnZoom — waits until zooming has stopped, once
  *   _refreshPathOnZoom         — hands its overlap pooling to the redraw
  *                                instead of computing it twice
- * and for the colour scale of a simplified route (_renderPathSegments).
+ * and for the colour scale of a simplified route, and the colours of road and
+ * NDVI data retrieved after the route is drawn (_renderPathSegments).
  *
  * Runs the real vendored Leaflet inside jsdom (fixed-size container, SVG
  * renderer — jsdom has no canvas).
@@ -30,7 +31,9 @@ global.L = window.L;
 L.Browser.any3d = true; // see test_smooth_wheel_zoom.js
 global.GeoUtils = require('../src/gps/geo_utils.mjs').GeoUtils;
 
+const { GpsPipeline } = require('../src/gps/gps_pipeline.mjs');
 const { GSRMapManager } = require('../src/map/map.mjs');
+const { MapColors } = require('../src/map/map_colors.mjs');
 const { PathOverlap } = require('../src/map/path_overlap.mjs');
 const { AppState } = require('../src/core/app_state.mjs');
 const {
@@ -233,4 +236,55 @@ test('the colours cover every reading of the walk, however much the drawn line i
   assert.strictEqual(whole.max, 9);
   assert.deepStrictEqual(colours(ends, 'gsr'), whole);
   assert.deepStrictEqual(colours(ends, 'roadClass').kinds, ROADS);
+});
+
+test('road and NDVI data retrieved after the route is drawn colours the map', () => {
+  const raw = Array.from({ length: 60 }, (_, i) => ({ time: i, val: 2 }));
+  const analyzer = {
+    raw,
+    filteredGps: raw.map((_, i) => ({
+      lat: LAT0 + (i * 2) / SC.degToMeterLat,
+      lon: LON0,
+    })),
+  };
+  const drawn = GpsPipeline.buildDrawPoints(raw, analyzer.filteredGps, 1);
+  // What each retrieve button does: new values written onto the walk's rows.
+  const retrieve = (roads, lowNdvi) => {
+    raw.forEach((row, i) => {
+      row.osm_road_class = roads[Math.floor(i / 30)];
+      row.ndvi_50m = lowNdvi + i / 200;
+    });
+  };
+  const colours = (drawPoints, metric) => {
+    const mm = makeManager();
+    mm.activeColoringMetric = metric;
+    mm._renderPathSegments(drawPoints, 5, analyzer, null);
+    return {
+      lines: picture(mm.map).map((l) => l.color),
+      kinds: [...(mm._legendUniqueVals ?? [])],
+      range: [mm._legendMinVal, mm._legendMaxVal],
+    };
+  };
+
+  for (const route of [drawn, GpsPipeline.applyRDP(drawn, 2)]) {
+    // The second time, new values take the place of the first ones.
+    for (const [roads, lowNdvi] of [
+      [['footway', 'primary'], 0.1],
+      [['residential', 'cycleway'], 0.5],
+    ]) {
+      retrieve(roads, lowNdvi);
+      const road = colours(route, 'roadClass');
+      assert.deepStrictEqual(road.kinds, roads);
+      assert.ok(
+        road.lines.includes(
+          MapColors.getColorForMetric('roadClass', roads[0], 0, 1),
+        ),
+        `the line is drawn in the colour of ${roads[0]}: ${road.lines}`,
+      );
+      assert.deepStrictEqual(colours(route, 'ndvi_50m').range, [
+        lowNdvi,
+        lowNdvi + 59 / 200,
+      ]);
+    }
+  }
 });

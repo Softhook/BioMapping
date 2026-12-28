@@ -216,15 +216,16 @@ export class GSRMapPath extends GSRMapRfFluid {
 
     // Phasic/Tonic/Peak Density/Phasic AUC/Arousal Index live in per-sample
     // analyzer arrays, not on the (cached) drawPoint objects — see
-    // MapColors.SERIES_FIELD. Fall back to the static drawPoint[key] lookup
-    // for everything else (raw GSR, HDOP, OSM enrichment fields).
+    // MapColors.SERIES_FIELD. Everything else (raw GSR, OSM and NDVI fields)
+    // is read from the walk's own rows: a drawPoint is a copy of its row, and
+    // retrieving spatial data writes to the rows after the copies are made.
     const derivedSeriesKey = MapColors.SERIES_FIELD[metric];
     const derivedSeries =
       derivedSeriesKey && analyzer ? analyzer[derivedSeriesKey] : null;
     const isBody = BODY_METRICS.has(metric);
     let getVal = derivedSeries
       ? (p) => (derivedSeries[p.origIdx] ? derivedSeries[p.origIdx].val : null)
-      : (p) => p[key];
+      : (p) => (analyzer?.raw?.[p.origIdx] ?? p)[key];
     if (isBody && analyzer?.readingAt) {
       // Body data: the reading this place shows (null where the recording
       // ended before its response could arrive).
