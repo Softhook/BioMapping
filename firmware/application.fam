@@ -1,7 +1,8 @@
-# The Flipper firmware's version is fap_version below: change it for each
-# release. ufbt passes it to the code as FAP_VERSION, for the "# Firmware"
-# line in every recording; the Flipper's own app info shows its first two
-# numbers. The Cardputer has its own number (cardputer/platformio.ini).
+# The Flipper app's version is fap_version below. 2.1.0 is its last release
+# (docs/cardputer_port.md, "The last Flipper release"). ufbt passes it to the
+# code as FAP_VERSION, for the "# Firmware" line in every recording; the
+# Flipper's own app info shows its first two numbers. The Cardputer has its
+# own number (cardputer/platformio.ini).
 #
 # The exact build (short git commit) goes on that line too, from
 # build_rev.py next to this file ("unknown" if that fails). ufbt doesn't
@@ -26,7 +27,7 @@ App(
     stack_size=4 * 1024,
     fap_icon="biomap_icon.png",
     fap_category="GPIO",
-    fap_version="1.0.0",
+    fap_version="2.1.0",
     fap_description="Records Galvanic Skin Response mapped to GPS location, logging to SD card as CSV.",
     fap_author="Christian Nold",
     fap_weburl="https://github.com/Softhook/BioMapping",
