@@ -36,7 +36,7 @@ export const Hillshade = {
     // for callers (0=N, 90=E, 180=S, 270=W, clockwise), matching what
     // HILLSHADE.azimuthDeg's own comment in constants.mjs promises. Verified
     // against known-aspect synthetic ramps — see the calibration test in
-    // tests/test_hillshade.js. Getting this wrong doesn't break the shading
+    // tests/map/test_hillshade.js. Getting this wrong doesn't break the shading
     // math (slope/contrast are unaffected), it just aims the simulated sun
     // in the wrong screen direction.
     const azimuthRad = ((90 - azimuthDegTrue) * Math.PI) / 180;

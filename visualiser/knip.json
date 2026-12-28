@@ -3,7 +3,7 @@
   "entry": [
     "src/app_entry.mjs",
     "src/live_entry.mjs",
-    "tests/*.js",
+    "tests/*/test_*.js",
     "tests/manual/**/*.js"
   ],
   "project": [

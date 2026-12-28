@@ -1405,6 +1405,86 @@ static void test_screen_gps_gsr(void) {
     S.gps = gps;
 }
 
+// GSR Only: the time across the graph top left, where the GPS modes have
+// their badge, and a graph with no gaps in it when the reading jumps.
+static void test_screen_gsr_only(void) {
+    printf("Running test_screen_gsr_only...\n");
+    screen_start(BioMapModeGsrOnly, settings());
+    tick(20);
+    draw();
+    // 126 readings, ten a second.
+    const DrawnText* span = text_starting("12s");
+    assert(span && span->x == 1 && span->y == 10);
+    const DrawnText* ns = text_starting("49");
+    assert(ns && strstr(ns->text, " nS") != NULL);
+    assert(text_starting("No fix") == NULL);
+
+    // A flat line is dots alone; only the 10-second notch is a line.
+    GraphRing* ring = (GraphRing*)graph_shown(&S.pipeline.graph);
+    for(int i = 0; i < GRAPH_N; i++) ring->buf[i] = 0.0f;
+    S.pipeline.zoom.level = 1.0f;
+    draw();
+    const int flat = D.lines;
+    assert(flat == 1);
+    assert(D.dots == SCREEN_W - 2);
+    // One tall spike: a line up to it and a line down, both on the graph
+    // (on_screen() checks every end), however far off the scale it is.
+    const float tall[2] = {60.0f, 1.0e5f};
+    for(int i = 0; i < 2; i++) {
+        ring->buf[(ring->head + GRAPH_N - 50) % GRAPH_N] = tall[i];
+        draw();
+        assert(D.lines == flat + 2);
+        ring->buf[(ring->head + GRAPH_N - 50) % GRAPH_N] = -tall[i];
+        draw();
+        assert(D.lines == flat + 2);
+    }
+
+    // The time across, at each scale Left and Right can choose.
+    static const char* const want[GRAPH_LEVELS] = {"12s", "25s", "50s", "1m40s", "3m21s"};
+    char buf[16];
+    for(int i = 0; i < GRAPH_LEVELS; i++) {
+        S.pipeline.graph.level = i;
+        screen_time_span_text(&S, buf, sizeof(buf));
+        assert(strcmp(buf, want[i]) == 0);
+    }
+}
+
+// Diagnostics: the sensor's figures, one line each, all on the screen.
+static void test_screen_diagnostics(void) {
+    printf("Running test_screen_diagnostics...\n");
+    screen_start(BioMapModeDiagnostics, settings());
+    tick(20);
+    draw();
+    assert(D.text_count == 6);
+    for(int i = 0; i < D.text_count; i++) assert(D.texts[i].x == 0 && D.texts[i].y == 8 + 10 * i);
+    // nS and kOhm are the same reading: 1,000,000 / nS = kOhm.
+    float ns = 0.0f, kohm = 0.0f;
+    assert(sscanf(text_starting("Raw: ")->text, "Raw: %fnS / %fk", &ns, &kohm) == 2);
+    assert(ns > 4900.0f && ns < 5100.0f);
+    assert(fabsf(ns * kohm - 1.0e6f) < 1.0e4f);
+    assert(sscanf(text_starting("Filt:")->text, "Filt:%fnS / %fk", &ns, &kohm) == 2);
+    assert(fabsf(ns * kohm - 1.0e6f) < 1.0e4f);
+    assert(strstr(text_starting("PGA:")->text, "Cal:yes") != NULL);
+    // Measured as it started (0.5 V), and a sensor that is answering.
+    assert(strstr(text_starting("Hz:")->text, "OK:100% F:0 Vb:500") != NULL);
+    assert(text_starting("Sngl:") != NULL);
+    assert(text_starting("Dup:") != NULL);
+
+    // No plausible bias reading: "--", not a figure nobody measured.
+    SessionSettings cfg = settings();
+    cfg.cal_active = false;
+    start_with_modules(BioMapModeDiagnostics, cfg, 0.1f);
+    tick(5);
+    draw();
+    assert(strstr(text_starting("Hz:")->text, "Vb:--") != NULL);
+    assert(strstr(text_starting("PGA:")->text, "Cal:no") != NULL);
+
+    // No sensor at all.
+    S.gsr = NULL;
+    draw();
+    assert(D.text_count == 1 && text_starting("GSR: --") != NULL);
+}
+
 // GPS + GSR + RF: the radio panel on the left, one bar per band above its
 // label, measured from that band's calibrated floor.
 static void test_screen_radio_panel(void) {
@@ -1473,6 +1553,15 @@ static void test_screen_gps_rf(void) {
     draw();
     assert(text_starting("nodate_10") && strcmp(text_starting("nodate_10")->text, "nodate_10") == 0);
 
+    // The fix lost, then a module that has sent nothing yet.
+    gps_no_fix();
+    draw();
+    assert(text_starting("Waiting for fix...")->y == 35);
+    assert(text_starting("51.5") == NULL);
+    screen_start(BioMapModeGpsOnly, settings());
+    draw();
+    assert(text_starting("GPS: no signal")->y == 25);
+
     // No GPS module at all.
     S.gps = NULL;
     draw();
@@ -1501,6 +1590,17 @@ static void test_screen_live_stream(void) {
     tick(40);
     draw();
     assert(text_starting("GSR: cuffs disconnected") != NULL);
+
+    X.link = ScreenLinkOff;
+    draw();
+    assert(text_starting("BLE: Bluetooth off") != NULL);
+    X.link = ScreenLinkUnavailable;
+    S.gsr = NULL;
+    S.gps = NULL;
+    draw();
+    assert(text_starting("BLE: Unavailable") != NULL);
+    assert(text_starting("GSR: --") != NULL);
+    assert(text_starting("GPS: --")->y == 59);
 }
 
 static void test_gps_only_idle_skips_gsr_pipeline(void) {
@@ -1830,6 +1930,8 @@ int main(void) {
     test_window_spread_shows_hum();
     test_live_stream_bias_with_sensor();
     test_screen_gps_gsr();
+    test_screen_gsr_only();
+    test_screen_diagnostics();
     test_screen_radio_panel();
     test_screen_gps_rf();
     test_screen_live_stream();

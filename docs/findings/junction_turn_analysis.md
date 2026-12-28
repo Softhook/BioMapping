@@ -40,7 +40,7 @@ Both need the same thing: for each junction the walker passed, *did they turn or
 | `src/gps/junctions.mjs` | Pure. Builds a node graph from Overpass ways (nodes keyed by coordinate, so mid-way T-junctions are found), then `classifyPassages()` labels each passage `turn` / `straight` / `reverse` / `ambiguous` with kind `choice` / `change` / `choice+change`. |
 | `src/gps/map_match.mjs` | Excursion filter now keeps a side-road run when it is the *only* link between the roads before and after it **and** the fixes actually sit on it. |
 | `src/gps/junction_response.mjs` | Pure. GSR summaries in a window before and after each passage; turn-vs-straight tests. |
-| `tests/test_junctions.js` (11), `tests/test_junction_response.js` (7), `tests/test_map_match.js` (+1) | Unit tests, incl. a planted-effect / null check for the stats. |
+| `tests/gps/test_junctions.js` (11), `tests/gps/test_junction_response.js` (7), `tests/gps/test_map_match.js` (+1) | Unit tests, incl. a planted-effect / null check for the stats. |
 
 UI: the Environmental dashboard's **Junction Turns** tab (`src/ui/ui_junctions_table.mjs`,
 fed from `ui_environmental_dashboard.mjs`).

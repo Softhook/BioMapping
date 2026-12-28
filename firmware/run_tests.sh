@@ -275,17 +275,51 @@ gcc -Wall -Wextra -Werror -I . -I tests/shims -o build/test_cues \
 ./build/test_cues
 
 echo
-echo "== test_cardputer_rules (Cardputer: clock, wake-up byte, tick schedule, local time, Wi-Fi/ZIP, write queue, GSR audio, hold to stop, armed start, orientation, motion sums, CPU speed, keyboard, G0 button, speaker) =="
-gcc -Wall -Wextra -Werror -I . -I core -I vendor/minmea -o build/test_cardputer_rules \
-    tests/test_cardputer_rules.c cardputer/src/clock_rule.c cardputer/src/wake_watch.c \
-    cardputer/src/tick_schedule.c cardputer/src/clock_local.c \
-    cardputer/src/wifi_files_rules.c cardputer/src/zip_stream.c cardputer/src/splash_anim.c \
-    cardputer/src/write_queue.c cardputer/src/gsr_audio.c cardputer/src/hold_to_stop.c \
-    cardputer/src/armed_start.c cardputer/src/orientation.c cardputer/src/motion_sums.c \
-    cardputer/src/tca8418_keys.c cardputer/src/button_debounce.c \
-    cardputer/src/speaker_dsp.c cardputer/src/splash_chime.c \
-    core/biomap_pipeline.c core/biomap_format.c core/device_name.c tests/minmea_host.c -lm
-./build/test_cardputer_rules
+echo "== test_cardputer_time (Cardputer: setting the clock, waking the GPS, the 10 Hz ticks, local time, processor speed) =="
+gcc -Wall -Wextra -Werror -I . -I core -I vendor/minmea -o build/test_cardputer_time \
+    tests/test_cardputer_time.c cardputer/src/clock_rule.c cardputer/src/wake_watch.c \
+    cardputer/src/tick_schedule.c cardputer/src/clock_local.c core/biomap_pipeline.c \
+    core/biomap_format.c tests/minmea_host.c -lm
+./build/test_cardputer_time
+
+echo
+echo "== test_cardputer_keys (Cardputer: keyboard, G0 button, hold to stop, armed start) =="
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_cardputer_keys \
+    tests/test_cardputer_keys.c cardputer/src/tca8418_keys.c cardputer/src/button_debounce.c \
+    cardputer/src/hold_to_stop.c cardputer/src/armed_start.c -lm
+./build/test_cardputer_keys
+
+echo
+echo "== test_cardputer_motion (Cardputer: which way up it is, and the motion sums in each row) =="
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_cardputer_motion \
+    tests/test_cardputer_motion.c cardputer/src/orientation.c cardputer/src/motion_sums.c -lm
+./build/test_cardputer_motion
+
+echo
+echo "== test_cardputer_sound (Cardputer: beeps and the start-up chime) =="
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_cardputer_sound \
+    tests/test_cardputer_sound.c cardputer/src/speaker_dsp.c cardputer/src/splash_chime.c -lm
+./build/test_cardputer_sound
+
+echo
+echo "== test_cardputer_splash (Cardputer: the start-up animation) =="
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_cardputer_splash \
+    tests/test_cardputer_splash.c cardputer/src/splash_anim.c -lm
+./build/test_cardputer_splash
+
+echo
+echo "== test_gsr_audio (Cardputer: the skin signal played as sound) =="
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_gsr_audio \
+    tests/test_gsr_audio.c cardputer/src/gsr_audio.c core/biomap_pipeline.c core/biomap_format.c \
+    -lm
+./build/test_gsr_audio
+
+echo
+echo "== test_cardputer_files (Cardputer: file and device names, Wi-Fi Files, ZIP, the card queue) =="
+gcc -Wall -Wextra -Werror -I . -I core -o build/test_cardputer_files \
+    tests/test_cardputer_files.c cardputer/src/wifi_files_rules.c cardputer/src/zip_stream.c \
+    cardputer/src/write_queue.c core/device_name.c core/biomap_format.c -lm
+./build/test_cardputer_files
 python3 -c '
 import zipfile
 with zipfile.ZipFile("build/test_zip_stream.zip", "r") as zf:
@@ -349,3 +383,7 @@ node ../visualiser/tests/support/verify_firmware_artifacts.mjs build
 echo
 echo "== test_build_rev (the build code in each recording's \"# Firmware\" line) =="
 python3 -B tests/test_build_rev.py
+
+echo
+echo "== test_make_header (Cardputer screen layout: the header made from screens.json) =="
+python3 -B -m unittest discover -s cardputer/layout/check -p 'test_make_header.py'

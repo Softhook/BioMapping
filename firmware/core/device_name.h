@@ -5,7 +5,7 @@
 // the same Cardputer always gets the same name. It is the main
 // menu's heading, the Wi-Fi Files hotspot's name and the name the device test
 // writes in its report. Plain C, host-tested in
-// firmware/tests/test_cardputer_rules.c.
+// firmware/tests/test_cardputer_files.c.
 //
 // Every word in the list can be used, so there are 1296 x 1296 (about 1.7
 // million) names: among 20 Cardputers the chance two share one is about 1 in

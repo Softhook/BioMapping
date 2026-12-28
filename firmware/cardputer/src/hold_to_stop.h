@@ -2,7 +2,7 @@
 
 // Stopping a recording from the Cardputer's keyboard takes a long press.
 // Plain C with no Arduino code, so the host tests can run it
-// (tests/test_cardputer_rules.c); main.cpp feeds it the keys and draws
+// (tests/test_cardputer_keys.c); main.cpp feeds it the keys and draws
 // what it says.
 //
 // The device is carried face down, so the keyboard is against a hand or a

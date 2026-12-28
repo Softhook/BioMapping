@@ -2,7 +2,7 @@
 
 // The wake-up wait's "first clean byte" check on the Cardputer
 // (gps_cardputer.cpp). Plain C with no Arduino code, so the host tests can
-// run it (tests/test_cardputer_rules.c).
+// run it (tests/test_cardputer_time.c).
 //
 // The ESP32's serial driver doesn't flag each byte. It reports a garbled
 // byte (framing, parity, break) separately, as soon as the byte reaches the

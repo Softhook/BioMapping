@@ -691,7 +691,7 @@ export class GSRAnalyzer {
    * Key for skipping redundant analyze() calls when raw data, sample rate,
    * annotations, and all analysis/solver parameters match the last completed run.
    * A setting missing here would make its control do nothing:
-   * tests/test_shortcut_lists_complete.js fails if one is.
+   * tests/app/test_shortcut_lists_complete.js fails if one is.
    * @private
    */
   _buildAnalyzeMemoKey(params) {

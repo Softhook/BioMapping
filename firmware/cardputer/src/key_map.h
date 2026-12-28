@@ -4,7 +4,7 @@
 // One table for the keyboard (keys.cpp), keys typed into a serial monitor
 // (main.cpp) and the Esc check during a Wi-Fi download
 // (wifi_files_cardputer.cpp). Plain C, so the host tests can check it
-// (tests/test_cardputer_rules.c).
+// (tests/test_cardputer_keys.c).
 //
 // The Cardputer has no separate arrow keys: the arrows are printed on
 // ; . , and / (up, down, left, right), and Esc on the ` key. Each works

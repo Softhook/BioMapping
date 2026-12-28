@@ -329,7 +329,7 @@ These parts were checked line by line against the textbook equations (Bar-Shalom
   `(σa² − σc²)·ue·un` is correct.
 - **Smoother**: gain `C = Pf·Fᵀ·Pp⁻¹` and the backward pass. Smoothed
   separately between restarts, which is correct. (A brute-force test in
-  `tests/test_gps_cv_kalman.js` also checks this.)
+  `tests/gps/test_gps_cv_kalman.js` also checks this.)
 - **Flat-map conversion**: metres ↔ degrees around the first fix. It uses the
   same scale both ways, so converting there and back is exact whatever the
   walk's size.

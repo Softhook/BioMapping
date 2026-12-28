@@ -2,7 +2,7 @@
 
 // Starting a GPS recording: Enter arms it, the GPS being ready starts it.
 // Plain C with no Arduino code, so the host tests can run it
-// (tests/test_cardputer_rules.c); session_cardputer.cpp feeds it and plays
+// (tests/test_cardputer_keys.c); session_cardputer.cpp feeds it and plays
 // and starts what it says.
 //
 // The device is carried face down, so nobody sees the GPS lock on. Enter

@@ -61,7 +61,7 @@ Reviewed 2026-09-30, on `main` at 3131167.
 
 | Command | What it proves | Last result |
 |---|---|---|
-| `npm test` | Unit tests, including the design tests in `tests/test_response_delay.js` and the 0 s record in `tests/test_response_delay_zero_baseline.js` | 1758 pass, 0 fail, 0 "to do" |
+| `npm test` | Unit tests, including the design tests in `tests/signal/test_response_delay.js` and the 0 s record in `tests/signal/test_response_delay_zero_baseline.js` | 1758 pass, 0 fail, 0 "to do" |
 | `node tests/manual/response_delay/baseline.js --check` | Every walk in `tracks/` at 0 s is unchanged, except hotspots and the walks step 3 fixes | 13 hotspot changes, all explained (below); other changes only in the walks listed under "What step 3 changed" |
 | `node tests/manual/response_delay/sync_check.js [--delay=2] [--break]` | In real Chrome, hovering a peak puts the map dot on its own marker, the path colour there is its reading, the road band matches the dashboard, and the label shows place time | Passes at 2 s and 5 s; `--break` fails all 12 peaks |
 | `node tests/manual/response_delay/screenshots.js` | Single view, 3D and group map at 0, 2 and 3 s, camera fixed on biomap_016's hotspot that moved most (PNGs in `out/`) | Peak markers, hover dot, path colour, 3D wall and graph trace move together; route, streets and road band stay |
@@ -827,13 +827,13 @@ fixed separately (step 3 below).
 
 **Tests written first (before any build):**
 
-- **`visualiser/tests/test_response_delay.js`** has 27 tests, one per rule
+- **`visualiser/tests/signal/test_response_delay.js`** has 27 tests, one per rule
   in this design. They are marked "to do" until the step that delivers them
   lands. They were checked against a throwaway correct version of the join:
   - the join tests pass against it;
   - the tests for views that aren't shifted yet fail for that reason, not
     because of a mistake in the test.
-- **`visualiser/tests/test_response_delay_zero_baseline.js`** holds today's
+- **`visualiser/tests/signal/test_response_delay_zero_baseline.js`** holds today's
   0 s output for the fixture walk: peaks, peak places, the group map for all
   8 map types, path colours, dashboard numbers and the export. It passes now
   and must keep passing. A deliberate 0.1 s break shows up in every part it

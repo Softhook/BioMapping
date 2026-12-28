@@ -3,7 +3,7 @@
 // The motion sensor's readings, added up for each recording row: bytes
 // from the BMI270's FIFO in, the six row averages (MotionRow,
 // core/biomap_types.h) out. Plain C with no Arduino code, so the host
-// tests can run it (tests/test_cardputer_rules.c); motion_cardputer.cpp
+// tests can run it (tests/test_cardputer_motion.c); motion_cardputer.cpp
 // reads the bytes off the sensor.
 //
 // The FIFO is set up without headers, with both sensors at the same rate.

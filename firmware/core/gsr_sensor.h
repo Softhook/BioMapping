@@ -53,7 +53,7 @@ extern "C" {
 // Used by gsr_sensor.c (disconnect debounce) and core/biomap_session.c
 // (per-tick validity gate).  Define here so both users stay in sync. The
 // visualiser's GSR_CONST.GSR_VALID_MAX_US mirrors GSR_VALID_MAX_NS
-// (checked by visualiser/tests/test_firmware_csv_contract.js).
+// (checked by visualiser/tests/app/test_firmware_csv_contract.js).
 //
 //   Below GSR_VALID_MIN_NS → open circuit  (finger cuffs not attached)
 //   Above GSR_VALID_MAX_NS → short circuit (electrodes touching, or a

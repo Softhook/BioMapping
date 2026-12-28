@@ -142,8 +142,7 @@ From a full review of the repo. Worth doing (real structural payoff):
   by `GSRGlobeBase` (no new `extends` links).
 - **Simplify `gsr_audio_render` in `firmware/cardputer/src/gsr_audio.c`** —
   split the 450-line per-sample loop into per-mode helpers and remove the 3×
-  copy-pasted pink-noise generator; move the ~550 lines of `gsr_audio` tests
-  out of `firmware/tests/test_cardputer_rules.c` into `test_gsr_audio.c`.
+  copy-pasted pink-noise generator.
 
 
 Opportunistic (only when already editing these areas):

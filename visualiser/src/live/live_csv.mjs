@@ -24,7 +24,7 @@
  * other GPS column is left empty on that row too — matching
  * biomap_format_gps_row()'s `"%.2f,,,,,,,,,%.1f,"` no-fix branch.
  *
- * KEPT IN SYNC by tests/test_firmware_csv_contract.js — it reads the firmware
+ * KEPT IN SYNC by tests/app/test_firmware_csv_contract.js — it reads the firmware
  * source (biomap_config.h, biomap_format.c, core/sd_logger.c,
  * core/biomap_session.c) and fails if the marker, column list, per-row number
  * formatting or the `# End` trailer here drift from it. Change the firmware

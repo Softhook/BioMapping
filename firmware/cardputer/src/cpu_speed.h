@@ -1,7 +1,7 @@
 #pragma once
 
 // Which processor speed (in MHz) the Cardputer should run at right now.
-// Plain C, so the host tests can check the rule (tests/test_cardputer_rules.c).
+// Plain C, so the host tests can check the rule (tests/test_cardputer_time.c).
 //
 // Both 80 MHz and 240 MHz keep the ESP32-S3's 80 MHz peripheral clock
 // unchanged, so the GPS serial port, GSR and keyboard/motion I2C wires,

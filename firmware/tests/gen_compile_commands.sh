@@ -78,24 +78,53 @@ tests/test_cues.c|-Itests/shims
 flipper/biomap_cues_flipper.c|-Itests/shims
 tests/shims/cue_mock.c|-Itests/shims
 
-tests/test_cardputer_rules.c|-Icore -Ivendor/minmea
+tests/test_cardputer_time.c|-Icore -Ivendor/minmea
 cardputer/src/clock_rule.c|
 cardputer/src/wake_watch.c|
 cardputer/src/tick_schedule.c|-Icore
 cardputer/src/clock_local.c|-Icore -Ivendor/minmea
-cardputer/src/wifi_files_rules.c|
-core/device_name.c|
-cardputer/src/zip_stream.c|-Icore
-cardputer/src/splash_anim.c|
+
+tests/test_cardputer_keys.c|-Icore
+cardputer/src/tca8418_keys.c|
+cardputer/src/button_debounce.c|
+cardputer/src/hold_to_stop.c|-Icore
 cardputer/src/armed_start.c|
+
+tests/test_cardputer_motion.c|-Icore
 cardputer/src/orientation.c|
 cardputer/src/motion_sums.c|-Icore
+
+tests/test_cardputer_sound.c|-Icore
+cardputer/src/speaker_dsp.c|
+cardputer/src/splash_chime.c|
+
+tests/test_cardputer_splash.c|-Icore
+cardputer/src/splash_anim.c|
+
+tests/test_gsr_audio.c|-Icore
+cardputer/src/gsr_audio.c|-Icore
+
+tests/test_cardputer_files.c|-Icore
+cardputer/src/wifi_files_rules.c|
+cardputer/src/zip_stream.c|-Icore
+cardputer/src/write_queue.c|
+core/device_name.c|
 
 tests/test_battery_rules.c|
 cardputer/src/battery_rules.c|
 
 tests/test_load_test.cpp|-Icore -Itests/shims/arduino
 cardputer/src/load_test.cpp|-Icore -Itests/shims/arduino
+
+tests/test_sound_level.c|
+cardputer_sound/src/sound_level.c|
+
+tests/test_audio_recorder.c|
+cardputer_audio/src/flip_recorder.c|
+cardputer_audio/src/wav_header.c|
+cardputer_audio/src/audio_limiter.c|
+
+tests/emit_contract_artifacts.c|-Icore -Itests/shims
 
 tests/test_bt_stream.c|-Iflipper -Itests/shims
 flipper/bt_stream.c|-Iflipper -Itests/shims

@@ -157,6 +157,15 @@ const FORCE_BRIDGE_OVER_NATIVE = new Set(['Blob', 'URL', 'navigator', 'fetch']);
  * snapshot taken at boot.
  */
 function installJsdomGlobals(window) {
+  // jsdom only reports an error thrown inside a click or key handler; the
+  // caller of `.click()` never sees it, so a test would carry on and pass.
+  // Thrown again here, it fails the test that is running.
+  window.addEventListener('error', (e) => {
+    process.nextTick(() => {
+      throw e.error ?? new Error(e.message);
+    });
+  });
+
   for (const key of Object.getOwnPropertyNames(window)) {
     if (RESERVED_NODE_GLOBALS.has(key)) continue;
     if (key === 'window' || key === 'document') continue;

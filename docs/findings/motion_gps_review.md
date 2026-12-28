@@ -74,7 +74,7 @@ there: a stop is pinned to one dot.
 
 - A made-up walk with a 40-second stop inside a 60-second gap: the stop
   used to slide 3.8 m; now it stays put. The test "a stop inside a long GPS
-  gap stays in one place" in `tests/test_motion_imu_kalman.js` checks this.
+  gap stays in one place" in `tests/gps/test_motion_imu_kalman.js` checks this.
 - Your recorded walks draw exactly the same path as before, because none
   has a GPS dropout while standing still.
 - In the check script, the new rule scores a little worse than the old
@@ -109,7 +109,7 @@ only" at every gap length. On walk 0041 it moves the path by at most 6 cm.
 The reason is that every fix also carries the chip's own speed and
 direction reading (Doppler), four times a second, so the filter already
 knows the direction. The tests that show the gyro helping
-(`tests/test_motion_imu_kalman.js`) use made-up GPS at one fix a second
+(`tests/gps/test_motion_imu_kalman.js`) use made-up GPS at one fix a second
 with no Doppler, which isn't what the device records.
 
 **Where it might still help:** where the signal is bad (tall buildings),

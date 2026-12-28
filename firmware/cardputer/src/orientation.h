@@ -4,7 +4,7 @@
 // (screen to the ground, as it is carried on a walk, GPS to the sky) or
 // tilted (on its edge, upright, or held at a slant to read). Plain C with
 // no Arduino code, so the host tests can run it
-// (tests/test_cardputer_rules.c); motion_cardputer.cpp feeds it the motion
+// (tests/test_cardputer_motion.c); motion_cardputer.cpp feeds it the motion
 // sensor's pull.
 //
 // Only the direction of the pull counts, not its size. Walking with the

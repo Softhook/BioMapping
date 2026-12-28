@@ -294,7 +294,7 @@ export function drawGraph() {
   ctx.stroke();
 
   // ── Peak + hotspot markers. Drawn BEFORE the traces so the primary GSR
-  //    curve stays the final beginPath…stroke pair (test_live_app.js's gap
+  //    curve stays the final beginPath…stroke pair (test_live_graph.js's gap
   //    regression keys off names.lastIndexOf('beginPath')). Nothing is drawn
   //    inside the unsettled tail — decomposeTonicPhasic's zero-phase +
   //    ±6s look-ahead means the newest peaks aren't trustworthy yet

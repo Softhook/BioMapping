@@ -4,7 +4,7 @@
 //
 // Plain C with no device headers, so the signal conditioning, pitch law,
 // sensitivity scaling, hall echo and all six soundscapes are tested on the
-// host in tests/test_cardputer_rules.c.
+// host in tests/test_gsr_audio.c.
 //
 // Used only by the top-level "GSR Audio" mode; it never touches recording
 // sessions, Live Stream, Diagnostics, Calibration or saved settings.

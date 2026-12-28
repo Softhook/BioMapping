@@ -2,7 +2,7 @@
 
 // When the Cardputer sets its clock from GPS time (clock_cardputer.cpp).
 // Plain C with no Arduino code, so the host tests can run it
-// (tests/test_cardputer_rules.c).
+// (tests/test_cardputer_time.c).
 //
 // The GPS time read from the shared code is the time of the last sentence
 // parsed, which can be old:

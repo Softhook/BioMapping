@@ -156,26 +156,47 @@ firmware/flipper/              — all the Flipper-only code
   em_scan_cal.h / .c            — RF noise-floor calibration + on-disk persistence
   bt_stream.h / .c              — BLE serial-profile lifecycle + send-or-drop (Live Stream)
 
-firmware/tests/
-  test_firmware.c               — pipeline + biomap_format (CSV / calibration) host tests
-  test_gps_uart.c                — gps_uart.c host tests, via the shims below
-  test_gsr_sensor.c              — gsr_sensor.c host tests, real worker thread + all
-  test_sd_logger.c               — sd_logger.c host tests, via an in-memory
-                                   virtual filesystem (storage_mock.c); includes
-                                   log-file pre-allocation
-  test_em_scan_cal.c            — em_scan_cal.c: RF calibration validation + persist/load
-  test_em_scan_rf.c              — em_scan_rf.c: init/deinit CC1101 sequencing,
-                                   dwell-band peak-hold (max, not last-sample),
-                                   fast-sweep one-read-per-band + retune timing
-  test_bt_stream.c              — bt_stream.c: profile start/stop, connect-status
-                                   callback, send-or-drop, packet packing (BLE mock shims)
-  test_cues.c                   — biomap_cues_flipper.c: each cue's light and tones, light-only
-                                   cues never touch the speaker, Sound off (cue_mock.c shims)
-  test_session.c                — core/biomap_session.c and core/biomap_screen.c against a
-                                   pretend device and screen (no Flipper headers), plus the
+firmware/tests/                 — each file's own heading says what it checks
+  Shared code (core/):
+    test_firmware.c             — signal maths, CSV rows, calibration fit
+    test_session.c              — the session and its screens on a pretend device, with the
                                    real GSR and GPS code on a pretend ADS1115 and GPS module
-  test_resistor_test.c          — cardputer/src/resistor_test.c: the steps, which readings are
-                                   questioned, the file, and saving it on a failing card
+    test_sd_blocks.c            — the recording file, written in whole blocks as on the Cardputer
+    core_cpp_link.cpp           — the headers work from C++
+  Shared code through its Flipper side (flipper/), using the shims below:
+    test_gps_uart.c             — GPS set-up, wake and sleep, NMEA
+    test_gsr_sensor.c           — GSR gain switching and cuffs off, with the real worker thread
+    test_sd_logger.c            — the recording file, on a pretend file system
+    test_em_scan_cal.c, test_em_scan_rf.c
+                                — radio calibration, and the radio sweep
+    test_bt_stream.c            — Live Stream's Bluetooth: connect, send or drop
+    test_cues.c                 — each cue's light and tones
+  Cardputer (cardputer/src/):
+    test_cardputer_time.c       — setting the clock, waking the GPS, 10 Hz ticks, local time
+    test_cardputer_keys.c       — keyboard, G0 button, hold to stop, armed start
+    test_cardputer_motion.c     — which way up it is, and the motion sums in each row
+    test_cardputer_files.c      — file and device names, Wi-Fi Files, ZIP, the card queue
+    test_cardputer_sound.c      — beeps and the start-up chime
+    test_cardputer_splash.c     — the start-up animation
+    test_gsr_audio.c            — GSR Audio
+    test_battery_rules.c        — on battery, charging, full, switch off
+    test_load_test.cpp          — the battery is never read during a recording
+    test_card_file.c, test_card_writer.c, test_card_driver.cpp
+                                — recording on a card that is slow, fails or dies
+    test_settings_store.c       — settings and calibration, with the power going at any moment
+    test_recording_list.c       — the Wi-Fi Files list on a card that fails part-way
+    test_resistor_test.c        — GSR Resistor Test: the steps, the file and its graph
+    ../cardputer/layout/check/test_make_header.py
+                                — the header made from the screen layout
+  Other firmware:
+    test_sound_level.c          — cardputer_sound: loudness maths
+    test_audio_recorder.c       — cardputer_audio: delay, flip to record, WAV, limiter
+  Building and joining up:
+    test_build_rev.py           — the build code in each recording's "# Firmware" line
+    emit_contract_artifacts.c   — makes real files and a Bluetooth packet, which the visualiser's
+                                   and the Python script's own readers then have to read
+  pretend_card.h                — the pretend SD card the Cardputer card tests share
+  minmea_host.c                 — builds minmea for the tests
   benchmarks/
     analyze_gsr_filtering.c      — investigative tool, not pass/fail: measures
                                    the real IIR+EMA frequency response and the
@@ -270,8 +291,9 @@ Approximate test counts — the exact numbers drift with each addition; run
 | `flipper/bt_stream.c` | Yes (`Bt`/`ble_profile_serial_*`) | ✅ `tests/test_bt_stream.c` (~13 tests, BLE mock shims) |
 | `flipper/em_scan_rf.c` | Yes (CC1101 SPI) | ✅ `tests/test_em_scan_rf.c` (~9 tests, dedicated `furi_hal_subghz_mock.c`) |
 | `flipper/biomap_cues_flipper.c` + `flipper/sound.h` | Yes (`notification_message`, `furi_hal_speaker_*`) | ✅ `tests/test_cues.c` (4 tests over all 20 cues, `cue_mock.c` shims) |
-| `core/biomap_session.c` | No (everything through `SessionPlatform`) | ✅ `tests/test_session.c` (17 tests; the Flipper loop in `flipper/biomap_session_flipper.c` is not host-tested) |
-| `core/biomap_screen.c` | No (everything through `ScreenDraw`) | ✅ `tests/test_session.c` (4 screen tests on a pretend screen; the Flipper's canvas calls in `flipper/biomap_screen_flipper.c` are not host-tested) |
+| `core/biomap_session.c` | No (everything through `SessionPlatform`) | ✅ `tests/test_session.c` (the Flipper loop in `flipper/biomap_session_flipper.c` is not host-tested) |
+| `core/biomap_screen.c` | No (everything through `ScreenDraw`) | ✅ `tests/test_session.c` (every mode's screen on a pretend screen; the Flipper's canvas calls in `flipper/biomap_screen_flipper.c` are not host-tested) |
+| `cardputer/src/*.c` | No (plain C, kept apart from the Arduino code) | ✅ the Cardputer tests above; the `.cpp` files need the device, and [tools/hw_test.py](../firmware/cardputer/tools/hw_test.py) checks them there |
 
 `test_gps_uart.c` covers every NMEA sentence type `gps_uart_parse_line()`
 dispatches on (RMC, GGA, GSA — including SBAS PRN detection, GLL — valid

@@ -3,7 +3,7 @@
   "private": true,
   "description": "Test harness for the browser-based GSR/RF track visualiser. No build step or bundler — the app itself stays plain ES modules loaded directly by the browser; this only adds a Node test runner for tests/.",
   "scripts": {
-    "test": "node --test tests/*.js",
+    "test": "node --test 'tests/*/test_*.js'",
     "bench": "node tests/manual/bench/run.js",
     "bench:stokey": "node tests/manual/bench/bench_stokey.js",
     "zoomperf": "node tests/manual/zoom_perf/run.js",

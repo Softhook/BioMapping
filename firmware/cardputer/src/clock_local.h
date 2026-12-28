@@ -1,7 +1,7 @@
 #pragma once
 
 // UTC to local time on the Cardputer (clock_cardputer.cpp). Plain C with no
-// Arduino code, so the host tests can run it (tests/test_cardputer_rules.c).
+// Arduino code, so the host tests can run it (tests/test_cardputer_time.c).
 // Uses the C library's time zone (TZ, set with setenv() and tzset()).
 //
 // The session asks for the date and time once, at the start of a

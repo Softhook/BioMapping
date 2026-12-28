@@ -1,7 +1,7 @@
 #pragma once
 
 // Plain-C rules for the Cardputer's Wi-Fi Files screen (host-tested in
-// firmware/tests/test_cardputer_rules.c):
+// firmware/tests/test_cardputer_files.c):
 //   - newest-first ordering of recording names
 //   - strict .csv filename validation (blocks path traversal and non-CSV files
 //     such as biomap.settings, biomap.cal, and macOS ._ AppleDouble files)

@@ -7,7 +7,7 @@
  * (bench/areas.js) never touch fs / jsdom / process.argv directly.
  *
  * The recording Leaflet mock is the faithful-ownership one from
- * tests/test_map_layer_ownership.js, plus coordinate math + pane/zoom
+ * tests/map/test_map_layer_ownership.js, plus coordinate math + pane/zoom
  * stubs (label placement and marker geometry need real relative pixel
  * positions). It models add/remove/hasLayer with
  * Maps/Arrays, not real DOM — so pure-compute numbers are faithful and

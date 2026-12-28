@@ -2,7 +2,7 @@
 
 // Debounce for a single push button read straight from a pin (G0, keys.cpp).
 // Plain C with no Arduino code, so the host tests can run it
-// (tests/test_cardputer_rules.c).
+// (tests/test_cardputer_keys.c).
 //
 // A change counts once the pin has read the same for BUTTON_DEBOUNCE_MS.
 // After a longer gap between polls (the main loop was busy drawing or

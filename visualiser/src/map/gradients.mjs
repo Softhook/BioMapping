@@ -12,7 +12,7 @@
  * two sides that both darken away from a pale middle; red-green colour-blind
  * people can tell its parts apart; its palest colour still shows on the light
  * street map; and no part of it looks like the grey of "no reading" (#9ca3af).
- * tests/test_color_spreads.js measures the second and the last.
+ * tests/map/test_color_spreads.js measures the second and the last.
  */
 export const GRADIENTS = {
   greenRed: {

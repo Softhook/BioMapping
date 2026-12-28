@@ -2,7 +2,7 @@
 
 // The Cardputer's 10 Hz tick schedule (session_cardputer.cpp). Plain C with
 // no Arduino code, so the host tests can run it
-// (tests/test_cardputer_rules.c).
+// (tests/test_cardputer_time.c).
 //
 // Ticks keep to a fixed 100 ms grid. After a stall (a slow SD write) the
 // missed ticks are run straight away, as the Flipper's queued timer events

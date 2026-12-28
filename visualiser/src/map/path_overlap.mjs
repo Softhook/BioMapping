@@ -1,7 +1,7 @@
 // Overlap-aware path colour: where a walk retraces itself, colour that spot
 // by the mean of the metric across every visit instead of whichever visit was
 // drawn last. Pure functions (no Leaflet, no DOM); used by
-// manager/path.mjs and unit-tested in tests/test_path_overlap_pooling.js.
+// manager/path.mjs and unit-tested in tests/map/test_path_overlap_pooling.js.
 
 import { GeoUtils } from '../gps/geo_utils.mjs';
 

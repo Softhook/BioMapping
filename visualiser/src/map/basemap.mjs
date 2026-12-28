@@ -7,7 +7,7 @@
  *
  * The key resolution (BIOMAP_CONFIG.cartoApiKey → localStorage → ?key=) was
  * previously copy-pasted into all three, with the drift hazard pinned by
- * tests/test_html_wiring.js. Imported as an ES module by all three consumers.
+ * tests/app/test_html_wiring.js. Imported as an ES module by all three consumers.
  */
 
 const CARTO_ATTRIBUTION =

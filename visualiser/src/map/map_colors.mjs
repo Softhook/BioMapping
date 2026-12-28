@@ -89,7 +89,7 @@ export const MapColors = {
    * Colourings whose values change when the detected peaks change. A
    * peak-slider drag redraws the path for these; for any other colouring it
    * redraws only the peak markers (GSRMapRender.canRefreshPeaksWithoutPath).
-   * tests/test_shortcut_lists_complete.js fails if one is missing.
+   * tests/app/test_shortcut_lists_complete.js fails if one is missing.
    */
   PEAK_DEPENDENT_METRICS: new Set([
     'peakDensity',
