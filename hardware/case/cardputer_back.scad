@@ -28,7 +28,8 @@
 // measured from M5Stack's 3D model of the Cardputer ADV (MIT licence,
 // github.com/m5stack/M5_Hardware, Products/K132-Adv_Cardputer-Adv): the
 // outline, the wall faces, the two screw posts, and the EXT and headphone
-// openings (the wrist-strap corner is closed off as a plain rounded corner).
+// openings (the wrist-strap corner is closed off as a plain rounded corner),
+// and the two small tabs that stand on the rim.
 // Its walls are nowhere thicker than M5Stack's, so nothing inside the
 // Cardputer can touch them.
 //
@@ -90,6 +91,12 @@ batt_in_low = [1.2, 1.5];          // EXT wall's inner face (y), and how far up 
 post_d = 4.0;                      // its two screw posts (with 2.2 mm holes; ours are screw_hole)
 ext_open = [32.7, 51.3, 5.1];      // the EXT socket's opening: x from, x to, depth below the rim
 phone_slot = [7.75, 13.25, 5.0];   // the headphone socket's slot: y from, y to, depth (round bottom)
+// The two tabs on the rim, one in the middle of each end wall. They fit into the notches in the ends of
+// the Cardputer's circuit board, so the back can't slide or twist. M5Stack's are 1.76 mm along the wall,
+// 1.5 mm deep and 1 mm tall, as tall as the Cardputer's board is thick. Ours are a little smaller, as a
+// print is less exact than a moulding: a tab too big for its notch would hold the rim open
+tab_y = 35.0;                      // their centre line
+tab = [1.7, 1.3, 0.8];             // along the wall, in from the outside, above the rim
 
 // ── our parts ──
 // the floor's rounded edge along the EXT edge: 3 mm, as along the keyboard edge, so both long
@@ -318,7 +325,12 @@ module scoop() {
     }
 }
 
+// the two tabs on the rim
+module tabs() for (x = [0, L - tab[1]])
+    translate([x, tab_y - tab[0] / 2, H - eps]) cube([tab[1], tab[0], tab[2] + eps]);
+
 module back_raw() {
+    tabs();
     difference() {
         union() {
             difference() { outside(); hollow(); }
@@ -391,8 +403,8 @@ mirror([0, 1, 0]) {
             back_raw();
             union() { board3d(); parts3d(); plugs3d(); board_path(); }
         }
-    if (part == "outside_check")  // any plastic outside the outside's shape: must have no volume
-        difference() { back_raw(); outside(); }
+    if (part == "outside_check")  // any plastic outside the outside's shape (and the two tabs): must have no volume
+        difference() { back_raw(); outside(); tabs(); }
     if (part == "assembly") {   // cut open along y 30, to show the inside
         difference() {
             color("lightgrey") back_raw();
