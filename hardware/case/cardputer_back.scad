@@ -21,8 +21,9 @@
 // from the circuit board, builds both versions' STLs and checks their fit. Or
 // open this file in OpenSCAD, change a choice below, render (F6) and export.
 //
-// Print it floor down, open side up. No supports needed. The long screws'
-// holes are open right through: nothing to drill.
+// Print it floor down, open side up. No supports needed. FDM: run a 2.5 mm
+// drill through each long screw's hole from the floor side, to open the thin
+// skin at the top of the head's hole. Nylon: nothing to drill.
 //
 // The top 6.5 mm (the rim and battery layer) copies M5Stack's own back, as
 // measured from M5Stack's 3D model of the Cardputer ADV (MIT licence,
@@ -93,10 +94,13 @@ ext_open = [32.7, 51.3, 5.1];      // the EXT socket's opening: x from, x to, de
 phone_slot = [7.75, 13.25, 5.0];   // the headphone socket's slot: y from, y to, depth (round bottom)
 // The two tabs on the rim, one in the middle of each end wall. They fit into the notches in the ends of
 // the Cardputer's circuit board, so the back can't slide or twist. M5Stack's are 1.76 mm along the wall,
-// 1.5 mm deep and 1 mm tall, as tall as the Cardputer's board is thick. Ours are a little smaller, as a
-// print is less exact than a moulding: a tab too big for its notch would hold the rim open
+// 1.5 mm deep and 1 mm tall, as tall as the Cardputer's board is thick. The notches are about 2.1 mm
+// along the edge and 1.5 mm deep (measured in the photo). Ours are smaller than M5Stack's, so they still
+// go in if the print comes out 0.1 mm fat all round and shrinks 0.5 % (0.2 mm inwards at each end): a tab
+// too big for its notch would hold the rim open
 tab_y = 35.0;                      // their centre line
-tab = [1.7, 1.3, 0.8];             // along the wall, in from the outside, above the rim
+tab = [1.6, 1.0, 0.8];             // along the wall, in from the outside, above the rim
+tab_cut = 0.3;                     // their two inner corners are cut off, to clear the notch's rounded ones
 
 // ── our parts ──
 // the floor's rounded edge along the EXT edge: 3 mm, as along the keyboard edge, so both long
@@ -110,6 +114,10 @@ fdm = process == "fdm";
 ledge_post_d = fdm ? 9 : 7;
 head_d = 4.4;                      // room for an M2 screw head (cap head 3.8, pan head 4.0)
 screw_hole = 2.4;                  // their holes: a printed 2.2 mm hole comes out about 2.0, and the screw would thread into it
+// FDM: a thin skin over each head hole, drilled out after printing. The printer lays it straight across the
+// hole, so the ring the screw's head presses on prints flat; without it, the ring's inner edge is laid over
+// air and sags. At least one layer. A powder printer (nylon) doesn't need it
+skin = fdm ? 0.3 : 0;
 board_post_d = fdm ? 7.5 : 6;      // posts under the board's two M2 screws. FDM: 2.15 mm of wall round the insert's hole
 foot_r = 2;                        // FDM: the rounded foot where each post meets the floor
 near_shelf = 2;                    // FDM: a board post nearer the shelf than this joins it, leaving no narrow slot between
@@ -119,12 +127,13 @@ near_shelf = 2;                    // FDM: a board post nearer the shelf than th
 socket = [4.3, 2.0];               // diameter, depth
 spacer_d = 4.0;                    // the spacer: as wide as M5Stack's post, no wider
 pilot_d = 1.7; pilot_depth = 6;    // for an M2 screw to cut its own thread
-// or for an M2 heat-set insert, 3 mm long and 3.0 mm across its ridges (M2 x D3 x L3). Its hole is
-// 0.4 mm narrower than the insert, the usual allowance, so the ridges bite into the plastic. A hole
-// that prints too tight for the insert to start straight is opened with a 2.5 mm drill. The hole is
+// or for an M2 insert, 3 mm long and 3.0 mm across its ridges (M2 x D3 x L3). FDM: the hole is as wide
+// as the insert, which is held with a drop of super glue (that worked on the first print, whose 3.2 mm
+// holes were loose), or pressed in with a soldering iron if the hole prints tight. Nylon: super glue
+// grips it poorly, so the hole is 0.4 mm narrower and the ridges are melted into the plastic. The hole is
 // insert_depth deep, so an insert pressed in level with the post's top has 0.2 mm spare below it.
 // Below that, a narrower hole (screw_hole) goes on to insert_tip, for the tip of the board's screw
-insert_d = 2.6; insert_depth = 3.2; insert_tip = 4.0;
+insert_d = fdm ? 3.0 : 2.6; insert_depth = 3.2; insert_tip = 4.0;
 board_screw_len = 5;               // the board's two M2 screws (H1, H2), from under the head
 cuff_h = 6.0;                      // window in the end wall for the cuff plug, below the board:
 cuff_w = cuff_socket[2] + 0.6;     // as wide as the socket, and this tall ...
@@ -165,7 +174,7 @@ assert(z_seat < z_board_B - 2, "the long screws are too long: their heads would 
 assert(!fdm || H - z_socket - spacer_len <= 0.3, str("the ", spacer_len, " mm spacers would end ",
        H - z_socket - spacer_len, " mm under the rim: change the socket's depth so a whole-mm spacer ",
        "ends within 0.3 mm of it, or the screw has nothing firm to tighten against"));
-assert(!fdm || z_socket > z_seat + 1, "the spacer's socket would reach down to the screw head's hole");
+assert(!fdm || z_socket > z_seat + skin + 1, "the spacer's socket would reach down to the screw head's hole");
 assert(!board_screw_inserts || insert_tip >= board_screw_len - board_t + 0.3,
        str("the board's M2 x ", board_screw_len, " screws reach ", board_screw_len - board_t,
            " mm into their posts: make insert_tip at least 0.3 mm more"));
@@ -269,8 +278,8 @@ module foot(d) translate([0, 0, floor_t - eps]) rotate_extrude() translate([d / 
 
 module holes() {
     for (p = long_posts) translate([p[0], p[1], 0]) {
-        // the screw's hole starts straight above the head's, so it is open right through
-        translate([0, 0, z_seat - eps]) cylinder(d = screw_hole, h = H);
+        // nylon: the screw's hole starts straight above the head's; FDM: a skin is left between them
+        translate([0, 0, z_seat + (skin > 0 ? skin : -eps)]) cylinder(d = screw_hole, h = H);
         translate([0, 0, -1]) cylinder(d = head_d, h = z_seat + 1);
         if (fdm) translate([0, 0, z_socket]) cylinder(d = socket[0], h = H);
     }
@@ -326,8 +335,11 @@ module scoop() {
 }
 
 // the two tabs on the rim
-module tabs() for (x = [0, L - tab[1]])
-    translate([x, tab_y - tab[0] / 2, H - eps]) cube([tab[1], tab[0], tab[2] + eps]);
+module tabs() {
+    h = tab[0] / 2; d = tab[1]; c = tab_cut;
+    for (m = [0, 1]) translate([m * L, tab_y, H - eps]) mirror([m, 0, 0]) linear_extrude(tab[2] + eps)
+        polygon([[0, -h], [d - c, -h], [d, c - h], [d, h - c], [d - c, h], [0, h]]);
+}
 
 module back_raw() {
     tabs();
