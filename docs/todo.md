@@ -120,6 +120,34 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
   - A clock chip on the next board would do the same with nothing to press: see
     [NEXT_REVISION.md](../hardware/NEXT_REVISION.md#a-clock-chip-that-keeps-time-while-switched-off).
 
+- **Heart rate from a Bluetooth chest strap (Cardputer)** — *To explore, not
+  built.* The Cardputer could connect straight to a chest strap and save heart
+  rate next to the skin readings. It needs only firmware, no change to our
+  circuit board. Most Bluetooth straps send heart rate in one standard way
+  (the Bluetooth Heart Rate Service), so one piece of code covers most brands.
+  - **What it gives:** heart rate about once a second and, if the strap sends
+    it, the time between beats (for heart rate variability, which the skin
+    signal can't give). Walking raises heart rate too, so compare it with the
+    walking pace.
+  - **Straps:** Polar H10 (99.4% of beats right during hard exercise in
+    [one study](https://pubmed.ncbi.nlm.nih.gov/31004219/)). Garmin HRM-Dual,
+    HRM-Pro Plus, HRM 200 and HRM 600 have Bluetooth; set the 200 and 600 to
+    their "open" connection. A strap with only ANT+ (Garmin's older radio)
+    won't work: the Cardputer doesn't have it. Not checked: which Garmin
+    models send the time between beats over Bluetooth.
+  - **Already there:** the Bluetooth code in the ESP32 toolkit can connect out
+    to a strap. Today `bt_cardputer.cpp` only does the reverse, for Live
+    Stream.
+  - **First step:** a small separate test program that finds a strap, connects
+    and shows the heartbeats.
+  - **Then check:** whether Bluetooth adds noise to the skin readings (record
+    a fixed resistor with it on and off), how much battery it uses, and
+    whether there is enough memory. Keep it apart from Live Stream at first.
+  - **To build it in:** a menu item to pick a strap and remember it (so
+    walkers in a workshop don't get each other's), extra columns in the
+    recording, reconnecting without disturbing the recording, and a line on
+    the visualiser's graph.
+
 - **Airport / acoustic context** — would a microphone make sense there? The
   old proposal is `research/acoustic_aircraft_detection_proposal.md` (local
   only; also in git history before commit `1a7806a`).
