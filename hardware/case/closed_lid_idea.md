@@ -82,4 +82,6 @@ This was checked in the 3D drawing only:
 
 This lid would replace the other idea for holding the keyboard edge, a small fixed hook on the case. If the lid is dropped, the hook is still worth doing. With the hook, the case needs no extra ribs or spacers.
 
+The 3D drawing is [closed_lid/closed_lid.scad](closed_lid/closed_lid.scad). It opens in OpenSCAD, and the notes at its top say how to switch between views.
+
 The Cardputer's shape in the drawing comes from [M5Stack's own 3D model](https://github.com/m5stack/M5_Hardware) (MIT licence, © M5Stack).
