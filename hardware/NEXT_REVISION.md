@@ -31,6 +31,7 @@ Some of the later ideas affect each other; each item says how.
 | [Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket) | **Rev H** |
 | [Clearer printing](#clearer-printing) | **Rev H** |
 | [Leave only the GPS backup cell empty](#leave-only-the-gps-backup-cell-empty) | **Same as rev G** |
+| [Move or turn the cable socket](#move-or-turn-the-cable-socket) | Thoughts only: fix the cable fitting first |
 | [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Not on rev H |
 | [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Not on rev H |
 | [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Not on rev H: try snipping two legs first |
@@ -78,6 +79,18 @@ After both changes: run `./pcb layout cardputer` and `./pcb check`, and change `
 **When ordering:** mark BT1 "do not fit". `bom.csv` still lists it.
 
 **Other ways to back it up:** a capacitor for a whole day would need about 2 farads, which is too big for the board. The hardware README ("Backup cell", under "Parts") explains what a cell would and wouldn't add.
+
+## Move or turn the cable socket
+
+**Status:** thoughts only, not decided. The write-up, with pictures, is in [cable_socket_position.md](cable_socket_position.md).
+
+**What.** Move our cable socket (J1) to the other side of the EXT legs, or turn it to face them.
+
+**Why.** Today the plug's wires come out beside the long screw and can get trapped when the case closes.
+
+**What we found.** Turning it only moves the squeeze. Moving it to the other side can be built, and passed every check on a throwaway copy, but the skin sensor's data tracks then run right across the board.
+
+**Try first:** a better way of fitting the cable, with no board change. Only if the wires still get trapped is the move worth it.
 
 ## Let the Cardputer switch our board off
 
