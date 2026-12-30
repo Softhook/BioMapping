@@ -127,13 +127,13 @@ near_shelf = 2;                    // FDM: a board post nearer the shelf than th
 socket = [4.3, 2.0];               // diameter, depth
 spacer_d = 4.0;                    // the spacer: as wide as M5Stack's post, no wider
 pilot_d = 1.7; pilot_depth = 6;    // for an M2 screw to cut its own thread
-// or for an M2 insert, 3 mm long and 3.0 mm across its ridges (M2 x D3 x L3). FDM: the hole is as wide
-// as the insert, which is held with a drop of super glue (that worked on the first print, whose 3.2 mm
-// holes were loose), or pressed in with a soldering iron if the hole prints tight. Nylon: super glue
+// or for an M2 insert, 3 mm long and 3.0 mm across its ridges (M2 x D3 x L3). FDM: the hole is
+// 0.2 mm narrower, so the ridges grip; the insert is pressed in with a soldering iron. If the hole prints
+// loose, a drop of super glue holds it (that worked on the first print's 3.2 mm holes). Nylon: super glue
 // grips it poorly, so the hole is 0.4 mm narrower and the ridges are melted into the plastic. The hole is
 // insert_depth deep, so an insert pressed in level with the post's top has 0.2 mm spare below it.
 // Below that, a narrower hole (screw_hole) goes on to insert_tip, for the tip of the board's screw
-insert_d = fdm ? 3.0 : 2.6; insert_depth = 3.2; insert_tip = 4.0;
+insert_d = fdm ? 2.8 : 2.6; insert_depth = 3.2; insert_tip = 4.0;
 board_screw_len = 5;               // the board's two M2 screws (H1, H2), from under the head
 cuff_h = 6.0;                      // window in the end wall for the cuff plug, below the board:
 cuff_w = cuff_socket[2] + 0.6;     // as wide as the socket, and this tall ...
