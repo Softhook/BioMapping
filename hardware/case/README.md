@@ -234,6 +234,17 @@ Both jobs, J1 onto our board and the wires onto the EXT legs, are done with an o
 
 **FDM version with spacers:** before step 6, stand the case floor down and drop an M2 nylon spacer through each of the board's two big holes (H3, H4) into the socket in the post below. It should stand upright by itself. If one won't go in, twist a 4.5 mm drill into that socket by hand to open it a little. Then lower the Cardputer onto the case, screen up, instead of laying the case on the Cardputer, so the spacers can't fall out. Hold the two together, turn them over and put the screws in. Tighten until the screw stops against the spacer. If a hairline gap then shows along the seam next to one screw, that spacer is a little too long: the print's layers, its shrinking and the spacer's own size can each add up to 0.1 mm. Take it out and rub its end on fine sandpaper laid flat, a few strokes at a time, until the gap closes.
 
+**FDM version, one spacer glued to the Cardputer (an idea from 30 December, not tried yet).** The cable's wires pass very close to the long screw beside the EXT legs (H4, x 54.5), and can get trapped there as the case closes. Gluing that spacer onto the Cardputer's own board, standing on the brass screw hole, turns it into a fixed pillar: no wire can get between the spacer and the screw hole, and the wires can be laid round it and taped down while the Cardputer is still open. When the case goes on, the pillar passes through the board's big hole into the socket in the post below. Do this after soldering the cable (step 1) and before plugging it in (step 5):
+
+1. Unplug the battery. Try it dry first: hold the spacer on the brass hole with an M2 × 12 mm screw, turned in gently by about 2 mm. Don't use the M2 × 16 case screw: with only the spacer under its head, it would go in too deep. Lay the wires round the spacer and see how they sit.
+2. Lightly roughen the outside of the spacer's foot. Nylon is the better choice here, because glue doesn't grip POM well.
+3. Put a trace of grease on the screw and hold the spacer on with it again, so it stands straight while the glue sets.
+4. Put a small ring of thick epoxy round the outside of the foot only. Glue under the spacer would make it stand too tall, and the case wouldn't close fully. Keep glue out of the brass thread, or the case screw won't go in.
+5. Let it set fully, then take the screw out.
+6. Run the wires on the EXT side of the pillar, not between it and the battery, and tape them flat. Check that no wire lies across its top.
+
+The other spacer (H3) stays loose: drop it into its socket as above, then lower the Cardputer onto the case. The pillar must stand very straight, because its socket leaves only about 0.15 mm on each side; if it won't go in, open the socket with the 4.5 mm drill as above. If the pillar turns out a little too long, sand its free end. This is for the FDM version only: the nylon version has its own printed tube there, and M5Stack's back won't fit while the spacer is glued on.
+
 ## What is still open
 
 The drawing is complete, but some of its numbers come from M5Stack's model and a photo, not from the real Cardputer:
