@@ -120,6 +120,34 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
   - A clock chip on the next board would do the same with nothing to press: see
     [NEXT_REVISION.md](../hardware/NEXT_REVISION.md#a-clock-chip-that-keeps-time-while-switched-off).
 
+- **Cardputer: save the GPS's memory to the SD card (quicker locks)** — *To
+  explore, not built.* The GPS forgets where the satellites are when the power
+  switch goes off. It can send out a copy of its memory, which we could save
+  and send back at the next switch-on. u-blox describes this for devices with
+  no backup battery. It needs only firmware, no change to our circuit board.
+  - **It needs the time first.** The GPS can't use the copy until it knows the
+    date and time, and the Cardputer loses both when switched off. So `Get
+    Time` (above) comes first. Without Wi-Fi, we could wait for the time from
+    a satellite and then send the copy, which should help less. Send nothing
+    if the time is in doubt: a wrong time can make the GPS worse.
+  - **What to expect:** best within about 4 hours. For the next few days it
+    helps some, at a similar time of day. About 12 hours later it helps
+    little, because mostly different satellites are overhead. In open sky a
+    start without memory takes only 23–28 seconds, so the real gain would be
+    where the signal is weak, such as between buildings.
+  - **First step:** a small test program that copies the memory, wipes the
+    GPS, then times the lock with and without the copy. No SD card needed.
+    About ten tries each way, in the open and on a narrow street. Build the
+    rest only if the copy clearly wins.
+  - **To build it in:** save when a recording ends, before the GPS sleeps
+    (switching off before that loses the new copy). The copy only works with
+    the GPS that made it, so store that GPS's ID with it.
+  - **Messages:** `UBX-MGA-DBD` to ask for the copy and send it back (many
+    messages of up to 172 bytes, then a `UBX-MGA-ACK` with the count), and
+    `UBX-MGA-INI-TIME_UTC` for the time. Wait for `UBX-NAV-AOPSTATUS` to show
+    idle before saving. The total size isn't in the manual, so measure it.
+    See the integration manual §3.11.4 and the interface description §3.13.4.
+
 - **Heart rate from a Bluetooth chest strap (Cardputer)** — *To explore, not
   built.* The Cardputer could connect straight to a chest strap and save heart
   rate next to the skin readings. It needs only firmware, no change to our
