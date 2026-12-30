@@ -35,6 +35,8 @@ CASE = os.path.join(HARDWARE, "case")
 SCAD = os.path.join(CASE, "cardputer_back.scad")
 BOARD_SCAD = os.path.join(CASE, "board.scad")
 PROCESSES = ("nylon", "fdm")
+# What each is called in its file names. cardputer_back_fdm_v1.stl is the first print, kept as it was: never written here
+NAMES = {"nylon": "nylon", "fdm": "fdm_v2"}
 STLS = {"back": "cardputer_back_{}.stl", "rim_test": "cardputer_back_{}_rim_test.stl"}
 PICTURE = os.path.join(CASE, "cardputer_back_{}.png")
 
@@ -210,7 +212,7 @@ def make(picture=True):
     problems = 0
     for process in PROCESSES:
         for part, pattern in STLS.items():
-            name = pattern.format(process)
+            name = pattern.format(NAMES[process])
             ok, msg = run_scad(part, process, os.path.join(CASE, name))
             if not ok:
                 print(msg)
@@ -228,7 +230,7 @@ def make(picture=True):
         print(f"  GPS to the {metal} in {ref}: {d} mm{flag}")
     if picture:
         for process in PROCESSES:
-            out = PICTURE.format(process)
+            out = PICTURE.format(NAMES[process])
             ok, msg = run_scad("back", process, out, ["--render", "--imgsize=1400,1000", "--viewall", "--autocenter",
                                                       "--camera=0,0,0,40,0,200,0", "--colorscheme=Tomorrow"])
             print(f"  picture: {os.path.relpath(out)}" if ok else "  (no picture: " + msg.strip()[-200:] + ")")

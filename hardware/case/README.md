@@ -2,6 +2,16 @@
 
 A new back for the Cardputer ADV, printed in one piece. It replaces M5Stack's own back and holds two things: the Cardputer's battery, as before, and our GSR + GPS board underneath it. The board is wired to the Cardputer inside the case, so there is no flex tail and nothing sticks out.
 
+**Which file is which:**
+
+| File | What it is | How to tell it apart |
+|---|---|---|
+| `cardputer_back_fdm_v1.stl` | **Version 1: the first print** (11 December), in use with the first board inside. Kept exactly as it was printed, so it can be printed again | `Bio Mapping 2` on the outside; sharp edge by the EXT socket; no tabs on the rim; insert holes 3.2 mm |
+| `cardputer_back_fdm_v2.stl` | **Version 2: the next print**, not printed yet | No lettering; that edge is rounded; two tiny tabs on the rim, one at each short end; insert holes 2.8 mm |
+| `cardputer_back_nylon.stl` | The same as version 2, for a nylon print service. Not printed yet | Lettering; two thin tubes up to the rim |
+
+Both FDM versions fit the same board, screws and spacers. `./pcb case` makes version 2 and the nylon one, and never touches version 1.
+
 **Status (30 December 2026):** the FDM version has been printed once (see "First FDM print" below); the nylon version has not been ordered. Since 30 November there are two versions, one for a nylon print service and one for a filament (FDM) printer in PC-ABS: see "Two versions" below. The circuit board (rev G) is laid out to fit inside the case, and its checks pass (`./pcb check cardputer`: no ERC or DRC problems, all 18 layout limits met). The case's STL files are made from `cardputer_back.scad`. In 3D, the board, every part, both plugs and the screw heads clear the case (`./pcb case`). Both checks were run again after the last changes below.
 
 An outside review of the case and board (24 November) was acted on the same day. Its four open questions are now decided:
@@ -15,7 +25,7 @@ Since the review, J1 has moved 3.1 mm towards the EXT socket (now centred at x 5
 
 **The first print felt a bit loose and fragile, held on by just the two long screws (reported 30 December).** Two likely causes, still to be proved. It was put together without spacers, so the screws had nothing firm to tighten against (see "Two versions"). And our drawing had missed the two small tabs on M5Stack's rim, which stop the back sliding or twisting. The tabs are now drawn. **Before the next print:** try the first print with two spacers fitted, and see whether it feels solid.
 
-Nothing is left to measure before the next print: the first print settled measurements 1 and 7. It was held on with M2 × 16 socket cap screws, and they worked well. The cuff plug comes out fine, and the finger scoop round it helps. Measurement 2 was meant to be done before the board was ordered; the first board has since been made and works, but nobody has written down whether everything clears inside the closed case. Test 1 passed on 25 November. See "What is still open".
+Nothing is left to measure before the next print: the first print settled measurements 1 and 7. It was held on with M2 × 16 socket cap screws, and they worked well. The cuff plug comes out fine, and the finger scoop round it helps. Measurement 2 was meant to be done before the board was ordered; since then the first board (rev G) has been fitted inside the first print and is in use there. Test 1 passed on 25 November. See "What is still open".
 
 **First FDM print (11 December).** The FDM version was printed once, and it came out well. It was assembled without spacers: each long screw simply runs on up through the case to the Cardputer. A new print means sending it away, so the drawing keeps as close as it can to that print. Only these things have changed:
 
@@ -35,7 +45,7 @@ The two versions differ in the posts under and round the board, and, since the f
 
 | | Nylon version | FDM version |
 |---|---|---|
-| Files | `cardputer_back_nylon.stl`, `cardputer_back_nylon_rim_test.stl` | `cardputer_back_fdm.stl`, `cardputer_back_fdm_rim_test.stl` (and `cardputer_back_fdm_v1.stl`: the first print, kept for comparison) |
+| Files | `cardputer_back_nylon.stl`, `cardputer_back_nylon_rim_test.stl` | `cardputer_back_fdm_v2.stl`, `cardputer_back_fdm_v2_rim_test.stl` (and `cardputer_back_fdm_v1.stl`: the first print, kept for comparison) |
 | Made by | a print service, in Nylon 12 (SLS or MJF: powder printers) | a filament (FDM) printer, in PC-ABS or ABS |
 | Long screw posts above the board | printed: 4 mm across, up to the rim, like M5Stack's | not printed: the long posts stop under the board. Each screw runs on up to the Cardputer by itself, or through an optional bought M2 nylon spacer (4 mm across, 10 mm long) standing in a socket in the post's top |
 | Posts under the board | long posts 7 mm across, board posts 6 mm | long posts 9 mm, board posts 7.5 mm, each with a rounded foot where it meets the floor. The H1 post is joined to the shelf in its corner |
@@ -55,7 +65,7 @@ The nylon version, seen from the open side: the EXT opening in the near wall, th
 
 The FDM version, seen the same way: the long posts stop at the board, and every post is thicker, with a rounded foot.
 
-![The FDM version, seen from the open side: thicker posts that stop at the board, with rounded feet](cardputer_back_fdm.png)
+![The FDM version, seen from the open side: thicker posts that stop at the board, with rounded feet](cardputer_back_fdm_v2.png)
 
 ## Why replace the back instead of adding a cover
 
@@ -277,7 +287,7 @@ Send me the log. I compare the signal strength of the four strongest satellites,
 
 ### Test 3: fit
 
-Print the rim test of the version you will use, in the same plastic and on the same printer as the back: `cardputer_back_nylon_rim_test.stl` or `cardputer_back_fdm_rim_test.stl`. It is the battery layer of the new back (6.5 mm) on a 1 mm plate. The plate stands exactly where M5Stack's floor was, so nothing of the Cardputer can be there, and it joins the walls (and, in the nylon version, both screw tubes) into one piece. For the FDM version this test matters most, because PC-ABS and ABS shrink a little as they cool. It takes about an hour instead of several. Try it on the Cardputer with the battery in place. Check that the rim sits flat all round, the battery fits, the EXT socket and headphone socket line up with their openings, and the two screw holes sit over the screw inserts (an M2 screw should go in by hand). Check that the two tabs drop into the notches in the ends of the Cardputer's circuit board. If the rim won't close at an end, that tab is too big: trim it with a knife or a small file. Also check the closed-off strap corner: M5Stack's back was open there from the rim down 3.5 mm, and ours is solid. It must meet the Cardputer's corner without a gap or a bump. Then print the whole back.
+Print the rim test of the version you will use, in the same plastic and on the same printer as the back: `cardputer_back_nylon_rim_test.stl` or `cardputer_back_fdm_v2_rim_test.stl`. It is the battery layer of the new back (6.5 mm) on a 1 mm plate. The plate stands exactly where M5Stack's floor was, so nothing of the Cardputer can be there, and it joins the walls (and, in the nylon version, both screw tubes) into one piece. For the FDM version this test matters most, because PC-ABS and ABS shrink a little as they cool. It takes about an hour instead of several. Try it on the Cardputer with the battery in place. Check that the rim sits flat all round, the battery fits, the EXT socket and headphone socket line up with their openings, and the two screw holes sit over the screw inserts (an M2 screw should go in by hand). Check that the two tabs drop into the notches in the ends of the Cardputer's circuit board. If the rim won't close at an end, that tab is too big: trim it with a knife or a small file. Also check the closed-off strap corner: M5Stack's back was open there from the rim down 3.5 mm, and ours is solid. It must meet the Cardputer's corner without a gap or a bump. Then print the whole back.
 
 ### Test 4: the printed board's GSR circuit (first board)
 
@@ -313,7 +323,7 @@ Both versions:
 - **Plastic:** Nylon 12, printed by SLS or MJF (for example JLC3DP). This gives the strongest and most accurate part, and copes well with the thin tubes on the long posts.
 - **Settings:** the service's own.
 
-**FDM version** (`cardputer_back_fdm.stl`), on a filament printer:
+**FDM version** (`cardputer_back_fdm_v2.stl`), on a filament printer:
 
 - **Plastic:** PC-ABS or ABS. PETG or ASA also work. Not PLA: it softens at about 55 °C (a sunny car, or a warm battery in a pocket).
 - **Printer:** PC-ABS and ABS need an enclosed printer, or the corners lift off the bed as they cool. A brim helps.
@@ -338,7 +348,7 @@ In `hardware/`, run:
 ./pcb case
 ```
 
-It writes `board.scad`, builds both versions' STL files (the back and its rim test, for nylon and for FDM), runs the fit check and the outside check on each version and prints the GPS's distance to the metal in each screw hole (the long screws' heads and the inserts, which sit at the GPS's height). It also draws the two pictures near the top of this page (`cardputer_back_nylon.png`, `cardputer_back_fdm.png`). After changing the board (`./pcb layout cardputer`), run it again.
+It writes `board.scad`, builds both versions' STL files (the back and its rim test, for nylon and for FDM), runs the fit check and the outside check on each version and prints the GPS's distance to the metal in each screw hole (the long screws' heads and the inserts, which sit at the GPS's height). It also draws the two pictures near the top of this page (`cardputer_back_nylon.png`, `cardputer_back_fdm_v2.png`). After changing the board (`./pcb layout cardputer`), run it again.
 
 ### How it was checked
 
@@ -359,10 +369,10 @@ It writes `board.scad`, builds both versions' STL files (the back and its rim te
 - `cardputer_back.scad`: the drawing.
 - `board.scad`: the board's numbers, written by `./pcb case`.
 - `cardputer_back_nylon.stl`: the back for a nylon print service (SLS or MJF), ready to send.
-- `cardputer_back_fdm.stl`: the back for a filament printer in PC-ABS, ready for the slicer.
+- `cardputer_back_fdm_v2.stl`: the back for a filament printer in PC-ABS, ready for the slicer.
 - `cardputer_back_fdm_v1.stl`: the FDM back as first printed (11 December), before the changes listed near the top. Kept for comparison, and it can be printed again as it was; not made by `./pcb case`.
-- `cardputer_back_nylon_rim_test.stl`, `cardputer_back_fdm_rim_test.stl`: each version's battery layer on a 1 mm plate, for Test 3.
-- `cardputer_back_nylon.png`, `cardputer_back_fdm.png`: the pictures near the top of this page, drawn by `./pcb case`.
+- `cardputer_back_nylon_rim_test.stl`, `cardputer_back_fdm_v2_rim_test.stl`: each version's battery layer on a 1 mm plate, for Test 3.
+- `cardputer_back_nylon.png`, `cardputer_back_fdm_v2.png`: the pictures near the top of this page, drawn by `./pcb case`.
 - `viewer.html`: the case, board, screws and inserts in 3D. Open it in a browser ([online copy](https://softhook.github.io/BioMapping/hardware/case/viewer.html); GitHub's own file page only shows the code). It has buttons for set views (back, side, cuff end, inside, board), can show the case see-through, and can load another STL file. **Case Only** shows the printed back on its own, with its size. **Version** switches between the nylon and FDM backs. Side Fit (see-through) shows the difference best: the posts under the board, and the nylon version's tubes above it. The FDM version is shown without spacers. Both case models are stored inside the page, so they don't change when `./pcb case` runs. The Cardputer's top half (shell, keys, screen bezel, Stamp module) is M5Stack's own model (`Cardputer-Adv.stl`, MIT licence, © M5Stack), also stored inside the page; the screen and its picture are added. After changing the drawing, store the new models in the page again (until then, **Load .stl** shows a new STL, but on its own: without the board, the screws or the Cardputer).
 - `IMG_20261123_145254345_HDR.jpg`, `IMG_20261123_145307462_HDR.jpg`: the Cardputer ADV with its back removed, showing the battery, the EXT legs and their labels.
 - `adv3.stl`: see the licence note above. Ignored by git.

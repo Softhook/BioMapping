@@ -14,7 +14,8 @@
 //          every post is thicker (at least 2 mm of wall) and has a rounded
 //          foot where it meets the floor. No lettering on the outside (a
 //          filament printer's first layer blurs it).
-//          cardputer_back_fdm_v1.stl is its first print, kept for comparison.
+//          Its STL is cardputer_back_fdm_v2.stl. cardputer_back_fdm_v1.stl is
+//          the first print, kept as it was: this drawing no longer makes it.
 // Everything else is the same in both.
 //
 // Make the STL files with `./pcb case` (in hardware/): it writes board.scad
