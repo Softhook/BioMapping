@@ -6,11 +6,12 @@ Changes to make the next time the board layout changes. Today's Cardputer board 
 
 The next board, rev H, is a small run of five or six. We keep it very close to rev G, because rev G already measures well. **It must work with the same case, cable and firmware as rev G, and the skin sensor circuit stays as it is.**
 
-**Three changes:**
+**Two changes:**
 
 1. **[Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket)**, so the tight plug is less likely to pull the socket off the board.
-2. **[The GPS backup parts are not fitted](#dont-fit-the-gps-backup-parts)**, but their pads stay.
-3. **[Clearer printing](#clearer-printing)** on the board.
+2. **[Clearer printing](#clearer-printing)** on the board.
+
+**The GPS backup circuit stays as it is on rev G:** the factory fits D1, R8 and C8, and [only the backup cell (BT1) is left empty](#leave-only-the-gps-backup-cell-empty).
 
 **Not on this board:** everything else below. That includes the clock chip, reading the battery and any new sensors.
 
@@ -18,7 +19,6 @@ The next board, rev H, is a small run of five or six. We keep it very close to r
 
 **Before ordering,** use the rev G boards still to be assembled:
 
-- Take R8 and C8 off one board, and check that its GPS still finds its position, sleeps and wakes as normal.
 - Try [snipping the two legs](../docs/cardputer_ext_replacement.md#try-this-first-snip-two-legs) on the next Cardputer, to see if the soldering gets easier.
 - Write down anything that is annoying to build.
 
@@ -29,8 +29,8 @@ Some of the later ideas affect each other; each item says how.
 | Item | Status |
 |---|---|
 | [Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket) | **Rev H** |
-| [Don't fit the GPS backup parts](#dont-fit-the-gps-backup-parts) | **Rev H** |
 | [Clearer printing](#clearer-printing) | **Rev H** |
+| [Leave only the GPS backup cell empty](#leave-only-the-gps-backup-cell-empty) | **Same as rev G** |
 | [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Not on rev H |
 | [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Not on rev H |
 | [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Not on rev H: try snipping two legs first |
@@ -47,26 +47,7 @@ Some of the later ideas affect each other; each item says how.
 
 **Why.** The plug is very tight, and only those two tabs hold the socket down. More copper makes the pads less likely to peel off the board. It doesn't stop the solder itself cracking, so a little epoxy round the socket is still worthwhile.
 
-**Tried on a throwaway copy** with 2.5 × 4.4 mm pads (and with the backup parts removed): the wiring, spacing, ground and case checks all passed. Software can't show how strong the socket will be.
-
-## Don't fit the GPS backup parts
-
-**Status:** decided for rev H.
-
-**What.** Leave four parts off: BT1 (the backup cell), D1 (the diode that charges it), R8 (the 3.3 kΩ resistor that limits the charge) and C8 (the 1 µF capacitor on the GPS's backup pin). Keep their pads, so the layout doesn't change and a backup can still be tried by hand.
-
-**Why.** The cell (Seiko MS421R) can't be bought in the UK, so rev G boards are built with BT1 empty. With no cell, the other three parts do nothing useful. With none fitted, the GPS's backup pin (V_BCKP, pin 3) is left unconnected, which is what u-blox's integration manual (section 4.1.3) asks for when there is no backup.
-
-**What changes in use.** Nothing we expect. The GPS already forgets everything at switch-off, and it keeps its memory from the main supply while the Cardputer sleeps. The one difference: C8 can carry that memory over a flicker in the supply of up to about 50 ms. This comes from the datasheets, not a test, so check it on a rev G board first (see "Before ordering").
-
-**Other ways to back it up:** a capacitor for a whole day would need about 2 farads, which is too big for the board. The hardware README ("Backup cell", under "Parts") explains what a cell would and wouldn't add.
-
-**Where to change it:**
-
-- `pcbtools/fab.py`: leave the four parts out of the factory's parts list and placement file for the Cardputer, and take the backup cell's oven limit and supplier out of the notes.
-- `README.md` (in this folder) and `BUILD_COSTS.md`: say that none of the four is fitted.
-
-The Flipper board shares this part of the design (`gps_block()` in `pcbtools/schematic.py`), so make the change for the Cardputer only.
+**Tried on a throwaway copy** with 2.5 × 4.4 mm pads (that copy also had the GPS backup parts removed): the wiring, spacing, ground and case checks all passed. Software can't show how strong the socket will be.
 
 ## Clearer printing
 
@@ -77,7 +58,26 @@ The Flipper board shares this part of the design (`gps_block()` in `pcbtools/sch
 - "3.3V" beside C5.
 - A warning at the cable socket that the red wire is not 5 V.
 
-After all three changes: run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py` to H.
+After both changes: run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py` to H.
+
+## Leave only the GPS backup cell empty
+
+**Status:** decided. The same as rev G, so nothing changes in the layout.
+
+**What.** The factory fits D1 (the diode that charges the backup cell), R8 (the 3.3 kΩ resistor that limits the charge) and C8 (the 1 µF capacitor on the GPS's backup pin). Only BT1, the cell itself, is left empty.
+
+**Why.**
+
+- The cell (Seiko MS421R) can't be bought in the UK.
+- The other three parts work on rev G, which has recorded real walks with them fitted. Leaving them off follows u-blox's advice for a board with no backup (integration manual, section 4.1.3), but we haven't tried it.
+- They are small and sit close to the GPS, which too much heat can damage. With them fitted, adding a backup later means soldering one part by hand, not four.
+- C8 can also carry the GPS's memory over a flicker in the supply of up to about 50 ms (worked out from the datasheets, not tested).
+
+**What it costs.** About 5p of parts per board, plus the factory's charge for loading three more kinds of part: roughly £3.50 to £7 for the whole order at JLCPCB (December 2026, check the quote).
+
+**When ordering:** mark BT1 "do not fit". `bom.csv` still lists it.
+
+**Other ways to back it up:** a capacitor for a whole day would need about 2 farads, which is too big for the board. The hardware README ("Backup cell", under "Parts") explains what a cell would and wouldn't add.
 
 ## Let the Cardputer switch our board off
 
