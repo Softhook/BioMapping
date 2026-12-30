@@ -135,7 +135,7 @@ These come from M5Stack's 3D model and from photos, not from measurements of a r
 
 - **Room for the cable socket.** J1 stands 4.25 mm up from the board's inner face, into the strip between the EXT edge and the battery. M5Stack's Lego tubes and add-on screw slots filled that space to within 1 mm of the Cardputer's board, so nothing there should stand taller than 1 mm. Check it on the real Cardputer (case README, measurement 2). With the paper copy laid on, J1 must sit over flat board, clear of the EXT socket's body, the headphone socket and the flat-cable socket beside it.
 - **Room for the screw heads.** The heads of the board's two M2 screws (H1, H2) are on the inner face, 1.6 mm tall. Nothing under them on the Cardputer's board may stand taller than about 4.5 mm.
-- **The long screws.** Measure M5Stack's back screws first (case README, measurement 1). The case's screw length, and how far each screw reaches into the Cardputer, are settings in `case/cardputer_back.scad`.
+- **The long screws.** M2 × 16 socket cap screws fitted the first printed case well (11 December), so there is nothing left to measure. The case's screw length, and how far each screw reaches into the Cardputer, are settings in `case/cardputer_back.scad`.
 - **The ADC clock on G3.** Test 1 in the case README checks it on the prototype.
 
 ## Paper fit test (Cardputer)

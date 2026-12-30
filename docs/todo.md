@@ -309,9 +309,10 @@ What was fixed, tested and rejected, or left alone is in
 - **Server upload** — push live data on to a server (e.g. for a flight-radar
   link). The Flipper → browser half already exists as Live Stream / `live.html`;
   this is only the onward upload.
-- **Physical form factor** — 3D-printed case. Cardputer: drawn as a
-  replacement back ([hardware/case/](../hardware/case/README.md)), not yet
-  printed. Flipper: nothing yet.
+- **Physical form factor** — 3D-printed case. Cardputer: a
+  replacement back ([hardware/case/](../hardware/case/README.md)), printed once
+  on 11 December. It felt a bit loose, so the next print has two small tabs.
+  First, try two spacers in the first print. Flipper: nothing yet.
 - **Cardputer battery percentage curve** — `battery_pct()`
   (`firmware/cardputer/src/battery_rules.c`) uses a table measured on
   affix-kitty (19 Dec), not M5Stack's straight line from 3.3 V (0%) to

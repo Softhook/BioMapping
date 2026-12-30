@@ -16,7 +16,7 @@ The step-by-step record of how the port was built (steps 1–11, each with its c
 
 - **Firmware: built, and working on the prototype board.** Every mode runs on a real Cardputer ADV: `GPS + GSR`, `GSR Only`, `Live Stream`, `Wi-Fi Files`, `GSR Audio` and `Options`, with the calibration wizard. It writes the same CSV files as the Flipper. The host tests pass, and the on-device tests passed before the GPS changes of 24 November (section 5). Some recent changes still need checking on the device (section 6).
 - **Circuit board: rev G is being made.** JLCPCB's photos of the first assembled board were checked on 2 December and matched the design.
-- **Case: drawn, not yet printed.** There are two versions, nylon and filament. Test 1 (the ADC clock on G3) passed on 25 November. The measurements and Tests 2–4 are still to do.
+- **Case (30 December): printed once, in filament, on 11 December.** It came out well but felt a bit loose. The drawing has been improved since, and is ready for a second print once two spacers have been tried in the first one. The nylon version has not been printed. Tests 2 and 3 and part of Test 4 are still to do (case README).
 - **Not done yet: walks wearing both devices.** Until then, the Cardputer's results can't be taken as the same as the Flipper's.
 
 ---
@@ -39,7 +39,7 @@ What that means:
 - **Easier to build many.** One printed board inside a printed back, instead of wiring onto a Flipper prototyping board.
 - **Installing is different.** The firmware is flashed over USB from a computer, not copied to the SD card. The README's Quick Start doesn't cover the Cardputer yet.
 - **No EM data.** Cardputer walks have no radio columns, so the EM Fog and RF views stay empty for them. A collective map can mix walks from both devices, but its EM layer only covers the Flipper walks.
-- **Carried screen-down.** The GPS on the back has to face the sky, so the screen faces down while walking. Decided for rev G: carry it GPS side up (`GPS` is marked on the back). The typed-notes plan builds on this: turning the device over opens a note.
+- **Carried screen-down.** The GPS on the back has to face the sky, so the screen faces down while walking. Decided for rev G: carry it GPS side up (a rounded outline on the back marks the GPS). The typed-notes plan builds on this: turning the device over opens a note.
 
 ---
 
@@ -47,7 +47,7 @@ What that means:
 
 ### How the board connects
 
-The board (`hardware/biomap_cardputer/`, rev G, 79.8 × 49.8 mm) sits inside a printed back that replaces M5Stack's own. The battery stays where it is, and the board lies where M5Stack's floor was, with the GPS facing out. A short cable joins the two: its wires are soldered onto the legs of the EXT socket inside the Cardputer, and its plug latches into a JST GH socket on the board. Nothing sticks out. The device becomes about 33.5 mm thick (19.6 mm as sold), which leaves u-blox's 5 mm of plastic clearance over the GPS. The details are in the case README and in the hardware README under "How the Cardputer connects".
+The board (`hardware/biomap_cardputer/`, rev G, 79.8 × 49.8 mm) sits inside a printed back that replaces M5Stack's own. The battery stays where it is, and the board lies where M5Stack's floor was, with the GPS facing out. A short cable joins the two: its wires are soldered onto the legs of the EXT socket inside the Cardputer, and its plug latches into a JST GH socket on the board. Nothing sticks out. The device becomes about 31.5 mm thick (19.6 mm as sold). That leaves a gap of 3 mm over the GPS (3.8 mm right above it), less than the 5 mm u-blox asks for, to keep the case thinner. Test 2 in the case README checks whether that costs any signal. The details are in the case README and in the hardware README under "How the Cardputer connects".
 
 **Which edge?** In [M5Stack's drawing of the Cardputer ADV](https://m5stack-doc.oss-cn-shenzhen.aliyuncs.com/1178/K132-Adv-cardputer-ADV.pdf), the two M2 screw holes (and so the EXT socket) are at the **screen end** of the device. `cardputer.py` and the hardware docs call this the "bottom edge", because it is at the bottom when you look at the back.
 
@@ -368,7 +368,7 @@ By hand, on battery:
 
 1. Test 4 in the case README: the board's GSR circuit. The zero should fall from about −313 counts on the prototype to under about 10.
 2. GSR noise and battery life with the board on the Cardputer's own 5 V.
-3. The case: measurements 1–8 and Tests 2–3 in the case README, then print it.
+3. The case: try two spacers in the first print, then order the second. Tests 2 and 3 and the open measurements are in the case README.
 
 ### Side-by-side walks
 
