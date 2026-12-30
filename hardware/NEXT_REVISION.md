@@ -2,44 +2,86 @@
 
 Changes to make the next time the board layout changes. Today's Cardputer board is rev G. Nothing on this list has been done yet. Take an item off the list once it is in the board.
 
-Only the first item is decided. The others are ideas from earlier notes, each with what to check before choosing it. Some of them affect each other; each item says how.
+## What we've decided (30 December 2026)
+
+The next board, rev H, is a small run of five or six. We keep it very close to rev G, because rev G already measures well. **It must work with the same case, cable and firmware as rev G, and the skin sensor circuit stays as it is.**
+
+**Three changes:**
+
+1. **[Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket)**, so the tight plug is less likely to pull the socket off the board.
+2. **[The GPS backup parts are not fitted](#dont-fit-the-gps-backup-parts)**, but their pads stay.
+3. **[Clearer printing](#clearer-printing)** on the board.
+
+**Not on this board:** everything else below. That includes the clock chip, reading the battery and any new sensors.
+
+**Better done without a new board** (all in [docs/todo.md](../docs/todo.md)): getting the time over Wi-Fi, saving the GPS's memory to the SD card for quicker locks, and heart rate from a Bluetooth chest strap.
+
+**Before ordering,** use the rev G boards still to be assembled:
+
+- Take R8 and C8 off one board, and check that its GPS still finds its position, sleeps and wakes as normal.
+- Try [snipping the two legs](../docs/cardputer_ext_replacement.md#try-this-first-snip-two-legs) on the next Cardputer, to see if the soldering gets easier.
+- Write down anything that is annoying to build.
+
+## The full list
+
+Some of the later ideas affect each other; each item says how.
 
 | Item | Status |
 |---|---|
-| [Leave out the GPS backup cell and its parts](#leave-out-the-gps-backup-cell-and-its-parts) | Decided |
-| [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Idea |
-| [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Idea |
-| [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Idea: try snipping two legs first |
-| [A different GPS module (DAN-F10N)](#a-different-gps-module-dan-f10n) | Idea: test on walks first |
-| [Protection on the cuff socket](#protection-on-the-cuff-socket) | Small, low priority |
-| [A clock chip that keeps time while switched off](#a-clock-chip-that-keeps-time-while-switched-off) | To investigate |
-| [Flip the cuff current's direction](#flip-the-cuff-currents-direction) | Test first: salty paper strip test |
+| [Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket) | **Rev H** |
+| [Don't fit the GPS backup parts](#dont-fit-the-gps-backup-parts) | **Rev H** |
+| [Clearer printing](#clearer-printing) | **Rev H** |
+| [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Not on rev H |
+| [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Not on rev H |
+| [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Not on rev H: try snipping two legs first |
+| [A different GPS module (DAN-F10N)](#a-different-gps-module-dan-f10n) | Not on rev H: test on walks first |
+| [Protection on the cuff socket](#protection-on-the-cuff-socket) | Not on rev H: low priority |
+| [A clock chip that keeps time while switched off](#a-clock-chip-that-keeps-time-while-switched-off) | Not on rev H: try `Get Time` first |
+| [Flip the cuff current's direction](#flip-the-cuff-currents-direction) | Not on rev H: salty paper strip test first |
 
-## Leave out the GPS backup cell and its parts
+## Bigger pads under the cuff socket
 
-**Status:** decided.
+**Status:** decided for rev H.
 
-**What.** Remove four parts: BT1 (the backup cell), D1 (the diode that charges it), R8 (the 3.3 kΩ resistor that limits the charge) and C8 (the 1 µF capacitor on the GPS's backup pin). All four are there only for the backup cell. Leave the GPS's backup pin (V_BCKP, pin 3) unconnected.
+**What.** Make the copper under the two side tabs of the cuff socket (J2) about twice as big. The socket stays in the same place.
 
-**Why.** The cell (Seiko MS421R) can't be bought in the UK, so rev G boards are built with BT1 empty, and the GPS finds its position quickly enough without it. With no cell, the other three parts do nothing useful. u-blox's integration manual (section 4.1.3) says to leave the backup pin unconnected when no backup supply is used. On rev G, D1 and R8 hold it a little under 3.3 V instead, which does no harm. The hardware README ("Backup cell", under "Parts") explains what a cell would and wouldn't add.
+**Why.** The plug is very tight, and only those two tabs hold the socket down. More copper makes the pads less likely to peel off the board. It doesn't stop the solder itself cracking, so a little epoxy round the socket is still worthwhile.
 
-**What it gives.** Three fewer parts to buy and place, and free space just below the GPS. A bigger GPS module would need that space (see `docs/motion_sensing.md`, "Does it fit on the Cardputer board?").
+**Tried on a throwaway copy** with 2.5 × 4.4 mm pads (and with the backup parts removed): the wiring, spacing, ground and case checks all passed. Software can't show how strong the socket will be.
 
-**What it costs.** No way to add a backup cell by hand later. The MS621R hand-fit in the README needs the BT1 pads, D1 and R8. If that option matters, keep the pads but mark the four parts "do not fit". That needs no layout change: the factory just leaves them empty.
+## Don't fit the GPS backup parts
+
+**Status:** decided for rev H.
+
+**What.** Leave four parts off: BT1 (the backup cell), D1 (the diode that charges it), R8 (the 3.3 kΩ resistor that limits the charge) and C8 (the 1 µF capacitor on the GPS's backup pin). Keep their pads, so the layout doesn't change and a backup can still be tried by hand.
+
+**Why.** The cell (Seiko MS421R) can't be bought in the UK, so rev G boards are built with BT1 empty. With no cell, the other three parts do nothing useful. With none fitted, the GPS's backup pin (V_BCKP, pin 3) is left unconnected, which is what u-blox's integration manual (section 4.1.3) asks for when there is no backup.
+
+**What changes in use.** Nothing we expect. The GPS already forgets everything at switch-off, and it keeps its memory from the main supply while the Cardputer sleeps. The one difference: C8 can carry that memory over a flicker in the supply of up to about 50 ms. This comes from the datasheets, not a test, so check it on a rev G board first (see "Before ordering").
+
+**Other ways to back it up:** a capacitor for a whole day would need about 2 farads, which is too big for the board. The hardware README ("Backup cell", under "Parts") explains what a cell would and wouldn't add.
 
 **Where to change it:**
 
-- `pcbtools/schematic.py`: the four parts (`part("D1", ...)` to `part("C8", ...)`), the schematic drawing of them, and the GPS's pin 3, which should no longer join `GPS_BCKP`.
-- `pcbtools/boards/cardputer.py`: their positions and their tracks (the "backup cell" tracks). The same in `pcbtools/boards/flipper.py` if the Flipper board is ever ordered again.
-- `pcbtools/fab.py`: the factory notes still mention the backup cell's oven limit and its supplier.
-- `pcbtools/case.py`: BT1's height in the list of part heights.
-- `README.md` (in this folder): the "GPS half" paragraph, the list of the module's own circuit, the C8 paragraph, "Backup cell" under "Parts", and the oven limits.
-- `BUILD_COSTS.md`: the BT1 row in the parts table and the backup cell note for the assembler.
-- Then run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py`.
+- `pcbtools/fab.py`: leave the four parts out of the factory's parts list and placement file for the Cardputer, and take the backup cell's oven limit and supplier out of the notes.
+- `README.md` (in this folder) and `BUILD_COSTS.md`: say that none of the four is fitted.
+
+The Flipper board shares this part of the design (`gps_block()` in `pcbtools/schematic.py`), so make the change for the Cardputer only.
+
+## Clearer printing
+
+**Status:** decided for rev H, not tried yet. It doesn't affect the circuit.
+
+- A box to write the device's name in.
+- Names on the three unlabelled test pads (TP3 to TP5), if they fit.
+- "3.3V" beside C5.
+- A warning at the cable socket that the red wire is not 5 V.
+
+After all three changes: run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py` to H.
 
 ## Let the Cardputer switch our board off
 
-**Status:** idea, not decided. From the battery plan in [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Plan: stop before the battery is flat", point 5).
+**Status:** not on rev H. From the battery plan in [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Plan: stop before the battery is flat", point 5).
 
 **What.** Our board's regulator (U3, TLV75533) has an on/off pin, tied on rev G to its input so it is always on. Wire it instead to the cable's 8th pin and on to the Cardputer's G4, with a resistor that holds it off. Then our board only runs while the ESP32 holds it on.
 
@@ -56,13 +98,13 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 ## Measure the battery with the GSR converter's spare input
 
-**Status:** idea, not decided. From [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Closing the gap: a wire").
+**Status:** not on rev H. From [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Closing the gap: a wire").
 
 **What.** The GSR converter (U2, ADS1115) has a spare input, AIN2, unused on rev G. Join it to the battery's + pad inside the Cardputer, which sits on the battery's side of the power switch, with one wire.
 
 **Why.** The firmware can't tell a full battery from a power switch that is off, because the Cardputer's own battery reading is taken after the switch. A reading from the battery's side shows the real battery voltage all the time. The two readings match when the switch is on and differ when it is off.
 
-**What it costs.** One more wire inside the Cardputer. The cable's eight pins are all in use, so it needs a larger cable socket, or the header if the cable goes.
+**What it costs.** One more wire inside the Cardputer. The cable's 8th pin could carry it: it has no wire today, and the firmware doesn't use it. Two other ideas here want that pin too.
 
 **Check first:**
 
@@ -72,7 +114,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 ## Plug straight onto the Cardputer, no cable
 
-**Status:** idea, not decided. The whole plan is in [docs/cardputer_ext_replacement.md](../docs/cardputer_ext_replacement.md).
+**Status:** not on rev H. The whole plan is in [docs/cardputer_ext_replacement.md](../docs/cardputer_ext_replacement.md).
 
 **What.** Take the Cardputer's EXT socket off, solder an upright pin header on its pads, and let our board slot onto the pins. The cable goes, and so does its socket on our board (J1).
 
@@ -84,7 +126,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 ## A different GPS module (DAN-F10N)
 
-**Status:** idea, not decided. From [docs/motion_sensing.md](../docs/motion_sensing.md) ("A different GPS chip: the DAN-F10N").
+**Status:** not on rev H. From [docs/motion_sensing.md](../docs/motion_sensing.md) ("A different GPS chip: the DAN-F10N").
 
 **What.** Swap the SAM-M10Q for u-blox's DAN-F10N, which listens on two frequencies (L1 and L5) and has its antenna built in.
 
@@ -94,13 +136,13 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 - It is larger (20 × 20 × 11.6 mm), so the case gets about 5.6 mm thicker, or gains a raised square on the back.
 - It wants a 70 × 70 mm ground plane. Our board gives the GPS about 48 × 50 mm, and the module would sit off-centre in it.
-- It would sit where the backup cell's pads are now, so [leaving out the backup cell](#leave-out-the-gps-backup-cell-and-its-parts) helps here.
+- It would sit where the backup cell's pads are now, so those pads would have to go.
 
 **Check first:** carry a DAN-F10N breakout next to the Cardputer on the same walks, once on its full-size board and once on a ground plane the size of ours. If it only wins with the large ground plane, it isn't worth changing.
 
 ## Protection on the cuff socket
 
-**Status:** small, low priority. From a full review of the rev G board.
+**Status:** not on rev H. Small, low priority. From a full review of the rev G board.
 
 **What.** A small part that protects against static on the cuff socket's two pins (an ESD protection diode).
 
@@ -110,20 +152,20 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 ## A clock chip that keeps time while switched off
 
-**Status:** to investigate.
+**Status:** not on rev H. Try `Get Time` over Wi-Fi first (in [docs/todo.md](../docs/todo.md)): it does the same job with no new parts, but needs a known Wi-Fi network and a button press.
 
 **What.** A small real-time clock chip on our board, with its own tiny power store, so the Cardputer knows the date and time the moment it is switched on. For example Micro Crystal's RV-3028-C7 (3.2 × 1.5 mm, I2C). It could join the GSR converter's I2C wires (G3 and G5), so it needs no extra pin on the cable.
 
 **Why.** Today the time comes only from the GPS: after a switch-off there is none until the GPS hears a satellite. So a `GSR Only` recording started indoors is named `nodate` and has no start time, and the menu has no time.
 
-**Why this can work when the GPS backup cell didn't.** The GPS draws 28 µA from its backup, which empties a coin cell in a day or two. A clock chip like the RV-3028-C7 draws well under 1 µA (about 45 nA; check this in its datasheet, which isn't in `docs/datasheets/` yet). So a small store lasts weeks, and a coin cell years.
+**Why this can work when the GPS backup cell didn't.** The GPS draws 28 µA from its backup, which empties a coin cell in a day or two. A clock chip like the RV-3028-C7 draws well under 1 µA (about 45 nA; check this in its datasheet, which isn't in `docs/datasheets/` yet). With its switch-over to the backup turned on it draws more, about 115 nA. That is still tiny: a coin cell lasts years.
 
 **To find out:**
 
-- **What keeps it running while switched off.** Choices: a non-rechargeable coin cell in a holder (for example CR1220: years, but a holder stands about 3–4 mm tall, so it must go well away from the GPS), or a small rechargeable capacitor that the chip charges itself (no cell to buy or change, but it lasts days to weeks, depending on its size).
-- **Whether it can be bought in the UK** and by the factory, the chip and its power store both. The GPS backup cell couldn't.
-- **Where it fits** on the board, and whether a coin cell holder clears the case.
-- **That it doesn't disturb the GSR.** The converter is read about 1,000 times a second on the same two wires. The clock would only be read at start-up and set from the GPS now and then, ideally not during a recording. A 47k test recording with the chip fitted would show whether it adds noise.
+- **What keeps it running while switched off.** Choices: a non-rechargeable coin cell in a holder (for example CR1220: years, but a holder stands about 3–4 mm tall, so it must go well away from the GPS), or a tiny rechargeable capacitor that the chip charges itself (no cell to change, but an 11 mF one such as Seiko's CPH3225A lasts only about a day, by our sums). The coin cell looks better.
+- **Whether the factory can get it.** DigiKey UK lists the chip (about £2) and the capacitor. JLCPCB's stock looked patchy.
+- **Where it fits.** There is room beside the cable socket, far from the GPS. A CR1220 holder only just fits on paper. A few wires would have to cross, which none do today.
+- **That it doesn't disturb the GSR.** The converter is read about 1,000 times a second on the same two wires. The clock would only be read at start-up and set from the GPS now and then, ideally not during a recording. To test it on a rev G board, wire Pimoroni's RV3028 breakout to the pads of R6 and R7 and ground, and record a fixed resistor with and without it. Using other wires (G8 and G9) would need a bigger cable socket, and a fault there could stop the keyboard.
 - **How it fits with [letting the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off):** the chip must keep running from its own store while our board is off, and must not be fed through the I2C wires.
 - **Firmware:** read the time at start-up, set it from GPS time, and write the source in the log. It could also hand the time to the GPS at start-up, which may help it find satellites a little sooner.
 
@@ -131,7 +173,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 ## Flip the cuff current's direction
 
-**Status:** test first. Only worth adding if the salty paper strip test finds real polarisation.
+**Status:** not on rev H. Test first: only worth adding if the salty paper strip test finds real polarisation.
 
 **What.** A small switch chip between the circuit and the cuff socket that swaps the two cuffs over every few readings, worked by one control wire from the Cardputer. The skin then gets the current one way, then the other. The amplifier and the converter still see it one way, so they stay as they are.
 
@@ -139,7 +181,7 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 
 **What it costs:**
 
-- One control pin from the Cardputer. All eight cable pins are in use, and G4 is also wanted for [letting the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off).
+- One control pin from the Cardputer. Only the cable's 8th pin (to G4) is free, and it is also wanted for [letting the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off).
 - The switch leaks a tiny current, and 1 nA reads as about 2 nS, so it must be chosen for very low leakage.
 - Most of the work is firmware: flip, skip the readings just after each flip while the switch and the skin settle, then average both directions. The calibration and the resistor tests need redoing.
 - Fewer readings per row are usable, so each row is slightly noisier.
@@ -153,3 +195,5 @@ Only the first item is decided. The others are ideas from earlier notes, each wi
 ## Looked at and not needed
 
 - **A second regulator for the GSR side.** The GPS and the 0.5 V bias share one regulator (U3), so a change in the GPS's current moves the bias very slightly. Worked out in a review of the rev G board: the biggest real step, when the GPS gets its first position, is about 1 nS on a 47k resistor, and the GPS is never woken during a recording. A second regulator wouldn't help the regulator's drift with temperature either.
+- **More sensors.** A compass or a temperature sensor wouldn't improve the GPS positions. An air pressure sensor isn't wanted. A light sensor or a squeeze pad could use the GSR converter's two spare inputs, but each reading takes a little time away from the skin, so neither goes on rev H.
+- **5 V further from the data pin on the cable socket.** Rev G and new cables would look the same but be wired differently. Keep checking pins 4 and 5 with a meter instead.

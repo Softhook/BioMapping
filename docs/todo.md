@@ -117,7 +117,7 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     pages, and using networks without permission) and NTS, the secure kind of
     internet time (needs parts that are switched off in our ESP32 toolkit, and
     file names don't need it).
-  - A clock chip on the next board would do the same with nothing to press: see
+  - A clock chip on a later board (left off rev H) would need no press: see
     [NEXT_REVISION.md](../hardware/NEXT_REVISION.md#a-clock-chip-that-keeps-time-while-switched-off).
 
 - **Cardputer: save the GPS's memory to the SD card (quicker locks)** — *To
