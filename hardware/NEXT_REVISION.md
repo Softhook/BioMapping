@@ -12,7 +12,7 @@ The next board, rev H, is a small run of five or six. We keep it very close to r
 
 **Three changes, all drawn:** the wiring, spacing and case checks pass (`./pcb check`, `./pcb case`).
 
-1. **[Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket)**, so the tight plug is less likely to pull the socket off the board.
+1. **[Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket)**, joined to the ground copper, so the tight plug is less likely to pull the socket off the board.
 2. **[Clearer printing](#clearer-printing)** on the board.
 3. **[The cable socket turned sideways](#move-or-turn-the-cable-socket)**, to face the EXT legs, so the wires run straight to them and stay clear of the long screw.
 
@@ -50,11 +50,11 @@ Some of the later ideas affect each other; each item says how.
 
 **Status:** drawn on rev H.
 
-**What.** Make the copper under the two side tabs of the cuff socket (J2) about twice as big. The socket stays in the same place.
+**What.** Make the copper under the two side tabs of the cuff socket (J2) about twice as big, and join it to the ground copper. The socket stays in the same place.
 
-**Why.** The plug is very tight, and only those two tabs hold the socket down. More copper makes the pads less likely to peel off the board. It doesn't stop the solder itself cracking, so a little epoxy round the socket is still worthwhile.
+**Why.** The plug is very tight, and only those two tabs hold the socket down. More copper makes the pads less likely to peel off the board. On rev G each pad is also a loose island, held only by glue; joined to the ground copper, it is part of one big sheet. It doesn't stop the solder itself cracking, so a little epoxy round the socket is still worthwhile.
 
-**As drawn:** 2.5 × 4.4 mm pads, against 1.5 × 3.4 mm on rev G (`BioMap.pretty/JST_PH_S2B-PH-SM4-TB_BigTabs.kicad_mod`). The checks can't show how strong the socket will be.
+**As drawn:** 2.5 × 4.4 mm pads, against 1.5 × 3.4 mm on rev G (`BioMap.pretty/JST_PH_S2B-PH-SM4-TB_BigTabs.kicad_mod`). They join the ground copper all round, with ten vias (small plated holes) beside them that hold the copper down like rivets. The skin sensor wires didn't move. The checks can't show how strong the socket will be.
 
 ## Clearer printing
 
@@ -80,7 +80,7 @@ Some of the later ideas affect each other; each item says how.
 
 **What it costs.** About 5p of parts per board, plus the factory's charge for loading three more kinds of part: roughly £3.50 to £7 for the whole order at JLCPCB (December 2026, check the quote).
 
-**When ordering:** mark BT1 "do not fit". `bom.csv` still lists it.
+**When ordering:** nothing to do. `./pcb fab` leaves BT1 out of the parts list and the placement file. `bom.csv` still lists it, marked `left empty`.
 
 **Other ways to back it up:** a capacitor for a whole day would need about 2 farads, which is too big for the board. The hardware README ("Backup cell", under "Parts") explains what a cell would and wouldn't add.
 

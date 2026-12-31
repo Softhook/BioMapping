@@ -93,9 +93,11 @@ def box(name, ref, left=(), right=(), top=(), bottom=(), width=None):
     return sym(name, ref, {1: dict(pins=pins, body=rect(-w / 2, h / 2, w / 2, -h / 2, fill="background"))},
                show_names=True)
 
-def header(name, n, side="right"):
+def header(name, n, side="right", tabs=False):
+    """A connector. tabs: also a pin MP, for the side tabs that hold a surface-mount socket down."""
     ents = [(str(i), f"Pin_{i}") for i in range(1, n + 1)]
-    s = box(name, "J", left=ents if side == "left" else (), right=ents if side == "right" else (), width=5.08)
+    s = box(name, "J", left=ents if side == "left" else (), right=ents if side == "right" else (),
+            bottom=[("MP", "Tabs")] if tabs else (), width=5.08)
     s["show_names"] = False
     return s
 
@@ -145,6 +147,7 @@ SYMS = {
     "TLV75533": box("TLV75533PDBV", "U", left=[("1", "IN"), ("3", "EN")], right=[("5", "OUT"), ("4", "NC")],
                     bottom=[("2", "GND")], width=15.24),
     "Conn_1x02": header("Conn_01x02", 2),
+    "Conn_1x02_Tabs": header("Conn_01x02_Tabs", 2, tabs=True),
     "Conn_1x08": header("Conn_01x08", 8),
     "Conn_1x10": header("Conn_01x10", 10),
     "TP": sym("TestPoint", "TP", {1: dict(pins=[pin("1", "1", 0, 0, 90, 0)],
@@ -219,19 +222,25 @@ BUY = {
     "JST GH 8-pin socket": ("JST", "SM08B-GHS-TB(LF)(SN)", ""),
 }
 
+# Parts with pads on the board that nobody fits: kept in bom.csv, left out of the
+# factory files. BT1, the GPS backup cell, can't be bought in the UK.
+LEFT_EMPTY = {"BT1"}
+
 def part(ref, key, value, fp, pins, note=""):
     mfr, mpn, lcsc = BUY.get(value, ("", "", ""))
     return dict(ref=ref, key=key, value=value, fp=fp, pins=pins, note=note, mfr=mfr, mpn=mpn, lcsc=lcsc)
 
 def gsr_core(adc_ready=None, tantalum_bias=False,
-             cuff_socket="Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal"):
+             cuff_socket="Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal", tabs_to_ground=False):
     """The validated GSR circuit (docs/wiring_guide.md), shared by both boards.
     adc_ready names the net on the ADC's ALERT/RDY pin (None: not connected).
     tantalum_bias: C9 is a tantalum part instead of a ceramic one. A ceramic
     capacitor turns knocks into small voltages, and anything added to the
     0.5 V shows in the GSR; the Cardputer's C9 sits behind its keyboard and
     speaker.
-    cuff_socket: J2's footprint; the Cardputer's has bigger side-tab pads."""
+    cuff_socket: J2's footprint; the Cardputer's has bigger side-tab pads.
+    tabs_to_ground: J2's side tabs join the ground copper, which holds their pads
+    to the board; otherwise each pad is a loose island, held only by glue."""
     bias_cap = (part("C9", "CP", "10uF tantalum", "Capacitor_Tantalum_SMD:CP_EIA-2012-15_AVX-P",
                      {"1": "BIAS_DIV", "2": "GND"},
                      "Smooths the 0.5 V bias: noise on 3.3 V would otherwise change the GSR gain. "
@@ -240,8 +249,8 @@ def gsr_core(adc_ready=None, tantalum_bias=False,
                 part("C9", "C", "10uF", FP_C, {"1": "BIAS_DIV", "2": "GND"},
                      "Smooths the 0.5 V bias: noise on 3.3 V would otherwise change the GSR gain"))
     return [
-        part("J2", "Conn_1x02", "Grove GSR finger cuffs", cuff_socket,
-             {"1": "ELECTRODE_1", "2": "ELECTRODE_2"},
+        part("J2", "Conn_1x02_Tabs" if tabs_to_ground else "Conn_1x02", "Grove GSR finger cuffs", cuff_socket,
+             {"1": "ELECTRODE_1", "2": "ELECTRODE_2", **({"MP": "GND"} if tabs_to_ground else {})},
              "JST PH 2.0 mm side-entry socket for the Grove GSR finger-cuff plug. Surface-mount; the two side tabs only hold it down"),
         part("R3", "R", "4.7k 0.1%", FP_R, {"1": "ELECTRODE_1", "2": "GND"},
              "Skin current limit. The firmware subtracts R3 + R4 = 9.4k: use 0.1% parts"),
@@ -327,7 +336,7 @@ CABLE_NETS = {"1": "GPS_TX_TO_HOST", "2": "HOST_TX_TO_GPS", "3": "GND", "4": "+5
 CABLE_LEGS = {"1": "G15", "2": "G13", "3": "GND", "4": "5VO", "5": "G5", "6": "G3", "7": "GND", "8": "G4"}
 
 CARDPUTER = gsr_core(adc_ready="ADC_READY", tantalum_bias=True,
-                     cuff_socket="BioMap:JST_PH_S2B-PH-SM4-TB_BigTabs") + gps_block(backup_cap="1uF") + [
+                     cuff_socket="BioMap:JST_PH_S2B-PH-SM4-TB_BigTabs", tabs_to_ground=True) + gps_block(backup_cap="1uF") + [
     part("J1", "Conn_1x08", "JST GH 8-pin socket", "Connector_JST:JST_GH_SM08B-GHS-TB_1x08-1MP_P1.25mm_Horizontal",
          CABLE_NETS,
          "Cable socket on the INNER face (towards the Cardputer), soldered by hand. Latching, side entry, "
@@ -603,7 +612,10 @@ def draw_tia(s, x0, y0):
     s.frame(x0, y0, g(58), H2, "1  Skin sensor: current-to-voltage amplifier",
             "R3 + R4 (9.4 kOhm) keep skin current safe. R5 || C2 set the gain (47 kOhm) and a ~34 Hz low-pass.")
     jx, jy = x0 + g(8), y0 + g(22)
-    s.put("J2", jx, jy, txt=(-2.54, 8.0, "left"))
+    tabs = "MP" in s.parts["J2"]["pins"]
+    s.put("J2", jx, jy, txt=(-2.54, 17.0 if tabs else 8.0, "left"))
+    if tabs:
+        s.power("J2.MP", "GND")
     p1, p2 = s.pins["J2.1"], s.pins["J2.2"]
     # electrode 1 -> R3 -> GND, one row up
     ry = p1[1] - g(5)
@@ -870,6 +882,7 @@ def write_project(out, name, title, parts):
         for (value, fp, mpn), ps in sorted(rows.items(), key=lambda kv: refkey(min((p["ref"] for p in kv[1]), key=refkey))):
             refs = " ".join(sorted((p["ref"] for p in ps), key=refkey))
             fit = ("bare pad" if ps[0]["key"] == "TP"
+                   else "left empty" if ps[0]["ref"] in LEFT_EMPTY
                    else "through-hole" if "PinHeader" in fp
                    else "by hand" if "JST_GH" in fp else "SMD")
             notes = {p["note"] for p in ps}

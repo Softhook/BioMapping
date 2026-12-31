@@ -197,6 +197,11 @@ VIAS = [
     ("GND", 42.5, 13.0), ("GND", 44.4, 16.95), ("GND", 48.3, 17.0),
     ("GND", 58.5, 29.3), ("GND", 51.75, 31.75), ("GND", 55.25, 32.05), ("GND", 52.4, 37.7),
     ("GND", 62.18, 40.0), ("GND", 70.5, 31.2), ("GND", 64.7, 30.6),
+    # round the cuff socket's side-tab pads, like rivets: they hold the ground copper the
+    # pads are part of. Outside the pads, so they don't drain the solder
+    ("GND", 77.6, 31.3), ("GND", 79.2, 31.3), ("GND", 80.6, 31.3),
+    ("GND", 77.6, 35.0), ("GND", 79.2, 35.0), ("GND", 80.6, 35.0),
+    ("GND", 78.6, 38.95), ("GND", 80.2, 38.95), ("GND", 78.6, 42.75), ("GND", 80.2, 42.75),
     # down the middle of the strip between the two serial wires: the stitching grid misses
     # it, and without a via its ground copper would be dropped as a loose piece
     ("GND", 38.9, 6.5), ("GND", 35.9, 9.5), ("GND", 32.9, 12.5), ("GND", 31.45, 18.0),

@@ -383,10 +383,11 @@ def add_outline(board, outline):
 def solid_ground_pads(board):
     """Join these GND pads to the pour with solid copper, not thin spokes:
     the ADS1115 (U2), whose tight pitch leaves no room for spokes at the
-    sides, and the GPS (U4), whose antenna uses the board's ground, so every
-    ground pad should join it as fully as possible."""
+    sides; the GPS (U4), whose antenna uses the board's ground, so every
+    ground pad should join it as fully as possible; and the cuff socket's side
+    tabs (J2, Cardputer only), so the plug's pull is spread over the ground copper."""
     for fp in board.GetFootprints():
-        if fp.GetReference() in ("U2", "U4"):
+        if fp.GetReference() in ("U2", "U4", "J2"):
             for p in fp.Pads():
                 if p.GetNetname().lstrip("/") == "GND":
                     p.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL)

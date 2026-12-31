@@ -48,12 +48,12 @@ OVEN = [
     "    (u-blox integration manual, section 5.3).",
     "  - GPS: keep it in its sealed bag until it is fitted (moisture level 4). After about",
     "    72 hours out of the bag it must be baked dry first.",
-    "  - Backup cell (BT1): two oven passes at most.",
     "  - Don't wash the board afterwards (water, alcohol or ultrasonic): it can damage the GPS.",
 ]
 CONSIGNED = [
-    "Not stocked by LCSC: U4 (u-blox SAM-M10Q-00B) and BT1 (Seiko MS421R-IV03E, Farnell 3534555).",
-    "Send them to JLCPCB yourself, or order them through JLCPCB's global sourcing.",
+    "Not stocked by LCSC: U4 (u-blox SAM-M10Q-00B). Send it to JLCPCB yourself, or order it",
+    "through JLCPCB's global sourcing.",
+    "BT1's pads stay empty on purpose: the backup cell is left out of the parts list.",
 ]
 
 BOARDS = {
@@ -90,9 +90,10 @@ def gerbers(name, pcb, folder, layers):
 
 def bom_rows(name):
     """The board's parts list (bom.csv, written by ./pcb build), minus the bare
-    pads, which have no part to fit, and the parts soldered by hand."""
+    pads, which have no part to fit, the parts soldered by hand and the parts
+    left empty."""
     with open(os.path.join(HARDWARE, name, "bom.csv"), newline="") as f:
-        return [r for r in csv.DictReader(f) if r["Fit"] not in ("bare pad", "by hand")]
+        return [r for r in csv.DictReader(f) if r["Fit"] not in ("bare pad", "by hand", "left empty")]
 
 
 def write_bom(rows, path):
