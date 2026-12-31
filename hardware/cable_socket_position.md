@@ -1,6 +1,6 @@
 # Moving or turning the cable socket: thoughts for rev H
 
-**Status (31 December 2026): on rev H the socket is turned sideways, to face the EXT legs.** It has been [tried on a throwaway copy](#the-turned-socket-tried-on-a-throwaway-copy); the real board files haven't changed yet. On rev G it stays where it is. The first sections below were written on 30 December, for a Cardputer that keeps its EXT socket.
+**Status (31 December 2026): on rev H the socket is turned sideways, to face the EXT legs.** It was first [tried on a throwaway copy](#the-turned-socket-tried-on-a-throwaway-copy), and is now drawn in the board files. Rev H hasn't been ordered yet. On rev G it stays where it is. The first sections below were written on 30 December, for a Cardputer that keeps its EXT socket.
 
 ## The problem
 
@@ -74,9 +74,7 @@ Only the cable socket, its eight short connections and its printed labels moved.
 
 **What these checks can't tell us:** what lies under the socket on the Cardputer's side. It now stands about 2 mm from the flat-cable socket (P1–P8), read from the photo, which is good to about 1 mm. Our socket leaves 2.25 mm of height above it. Hold the paper copy (`./pcb print`) against a real Cardputer before ordering.
 
-The layout is saved in [cable_socket_turned.patch](cable_socket_turned.patch). Use it on a separate copy of the repository, in the same way as [the other one](#making-the-mock-up-again).
-
-When rev H is drawn for real, the case's fit check needs one change too. It places the plug as on rev G, pointing at the battery (`cable` in `pcbtools/case.py`, and `plugs3d()` in `case/cardputer_back.scad`). On the throwaway copy, the plug was turned there by hand.
+The case's fit check (`./pcb case`) takes the plug's direction from the board file, so it follows the socket when it is turned.
 
 ### Laying the wires
 
@@ -113,9 +111,10 @@ Position 3 can be built, but it is the biggest change we have looked at for rev 
 
 ## Making the mock-up again
 
-The layout is saved in [cable_socket_other_side.patch](cable_socket_other_side.patch). It fits the rev G layout file. Use it on a separate copy of the repository, because `./pcb layout` overwrites the board file:
+The layout is saved in [cable_socket_other_side.patch](cable_socket_other_side.patch). It fits the rev G layout file, not rev H. Use it on a separate copy of the repository, taken back to rev G, because `./pcb layout` overwrites the board file:
 
 ```
+git checkout fb949b88
 git apply hardware/cable_socket_other_side.patch
 cd hardware
 ./pcb layout cardputer

@@ -1,12 +1,16 @@
 # Changes for the next board revision
 
-Changes to make the next time the board layout changes. Today's Cardputer board is rev G. Nothing on this list has been done yet. Take an item off the list once it is in the board.
+Changes to make the next time the board layout changes. The board files are now **rev H, drawn on 31 December 2026 but not ordered**. The boards made so far are rev G; their files are in the git history (commit `fb949b88`). Take an item off the list once a board with it has been built and works.
+
+![Rev H, both faces](images/rev_h_board.jpg)
+
+*Drawn by KiCad, which has no 3D shapes for the cuff socket (J2) and the GPS (U4), so only their pads show.*
 
 ## What we've decided (30 and 31 December 2026)
 
 The next board, rev H, is a small run of five or six. We keep it very close to rev G, because rev G already measures well. **It must work with the same case, cable and firmware as rev G, and the skin sensor circuit stays as it is.**
 
-**Three changes:**
+**Three changes, all drawn:** the wiring, spacing and case checks pass (`./pcb check`, `./pcb case`).
 
 1. **[Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket)**, so the tight plug is less likely to pull the socket off the board.
 2. **[Clearer printing](#clearer-printing)** on the board.
@@ -30,10 +34,10 @@ Some of the later ideas affect each other; each item says how.
 
 | Item | Status |
 |---|---|
-| [Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket) | **Rev H** |
-| [Clearer printing](#clearer-printing) | **Rev H** |
+| [Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket) | **Rev H:** drawn |
+| [Clearer printing](#clearer-printing) | **Rev H:** drawn |
 | [Leave only the GPS backup cell empty](#leave-only-the-gps-backup-cell-empty) | **Same as rev G** |
-| [Move or turn the cable socket](#move-or-turn-the-cable-socket) | **Rev H:** turned sideways |
+| [Move or turn the cable socket](#move-or-turn-the-cable-socket) | **Rev H:** turned sideways, drawn |
 | [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Not on rev H |
 | [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Not on rev H |
 | [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Not on rev H: try snipping two legs first |
@@ -44,24 +48,22 @@ Some of the later ideas affect each other; each item says how.
 
 ## Bigger pads under the cuff socket
 
-**Status:** decided for rev H.
+**Status:** drawn on rev H.
 
 **What.** Make the copper under the two side tabs of the cuff socket (J2) about twice as big. The socket stays in the same place.
 
 **Why.** The plug is very tight, and only those two tabs hold the socket down. More copper makes the pads less likely to peel off the board. It doesn't stop the solder itself cracking, so a little epoxy round the socket is still worthwhile.
 
-**Tried on a throwaway copy** with 2.5 × 4.4 mm pads (that copy also had the GPS backup parts removed): the wiring, spacing, ground and case checks all passed. Software can't show how strong the socket will be.
+**As drawn:** 2.5 × 4.4 mm pads, against 1.5 × 3.4 mm on rev G (`BioMap.pretty/JST_PH_S2B-PH-SM4-TB_BigTabs.kicad_mod`). The checks can't show how strong the socket will be.
 
 ## Clearer printing
 
-**Status:** decided for rev H, not tried yet. It doesn't affect the circuit.
+**Status:** drawn on rev H. It doesn't affect the circuit.
 
-- A box to write the device's name in.
-- Names on the three unlabelled test pads (TP3 to TP5), if they fit.
+- A white box to write the device's name in, on the inner face.
+- Names on the three test pads: GSR (TP3), 0.5V (TP4) and GND (TP5). The numbers TP3 and TP4 are left off, because there is only room for the names.
 - "3.3V" beside C5.
-- A warning at the cable socket that the red wire is not 5 V.
-
-After all three changes: run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py` to H.
+- At the cable socket, each pin's number and EXT leg beside it, and "RED WIRE IS NOT 5V".
 
 ## Leave only the GPS backup cell empty
 
@@ -84,15 +86,15 @@ After all three changes: run `./pcb layout cardputer` and `./pcb check`, and cha
 
 ## Move or turn the cable socket
 
-**Status:** turning it sideways is decided for rev H (31 December). Moving it to the other side is not. The write-up, with pictures, is in [cable_socket_position.md](cable_socket_position.md).
+**Status:** turned sideways on rev H (drawn 31 December). Moving it to the other side is not. The write-up, with pictures, is in [cable_socket_position.md](cable_socket_position.md).
 
 **What.** Turn our cable socket (J1) so its mouth faces the EXT legs, and move it about 3 mm away from the long screw. The plug, the cable and the order of the pins stay the same.
 
-**Why.** Today the plug's wires come out beside the long screw and can get trapped when the case closes.
+**Why.** On rev G the plug's wires come out beside the long screw and can get trapped when the case closes.
 
 **What we found.** While the EXT socket is there, turning it only moves the squeeze. Moving it to the other side can be built, and passed every check on a throwaway copy, but the skin sensor's data tracks then run right across the board.
 
-**With the EXT socket cut off** (31 December), turning the cable socket sideways gives the neatest wires. It was tried on a throwaway copy and passes every check, with the same case and cable. Rev G doesn't need it: there is about 5 mm between its plug and the screw, more than we thought. The layout is ready in [cable_socket_turned.patch](cable_socket_turned.patch). See [the drawing](cable_socket_position.md#with-the-ext-socket-cut-off-31-december-2026).
+**With the EXT socket cut off** (31 December), turning the cable socket sideways gives the neatest wires. It passes every check, with the same case and cable. Rev G doesn't need it: there is about 5 mm between its plug and the screw, more than we thought. See [the drawing](cable_socket_position.md#with-the-ext-socket-cut-off-31-december-2026).
 
 ## Let the Cardputer switch our board off
 

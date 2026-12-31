@@ -95,8 +95,16 @@ def board_numbers(pcb):
     u4 = fps["U4"].GetPosition()
     return dict(edge=edge, holes=holes, parts=parts, thickness=mm(b.GetDesignSettings().GetBoardThickness()),
                 cuff=(j2[2], round((j2[1] + j2[3]) / 2, 3), round(j2[3] - j2[1], 3)),   # mouth (+x), centre, width
-                cable=(round((j1[0] + j1[2]) / 2, 3), j1[3]),          # mouth faces +y
+                cable=cable_mouth(fps["J1"], j1),
                 gps=(mm(u4.x), mm(u4.y)))
+
+
+def cable_mouth(j1, box):
+    """The middle of J1's mouth, and which way it faces: (x, y, dx, dy). Unturned, it faces +y."""
+    a = math.radians(j1.GetOrientationDegrees())
+    dx, dy = round(math.sin(a)), round(math.cos(a))
+    x0, y0, x1, y1 = box[:4]
+    return (round((x0 + x1) / 2 + dx * (x1 - x0) / 2, 3), round((y0 + y1) / 2 + dy * (y1 - y0) / 2, 3), dx, dy)
 
 
 def write_board_scad(n, path=BOARD_SCAD):
@@ -115,7 +123,7 @@ post_holes = {h["H3"][2]:g};                          // the board's holes for t
 board_screws = [{v(h["H1"][:2])}, {v(h["H2"][:2])}];   // H1, H2: M2 screws into the case
 board_screw_holes = {h["H1"][2]:g};
 cuff_socket = {v(n["cuff"])};       // J2's mouth (faces +x), its centre line and its width
-cable_socket = {v(n["cable"])};     // J1's mouth (faces +y, on the inner face) and its centre line
+cable_socket = {v(n["cable"])};     // J1's mouth, on the inner face: its middle (x, y), and which way it faces (x, y)
 gps = {v(n["gps"])};
 // [x0, y0, x1, y1, height, ref]: each part's outline (courtyard) and height
 parts_B = {rows(n["parts"]["B"])};

@@ -223,13 +223,15 @@ def part(ref, key, value, fp, pins, note=""):
     mfr, mpn, lcsc = BUY.get(value, ("", "", ""))
     return dict(ref=ref, key=key, value=value, fp=fp, pins=pins, note=note, mfr=mfr, mpn=mpn, lcsc=lcsc)
 
-def gsr_core(adc_ready=None, tantalum_bias=False):
+def gsr_core(adc_ready=None, tantalum_bias=False,
+             cuff_socket="Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal"):
     """The validated GSR circuit (docs/wiring_guide.md), shared by both boards.
     adc_ready names the net on the ADC's ALERT/RDY pin (None: not connected).
     tantalum_bias: C9 is a tantalum part instead of a ceramic one. A ceramic
     capacitor turns knocks into small voltages, and anything added to the
     0.5 V shows in the GSR; the Cardputer's C9 sits behind its keyboard and
-    speaker."""
+    speaker.
+    cuff_socket: J2's footprint; the Cardputer's has bigger side-tab pads."""
     bias_cap = (part("C9", "CP", "10uF tantalum", "Capacitor_Tantalum_SMD:CP_EIA-2012-15_AVX-P",
                      {"1": "BIAS_DIV", "2": "GND"},
                      "Smooths the 0.5 V bias: noise on 3.3 V would otherwise change the GSR gain. "
@@ -238,7 +240,7 @@ def gsr_core(adc_ready=None, tantalum_bias=False):
                 part("C9", "C", "10uF", FP_C, {"1": "BIAS_DIV", "2": "GND"},
                      "Smooths the 0.5 V bias: noise on 3.3 V would otherwise change the GSR gain"))
     return [
-        part("J2", "Conn_1x02", "Grove GSR finger cuffs", "Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal",
+        part("J2", "Conn_1x02", "Grove GSR finger cuffs", cuff_socket,
              {"1": "ELECTRODE_1", "2": "ELECTRODE_2"},
              "JST PH 2.0 mm side-entry socket for the Grove GSR finger-cuff plug. Surface-mount; the two side tabs only hold it down"),
         part("R3", "R", "4.7k 0.1%", FP_R, {"1": "ELECTRODE_1", "2": "GND"},
@@ -324,7 +326,8 @@ CABLE_NETS = {"1": "GPS_TX_TO_HOST", "2": "HOST_TX_TO_GPS", "3": "GND", "4": "+5
               "5": "I2C_SDA", "6": "I2C_SCL", "7": "GND", "8": "ADC_READY"}
 CABLE_LEGS = {"1": "G15", "2": "G13", "3": "GND", "4": "5VO", "5": "G5", "6": "G3", "7": "GND", "8": "G4"}
 
-CARDPUTER = gsr_core(adc_ready="ADC_READY", tantalum_bias=True) + gps_block(backup_cap="1uF") + [
+CARDPUTER = gsr_core(adc_ready="ADC_READY", tantalum_bias=True,
+                     cuff_socket="BioMap:JST_PH_S2B-PH-SM4-TB_BigTabs") + gps_block(backup_cap="1uF") + [
     part("J1", "Conn_1x08", "JST GH 8-pin socket", "Connector_JST:JST_GH_SM08B-GHS-TB_1x08-1MP_P1.25mm_Horizontal",
          CABLE_NETS,
          "Cable socket on the INNER face (towards the Cardputer), soldered by hand. Latching, side entry, "

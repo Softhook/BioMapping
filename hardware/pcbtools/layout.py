@@ -295,10 +295,12 @@ def place_labels(board, fps, texts):
         silk = [(ref, box_of(g, 0.1)) for ref, fp in fps.items() for g in fp.GraphicalItems()
                 if g.GetLayer() == silk_layer]
         taken = []
-        for txt, x, y, size in texts.get(side, []):
+        for txt, x, y, size, *left in texts.get(side, []):
             tx = pcbnew.PCB_TEXT(board)
             tx.SetText(txt); tx.SetLayer(pcbnew.B_SilkS if flipped else pcbnew.F_SilkS)
             tx.SetTextSize(V(size, size)); tx.SetTextThickness(MM(max(size * 0.15, TEXT_LINE))); tx.SetMirrored(flipped)
+            if left:
+                tx.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_LEFT)
             tx.SetPosition(V(x, y)); board.Add(tx)
             taken.append(box_of(tx, 0.2))
         # big parts first: they have the fewest free spots

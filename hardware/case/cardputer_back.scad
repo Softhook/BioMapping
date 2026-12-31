@@ -374,7 +374,8 @@ module parts3d() {
 }
 module plugs3d() {
     // the cable's plug in J1 on the inner face, and its wires' first bend: 7 mm in front of the mouth
-    translate([cable_socket[0] - 5.6, cable_socket[1], z_board_F + 0.4]) cube([11.2, 7, 3.6]);
+    translate([cable_socket[0], cable_socket[1], z_board_F + 0.4])
+        rotate(atan2(cable_socket[3], cable_socket[2]) - 90) translate([-5.6, 0, 0]) cube([11.2, 7, 3.6]);
     // the cuff plug in J2: 6 x 4.5 mm, out through the window and 5 mm beyond the case
     translate([cuff_socket[0] - 1, cuff_socket[1] - 3.3, z_board_B - 5.0]) cube([L - cuff_socket[0] + 6, 6.6, 4.8]);
     // the heads of the board's two screws, on the inner face

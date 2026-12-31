@@ -14,7 +14,8 @@ VIAS      (net, x, y)
 KEEPOUT   (face, (x1, y1, x2, y2)): "GPS keep clear" areas that refuse tracks
 GUARD     (face, [(x, y), ...]): 0.5 V guard copper around the amplifier input
 STITCH    ((x1, y1, x2, y2), pitch): ground-via grids
-LABELS    face -> [(text, x, y, size)] printed on the board
+LABELS    face -> [(text, x, y, size)] printed on the board, centred on the
+          point; add "left" to start the text there instead
 MASK_MARGIN  REF -> mm: solder mask opened this much wider than each pad
 outline() draws the board edge"""
 from ..rules import SIG, PWR, TEXT
@@ -37,8 +38,8 @@ from ..rules import SIG, PWR, TEXT
 #
 # J1, the cable socket, sits on the inner face in the strip between the EXT
 # edge and the battery, where M5Stack's back had its Lego tubes (so nothing
-# of the Cardputer's comes down that far), with its mouth facing into the
-# board. Each pin drops through a via to the outer face. Left to right: the
+# of the Cardputer's comes down that far), turned so its mouth faces the EXT
+# legs. Each pin drops through a via to the outer face. Left to right: the
 # GPS pair, ground, 5 V, the I2C pair, ground and the ADC's ready line.
 #
 # The GPS pair runs left along the top edge to the GPS, 5 V runs left under
@@ -50,7 +51,7 @@ from ..rules import SIG, PWR, TEXT
 # the pull-ups R6/R7 reach across from the spine. SDA passes between R7's
 # pads, as it must cross SCL's pull-up to reach the lower pin.
 PLACE = {
-    "J1": (59.5, 5.4, 0, "F"),          # pin 1 (GPS TX) at x 55.125 ... pin 8 (ready) at x 63.875
+    "J1": (62.3, 9.525, -90, "F"),      # turned: mouth faces the EXT legs, pin 1 (GPS TX) at y 5.15 ... pin 8 (ready) at y 13.9
     "H1": (6.8, 6.8, 0, "F"), "H2": (75.0, 18.0, 0, "F"),
     "H3": (13.0, 18.0, 0, "F"), "H4": (54.5, 18.0, 0, "F"),
     # 5 V -> 3.3 V in a column above the GPS: filter FB1 (5 V comes in at its top pad),
@@ -103,16 +104,16 @@ PLACE = {
 }
 TRACKS = [
     # ── the cable socket's pins (inner face) down to their vias ──
-    ("F", SIG, ["J1.1", (55.125, 5.15)]),
-    ("F", SIG, ["J1.2", (56.375, 5.15)]),
-    ("F", SIG, ["J1.3", (57.625, 5.15)]),
-    ("F", PWR, ["J1.4", (58.875, 5.15)]),
-    ("F", SIG, ["J1.5", (60.125, 5.15)]),
-    ("F", SIG, ["J1.6", (61.375, 5.15)]),
-    ("F", SIG, ["J1.7", (62.625, 5.15)]),
-    ("F", SIG, ["J1.8", (63.875, 5.15)]),
+    ("F", SIG, ["J1.1", (62.55, 5.15)]),
+    ("F", SIG, ["J1.2", (62.55, 6.4)]),
+    ("F", SIG, ["J1.3", (62.55, 7.65)]),
+    ("F", PWR, ["J1.4", (62.55, 8.9)]),
+    ("F", SIG, ["J1.5", (62.55, 10.15)]),
+    ("F", SIG, ["J1.6", (62.55, 11.4)]),
+    ("F", SIG, ["J1.7", (62.55, 12.65)]),
+    ("F", SIG, ["J1.8", (62.55, 13.9)]),
     # ── 5 V: left under the GPS pair to FB1, then down to the regulator ──
-    ("B", PWR, ["net:+5V_EXT", (58.875, 5.15), (58.875, 8.24), "FB1.1"]),
+    ("B", PWR, ["net:+5V_EXT", (62.55, 8.9), (61.89, 8.24), "FB1.1"]),
     ("B", PWR, ["FB1.2", (41.55, 10.36), (41.55, 15.85), "C4.1"]),     # down the left of U3
     ("B", PWR, [(41.55, 12.05), "U3.3"]),                              # EN, tied to IN
     ("B", PWR, [(41.55, 13.95), "U3.1"]),                              # IN
@@ -138,17 +139,17 @@ TRACKS = [
     # serial: from the cable's two left-hand vias along the top edge, then two parallel
     # 45-degree runs down to the top of the module, TX outside RX
     ("B", SIG, ["U4.13", "R10.1"]),
-    ("B", SIG, ["R10.2", (30.5, 13.0), (38.35, 5.15), (55.125, 5.15)]),
+    ("B", SIG, ["R10.2", (30.5, 13.0), (38.35, 5.15), (62.55, 5.15)]),
     ("B", SIG, ["U4.14", (32.4, 14.9), (40.75, 6.55), "R9.1"]),
-    ("B", SIG, ["R9.2", (56.375, 6.55), (56.375, 5.15)]),
+    ("B", SIG, ["R9.2", (62.4, 6.55), (62.55, 6.4)]),
     # ── I2C: straight down right of the screw post, left along the channel above the ADC,
     # then down its left side. SDA above SCL along the channel and outside it on the way
     # down, so they reach the ADC's pins 9 and 10 without crossing. Each wire steps left
     # by one resistor gap halfway down: R6 reaches SDA above the step, R7 reaches SCL
     # below it, with SDA passing between R7's pads ──
-    ("B", SIG, ["net:I2C_SDA", (60.125, 5.15), (60.125, 22.6), (52.52, 22.6), (52.52, 25.4),
+    ("B", SIG, ["net:I2C_SDA", (62.55, 10.15), (60.125, 10.15), (60.125, 22.6), (52.52, 22.6), (52.52, 25.4),
                 (51.61, 26.31), (51.61, 28.8), "U2.9"]),
-    ("B", SIG, ["net:I2C_SCL", (61.375, 5.15), (61.375, 23.3), (53.43, 23.3), (53.43, 25.4),
+    ("B", SIG, ["net:I2C_SCL", (62.55, 11.4), (61.375, 12.575), (61.375, 23.3), (53.43, 23.3), (53.43, 25.4),
                 (52.52, 26.31), (52.52, 28.3), "U2.10"]),
     # ── 3V3 to the GSR side: a spine from C5 down the left of the screw post and the GSR
     # circuit; the pull-ups' 3.3 V pads sit on it ──
@@ -181,13 +182,18 @@ TRACKS = [
     ("B", SIG, ["U2.3", (58.5, 29.3)]),
     # the ready line straight down from its via, outside the I2C pair, through TP8, then
     # left into the ADC's right side
-    ("B", SIG, ["net:ADC_READY", (63.875, 5.15), "TP8.1", (63.875, 28.8), "U2.2"]),
+    ("B", SIG, ["net:ADC_READY", (62.55, 13.9), (63.875, 15.225), "TP8.1", (63.875, 28.8), "U2.2"]),
 ]
 VIAS = [
     # the cable socket's pins, one via each, in front of the pins (under the socket)
-    ("GPS_TX_TO_HOST", 55.125, 5.15), ("HOST_TX_TO_GPS", 56.375, 5.15), ("GND", 57.625, 5.15),
-    ("+5V_EXT", 58.875, 5.15), ("I2C_SDA", 60.125, 5.15), ("I2C_SCL", 61.375, 5.15),
-    ("GND", 62.625, 5.15), ("ADC_READY", 63.875, 5.15),
+    ("GPS_TX_TO_HOST", 62.55, 5.15),
+    ("HOST_TX_TO_GPS", 62.55, 6.4),
+    ("GND", 62.55, 7.65),
+    ("+5V_EXT", 62.55, 8.9),
+    ("I2C_SDA", 62.55, 10.15),
+    ("I2C_SCL", 62.55, 11.4),
+    ("GND", 62.55, 12.65),
+    ("ADC_READY", 62.55, 13.9),
     ("GND", 42.5, 13.0), ("GND", 44.4, 16.95), ("GND", 48.3, 17.0),
     ("GND", 58.5, 29.3), ("GND", 51.75, 31.75), ("GND", 55.25, 32.05), ("GND", 52.4, 37.7),
     ("GND", 62.18, 40.0), ("GND", 70.5, 31.2), ("GND", 64.7, 30.6),
@@ -221,21 +227,28 @@ STITCH = [((26.5, 29.0, 34.5, 37.0), 2.0), ((3.0, 3.0, 49.5, 51.0), 3.0), ((52.5
 # wiring, for whoever solders it inside the Cardputer.
 # The board's revision, printed on both faces. Change it here whenever the board
 # changes.
-REV = "G"
+REV = "H"
 
 LABELS = {"B": [("Bio Mapping 2", 19.0, 9.5, 1.8), (f"Christian Nold, 2004 - 2026  rev {REV}", 64.5, 49.25, TEXT),
                 ("GPS: Keep this clear", 13.5, 49.25, TEXT),
-                ("CUFFS", 77.1, 31.4, TEXT),
+                ("CUFFS", 77.1, 30.7, TEXT),
                 # each GPS pad's name beside it, on the side away from the module, 0.3 mm
                 # clear of its printed outline. RESET stands further off: TP2's own name
                 # goes between, as C7, TP7 and the module leave it no other room
                 ("SAFEBOOT/PPS", 13.95, 33.0, TEXT), ("GND", 18.1, 35.7, TEXT),
                 ("RESET", 47.2, 33.3, TEXT), ("GND", 42.9, 36.0, TEXT),
-                ("RDY", 66.5, 24.0, TEXT), ("5V to 3.3V", 37.0, 18.6, TEXT)],
+                ("RDY", 66.5, 24.0, TEXT), ("5V to 3.3V", 37.0, 18.6, TEXT),
+                ("3.3V", 52.1, 13.9, TEXT),                      # beside C5, on the regulator's output
+                # what each test pad between the ADC and the op-amp carries
+                ("GSR", 62.9, 30.6, TEXT), ("0.5V", 59.6, 33.7, TEXT), ("GND", 67.3, 32.2, TEXT)],
           "F": [(f"Bio Mapping 2 - Cardputer rev {REV}", 18.45, 49.25, TEXT), ("www.biomapping.net", 70.9, 49.25, TEXT),
-                ("CABLE TO EXT LEGS", 59.5, 9.25, TEXT),
-                ("1 G15  2 G13  3 GND  4 5VO", 59.5, 12.9, TEXT),
-                ("5 G5  6 G3  7 GND  8 G4", 59.5, 14.6, TEXT)]}
+                # each pin's EXT leg, level with its pin
+                *[(t, 66.0, 5.15 + 1.25 * i, TEXT, "left") for i, t in enumerate(
+                    ("1 G15", "2 G13", "3 GND", "4 5VO", "5 G5", "6 G3", "7 GND", "8 G4"))],
+                ("CABLE TO", 76.2, 5.8, TEXT), ("EXT LEGS", 76.2, 7.4, TEXT),
+                # ready-made cables have a red wire on pin 1, which is a GPS wire here
+                ("RED WIRE", 76.2, 11.0, TEXT), ("IS NOT 5V", 76.2, 12.6, TEXT),
+                ("NAME", 46.5, 43.5, TEXT)]}
 
 # Classic symmetric square-wave logo on the open inner face (F.SilkS), centred
 # vertically between H3 (y ~22.8) and the bottom text (y 49.25), with its baseline
@@ -247,6 +260,8 @@ GRAPHICS = [
         (81.7, 36.6), (23.1, 36.6), (23.1, 41.6), (16.9, 41.6),
         (16.9, 31.6), (13.1, 31.6), (13.1, 36.6), (2.3, 36.6),
     ]),
+    # a white box to write the device's name in, on the face you see when the case is opened
+    ("F", [(49.0, 40.7), (79.0, 40.7), (79.0, 46.2), (49.0, 46.2)]),
 ]
 
 # The board's edge (the case draws its wall 0.5 mm outside it: hardware/case/):

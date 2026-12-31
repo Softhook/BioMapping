@@ -13,7 +13,7 @@ A new back for the Cardputer ADV, printed in one piece. It replaces M5Stack's ow
 
 All the FDM versions fit the same board, screws and spacers. `./pcb case` makes versions 2 and 3 and the nylon one, and never touches version 1.
 
-**Status (30 December 2026):** the FDM version has been printed once (see "First FDM print" below); the nylon version has not been ordered. Since 30 November there are two versions, one for a nylon print service and one for a filament (FDM) printer in PC-ABS: see "Two versions" below. The circuit board (rev G) is laid out to fit inside the case, and its checks pass (`./pcb check cardputer`: no ERC or DRC problems, all 18 layout limits met). The case's STL files are made from `cardputer_back.scad`. In 3D, the board, every part, both plugs and the screw heads clear the case (`./pcb case`). Both checks were run again after the last changes below.
+**Status (30 December 2026):** the FDM version has been printed once (see "First FDM print" below); the nylon version has not been ordered. Since 30 November there are two versions, one for a nylon print service and one for a filament (FDM) printer in PC-ABS: see "Two versions" below. The circuit board (rev G, and rev H drawn on 31 December) is laid out to fit inside the case, and its checks pass (`./pcb check cardputer`: no ERC or DRC problems, all 18 layout limits met). The case's STL files are made from `cardputer_back.scad`. In 3D, the board, every part, both plugs and the screw heads clear the case (`./pcb case`). Both checks were run again after the last changes below.
 
 An outside review of the case and board (24 November) was acted on the same day. Its four open questions are now decided:
 
@@ -22,7 +22,7 @@ An outside review of the case and board (24 November) was acted on the same day.
 - About 10 will be made, soldered by hand.
 - If the open EXT socket is a problem, a sticker goes over it. (Version 3 closes the wall instead.)
 
-Since the review, J1 has moved 3.1 mm towards the EXT socket (now centred at x 59.5), away from the headphone socket. [viewer.html](https://softhook.github.io/BioMapping/hardware/case/viewer.html) shows the case and board in 3D in a browser.
+Since the review, J1 has moved 3.1 mm towards the EXT socket (centred at x 59.5 on rev G), away from the headphone socket. On rev H it is turned sideways to face the EXT legs, centred at x 62.3. [viewer.html](https://softhook.github.io/BioMapping/hardware/case/viewer.html) shows the case and board in 3D in a browser.
 
 **The first print felt a bit loose and fragile, held on by just the two long screws (reported 30 December).** Two likely causes, still to be proved. It was put together without spacers, so the screws had nothing firm to tighten against (see "Two versions"). And our drawing had missed the two small tabs on M5Stack's rim, which stop the back sliding or twisting. The tabs are now drawn. **Before the next print:** try the first print with two spacers fitted, and see whether it feels solid.
 
@@ -212,7 +212,7 @@ Our notes used to say "leave G3 alone". On 23 November we checked why:
 
 ### The cable
 
-- **The socket** is J1, a JST GH 8-pin side-entry socket (SM08B-GHS-TB, 1.25 mm pin spacing, 4.25 mm tall), on the board's inner face, centred at x 59.5 (between the EXT socket at x 51.3 and the headphone jack body at x 70.4, giving > 4 mm clearance to the headphone body and ~1.6 mm to the EXT socket). It sits in the battery-free strip where M5Stack's back had its Lego tubes, so nothing of the Cardputer's comes down that far. Its mouth faces into the board, so the plug lies over flat board, clear of the EXT socket's body and the headphone socket. Each pin's EXT leg is printed beside it. It is soldered by hand: the factory fits only the other face.
+- **The socket** is J1, a JST GH 8-pin side-entry socket (SM08B-GHS-TB, 1.25 mm pin spacing, 4.25 mm tall), on the board's inner face, centred at x 59.5 (between the EXT socket at x 51.3 and the headphone jack body at x 70.4, giving > 4 mm clearance to the headphone body and ~1.6 mm to the EXT socket). It sits in the battery-free strip where M5Stack's back had its Lego tubes, so nothing of the Cardputer's comes down that far. Its mouth faces into the board, so the plug lies over flat board, clear of the EXT socket's body and the headphone socket. (That is rev G. On rev H the socket is turned sideways, so its mouth faces the EXT legs: see [cable_socket_position.md](../cable_socket_position.md).) Each pin's EXT leg is printed beside it. It is soldered by hand: the factory fits only the other face.
 - **The plug** latches, so it won't shake loose while walking. Ready-made GH cables are easy to buy: cut one end off and solder those wires onto the legs.
 - **Ignore the wire colours.** Ready-made GH cables often have a red wire on pin 1, but on J1 pin 1 is a GPS wire (G15), and 5 V is pin 4. Going by colour habit would put 5 V into the GPS. Before soldering, beep each wire with a multimeter from its pin on the plug to its cut end, and solder it to that pin's leg (the table above; the pin numbers are also printed beside J1).
 - **Keep it short**, about 5–6 cm: from the plug, the wires turn back towards the EXT legs, about 2–3 cm away. Twist the ADC pair with one ground wire, and the GPS pair with the other.

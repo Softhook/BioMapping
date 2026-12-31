@@ -184,7 +184,7 @@
 (symbol (lib_id "BioMap:Conn_01x02") (at 40.64 200.66 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid "9a8e737f-8d17-541c-a31f-ea55bc0fae40")
 (property "Reference" "J2" (at 38.1 208.66 0) (effects (font (size 1.27 1.27)) (justify left)))
 (property "Value" "Grove GSR finger cuffs" (at 38.1 210.66 0) (effects (font (size 1.27 1.27)) (justify left)))
-(property "Footprint" "Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal" (at 40.64 200.66 0) (effects (font (size 1.27 1.27)) hide))
+(property "Footprint" "BioMap:JST_PH_S2B-PH-SM4-TB_BigTabs" (at 40.64 200.66 0) (effects (font (size 1.27 1.27)) hide))
 (property "Datasheet" "" (at 40.64 200.66 0) (effects (font (size 1.27 1.27)) hide))
 (property "Description" "" (at 40.64 200.66 0) (effects (font (size 1.27 1.27)) hide))
 (property "Manufacturer" "JST" (at 40.64 200.66 0) (effects (font (size 1.27 1.27)) hide))

@@ -72,7 +72,7 @@ post_holes = 4.8;                          // the board's holes for them
 board_screws = [[6.8, 6.8], [75, 18]];   // H1, H2: M2 screws into the case
 board_screw_holes = 2.2;
 cuff_socket = [81.895, 37, 9.29];       // J2's mouth (faces +x), its centre line and its width
-cable_socket = [59.5, 8.645];     // J1's mouth (faces +y, on the inner face) and its centre line
+cable_socket = [59.055, 9.525, -1, 0];     // J1's mouth, on the inner face: its middle (x, y), and which way it faces (x, y)
 gps = [30.5, 33];
 // [x0, y0, x1, y1, height, ref]: each part's outline (courtyard) and height
 parts_B = [
@@ -112,4 +112,4 @@ parts_B = [
     [42.905, 11.255, 47.095, 14.745, 2, "U3"],
     [22.455, 24.955, 38.545, 41.045, 6.8, "U4"]];
 parts_F = [
-    [52.225, 2.155, 66.775, 8.645, 4.25, "J1"]];
+    [59.055, 2.25, 65.545, 16.8, 4.25, "J1"]];
