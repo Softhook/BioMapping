@@ -104,13 +104,8 @@ static uint32_t p_now(void* c) { (void)c; return (uint32_t)(g_us / 1000.0); }
 static void p_delay(void* c, uint32_t ms) { (void)c; g_us += ms * 1000.0; }
 
 static bool p_read(void* c, uint8_t a, uint8_t r, uint8_t* d, size_t len, uint32_t t) {
-    (void)c; (void)a; (void)t;
+    (void)c; (void)a; (void)r; (void)t;
     g_us += i2c_read_us;
-    if(r == 0x01) {  // the settings, as last written
-        d[0] = cfg_msb;
-        if(len > 1) d[1] = 0xE3;
-        return true;
-    }
     int64_t k = (int64_t)floor((g_us - adc_t0_us) / adc_period_us) - 1;  // last finished
     int pga = (cfg_msb >> 1) & 7;
     if(pga > 5) pga = 5;

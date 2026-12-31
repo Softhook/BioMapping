@@ -281,14 +281,8 @@ bool furi_hal_i2c_read_mem(
     uint8_t* data, size_t len, uint32_t timeout_ms) {
     (void)handle;
     (void)addr;
+    (void)mem_addr;
     (void)timeout_ms;
-    // The config register reads back what was last written to it. Not counted
-    // as a read: the tests count conversions.
-    if(mem_addr == 0x01 && !atomic_load(&g_read_fail)) {
-        if(len >= 1) data[0] = atomic_load(&g_last_config_msb);
-        if(len >= 2) data[1] = 0xE3;
-        return true;
-    }
     atomic_store(&g_i2c_call_in_progress, true);
     uint32_t delay_ms = atomic_load(&g_i2c_delay_ms);
     if(delay_ms > 0) {
