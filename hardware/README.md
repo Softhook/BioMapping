@@ -89,7 +89,7 @@ Everything is surface-mount and suits machine assembly, except the angled pin he
 
 Seen from the outside, the GSR circuit is on the left half and the GPS on the right. (In KiCad, which shows the board from the Cardputer's side, it is the other way round.) The board sits inside the printed back case ([case/](case/)), where M5Stack's floor used to be, so it is 2.1 mm smaller than the Cardputer all round. It has the Cardputer's big rounded corners on the EXT edge and smaller rounded corners on the keyboard edge. It has four holes. The case's two long screw posts pass through the big ones (H3, H4), where M5Stack's back screws in, and the board rests on their ledges. Two M2 screws (H1, H2) hold it on two shorter posts.
 
-The cable socket J1 sits on the inner face near the EXT edge, on the GSR side, with its mouth facing into the board. Each of its eight pins drops through a via to the outer face: those 1.6 mm steps are the only tracks on the inner face. From the GPS end, the pins carry the two GPS serial wires, ground, 5 V, SDA, SCL, ground and the ADC's ready line.
+The cable socket J1 sits on the inner face near the EXT edge, on the GSR side, with its mouth facing the EXT legs (on rev G, into the board). Each of its eight pins drops through a via to the outer face. Those 1.6 mm steps, and one 3.4 mm step where the on/off line (below) passes the I2C pair, are the only tracks on the inner face. From the GPS end, the pins carry the two GPS serial wires, ground, 5 V, SDA, SCL, the on/off line and the ADC's ready line. (On rev G, pin 7 is a second ground.)
 
 - The GPS pair runs left along the top edge, then down to the top of the module as a parallel 45-degree pair, with ground vias between them.
 - 5 V runs left under it to the regulator, which sits above the GPS. The regulator's 3.3 V goes out in two branches: down to the GPS, and a spine down the left of the GSR circuit, passing left of the screw post.
@@ -100,6 +100,13 @@ So no wire crosses another.
 The GSR circuit is one block, with the cuff socket on the far short edge from the GPS, its opening 0.75 mm inside the board's edge, behind a window in the case wall. The ADC sits just above the op-amp. The op-amp's output and the 0.5 V reference run straight up to it, side by side, with test pads TP4 (0.5 V) and TP3 (GSR output) on them and TP5 (ground) beside them. They are printed `0.5V`, `GSR` and `GND`. On rev G they have no names: from the GPS side they are 0.5 V, GSR output, ground.
 
 **The ADC's ready line.** The ADS1115's ALERT/RDY pin goes to the cable socket's pin 8, for a wire to EXT pin 3 (G4). That wire isn't fitted yet: G4 is in the middle of the hidden row of legs, and the firmware doesn't use it. With it, the ADC could pulse the line each time a new reading is ready, so the firmware could read exactly 860 readings a second, with none missed and none read twice (see `docs/cardputer_port.md`, "GSR reading speed"). The pin can only pull the line low, so it needs a pull-up resistor. The board has none: the firmware would turn on the ESP32's own pull-up on G4, and switch the ADC's ready mode on (set the top bit of the high threshold register and clear it in the low one). Test pad TP8 (printed RDY) sits on the ready line above the ADC, for a scope or logic analyser, with TP5 as its ground.
+
+**Switching the board on and off (rev H).** The regulator's on/off pin goes to the cable socket's pin 7, for a wire to G6. Our whole board (GPS and skin sensor) runs only while the Cardputer holds G6 high. R11 (100 kΩ) keeps it off the rest of the time: in deep sleep, after a crash, or when the battery has run too low for the Cardputer. So the GPS can't go on draining the battery. On rev G the board is always on.
+
+- **It needs new firmware.** Today's firmware doesn't use G6, so a rev H board would stay off. The firmware must hold G6 high while our board is needed, and wait for it to start. While the board is off it must not hold any wire to it high, or current would flow into chips that have no power. Today it holds the GPS wire (G13) high in deep sleep, so that must change too.
+- **The same firmware can serve both boards.** On rev G nothing is wired to G6.
+- **The GPS starts afresh each time.** It forgets its satellites when the board goes off, so a first position takes about 25–30 s in open sky.
+- **Don't swap cables between revisions.** Pin 7 is ground on rev G. A rev G cable leaves a rev H board switched off. A rev H cable on a rev G board joins G6 to ground, which could harm the Cardputer when the firmware raises it.
 
 ## How the Cardputer connects
 
@@ -113,7 +120,7 @@ The board sits in a printed back case that replaces M5Stack's back ([case/README
 | 4 | 5 V | 5VO |
 | 5 | ADC data (SDA) | G5 |
 | 6 | ADC clock (SCL) | G3 |
-| 7 | Ground | GND (the same leg) |
+| 7 | Board on/off (rev G: ground) | G6 (rev G: GND, the same leg as pin 3) |
 | 8 | ADC ready | G4 (no wire yet) |
 
 The pins and their legs are printed on the inner face beside the socket. The inner face also carries `Bio Mapping 2 - Cardputer rev H` (bottom left) and `www.biomapping.net` (bottom right), placed like the credit line and the GPS note on the outer face (JLCPCB prints both faces at no extra cost). The revision letter is set once, as `REV` in `pcbtools/boards/cardputer.py`, and feeds both faces: change it whenever the board changes. The case README explains the soldering inside the Cardputer and the checks before switching on. **5VI must never be connected.**
@@ -252,13 +259,13 @@ Some limits come from a source: u-blox asks for ground vias filling the plane un
 
 One rule is about copper area rather than distance: the 0.5 V guard must stay one solid piece of about 80 mm² (Flipper) or 86 mm² (Cardputer). If a layout change splits it up, KiCad drops the pieces that aren't joined to the reference, and the area falls below the limit.
 
-Another counts the track length on the ground-plane face (the face with no parts). Every track there cuts the ground that the wires on the other face send their return current through. On the Cardputer the only ones are the cable socket's eight steps from pin to via, 12.8 mm in all, and the limit is 13.5 mm.
+Another counts the track length on the ground-plane face (the face with no parts). Every track there cuts the ground that the wires on the other face send their return current through. On the Cardputer the only ones are the cable socket's eight steps from pin to via and one 3.4 mm step for the on/off line, 16.1 mm in all, and the limit is 16.5 mm.
 
 ### Ground check
 
 `./pcb ground` checks the Cardputer board's ground copper by working out the current through it, not just its shape. The GSR reading rests on the 0.5 V across the skin, and that 0.5 V lies between two ground points: the cuff's ground (R3) and the ground under the bias divider (R2, C9). Current crossing the ground between them adds a little to the 0.5 V and so changes the reading.
 
-The tool cuts both copper faces into 0.1 mm squares, joins them through the vias, and leads the cable's two ground wires from the socket's ground pins (J1 pins 3 and 7) to the EXT socket's ground leg, which is the Cardputer's ground. Then it sends the GPS's 10 mA (its datasheet's tracking current) in at the GPS's ground pads, and separately the 0.7 mA the ADC sinks when it holds SDA low, and works out the voltage everywhere. It prints how far apart the two ground points move, what that does to a reading on a 47k resistor and on skin, and how it compares with the ADC's own noise (about 7 µV per reading). On today's layout (rev H) the reading on 47k moves by about 0.07 nS, 5 times less than the ADC's noise (rev G: 0.06 nS). The cable's ground comes in above the GSR circuit, so the GPS current passes closer to it than it did on rev F (0.5 µV), but the effect is still far below the measured noise (about 2 nS on 47k).
+The tool cuts both copper faces into 0.1 mm squares, joins them through the vias, and leads the cable's ground wire from the socket's ground pin (J1 pin 3; rev G also used pin 7) to the EXT socket's ground leg, which is the Cardputer's ground. Then it sends the GPS's 10 mA (its datasheet's tracking current) in at the GPS's ground pads, and separately the 0.7 mA the ADC sinks when it holds SDA low, and works out the voltage everywhere. It prints how far apart the two ground points move, what that does to a reading on a 47k resistor and on skin, and how it compares with the ADC's own noise (about 7 µV per reading). On today's layout (rev H) the reading on 47k moves by about 0.07 nS, 5 times less than the ADC's noise (rev G: 0.06 nS). The cable's ground comes in above the GSR circuit, so the GPS current passes closer to it than it did on rev F (0.5 µV), but the effect is still far below the measured noise (about 2 nS on 47k).
 
 It also prints how many separate pieces of ground each face has, with how many vias each, any wire on the outer face with no ground under it on the inner face, and the point on the board farthest from a ground via.
 

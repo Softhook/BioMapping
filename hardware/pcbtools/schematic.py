@@ -196,6 +196,7 @@ PREC = "Sets the GSR scale. Use 0.1% parts"
 # The everyday resistors and capacitors are JLCPCB "basic" parts (no extra
 # fitting fee).
 BUY = {
+    "100k":          ("UNI-ROYAL", "0805W8F1003T5E", "C149504"),
     "4.7k":          ("UNI-ROYAL", "0805W8F4701T5E", "C17673"),
     "3.3k":          ("UNI-ROYAL", "0805W8F3301T5E", "C26010"),
     "470":           ("UNI-ROYAL", "0805W8F4700T5E", "C17710"),
@@ -329,11 +330,13 @@ FLIPPER = gsr_core() + gps_block() + [
 # socket on the board's inner face. The ADS1115 keeps an I2C bus of its own,
 # on G3 (SCL) and G5 (SDA), the two ends of the header's hidden row. The pin
 # order suits the board: the GPS pair leaves towards the GPS on the left,
-# then ground, 5 V, the I2C pair, a second ground and the ADC's ready line
-# (G4: no wire yet, the firmware doesn't use it). Each wire's EXT leg:
+# then ground, 5 V, the I2C pair, the on/off line, which lets the Cardputer
+# switch this board (GPS and GSR) on and off, and the ADC's ready line (G4: no
+# wire yet, the firmware doesn't use it). Up to rev G pin 7 was a second ground,
+# on the same leg as pin 3. Each wire's EXT leg:
 CABLE_NETS = {"1": "GPS_TX_TO_HOST", "2": "HOST_TX_TO_GPS", "3": "GND", "4": "+5V_EXT",
-              "5": "I2C_SDA", "6": "I2C_SCL", "7": "GND", "8": "ADC_READY"}
-CABLE_LEGS = {"1": "G15", "2": "G13", "3": "GND", "4": "5VO", "5": "G5", "6": "G3", "7": "GND", "8": "G4"}
+              "5": "I2C_SDA", "6": "I2C_SCL", "7": "BOARD_ON", "8": "ADC_READY"}
+CABLE_LEGS = {"1": "G15", "2": "G13", "3": "GND", "4": "5VO", "5": "G5", "6": "G3", "7": "G6", "8": "G4"}
 
 CARDPUTER = gsr_core(adc_ready="ADC_READY", tantalum_bias=True,
                      cuff_socket="BioMap:JST_PH_S2B-PH-SM4-TB_BigTabs", tabs_to_ground=True) + gps_block(backup_cap="1uF") + [
@@ -345,9 +348,14 @@ CARDPUTER = gsr_core(adc_ready="ADC_READY", tantalum_bias=True,
          "Blocks the Cardputer's boost-converter switching noise"),
     part("C4", "C", "10uF", FP_C, {"1": "+5V_F", "2": "GND"}, "Regulator input capacitor"),
     part("U3", "TLV75533", "TLV75533PDBVR", "Package_TO_SOT_SMD:SOT-23-5",
-         {"1": "+5V_F", "3": "+5V_F", "2": "GND", "5": "+3V3", "4": None},
+         {"1": "+5V_F", "3": "BOARD_ON", "2": "GND", "5": "+3V3", "4": None},
          "5 V to 3.3 V regulator (LDO), 500 mA, 1% accuracy, low noise"),
     part("C5", "C", "10uF", FP_C, {"1": "+3V3", "2": "GND"}, "Regulator output capacitor"),
+    # The regulator's on/off pin goes to G6 (J1 pin 7): the board runs only while
+    # the firmware holds G6 high. In deep sleep, a reset or a dead Cardputer, R11
+    # keeps it off, so the GPS can't go on draining the battery.
+    part("R11", "R", "100k", FP_R, {"1": "BOARD_ON", "2": "GND"},
+         "Keeps the board off until the Cardputer holds G6 high"),
     part("R6", "R", "4.7k", FP_R, {"1": "+3V3", "2": "I2C_SDA"},
          "I2C pull-up to the board's own 3.3 V: the Cardputer has none on G5"),
     part("R7", "R", "4.7k", FP_R, {"1": "+3V3", "2": "I2C_SCL"},
@@ -808,18 +816,22 @@ def draw_cardputer_conn(s, x0, y0):
 
 def draw_regulator(s, x0, y0):
     s.frame(x0, y0, g(42), H1, "6  5 V to 3.3 V regulator",
-            "FB1 blocks the Cardputer's switching noise; U3 makes a clean 3.3 V for everything.")
+            ["FB1 blocks the Cardputer's switching noise; U3 makes a clean 3.3 V for everything.",
+             "The board runs only while the Cardputer holds BOARD_ON (G6) high; R11 keeps it off otherwise."])
     line = y0 + g(16)
     s.put("FB1", x0 + g(10), line, rot=90)
     s.label(s.wire("FB1.1", (x0 + g(5), line)), "+5V_EXT", d=(-1, 0))
     ux = x0 + g(26)
     s.put("U3", ux, line + g(1))
-    inp, en, out = s.pins["U3.1"], s.pins["U3.3"], s.pins["U3.5"]
-    c4x, tie = x0 + g(15), inp[0] - g(2)
+    out = s.pins["U3.5"]
+    c4x = x0 + g(15)
     s.put("C4", c4x, line + g(3) + 1.27)
     s.wire("FB1.2", (c4x, line), "U3.1")
     s.wire((c4x, line), "C4.1")
-    s.wire((tie, line), (tie, en[1]), "U3.3")
+    s.label("U3.3", "BOARD_ON")
+    s.put("R11", x0 + g(17), y0 + g(33))
+    s.label("R11.1", "BOARD_ON")
+    s.power("R11.2", "GND")
     s.power("C4.2", "GND")
     s.power("U3.2", "GND")
     s.nc("U3.4")

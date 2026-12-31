@@ -1,6 +1,6 @@
 # Changes for the next board revision
 
-Changes to make the next time the board layout changes. The board files are now **rev H, drawn on 31 December 2026 but not ordered**. The boards made so far are rev G; their files are in the git history (commit `fb949b88`). Take an item off the list once a board with it has been built and works.
+Changes to make the next time the board layout changes. The board files are now **rev H, drawn on 31 December 2026 but not ordered**. The boards made so far are rev G; their files are in the git history (tag `cardputer-rev-g`). Take an item off the list once a board with it has been built and works.
 
 ![Rev H, both faces](images/rev_h_board.jpg)
 
@@ -8,13 +8,14 @@ Changes to make the next time the board layout changes. The board files are now 
 
 ## What we've decided (30 and 31 December 2026)
 
-The next board, rev H, is a small run of five or six. We keep it very close to rev G, because rev G already measures well. **It must work with the same case, cable and firmware as rev G, and the skin sensor circuit stays as it is.**
+The next board, rev H, is a small run of five or six. We keep it very close to rev G, because rev G already measures well. **It fits the same case, and the skin sensor circuit stays as it is. It needs new firmware and one cable wire moved, for the on/off switch.**
 
-**Three changes, all drawn:** the wiring, spacing and case checks pass (`./pcb check`, `./pcb case`).
+**Four changes, all drawn:** the wiring, spacing and case checks pass (`./pcb check`, `./pcb case`).
 
 1. **[Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket)**, joined to the ground copper, so the tight plug is less likely to pull the socket off the board.
 2. **[Clearer printing](#clearer-printing)** on the board.
 3. **[The cable socket turned sideways](#move-or-turn-the-cable-socket)**, to face the EXT legs, so the wires run straight to them and stay clear of the long screw.
+4. **[An on/off switch](#let-the-cardputer-switch-our-board-off)**: our board only runs while the Cardputer holds it on.
 
 **The GPS backup circuit stays as it is on rev G:** the factory fits D1, R8 and C8, and [only the backup cell (BT1) is left empty](#leave-only-the-gps-backup-cell-empty).
 
@@ -26,6 +27,7 @@ The next board, rev H, is a small run of five or six. We keep it very close to r
 
 - Cut the [EXT socket off](case/README.md#version-3-the-ext-socket-cut-off) one Cardputer, to see if the soldering gets easier.
 - Hold a full-size paper copy of the new layout (`./pcb print`) against a real Cardputer: the turned cable socket sits only about 2 mm from its flat-cable socket (P1–P8).
+- Write the firmware for the on/off switch, and try it on a rev G board: lift the regulator's on/off leg, add 100 kΩ from it to ground, and run a wire from it to G6.
 - Write down anything that is annoying to build.
 
 ## The full list
@@ -38,7 +40,7 @@ Some of the later ideas affect each other; each item says how.
 | [Clearer printing](#clearer-printing) | **Rev H:** drawn |
 | [Leave only the GPS backup cell empty](#leave-only-the-gps-backup-cell-empty) | **Same as rev G** |
 | [Move or turn the cable socket](#move-or-turn-the-cable-socket) | **Rev H:** turned sideways, drawn |
-| [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Not on rev H |
+| [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | **Rev H:** drawn; needs new firmware |
 | [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Not on rev H |
 | [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Not on rev H: try snipping two legs first |
 | [A different GPS module (DAN-F10N)](#a-different-gps-module-dan-f10n) | Not on rev H: test on walks first |
@@ -88,7 +90,7 @@ Some of the later ideas affect each other; each item says how.
 
 **Status:** turned sideways on rev H (drawn 31 December). Moving it to the other side is not. The write-up, with pictures, is in [cable_socket_position.md](cable_socket_position.md).
 
-**What.** Turn our cable socket (J1) so its mouth faces the EXT legs, and move it about 3 mm away from the long screw. The plug, the cable and the order of the pins stay the same.
+**What.** Turn our cable socket (J1) so its mouth faces the EXT legs, and move it about 3 mm away from the long screw. The plug and the order of the pins stay the same.
 
 **Why.** On rev G the plug's wires come out beside the long screw and can get trapped when the case closes.
 
@@ -98,20 +100,26 @@ Some of the later ideas affect each other; each item says how.
 
 ## Let the Cardputer switch our board off
 
-**Status:** not on rev H. From the battery plan in [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Plan: stop before the battery is flat", point 5).
+**Status:** drawn on rev H (31 December), and the only way that board works. How it works is in the [hardware README](README.md#how-the-cardputer-board-is-laid-out). From the battery plan in [docs/findings/cardputer_charge_detection_2026_12_11.md](../docs/findings/cardputer_charge_detection_2026_12_11.md) ("Plan: stop before the battery is flat", point 5).
 
-**What.** Our board's regulator (U3, TLV75533) has an on/off pin, tied on rev G to its input so it is always on. Wire it instead to the cable's 8th pin and on to the Cardputer's G4, with a resistor that holds it off. Then our board only runs while the ESP32 holds it on.
+**What.** Our board's regulator (U3, TLV75533) has an on/off pin, tied on rev G to its input so it is always on. On rev H it goes to the cable's pin 7 and on to the Cardputer's G6, with one resistor (R11) that holds it off. Our board only runs while the Cardputer holds G6 high.
 
-**Why.** The Cardputer's 5 V supply to our board can't be switched off by the firmware. So today the GPS and the GSR circuit stay powered whenever the power switch is on: in deep sleep, after a reset, and after the ESP32 stops because the battery is nearly flat. After that last case the GPS keeps draining the battery. With this change our board switches off by itself whenever the ESP32 isn't running, and the drain while asleep roughly halves.
+**Why.** The Cardputer's 5 V supply to our board can't be switched off by the firmware. So on rev G the GPS and the GSR circuit stay powered whenever the power switch is on: in deep sleep, after a reset, and after the ESP32 stops because the battery is nearly flat. After that last case the GPS keeps draining the battery. Rev H switches off by itself whenever the ESP32 isn't running, and the drain while asleep roughly halves (an estimate).
+
+**Why pin 7.** It was a second ground wire, to the same leg as pin 3. The ADC's ready line keeps pin 8 and G4, so it can still be used later. With one ground wire the skin sensor's ground error is the same (0.075 nS on 47k, worked out by `./pcb ground`).
+
+**Keeping a ground wire round each pair.** On rev G one ground wire is twisted round the ADC pair and the other round the GPS pair. With one ground pin, split the ground wire just after the plug: one branch round each pair, both soldered to the GND leg. If only one pair gets a ground, make it the ADC pair.
+
+**Not final:** which job goes on which cable pin is still being decided.
 
 **What it costs:**
 
-- The 8th pin carries the GSR converter's ready line today. The firmware doesn't use it, but this change takes it away. Test pad TP8 can stay on the ready line.
-- G4 is in the middle of the EXT socket's hidden row of legs, the hardest place to solder a wire. [Plugging straight onto the Cardputer](#plug-straight-onto-the-cardputer-no-cable) would make it easy.
-- With no backup cell, the GPS forgets its satellites every time the board is switched off. Each wake from sleep would then be a fresh start: no time until it hears a satellite, and about 25–30 s to its first position in open sky.
-- The firmware needs to switch the board on at start-up and wait for it before talking to the GPS and the converter.
+- **New firmware, needed before a rev H board does anything.** It must hold G6 high at start-up and wait for the board before talking to the GPS and the converter. It must also stop holding the GPS wire (G13) high in deep sleep.
+- **A wire to G6 instead of ground,** so the cable still has seven wires. G6 is in the middle of the EXT socket's hidden row of legs, so it is only easy to reach once the [EXT socket is cut off](case/README.md#version-3-the-ext-socket-cut-off).
+- **Rev G and rev H cables are not the same.** Don't swap them (see the README).
+- **The GPS forgets its satellites every time the board is switched off,** as there is no backup cell. Each wake from sleep is a fresh start: no time until it hears a satellite, and about 25–30 s to its first position in open sky.
 
-**Check first:** on a rev G board it can be tried by hand: lift the regulator's on/off leg, add the resistor, and run a wire to G4.
+**Checked in M5Stack's start-up code:** with our board off, G3, G5 and G6 are low while the Cardputer starts. That can't confuse it: it recognises the Cardputer ADV by the keyboard chip on G8 and G9.
 
 ## Measure the battery with the GSR converter's spare input
 
@@ -121,7 +129,7 @@ Some of the later ideas affect each other; each item says how.
 
 **Why.** The firmware can't tell a full battery from a power switch that is off, because the Cardputer's own battery reading is taken after the switch. A reading from the battery's side shows the real battery voltage all the time. The two readings match when the switch is on and differ when it is off.
 
-**What it costs.** One more wire inside the Cardputer. The cable's 8th pin could carry it: it has no wire today, and the firmware doesn't use it. Two other ideas here want that pin too.
+**What it costs.** One more wire inside the Cardputer. The cable's 8th pin could carry it: it has no wire today, and the firmware doesn't use it. Another idea here wants that pin too, and so would the GSR converter's ready line.
 
 **Check first:**
 
@@ -198,7 +206,7 @@ Some of the later ideas affect each other; each item says how.
 
 **What it costs:**
 
-- One control pin from the Cardputer. Only the cable's 8th pin (to G4) is free, and it is also wanted for [letting the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off).
+- One control pin from the Cardputer. Only the cable's 8th pin (to G4) is free, and the GSR converter's ready line is on it.
 - The switch leaks a tiny current, and 1 nA reads as about 2 nS, so it must be chosen for very low leakage.
 - Most of the work is firmware: flip, skip the readings just after each flip while the switch and the skin settle, then average both directions. The calibration and the resistor tests need redoing.
 - Fewer readings per row are usable, so each row is slightly noisier.

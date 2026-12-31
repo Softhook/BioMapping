@@ -10,9 +10,9 @@ reading. This works out how much.
 
 Both copper faces are cut into 0.1 mm squares. Neighbouring squares of
 ground copper on one face are joined by the copper's resistance, and each
-ground via joins the two faces. The cable socket's two ground pins lead
-through the cable's two ground wires to the EXT header's one ground leg,
-where they are soldered inside the Cardputer: that leg is the Cardputer's
+ground via joins the two faces. The cable socket's ground pin leads
+through the cable's ground wire to the EXT header's ground leg,
+where it is soldered inside the Cardputer: that leg is the Cardputer's
 ground, 0 V. A current goes in at some pads, flows out through the cable,
 and the voltage of every square is solved.
 
@@ -54,7 +54,7 @@ BIAS_V = 0.5                # across skin + R3 + R4
 # box "keep" (the socket's own pins and vias, without which nothing connects).
 SETUP = {
     "biomap_cardputer": {
-        "exits": ("J1.3", "J1.7"),
+        "exits": ("J1.3",),
         "breaks": [
             ("the cable's ground joined at the right edge beside the cuffs, so the GPS current "
              "crosses the GSR circuit", {"exits_at": [(79.2, 24.0, 80.2, 26.0), (79.2, 27.5, 80.2, 29.5)]}),

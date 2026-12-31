@@ -84,7 +84,7 @@ The case's fit check (`./pcb case`) takes the plug's direction from the board fi
 
 ### Decided: plain wires, no adapter and no extra connector
 
-With the EXT socket gone, this is seven wires onto six open pads, 2.54 mm apart, and there is already a plug at the other end. Anything put in between has to be soldered to the same pads first, so it adds work instead of saving it.
+(On rev H, pin 7 goes to G6 instead of GND, so it is seven pads.) With the EXT socket gone, this is seven wires onto six open pads, 2.54 mm apart, and there is already a plug at the other end. Anything put in between has to be soldered to the same pads first, so it adds work instead of saving it.
 
 1. Push the plug into our board's socket and lay the open Cardputer beside it to judge the lengths. Tape the seven wires side by side, so they lie flat like a ribbon.
 2. Cut each wire to length and put a little solder on its end.

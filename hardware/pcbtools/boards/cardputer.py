@@ -40,7 +40,7 @@ from ..rules import SIG, PWR, TEXT
 # edge and the battery, where M5Stack's back had its Lego tubes (so nothing
 # of the Cardputer's comes down that far), turned so its mouth faces the EXT
 # legs. Each pin drops through a via to the outer face. Left to right: the
-# GPS pair, ground, 5 V, the I2C pair, ground and the ADC's ready line.
+# GPS pair, ground, 5 V, the I2C pair, the on/off line and the ADC's ready line.
 #
 # The GPS pair runs left along the top edge to the GPS, 5 V runs left under
 # it to the regulator (U3) above the GPS. The regulator's 3.3 V leaves it in
@@ -60,6 +60,8 @@ PLACE = {
     "FB1": (44.25, 9.3, -90, "B"),
     "U3": (45.0, 13.0, 0, "B"), "C4": (42.5, 15.85, 0, "B"),
     "C5": (48.3, 14.9, -90, "B"),
+    # holds the regulator's on/off pin low (board off) until the Cardputer raises it
+    "R11": (52.9, 9.55, 0, "B"),
     # I2C pull-ups to 3.3 V (the Cardputer has none on G3/G5), lying across from the
     # spine to their wire. SDA runs between R7's pads
     "R6": (51.61, 24.4, 0, "B"), "R7": (51.61, 27.2, 0, "B"),
@@ -110,13 +112,17 @@ TRACKS = [
     ("F", PWR, ["J1.4", (62.55, 8.9)]),
     ("F", SIG, ["J1.5", (62.55, 10.15)]),
     ("F", SIG, ["J1.6", (62.55, 11.4)]),
-    ("F", SIG, ["J1.7", (62.55, 12.65)]),
     ("F", SIG, ["J1.8", (62.55, 13.9)]),
     # ── 5 V: left under the GPS pair to FB1, then down to the regulator ──
     ("B", PWR, ["net:+5V_EXT", (62.55, 8.9), (61.89, 8.24), "FB1.1"]),
     ("B", PWR, ["FB1.2", (41.55, 10.36), (41.55, 15.85), "C4.1"]),     # down the left of U3
-    ("B", PWR, [(41.55, 12.05), "U3.3"]),                              # EN, tied to IN
     ("B", PWR, [(41.55, 13.95), "U3.1"]),                              # IN
+    # the on/off line from the cable's pin 7: under the socket and the two I2C wires on
+    # the inner face, then left past R11 and in under the chip to EN
+    ("F", SIG, ["J1.7", (59.2, 12.65)]),
+    ("B", SIG, ["net:BOARD_ON", (59.2, 12.65), (57.75, 11.2), (45.0, 11.2), (45.0, 12.05), "U3.3"]),
+    ("B", SIG, ["net:BOARD_ON", (51.99, 11.2), "R11.1"]),
+    ("B", SIG, ["R11.2", (55.4, 9.55)]),
     ("B", SIG, ["U3.2", (42.5, 13.0)]),                                # ground pin to its via
     ("B", PWR, ["C4.2", (44.4, 16.95)]),
     ("B", PWR, ["U3.5", "C5.1"]),
@@ -192,8 +198,8 @@ VIAS = [
     ("+5V_EXT", 62.55, 8.9),
     ("I2C_SDA", 62.55, 10.15),
     ("I2C_SCL", 62.55, 11.4),
-    ("GND", 62.55, 12.65),
     ("ADC_READY", 62.55, 13.9),
+    ("BOARD_ON", 59.2, 12.65), ("GND", 55.4, 9.55),      # the on/off line, and R11's ground
     ("GND", 42.5, 13.0), ("GND", 44.4, 16.95), ("GND", 48.3, 17.0),
     ("GND", 58.5, 29.3), ("GND", 51.75, 31.75), ("GND", 55.25, 32.05), ("GND", 52.4, 37.7),
     ("GND", 62.18, 40.0), ("GND", 70.5, 31.2), ("GND", 64.7, 30.6),
@@ -249,7 +255,7 @@ LABELS = {"B": [("Bio Mapping 2", 19.0, 9.5, 1.8), (f"Christian Nold, 2004 - 202
           "F": [(f"Bio Mapping 2 - Cardputer rev {REV}", 18.45, 49.25, TEXT), ("www.biomapping.net", 70.9, 49.25, TEXT),
                 # each pin's EXT leg, level with its pin
                 *[(t, 66.0, 5.15 + 1.25 * i, TEXT, "left") for i, t in enumerate(
-                    ("1 G15", "2 G13", "3 GND", "4 5VO", "5 G5", "6 G3", "7 GND", "8 G4"))],
+                    ("1 G15", "2 G13", "3 GND", "4 5VO", "5 G5", "6 G3", "7 G6", "8 G4"))],
                 ("CABLE TO", 76.2, 5.8, TEXT), ("EXT LEGS", 76.2, 7.4, TEXT),
                 # ready-made cables have a red wire on pin 1, which is a GPS wire here
                 ("RED WIRE", 76.2, 11.0, TEXT), ("IS NOT 5V", 76.2, 12.6, TEXT),

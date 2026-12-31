@@ -70,6 +70,7 @@ The signal pins need no level shifting: the ESP32 uses 3.3 V logic, like the Fli
 | 12 | G13 (serial out) | M10Q RX |
 | 14 | G15 (serial in) | M10Q TX |
 | 3 | G4 | spare: the ADS1115's ready line reaches a pin on the board's cable socket, but no wire is fitted and the firmware doesn't use it |
+| 5 | G6 | rev H boards only (not made yet): turns our board on while held high |
 
 - **Pull-ups.** G3 and G5 have no pull-up resistors on the Cardputer, so the board has two: 4.7 kΩ from each line to its own 3.3 V (R6, R7).
 - **G3 at power-on.** The ESP32 reads G3 at power-on only if a one-off setting has been burned into the chip. It hasn't on ours (checked in Test 1), and the pull-up holds G3 at the normal choice anyway. Details: the case README, "What we checked about G3".

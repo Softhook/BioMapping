@@ -177,7 +177,8 @@ We solder six wires. Four go on the easy row. The other two go on the two **ends
 |---|---|---|---|
 | GPS, GPS to Cardputer | G15 | easy row | 1 |
 | GPS, Cardputer to GPS | G13 | easy row | 2 |
-| Ground | GND | easy row | 3 and 7 (both wires on the one leg) |
+| Ground | GND | easy row | 3 and 7 (both wires on the one leg). **Rev H: 3 only** |
+| Board on/off, **rev H only** | G6 | hidden row, middle | 7 |
 | 5 V for our board | 5VO | easy row | 4 |
 | ADC data (SDA) | G5 | hidden row, right-hand end | 5 |
 | ADC clock (SCL) | G3 | hidden row, left-hand end | 6 |
