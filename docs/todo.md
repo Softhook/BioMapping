@@ -148,6 +148,25 @@ Loose ideas and unscheduled work. Promote anything real to its own doc under `do
     idle before saving. The total size isn't in the manual, so measure it.
     See the integration manual §3.11.4 and the interface description §3.13.4.
 
+- **Cardputer: test firmware for the ADC's ready pin** — *To write.* The ADC
+  can pulse a pin each time a new reading is ready. The main firmware doesn't
+  use it: it asks about 990 times a second instead, for about 860 new readings.
+  A small separate test program, leaving the main firmware alone, can run on a
+  rev G board and help decide whether rev H keeps the pin.
+  - **Wire needed:** pin 8 of the cable plug to the G4 leg. G4 is in the hidden
+    row, so it is easiest on a Cardputer with its EXT socket cut off.
+  - **In the firmware:** turn on G4's own pull-up, and switch on the ADC's ready
+    mode (top bit of Hi_thresh set, top bit of Lo_thresh clear, comparator queue
+    bits not `11`).
+  - **Measure:** the ADC's real speed (never measured); how many readings are
+    missed or repeated today; and the noise on a 220 kΩ resistor, read both ways.
+  - **What to expect:** in a simulation with the real sensor code, the noise was
+    the same (0.510 against 0.509 nS). The pin only helped with mains hum, and
+    only for an ADC running near 950 readings a second, about 10 % fast: 4 % of
+    the hum got through today's way, 0.5 % with the pin.
+  - Rev H's cable pins are still being decided: see
+    [NEXT_REVISION.md](../hardware/NEXT_REVISION.md).
+
 - **Heart rate from a Bluetooth chest strap (Cardputer)** — *To explore, not
   built.* The Cardputer could connect straight to a chest strap and save heart
   rate next to the skin readings. It needs only firmware, no change to our
