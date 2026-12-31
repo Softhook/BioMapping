@@ -82,6 +82,11 @@ and the last good value stays in use.
   with breaks of 2 to 300 ms, at three skin levels, some of them during the
   0.5 V check. Every run used the right 0.5 V value and ended within 0.6 % of
   the true reading.
+- **Random breaks:** 25,000 runs of the real sensor code with a pretend ADC,
+  with single breaks, a wire that chatters on and off, and failed messages. None
+  stayed at 0, and the settings were right again after every one. The only
+  errors left were from 0.5 V checks made while that supply was recovering (see
+  the next section).
 - **Mains hum:** the results are identical with and without the change.
 
 ## What it doesn't fix
@@ -94,7 +99,7 @@ and the last good value stays in use.
   same power, so it should lose its position at the same moment, which is a
   clue.
 - **A recording started just after a break** (within about a third of a second)
-  can still read 1 to 8 % high throughout, as it could before.
+  can still read high throughout, by up to about 10 %, as it could before.
 - **Scrambled settings without a restart.** If a partial dip changed the
   settings but the readings weren't 0, the code wouldn't notice. This seems
   unlikely.
