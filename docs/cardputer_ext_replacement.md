@@ -69,6 +69,10 @@ them won't work. The socket can still be taken off later.
 
 This comes from looking at the photos. It hasn't been tried yet.
 
+**Or cut the whole socket off** and solder the wires to the stubs of its legs. That opens up every pad, and leaves room for the wires. It can't be undone.
+[Version 3 of the case](../hardware/case/README.md#version-3-the-ext-socket-cut-off)
+is made for this, with no opening in the wall. The steps are there too.
+
 ## What we know about the pads
 
 | Fact | Value | Where it comes from |

@@ -14,8 +14,10 @@
 //          every post is thicker (at least 2 mm of wall) and has a rounded
 //          foot where it meets the floor. No lettering on the outside (a
 //          filament printer's first layer blurs it).
-//          Its STL is cardputer_back_fdm_v2.stl. cardputer_back_fdm_v1.stl is
-//          the first print, kept as it was: this drawing no longer makes it.
+//          Its STLs are cardputer_back_fdm_v2.stl and, with the EXT opening closed
+//          (`ext_opening` below), cardputer_back_fdm_v3.stl.
+//          cardputer_back_fdm_v1.stl is the first print, kept as it was: this
+//          drawing no longer makes it.
 // Everything else is the same in both.
 //
 // Make the STL files with `./pcb case` (in hardware/): it writes board.scad
@@ -59,6 +61,9 @@ screw_len = 16;
 screw_engage = 3;
 // true: holes for M2 heat-set inserts in the two board posts; false: the M2 screws cut their own thread
 board_screw_inserts = true;
+// true: the wall is open where the EXT socket comes through, as on M5Stack's back.
+// false: a plain wall, only for a Cardputer whose EXT socket has been cut off (FDM version 3)
+ext_opening = true;
 // A finger scoop in the end wall round the cuff window, so the cuff plug can be gripped
 cuff_scoop = true;
 // Text debossed into the outside of the floor of the nylon version (empty for a plain back). The FDM version has none: filament printing blurs it
@@ -291,7 +296,7 @@ module holes() {
         } else
             translate([0, 0, z_board_B - pilot_depth]) cylinder(d = pilot_d, h = pilot_depth + 1);
     // the EXT socket's opening, as in M5Stack's back (the socket's body fills it)
-    translate([ext_open[0], -1, H - ext_open[2]]) cube([ext_open[1] - ext_open[0], batt_in[1] + 1.5, ext_open[2] + 1]);
+    if (ext_opening) translate([ext_open[0], -1, H - ext_open[2]]) cube([ext_open[1] - ext_open[0], batt_in[1] + 1.5, ext_open[2] + 1]);
     // the headphone socket's slot, open at the rim, round at the bottom
     hull() for (z = [H - phone_slot[2] + (phone_slot[1] - phone_slot[0]) / 2, H + 3])
         translate([batt_in[2] - 0.5, (phone_slot[0] + phone_slot[1]) / 2, z]) rotate([0, 90, 0])

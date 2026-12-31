@@ -4,8 +4,9 @@
    saved Cardputer board (its edge, holes, cuff socket, and every part as a
    box of its outline and height).
 2. Builds the STL files with OpenSCAD from hardware/case/cardputer_back.scad,
-   for both versions: nylon (Nylon 12 from a print service) and fdm (PC-ABS
-   on a filament printer).
+   for each version: nylon (Nylon 12 from a print service), and fdm_v2 and
+   fdm_v3 (PC-ABS on a filament printer). fdm_v3 has no EXT opening: it is
+   for a Cardputer whose EXT socket has been cut off.
 3. Checks each version's fit in 3D: the board in its place and on its way in
    from the rim, every part, the cable plug, the cuff plug and the board's
    screw heads must not touch the case anywhere. OpenSCAD works out the
@@ -34,9 +35,11 @@ from .kicad import HARDWARE, board_file
 CASE = os.path.join(HARDWARE, "case")
 SCAD = os.path.join(CASE, "cardputer_back.scad")
 BOARD_SCAD = os.path.join(CASE, "board.scad")
-PROCESSES = ("nylon", "fdm")
-# What each is called in its file names. cardputer_back_fdm_v1.stl is the first print, kept as it was: never written here
-NAMES = {"nylon": "nylon", "fdm": "fdm_v2"}
+# Each version's name in its file names, and its choices in the drawing.
+# cardputer_back_fdm_v1.stl is the first print, kept as it was: never written here
+VERSIONS = {"nylon": {"process": '"nylon"', "ext_opening": "true"},
+            "fdm_v2": {"process": '"fdm"', "ext_opening": "true"},
+            "fdm_v3": {"process": '"fdm"', "ext_opening": "false"}}
 STLS = {"back": "cardputer_back_{}.stl", "rim_test": "cardputer_back_{}_rim_test.stl"}
 PICTURE = os.path.join(CASE, "cardputer_back_{}.png")
 
@@ -122,11 +125,11 @@ parts_F = {rows(n["parts"]["F"])};
         f.write(text)
 
 
-def run_scad(part, process, out, extra=()):
+def run_scad(part, version, out, extra=()):
     """One OpenSCAD run; returns (ok, OpenSCAD's messages)."""
     fmt = ["--export-format=binstl"] if out.endswith(".stl") else []
-    cmd = [openscad(), "--backend=manifold", *fmt, "-D", f'part="{part}"', "-D", f'process="{process}"',
-           "-o", out, *extra, SCAD]
+    cmd = [openscad(), "--backend=manifold", *fmt, "-D", f'part="{part}"',
+           *(x for k, v in VERSIONS[version].items() for x in ("-D", f"{k}={v}")), "-o", out, *extra, SCAD]
     r = subprocess.run(cmd, capture_output=True, text=True)
     return r.returncode == 0 and os.path.exists(out), r.stderr
 
@@ -145,23 +148,23 @@ def gps_distances(n):
     return out
 
 
-def fit_check(process):
+def fit_check(version):
     """The overlap of one version with the board, its parts and the plugs: must be empty. Returns 0 or 1."""
     with tempfile.TemporaryDirectory() as tmp:
         hit = os.path.join(tmp, "overlap.stl")
-        ok, msg = run_scad("fit_check", process, hit)
+        ok, msg = run_scad("fit_check", version, hit)
         if "top level object is empty" in msg.lower():     # OpenSCAD's own words for "no overlap"
-            print(f"  fit ({process}): board, parts, plugs and screw heads clear of the case, "
+            print(f"  fit ({version}): board, parts, plugs and screw heads clear of the case, "
                   "and the board clears it on its way in")
             return 0
         if ok:
-            saved = os.path.join(HARDWARE, "out", f"cardputer_back_{process}_overlap.stl")
+            saved = os.path.join(HARDWARE, "out", f"cardputer_back_{version}_overlap.stl")
             os.makedirs(os.path.dirname(saved), exist_ok=True)
             shutil.copy(hit, saved)
-            print(f"  FIT ({process}): the board or a part touches the case: the overlap is in "
+            print(f"  FIT ({version}): the board or a part touches the case: the overlap is in "
                   f"{os.path.relpath(saved)}")
         else:
-            print(f"  FIT ({process}): OpenSCAD could not run the fit check:\n{msg}")
+            print(f"  FIT ({version}): OpenSCAD could not run the fit check:\n{msg}")
         return 1
 
 
@@ -177,12 +180,12 @@ def stl_volume(path):
     return vol
 
 
-def outside_check(process):
+def outside_check(version):
     """Plastic outside the shape the outside is drawn as (posts poking through a rounded edge, say):
     must have no volume. Returns 0 or 1."""
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "outside.stl")
-        ok, msg = run_scad("outside_check", process, out)
+        ok, msg = run_scad("outside_check", version, out)
         if "top level object is empty" in msg.lower():
             vol = 0.0
         elif ok:
@@ -190,15 +193,15 @@ def outside_check(process):
             # slot) leave flat scraps with no volume: only volume counts
             vol = stl_volume(out)
         else:
-            print(f"  OUTSIDE ({process}): OpenSCAD could not run the outside check:\n{msg}")
+            print(f"  OUTSIDE ({version}): OpenSCAD could not run the outside check:\n{msg}")
             return 1
         if vol < OUTSIDE_MM3:
-            print(f"  outside ({process}): nothing sticks out of the outside's shape")
+            print(f"  outside ({version}): nothing sticks out of the outside's shape")
             return 0
-        saved = os.path.join(HARDWARE, "out", f"cardputer_back_{process}_outside.stl")
+        saved = os.path.join(HARDWARE, "out", f"cardputer_back_{version}_outside.stl")
         os.makedirs(os.path.dirname(saved), exist_ok=True)
         shutil.copy(out, saved)
-        print(f"  OUTSIDE ({process}): {vol:.2f} mm3 of plastic sticks out of the outside's shape: "
+        print(f"  OUTSIDE ({version}): {vol:.2f} mm3 of plastic sticks out of the outside's shape: "
               f"it is in {os.path.relpath(saved)} (open it with the viewer's Load .stl)")
         return 1
 
@@ -210,10 +213,10 @@ def make(picture=True):
     print(f"wrote {os.path.relpath(BOARD_SCAD)}: board edge {len(n['edge'])} points, "
           f"{len(n['parts']['B'])} parts on the outer face, {len(n['parts']['F'])} on the inner")
     problems = 0
-    for process in PROCESSES:
+    for version in VERSIONS:
         for part, pattern in STLS.items():
-            name = pattern.format(NAMES[process])
-            ok, msg = run_scad(part, process, os.path.join(CASE, name))
+            name = pattern.format(version)
+            ok, msg = run_scad(part, version, os.path.join(CASE, name))
             if not ok:
                 print(msg)
                 sys.exit(f"OpenSCAD could not build {name}")
@@ -221,17 +224,17 @@ def make(picture=True):
                 for e in echoes(msg):
                     print("  " + e)
             print(f"built {os.path.relpath(os.path.join(CASE, name))}")
-        problems += fit_check(process)
-        problems += outside_check(process)
+        problems += fit_check(version)
+        problems += outside_check(version)
     for ref, d in sorted(gps_distances(n).items()):
         metal = "insert" if ref in ("H1", "H2") else "long screw's head"
         flag = "" if d >= GPS_METAL_MM else f"  <- under {GPS_METAL_MM:g} mm"
         problems += d < GPS_METAL_MM
         print(f"  GPS to the {metal} in {ref}: {d} mm{flag}")
     if picture:
-        for process in PROCESSES:
-            out = PICTURE.format(NAMES[process])
-            ok, msg = run_scad("back", process, out, ["--render", "--imgsize=1400,1000", "--viewall", "--autocenter",
+        for version in VERSIONS:
+            out = PICTURE.format(version)
+            ok, msg = run_scad("back", version, out, ["--render", "--imgsize=1400,1000", "--viewall", "--autocenter",
                                                       "--camera=0,0,0,40,0,200,0", "--colorscheme=Tomorrow"])
             print(f"  picture: {os.path.relpath(out)}" if ok else "  (no picture: " + msg.strip()[-200:] + ")")
     return problems
