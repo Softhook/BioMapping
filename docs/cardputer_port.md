@@ -398,6 +398,19 @@ Wear the Flipper and the Cardputer together on real walks, and compare the GSR t
 
 M5Stack's **CardputerZero** has the same size and shape as the Cardputer ADV (84 × 54 mm), but inside it is a Raspberry Pi CM0 running Linux, not an ESP32. It isn't a target now. These notes come from [M5Stack's CardputerZero docs](https://docs.m5stack.com/en/CardputerZero), its [usage guide](https://docs.m5stack.com/en/compute/cardputerzero/usage), and [someone who ran M5Stack's LoRa/GPS Cap on one](https://github.com/oumike/camillia-mt/issues/155). Nothing here has been tried on a real Zero.
 
+**What it could do that the ADV can't** (ideas, looked at on 2026-12-31):
+
+- **Take photos where people react.** The standard version has an 8 megapixel camera. Skin responses arrive a couple of seconds late, so it could keep the last few seconds of video and save them when the signal jumps. Filming strangers would need some thought.
+- **Show the results straight after a walk.** It could find the hotspots itself and show a map on its own screen. The full visualiser might be slow, as the Zero has only 512 MB of memory.
+- **Show a walk on a big screen**, through its video output. This could be handy in workshops.
+- **Turn spoken notes into text without the internet.** Probably slow, so best done after the walk.
+- **Use USB things**, such as a better microphone, a memory stick or a mobile internet stick.
+- **Run Python tools on the device**, and be fixed or updated over Wi-Fi.
+
+It isn't needed for sound recording, motion, live Bluetooth or Wi-Fi, which the ADV already has. A Bluetooth chest strap should work with the ADV too.
+
+**Advice for now: don't move over.** Keep the ADV for walks, where long battery life and steady recording matter most. If the camera idea is worth trying, buy one Zero just for that. Get the standard version: the Lite has no camera or motion sensor.
+
 **The board should fit.** M5Stack sells the same add-ons for both devices, and its LoRa Cap's GPS uses the same two serial pins as ours (EXT 12 and 14, `/dev/serial0` on the Zero). What would change:
 
 - **5V out starts switched off.** The board gets no power until it is switched on, by the user (Settings > ExtPort) or by our app. The app should switch it on at start-up and check that the ADS1115 answers.
@@ -407,6 +420,6 @@ M5Stack's **CardputerZero** has the same size and shape as the Cardputer ADV (84
 
 **The software** would be a third device folder, `firmware/cardputerzero/`. The shared core suits Linux: I2C through `/dev/i2c-1`, the serial port through `/dev/serial0`, ordinary file calls, pthreads, and `clock_gettime` and `nanosleep` for the clock and waits. The hard parts: Bluetooth goes through Linux's BlueZ, which is quite different (it must still use the same service IDs and 49-byte messages); the 320 × 170 screen's drawing library isn't known yet; and Linux can pause the GSR thread now and then (`gsr_hz` would record it).
 
-**Easier:** the Zero has a battery-backed clock chip, closes files properly when switched off, and installs apps without a computer. **Worse:** it draws about 2.5 W doing nothing, roughly five times the ADV, which could cut a walk short; and Linux has to boot before recording can start.
+**Easier:** the Zero has a battery-backed clock chip, closes files properly when switched off, and installs apps without a computer. **Worse:** it draws about 2.5 W doing nothing, roughly five times the ADV. Its battery is the same size (1,750 mAh), so that works out at about 2½ hours at best, and less with the camera running. Also, Linux has to boot before recording can start.
 
-**Still to check on a real Zero:** that its screw holes and EXT socket are where the ADV's are; where its camera is (our board might cover it); whether its greater thickness (23.1 mm) and the shape of its back fit the printed case.
+**Still to check on a real Zero:** how long the battery really lasts; that its screw holes and EXT socket are where the ADV's are; where its camera is (our board might cover it); whether its greater thickness (23.1 mm) and the shape of its back fit the printed case.
