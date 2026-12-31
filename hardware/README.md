@@ -103,7 +103,9 @@ The GSR circuit is one block, with the cuff socket on the far short edge from th
 
 **Switching the board on and off (rev H).** The regulator's on/off pin goes to the cable socket's pin 7, for a wire to G6. Our whole board (GPS and skin sensor) runs only while the Cardputer holds G6 high. R11 (100 kΩ) keeps it off the rest of the time: in deep sleep, after a crash, or when the battery has run too low for the Cardputer. So the GPS can't go on draining the battery. On rev G the board is always on.
 
+- **Switch the Cardputer off before plugging the cable in or pulling it out.** This goes for every revision. With the power on, the 5 V arrives so suddenly that it can overshoot. In a simulation it peaked between 5.0 and 7.3 V at the regulator, whose limit is 6.0 V. Switching on normally doesn't overshoot.
 - **It needs new firmware.** Today's firmware doesn't use G6, so a rev H board would stay off. The firmware must hold G6 high while our board is needed, and wait for it to start. While the board is off it must not hold any wire to it high, or current would flow into chips that have no power. Today it holds the GPS wire (G13) high in deep sleep, so that must change too.
+- **Two waits for the firmware (simulated, not yet measured).** After switching the board on, wait about 1 second before trusting the skin readings, because the 0.5 V supply takes that long to settle. To restart a stuck GPS or ADC, keep the board off for at least 20 ms, so its 3.3 V drains away fully.
 - **The same firmware can serve both boards.** On rev G nothing is wired to G6.
 - **The GPS starts afresh each time.** It forgets its satellites when the board goes off, so a first position takes about 25–30 s in open sky.
 - **If a rev H board seems dead,** measure at C5 (printed 3.3V) first. If there is no 3.3 V there, measure across R11: about 3.3 V means the Cardputer is asking for the board to be on, 0 V means it isn't.

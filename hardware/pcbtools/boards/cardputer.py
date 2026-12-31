@@ -63,7 +63,7 @@ PLACE = {
     "U3": (45.0, 13.0, 0, "B"), "C4": (42.5, 15.85, 0, "B"),
     "C5": (48.3, 14.9, -90, "B"),
     # holds the regulator's on/off pin low (board off) until the Cardputer raises it
-    "R11": (52.9, 9.55, 0, "B"),
+    "R11": (51.9, 9.55, 0, "B"),
     # I2C pull-ups to 3.3 V (the Cardputer has none on G3/G5), lying across from the
     # spine to their wire. SDA runs between R7's pads
     "R6": (51.61, 24.4, 0, "B"), "R7": (51.61, 27.2, 0, "B"),
@@ -123,8 +123,8 @@ TRACKS = [
     # the inner face, then left past R11 and in under the chip to EN
     ("F", SIG, ["J1.7", (59.2, 12.65)]),
     ("B", SIG, ["net:BOARD_ON", (59.2, 12.65), (57.75, 11.2), (45.0, 11.2), (45.0, 12.05), "U3.3"]),
-    ("B", SIG, ["net:BOARD_ON", (51.99, 11.2), "R11.1"]),
-    ("B", SIG, ["R11.2", (55.4, 9.55)]),
+    ("B", SIG, ["net:BOARD_ON", (50.99, 11.2), "R11.1"]),
+    ("B", SIG, ["R11.2", (54.4, 9.55)]),
     ("B", SIG, ["U3.2", (42.5, 13.0)]),                                # ground pin to its via
     ("B", PWR, ["C4.2", (44.4, 16.95)]),
     ("B", PWR, ["U3.5", "C5.1"]),
@@ -201,7 +201,7 @@ VIAS = [
     ("I2C_SDA", 62.55, 10.15),
     ("I2C_SCL", 62.55, 11.4),
     ("ADC_READY", 62.55, 13.9),
-    ("BOARD_ON", 59.2, 12.65), ("GND", 55.4, 9.55),      # the on/off line, and R11's ground
+    ("BOARD_ON", 59.2, 12.65), ("GND", 54.4, 9.55),      # the on/off line, and R11's ground
     ("GND", 42.5, 13.0), ("GND", 44.4, 16.95), ("GND", 48.3, 17.0),
     ("GND", 58.5, 29.3), ("GND", 51.75, 31.75), ("GND", 55.25, 32.05), ("GND", 52.4, 37.7),
     ("GND", 62.18, 40.0), ("GND", 70.5, 31.2), ("GND", 64.7, 30.6),
@@ -210,6 +210,10 @@ VIAS = [
     ("GND", 77.6, 31.3), ("GND", 79.2, 31.3), ("GND", 80.6, 31.3),
     ("GND", 77.6, 35.0), ("GND", 79.2, 35.0), ("GND", 80.6, 35.0),
     ("GND", 78.6, 38.95), ("GND", 80.2, 38.95), ("GND", 78.6, 42.75), ("GND", 80.2, 42.75),
+    # at the far ends of long strips of outer ground that the stitching grid misses: along the
+    # top edge, beside the screw post, between the 5 V and on/off lines, and beside R9
+    ("GND", 45.0, 3.4), ("GND", 51.0, 3.4), ("GND", 57.0, 3.4), ("GND", 58.6, 21.0), ("GND", 58.6, 15.2),
+    ("GND", 48.5, 10.0), ("GND", 48.0, 5.85),
     # down the middle of the strip between the two serial wires: the stitching grid misses
     # it, and without a via its ground copper would be dropped as a loose piece
     ("GND", 38.9, 6.5), ("GND", 35.9, 9.5), ("GND", 32.9, 12.5), ("GND", 31.45, 18.0),

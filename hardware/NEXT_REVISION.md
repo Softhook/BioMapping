@@ -115,7 +115,7 @@ Some of the later ideas affect each other; each item says how.
 
 **What it costs:**
 
-- **New firmware, needed before a rev H board does anything.** It must hold G6 high at start-up and wait for the board before talking to the GPS and the converter. It must also stop holding the GPS wire (G13) high in deep sleep.
+- **New firmware, needed before a rev H board does anything.** It must hold G6 high at start-up and wait for the board before talking to the GPS and the converter. It must also stop holding the GPS wire (G13) high in deep sleep. After switching on, it must wait about 1 second before trusting the skin readings. To restart the board, it must keep it off for at least 20 ms.
 - **A wire to G6 instead of ground,** so the cable still has seven wires. G6 is in the middle of the EXT socket's hidden row of legs, so it is only easy to reach once the [EXT socket is cut off](case/README.md#version-3-the-ext-socket-cut-off).
 - **Rev G and rev H cables are not the same.** Don't swap them (see the README).
 - **The GPS forgets its satellites every time the board is switched off,** as there is no backup cell. Each wake from sleep is a fresh start: no time until it hears a satellite, and about 25–30 s to its first position in open sky.
