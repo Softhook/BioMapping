@@ -63,7 +63,8 @@ Some of the later ideas affect each other; each item says how.
 **Status:** drawn on rev H. It doesn't affect the circuit.
 
 - A white box to write the device's name in, on the inner face.
-- Names on the three test pads: GSR (TP3), 0.5V (TP4) and GND (TP5). The numbers TP3 and TP4 are left off, because there is only room for the names.
+- The number and the name of what it carries on every test pad, including the three between the ADC and the op-amp: GSR (TP3), 0.5V (TP4) and GND (TP5).
+- The credit line says 2004 - 2027.
 - "3.3V" beside C5.
 - At the cable socket, each pin's number and EXT leg beside it, and "RED WIRE IS NOT 5V".
 

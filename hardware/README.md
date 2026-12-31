@@ -106,6 +106,7 @@ The GSR circuit is one block, with the cuff socket on the far short edge from th
 - **It needs new firmware.** Today's firmware doesn't use G6, so a rev H board would stay off. The firmware must hold G6 high while our board is needed, and wait for it to start. While the board is off it must not hold any wire to it high, or current would flow into chips that have no power. Today it holds the GPS wire (G13) high in deep sleep, so that must change too.
 - **The same firmware can serve both boards.** On rev G nothing is wired to G6.
 - **The GPS starts afresh each time.** It forgets its satellites when the board goes off, so a first position takes about 25–30 s in open sky.
+- **If a rev H board seems dead,** measure at C5 (printed 3.3V) first. If there is no 3.3 V there, measure across R11: about 3.3 V means the Cardputer is asking for the board to be on, 0 V means it isn't.
 - **Don't swap cables between revisions.** Pin 7 is ground on rev G. A rev G cable leaves a rev H board switched off. A rev H cable on a rev G board joins G6 to ground, which could harm the Cardputer when the firmware raises it.
 
 ## How the Cardputer connects

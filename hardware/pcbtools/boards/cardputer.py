@@ -16,6 +16,8 @@ GUARD     (face, [(x, y), ...]): 0.5 V guard copper around the amplifier input
 STITCH    ((x1, y1, x2, y2), pitch): ground-via grids
 LABELS    face -> [(text, x, y, size)] printed on the board, centred on the
           point; add "left" to start the text there instead
+REF_SPOTS REF -> (x, y): a part's printed number goes here, instead of where
+          layout.py would put it
 MASK_MARGIN  REF -> mm: solder mask opened this much wider than each pad
 outline() draws the board edge"""
 from ..rules import SIG, PWR, TEXT
@@ -240,7 +242,7 @@ STITCH = [((26.5, 29.0, 34.5, 37.0), 2.0), ((3.0, 3.0, 49.5, 51.0), 3.0), ((52.5
 # changes.
 REV = "H"
 
-LABELS = {"B": [("Bio Mapping 2", 19.0, 9.5, 1.8), (f"Christian Nold, 2004 - 2026  rev {REV}", 64.5, 49.25, TEXT),
+LABELS = {"B": [("Bio Mapping 2", 19.0, 9.5, 1.8), (f"Christian Nold, 2004 - 2027  rev {REV}", 64.5, 49.25, TEXT),
                 ("GPS: Keep this clear", 13.5, 49.25, TEXT),
                 ("CUFFS", 77.1, 30.7, TEXT),
                 # each GPS pad's name beside it, on the side away from the module, 0.3 mm
@@ -260,6 +262,10 @@ LABELS = {"B": [("Bio Mapping 2", 19.0, 9.5, 1.8), (f"Christian Nold, 2004 - 202
                 # ready-made cables have a red wire on pin 1, which is a GPS wire here
                 ("RED WIRE", 76.2, 11.0, TEXT), ("IS NOT 5V", 76.2, 12.6, TEXT),
                 ("NAME", 46.5, 43.5, TEXT)]}
+
+# The crowded corner round the ADC and the op-amp: each test pad's number sits with
+# the name of what it carries, all the right way up.
+REF_SPOTS = {"TP3": (62.9, 28.9), "TP4": (57.1, 31.675), "TP5": (67.1, 30.5), "R5": (64.49, 37.95)}
 
 # Classic symmetric square-wave logo on the open inner face (F.SilkS), centred
 # vertically between H3 (y ~22.8) and the bottom text (y 49.25), with its baseline

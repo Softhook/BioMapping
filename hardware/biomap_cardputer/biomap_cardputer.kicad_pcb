@@ -3585,7 +3585,7 @@
 		(descr "SMD pad as test Point, diameter 1.0mm")
 		(tags "test point SMD pad")
 		(property "Reference" "TP5"
-			(at 1.044997 -2.678416 90)
+			(at 2.399999 -1.7 0)
 			(layer "B.SilkS")
 			(uuid "9c2357c6-600f-4ee1-9052-465d4fd8e83d")
 			(effects
@@ -4016,7 +4016,7 @@
 		(descr "Resistor SMD 0805 (2012 Metric), square (rectangular) end terminal, IPC-7351 nominal, (Body size source: IPC-SM-782 page 72, https://www.pcb-3d.com/wordpress/wp-content/uploads/ipc-sm-782a_amendment_1_and_2.pdf)")
 		(tags "resistor")
 		(property "Reference" "R5"
-			(at -2.97619 0 90)
+			(at -2.5 -0.010001 0)
 			(layer "B.SilkS")
 			(uuid "76c57f16-f86d-4823-bb41-4909149488ff")
 			(effects
@@ -7161,9 +7161,8 @@
 		(descr "SMD pad as test Point, diameter 1.0mm")
 		(tags "test point SMD pad")
 		(property "Reference" "TP3"
-			(at 1.044998 2.678415 90)
+			(at 0.72 -3.3 0)
 			(layer "B.SilkS")
-			(hide yes)
 			(uuid "1bca88f8-675c-4d4f-b60a-07e2e9744495")
 			(effects
 				(font
@@ -7983,9 +7982,8 @@
 		(descr "SMD pad as test Point, diameter 1.0mm")
 		(tags "test point SMD pad")
 		(property "Reference" "TP4"
-			(at 1.044998 2.678415 90)
+			(at -2.6 -0.525 0)
 			(layer "B.SilkS")
-			(hide yes)
 			(uuid "dac9264c-4e91-427b-baee-3cc52c21f50f")
 			(effects
 				(font
@@ -10074,7 +10072,7 @@
 			(justify mirror)
 		)
 	)
-	(gr_text "Christian Nold, 2004 - 2026  rev H"
+	(gr_text "Christian Nold, 2004 - 2027  rev H"
 		(at 64.5 49.25 0)
 		(layer "B.SilkS")
 		(uuid "f1651eb8-bdce-443f-a3f0-9ed2a7de1e66")

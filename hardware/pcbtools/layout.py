@@ -266,10 +266,12 @@ def add_stitching(board, nets, fps, pitch_regions, guard=None):
             y += pitch
     return placed
 
-def place_labels(board, fps, texts):
+def place_labels(board, fps, texts, fixed=None):
     """Put each part's printed reference beside its part where it covers no
     pad, no other part and no other label, turned on its side if it fits no
-    other way. Adds the free board texts too."""
+    other way. Adds the free board texts too. `fixed` (REF -> (x, y)) puts a
+    part's reference at a chosen spot instead; the build stops if it covers something."""
+    fixed = fixed or {}
     def box_of(item, grow=0.0):
         bb = item.GetBoundingBox()
         return (pcbnew.ToMM(bb.GetLeft()) - grow, pcbnew.ToMM(bb.GetTop()) - grow,
@@ -303,12 +305,19 @@ def place_labels(board, fps, texts):
                 tx.SetHorizJustify(pcbnew.GR_TEXT_H_ALIGN_LEFT)
             tx.SetPosition(V(x, y)); board.Add(tx)
             taken.append(box_of(tx, 0.2))
-        # big parts first: they have the fewest free spots
-        for ref in sorted(cy, key=lambda r: -(cy[r][2] - cy[r][0]) * (cy[r][3] - cy[r][1])):
+        # chosen spots first, then big parts: they have the fewest free spots
+        for ref in sorted(cy, key=lambda r: (r not in fixed, -(cy[r][2] - cy[r][0]) * (cy[r][3] - cy[r][1]))):
             fp = fps[ref]
             rt = fp.Reference()
             rt.SetTextSize(V(TEXT, TEXT)); rt.SetTextThickness(MM(TEXT_LINE)); rt.SetKeepUpright(True)
             rt.SetTextAngleDegrees(0)
+            if ref in fixed:
+                rt.SetPosition(V(*fixed[ref])); rt.SetVisible(True)
+                b = box_of(rt, -0.25)       # KiCad's box is about 0.3 mm bigger than the letters
+                if not inside(b) or any(hit(b, o) for o in pads + taken + [o for _, o in silk]):
+                    raise SystemExit(f"label {ref} at {fixed[ref]} covers a pad, a printed line or another label")
+                taken.append(box_of(rt, 0.1))
+                continue
             c = cy[ref]
             cx, cyy = (c[0] + c[2]) / 2, (c[1] + c[3]) / 2
             spots = [(cx, c[1] - 0.6), (cx, c[3] + 0.6), (c[0] - 0.4, cyy), (c[2] + 0.4, cyy),
@@ -427,7 +436,7 @@ def build(name, net_path, pcb_path):
     add_keepouts(board, lay.KEEPOUT)
     guard = getattr(lay, "GUARD", None)
     n = add_stitching(board, nets, fps, lay.STITCH, guard)
-    place_labels(board, fps, lay.LABELS)
+    place_labels(board, fps, lay.LABELS, getattr(lay, "REF_SPOTS", None))
     add_graphics(board, getattr(lay, "GRAPHICS", ()))
     add_ground(board, nets["GND"], guard)
     add_guard(board, nets, guard)
