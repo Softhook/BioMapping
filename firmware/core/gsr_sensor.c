@@ -326,6 +326,7 @@ struct GsrSensor {
     // routine conversion read) — mutually exclusive within a loop
     // iteration, so one figure covers both. Includes any wait for the bus,
     // which the device's I2C functions take and release around each call.
+    // The settings read-back after an exact 0 isn't timed.
     // Guarded by the lock, but only updated in the brief window after the
     // call, never across it.
     uint32_t i2c_peak_ms;
@@ -359,6 +360,16 @@ static bool ads_read_code(const GsrSensor* gsr, int16_t* code) {
                                      data, 2, ADS_I2C_TIMEOUT_MS);
     if(ok) *code = (int16_t)((data[0] << 8) | data[1]);
     return ok;
+}
+
+// True if the ADS1115 still has the settings last written to it (`msb` plus
+// the fixed low byte). The top bit is left out: read back, it says whether a
+// conversion is running. *ok is false if the read itself failed.
+static bool ads_has_config(const GsrSensor* gsr, uint8_t msb, bool* ok) {
+    uint8_t cfg[2] = { 0, 0 };
+    *ok = gsr->platform.i2c_read(gsr->platform.ctx, ADS1115_I2C_ADDR, ADS1115_CONFIG_REG,
+                                 cfg, 2, ADS_I2C_TIMEOUT_MS);
+    return *ok && ((cfg[0] ^ msb) & 0x7Fu) == 0 && cfg[1] == ADS1115_CFG_LSB_860SPS;
 }
 
 // Write the config register: `msb` (input, gain, mode) with the fixed
@@ -404,6 +415,15 @@ static void gsr_store_bias(GsrSensor* gsr, float v) {
         gsr->bias_volts = v;
         gsr->bias_scale = v / GSR_BIAS_NOMINAL_V;
     }
+}
+
+// End a requested bias check as failed (measured = NAN): the last good value
+// stays in use. The caller holds the lock.
+static void gsr_fail_bias_check(GsrSensor* gsr) {
+    if(!gsr->bias_check_requested) return;
+    gsr->bias_measured_volts = NAN;
+    gsr->bias_check_requested = false;
+    gsr->bias_check_seq++;
 }
 
 // 50 failed I2C calls in a row: about 50 ms on the Cardputer (a pass every
@@ -501,11 +521,7 @@ bool gsr_sensor_worker_pass(GsrSensor* gsr) {
             gsr_note_i2c_failure(gsr);
             gsr_lock(gsr);
             gsr->pga_changed = true;
-            if(gsr->bias_check_requested) {
-                gsr->bias_measured_volts = NAN;
-                gsr->bias_check_requested = false;
-                gsr->bias_check_seq++;
-            }
+            gsr_fail_bias_check(gsr);
             gsr_unlock(gsr);
         }
         return false;
@@ -562,9 +578,31 @@ bool gsr_sensor_worker_pass(GsrSensor* gsr) {
         }
     }
 
+    // An exact 0 may be a chip that lost power too briefly for the failure
+    // count above to notice (under about 50 ms): it comes back in single-shot
+    // mode with its conversion register at 0, and stays there. So read the
+    // settings back. If they are gone, queue a config write and drop this
+    // read. A bias check in progress ends as failed rather than starting
+    // again: C9 takes up to about half a second to recover after a power
+    // break, and meanwhile the bias can be low yet in range, which would put
+    // a whole recording out. A true 0 (possible with the cuffs off) only
+    // costs the extra read. docs/findings/gsr_power_break.md has the story.
+    if(ok && hw == 0 && !recovering && !in_pga_settle && !in_bias_settle) {
+        uint8_t expected = gsr->w.bias_active ? (uint8_t)BIAS_CFG_MSB
+                                              : pga_msb(gsr->w.current_adc_pga);
+        if(!ads_has_config(gsr, expected, &ok) && ok) {
+            gsr_lock(gsr);
+            gsr->pga_changed = true;
+            if(gsr->w.bias_active) gsr_fail_bias_check(gsr);
+            gsr_unlock(gsr);
+            recovering = true;
+        }
+    }
+
     // Sample processing proper — skipped during the settle window even on
     // a good read (the conversion may pre-date the gain change), and for
-    // the read that just ended a "sensor lost" spell (see above).
+    // the read that just ended a "sensor lost" spell or found the chip's
+    // settings gone (see above).
     // have_last_hw stays false through the window, so the first sample
     // after it is not duplicate-compared against a discarded one.
     if(ok && gsr->w.bias_active && !recovering) {

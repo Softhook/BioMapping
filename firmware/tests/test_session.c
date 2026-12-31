@@ -274,7 +274,12 @@ static void g_delay(void* ctx, uint32_t ms) {
 
 static bool g_i2c_read(void* ctx, uint8_t addr, uint8_t reg, uint8_t* data, size_t len,
                        uint32_t timeout_ms) {
-    (void)ctx; (void)addr; (void)reg; (void)timeout_ms;
+    (void)ctx; (void)addr; (void)timeout_ms;
+    if(reg == 0x01) {  // the settings, as last written
+        data[0] = G.cfg_msb;
+        if(len > 1) data[1] = 0xE3;
+        return true;
+    }
     static const float fsr[8] = {6.144f, 4.096f, 2.048f, 1.024f, 0.512f, 0.256f, 0.256f, 0.256f};
     bool on_bias = ((G.cfg_msb >> 4) & 7u) == 5u;
     if(on_bias && G.bias_fails) return false;
