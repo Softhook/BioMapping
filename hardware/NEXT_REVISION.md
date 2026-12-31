@@ -2,14 +2,15 @@
 
 Changes to make the next time the board layout changes. Today's Cardputer board is rev G. Nothing on this list has been done yet. Take an item off the list once it is in the board.
 
-## What we've decided (30 December 2026)
+## What we've decided (30 and 31 December 2026)
 
 The next board, rev H, is a small run of five or six. We keep it very close to rev G, because rev G already measures well. **It must work with the same case, cable and firmware as rev G, and the skin sensor circuit stays as it is.**
 
-**Two changes:**
+**Three changes:**
 
 1. **[Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket)**, so the tight plug is less likely to pull the socket off the board.
 2. **[Clearer printing](#clearer-printing)** on the board.
+3. **[The cable socket turned sideways](#move-or-turn-the-cable-socket)**, to face the EXT legs, so the wires run straight to them and stay clear of the long screw.
 
 **The GPS backup circuit stays as it is on rev G:** the factory fits D1, R8 and C8, and [only the backup cell (BT1) is left empty](#leave-only-the-gps-backup-cell-empty).
 
@@ -19,7 +20,8 @@ The next board, rev H, is a small run of five or six. We keep it very close to r
 
 **Before ordering,** use the rev G boards still to be assembled:
 
-- Try [snipping the two legs](../docs/cardputer_ext_replacement.md#try-this-first-snip-two-legs) on the next Cardputer, to see if the soldering gets easier.
+- Cut the [EXT socket off](case/README.md#version-3-the-ext-socket-cut-off) one Cardputer, to see if the soldering gets easier.
+- Hold a full-size paper copy of the new layout (`./pcb print`) against a real Cardputer: the turned cable socket sits only about 2 mm from its flat-cable socket (P1–P8).
 - Write down anything that is annoying to build.
 
 ## The full list
@@ -31,7 +33,7 @@ Some of the later ideas affect each other; each item says how.
 | [Bigger pads under the cuff socket](#bigger-pads-under-the-cuff-socket) | **Rev H** |
 | [Clearer printing](#clearer-printing) | **Rev H** |
 | [Leave only the GPS backup cell empty](#leave-only-the-gps-backup-cell-empty) | **Same as rev G** |
-| [Move or turn the cable socket](#move-or-turn-the-cable-socket) | Thoughts only: fix the cable fitting first |
+| [Move or turn the cable socket](#move-or-turn-the-cable-socket) | **Rev H:** turned sideways |
 | [Let the Cardputer switch our board off](#let-the-cardputer-switch-our-board-off) | Not on rev H |
 | [Measure the battery with the GSR converter's spare input](#measure-the-battery-with-the-gsr-converters-spare-input) | Not on rev H |
 | [Plug straight onto the Cardputer, no cable](#plug-straight-onto-the-cardputer-no-cable) | Not on rev H: try snipping two legs first |
@@ -59,7 +61,7 @@ Some of the later ideas affect each other; each item says how.
 - "3.3V" beside C5.
 - A warning at the cable socket that the red wire is not 5 V.
 
-After both changes: run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py` to H.
+After all three changes: run `./pcb layout cardputer` and `./pcb check`, and change `REV` in `pcbtools/boards/cardputer.py` to H.
 
 ## Leave only the GPS backup cell empty
 
@@ -82,15 +84,15 @@ After both changes: run `./pcb layout cardputer` and `./pcb check`, and change `
 
 ## Move or turn the cable socket
 
-**Status:** thoughts only, not decided. The write-up, with pictures, is in [cable_socket_position.md](cable_socket_position.md).
+**Status:** turning it sideways is decided for rev H (31 December). Moving it to the other side is not. The write-up, with pictures, is in [cable_socket_position.md](cable_socket_position.md).
 
-**What.** Move our cable socket (J1) to the other side of the EXT legs, or turn it to face them.
+**What.** Turn our cable socket (J1) so its mouth faces the EXT legs, and move it about 3 mm away from the long screw. The plug, the cable and the order of the pins stay the same.
 
 **Why.** Today the plug's wires come out beside the long screw and can get trapped when the case closes.
 
-**What we found.** Turning it only moves the squeeze. Moving it to the other side can be built, and passed every check on a throwaway copy, but the skin sensor's data tracks then run right across the board.
+**What we found.** While the EXT socket is there, turning it only moves the squeeze. Moving it to the other side can be built, and passed every check on a throwaway copy, but the skin sensor's data tracks then run right across the board.
 
-**Try first:** a better way of fitting the cable, with no board change. Only if the wires still get trapped is the move worth it.
+**With the EXT socket cut off** (31 December), turning the cable socket sideways gives the neatest wires. It was tried on a throwaway copy and passes every check, with the same case and cable. Rev G doesn't need it: there is about 5 mm between its plug and the screw, more than we thought. The layout is ready in [cable_socket_turned.patch](cable_socket_turned.patch). See [the drawing](cable_socket_position.md#with-the-ext-socket-cut-off-31-december-2026).
 
 ## Let the Cardputer switch our board off
 
